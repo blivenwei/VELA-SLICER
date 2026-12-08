@@ -1,0 +1,15 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "device-layout",
+  "messages": {
+    "Bed down {0} mm": "熱床下降 {0} mm",
+    "Bed up {0} mm": "熱床上升 {0} mm"
+  },
+  "contexts": {
+    "device-region": {
+      "Machine": "機器",
+      "Motion": "運動",
+      "Tool heads": "擠出頭"
+    }
+  }
+}

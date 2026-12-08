@@ -1,0 +1,20 @@
+namespace Vela.Application;
+
+public sealed partial class SceneDocument
+{
+    internal void RebindRecoveredProject(Guid expectedContentKey, string inputPath, ProjectReadAuthority authority, SceneGeometry geometry)
+    {
+        var frozen = FreezeGeometry(geometry);
+        lock (sync)
+        {
+            if (current.ProjectAuthority is null || current.ContentKey != expectedContentKey
+                || authority.PublishedSceneRevision != checked(revision + 1))
+                throw new InvalidOperationException("Recovered project content or revision does not match the retained document.");
+            current = current with { KernelInputPath = inputPath, InputIdentity = authority.Identity,
+                ProjectAuthority = authority, Geometry = frozen, NativeRestorePoint = Guid.Empty };
+            revision = authority.PublishedSceneRevision;
+            undo.Clear();
+            redo.Clear();
+        }
+    }
+}

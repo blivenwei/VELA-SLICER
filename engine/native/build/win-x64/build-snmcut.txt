@@ -1,0 +1,7 @@
+commit: 86880b750fdacde4111bdefeaa47b5b3b36c02bf
+cl: Microsoft C/C++ x64 19.42.34436
+vs: C:\Program Files\Microsoft Visual Studio\2022\Professional\
+windows sdk: 10.0.22621.0\
+snmcut.lib sha256: e048c3e7ed5295bc8aa5e20c7e45559575ffa25bf46306e46fd0ccd82251b371
+snmcut.dll sha256: b2222bafbefdacc4206352f57e0bc62b818d4cb48a8d87d2c8a7131819f398a5
+abi: snmcut 2: mcut 1.2.0

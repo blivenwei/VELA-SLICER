@@ -1,0 +1,30 @@
+{
+  "id": "makerworld.web",
+  "name": "@MakerWorld website",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "Vela Slicer.NET",
+  "license": "AGPL-3.0",
+  "description": "@description",
+  "strings": { "zh_CN": "i18n/zh_CN.json", "zh_TW": "i18n/zh_TW.json", "en": "i18n/en.json" },
+  "entry": "main.py",
+  "declares": { "network": ["makerworld.com", "bambulab.com"] },
+  "components": [
+    {
+      "type": "home-source@1",
+      "id": "makerworld-web",
+      "layout": "template:web",
+      "title": "@MakerWorld website",
+      "subtitle": "makerworld.com",
+      "url": "https://makerworld.com/{lang}",
+      "domains": ["makerworld.com", "*.makerworld.com", "bambulab.com", "*.bambulab.com", "*.google.com", "*.apple.com", "*.facebook.com"],
+      "profile": "shared",
+      "links": {
+        "standard": true,
+        "outside": [
+          { "event": "new_window", "match": "^https://(?!([a-z0-9-]+\\.)*(makerworld|bambulab|google|apple|facebook)\\.com(/|:|$))" }
+        ]
+      }
+    }
+  ]
+}

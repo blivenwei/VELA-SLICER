@@ -1,0 +1,57 @@
+namespace Vela.Application;
+
+// A command made of several engine edits that the user sees as one step (e.g. Clone: copy once, paste N times, then maybe
+// arrange). The command marks the history before its first edit, folds the steps it made into one when it ends, or goes back to
+// the mark when it fails or is cancelled.
+public sealed partial class SceneDocument
+{
+    internal sealed class HistoryMark
+    {
+        internal HistoryMark(object state, int depth) { State = state; Depth = depth; }
+        internal object State { get; }
+        internal int Depth { get; }
+    }
+
+    internal HistoryMark MarkHistory() { lock (sync) return new(current, undo.Count); }
+
+    /// <summary>The marked state, recognised also after a restore point was attached to it (AttachRestorePoint replaces the state
+    /// object, changing only NativeRestorePoint).</summary>
+    private static bool IsMarked(Contents state, HistoryMark mark) => ReferenceEquals(state, mark.State)
+        || mark.State is Contents marked && (marked with { NativeRestorePoint = default }) == (state with { NativeRestorePoint = default });
+
+    /// <summary>The state an undo would go back to (null: none). The assemble tool knows by it whether an undo goes back to the
+    /// state before the moves of a session it folded.</summary>
+    internal object? PeekUndoState() { lock (sync) return undo.Count > 0 ? undo.Peek() : null; }
+
+    internal bool HasStepsSince(HistoryMark mark) { lock (sync) return undo.Count > mark.Depth; }
+
+    internal bool FoldHistorySince(HistoryMark mark)
+    {
+        ArgumentNullException.ThrowIfNull(mark);
+        lock (sync)
+        {
+            var steps = undo.Count - mark.Depth;
+            if (steps <= 0) return IsMarked(current, mark);
+            if (!IsMarked(undo.ElementAt(steps - 1), mark)) return false;   // Stack enumerates from the top
+            for (var i = 0; i < steps - 1; i++) undo.Pop();
+            return true;
+        }
+    }
+
+    /// <summary>Back to the marked state, the steps since it dropped (no redo). False when the history no longer starts from the
+    /// mark; nothing changes then.</summary>
+    internal bool RevertTo(HistoryMark mark)
+    {
+        ArgumentNullException.ThrowIfNull(mark);
+        lock (sync)
+        {
+            var steps = undo.Count - mark.Depth;
+            if (steps <= 0) return IsMarked(current, mark);
+            if (!IsMarked(undo.ElementAt(steps - 1), mark)) return false;
+            for (var i = 0; i < steps; i++) undo.Pop();
+            current = (Contents)mark.State; redo.Clear();
+            revision = checked(revision + 1);
+            return true;
+        }
+    }
+}

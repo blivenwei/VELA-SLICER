@@ -1,0 +1,227 @@
+using System.Globalization;
+
+namespace Vela.Application.Device.Control;
+
+public enum DeviceCommandKind { Pause, Resume, Cancel, SetTemperature, SetFan, SetSpeedFactor, SetLed, Home, Jog, Extrude, LoadFilament, UnloadFilament, SetFilament }
+
+/// <summary>Filament settings of one head as Snapmaker Orca writes them (colour RRGGBBAA).</summary>
+public sealed record FilamentSetting(string Vendor, string Type, string SubType, string ColorRgba);
+
+public sealed record DeviceCommand(DeviceCommandKind Kind, string? Target = null, double Value = 0, char Axis = '\0', bool Confirmed = false)
+{
+    public FilamentSetting? Filament { get; init; }
+    public static DeviceCommand SetFilament(int head, FilamentSetting setting) =>
+        new(DeviceCommandKind.SetFilament, head.ToString(CultureInfo.InvariantCulture), head) { Filament = setting };
+    public static DeviceCommand Pause() => new(DeviceCommandKind.Pause);
+    public static DeviceCommand Resume() => new(DeviceCommandKind.Resume);
+    public static DeviceCommand Cancel(bool confirmed) => new(DeviceCommandKind.Cancel, Confirmed: confirmed);
+    /// <summary>Heater object (extruder, extruder1..3, heater_bed) and target °C (0 = off).</summary>
+    public static DeviceCommand SetTemperature(string heater, double celsius) => new(DeviceCommandKind.SetTemperature, heater, celsius);
+    public static DeviceCommand SetFan(string fan, double speed) => new(DeviceCommandKind.SetFan, fan, speed);
+    public static DeviceCommand SetSpeedFactor(double percent) => new(DeviceCommandKind.SetSpeedFactor, Value: percent);
+    public static DeviceCommand SetLed(string led, double white) => new(DeviceCommandKind.SetLed, led, white);
+    public static DeviceCommand Home() => new(DeviceCommandKind.Home);
+    public static DeviceCommand Jog(char axis, double millimetres) => new(DeviceCommandKind.Jog, Value: millimetres, Axis: char.ToUpperInvariant(axis));
+    /// <summary>Extrude (positive) or retract (negative) on head 0..3; only the head in use (picked) can extrude.</summary>
+    public static DeviceCommand Extrude(int head, double millimetres) => new(DeviceCommandKind.Extrude, head.ToString(CultureInfo.InvariantCulture), millimetres);
+    /// <summary>U1 feeder load / unload of head 0..3 (firmware AUTO_FEEDING); only sent when confirmed.</summary>
+    public static DeviceCommand Load(int head, bool confirmed) => new(DeviceCommandKind.LoadFilament, head.ToString(CultureInfo.InvariantCulture), head, Confirmed: confirmed);
+    public static DeviceCommand Unload(int head, bool confirmed) => new(DeviceCommandKind.UnloadFilament, head.ToString(CultureInfo.InvariantCulture), head, Confirmed: confirmed);
+
+    public override string ToString() => Kind + (Target is null ? "" : " " + Target) + (Axis == '\0' ? "" : " " + Axis)
+        + (Kind is DeviceCommandKind.Pause or DeviceCommandKind.Resume or DeviceCommandKind.Home or DeviceCommandKind.Cancel ? "" : " " + Value.ToString("0.###", CultureInfo.InvariantCulture));
+}
+
+public enum GateRefusal
+{
+    None, Disconnected, Stale, NotReady, Busy, PrintActive, NotPrinting, NotPaused, NeedsConfirmation, UnknownTarget, LimitUnknown,
+    OutOfRange, NotHomed, AxisLimitUnknown, AtAxisLimit, TooCold, InvalidValue, NotSupported, ActiveHeadOff, NotActiveHead,
+    FilamentNotLoaded, OfficialFilament,
+}
+
+/// <summary>What is sent: a POST to <see cref="Path"/> with <see cref="Script"/> as G-code, or, when <see cref="Path"/> is
+/// <see cref="RpcPath"/>, the websocket JSON-RPC method <see cref="Script"/> with <see cref="RpcParams"/>.</summary>
+public sealed record DeviceRequest(string Path, string? Script, string? RpcParams = null)
+{
+    public const string PausePath = "/printer/print/pause", ResumePath = "/printer/print/resume", CancelPath = "/printer/print/cancel", ScriptPath = "/printer/gcode/script";
+    public const string RpcPath = "rpc";
+    public bool IsRpc => Path == RpcPath;
+}
+
+public sealed record GateDecision(bool Allowed, GateRefusal Refusal, string Reason, DeviceRequest? Request)
+{
+    public static GateDecision Refuse(GateRefusal refusal, string reason) => new(false, refusal, reason, null);
+}
+
+/// <summary>The single decision point for every device page command (safety). Commands need a fresh status of the same printer with
+/// Klipper "ready". Pause / resume / cancel follow the print state (cancel only when confirmed). Speed, fans, light and temperature
+/// setpoints are allowed while printing, but the active head is never switched off mid-print. Homing, jogging, extruding and
+/// load/unload only on an idle printer with a known print state; extrude / load also need min_extrude_temp, can_extrude and the
+/// active head. Jogs stay inside the reported axis limits, at most 50 mm per step. Pure: same command + snapshot + time = same
+/// decision.</summary>
+public static partial class DeviceCommandGate
+{
+    public static readonly TimeSpan MaximumStatusAge = TimeSpan.FromSeconds(10);
+    public const double MinimumSpeedPercent = 10, MaximumSpeedPercent = 200, MaximumJogMillimetres = 50, MaximumExtrudeMillimetres = 50;
+    public const double XyFeedrate = 6000, ZFeedrate = 600, ExtrudeFeedrate = 300, DefaultMinExtrudeTemp = 170;
+
+    public static GateDecision Evaluate(DeviceCommand command, DeviceSnapshot? snapshot, DateTimeOffset now, Upload.PrinterAddress? printer = null)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!double.IsFinite(command.Value)) return GateDecision.Refuse(GateRefusal.InvalidValue, "value is not a number");
+        if (snapshot is null || snapshot.Connection != DeviceConnectionState.Connected || snapshot.Status is not { } status)
+            return GateDecision.Refuse(GateRefusal.Disconnected, "printer not connected");
+        if (printer is not null && snapshot.Address != printer) return GateDecision.Refuse(GateRefusal.Disconnected, "status is from another printer");
+        if (snapshot.LastUpdate is not { } at || now - at > MaximumStatusAge || at - now > MaximumStatusAge)
+            return GateDecision.Refuse(GateRefusal.Stale, "printer status is out of date");
+        if (status.KlippyState != "ready") return GateDecision.Refuse(GateRefusal.NotReady, "Klipper is not ready (" + (status.KlippyState ?? "unknown") + ")");
+        bool printing = status.State == PrintJobState.Printing, paused = status.State == PrintJobState.Paused;
+        switch (command.Kind)
+        {
+            case DeviceCommandKind.Pause:
+                return printing ? Allow(DeviceRequest.PausePath, null) : GateDecision.Refuse(GateRefusal.NotPrinting, "no print is running");
+            case DeviceCommandKind.Resume:
+                return paused ? Allow(DeviceRequest.ResumePath, null) : GateDecision.Refuse(GateRefusal.NotPaused, "the print is not paused");
+            case DeviceCommandKind.Cancel:
+                if (!printing && !paused) return GateDecision.Refuse(GateRefusal.NotPrinting, "no print to stop");
+                return command.Confirmed ? Allow(DeviceRequest.CancelPath, null) : GateDecision.Refuse(GateRefusal.NeedsConfirmation, "stopping needs a confirmation");
+            case DeviceCommandKind.SetSpeedFactor:
+            {
+                double percent = Math.Round(command.Value);
+                if (percent < MinimumSpeedPercent || percent > MaximumSpeedPercent) return GateDecision.Refuse(GateRefusal.OutOfRange, "speed must be 10-200 %");
+                return Script("M220 S" + Number(percent, "0"));
+            }
+            case DeviceCommandKind.SetFan:
+            {
+                if (command.Target is not { } fan || !PrinterStatusSnapshot.FanObjects.Contains(fan) || status.Fan(fan) is null)
+                    return GateDecision.Refuse(GateRefusal.UnknownTarget, "unknown fan");
+                if (command.Value is < 0 or > 1) return GateDecision.Refuse(GateRefusal.OutOfRange, "fan speed must be 0-100 %");
+                return Script(fan == "fan" ? "M106 S" + Number(Math.Round(command.Value * 255), "0") : "SET_FAN_SPEED FAN=" + fan["fan_generic ".Length..] + " SPEED=" + Number(command.Value, "0.00"));
+            }
+            case DeviceCommandKind.SetTemperature:
+            {
+                // Setpoints also while printing or paused, but the printing head is never switched off mid-print.
+                if (command.Target is not { } heater || !PrinterStatusSnapshot.HeaterObjects.Contains(heater) || status.Heater(heater) is null)
+                    return GateDecision.Refuse(GateRefusal.UnknownTarget, "unknown heater");
+                if (snapshot.Limits?.For(heater)?.MaxTemp is not { } max || max <= 0) return GateDecision.Refuse(GateRefusal.LimitUnknown, "maximum temperature of " + heater + " unknown");
+                double target = Math.Round(command.Value);
+                if (target < 0 || target > max) return GateDecision.Refuse(GateRefusal.OutOfRange, "target must be 0-" + Number(max, "0") + " °C");
+                if (target == 0 && (printing || paused) && heater != "heater_bed" && PrinterStatusSnapshot.HeadIndexOf(heater) == status.ActiveHead)
+                    return GateDecision.Refuse(GateRefusal.ActiveHeadOff, "the printing head cannot be switched off during a print");
+                return Script("SET_HEATER_TEMPERATURE HEATER=" + heater + " TARGET=" + Number(target, "0"));
+            }
+            case DeviceCommandKind.SetFilament:
+                return Filament(command, status);
+            case DeviceCommandKind.SetLed:
+            {
+                if (command.Target is not { } led || !PrinterStatusSnapshot.LedObjects.Contains(led) || status.Leds.IsDefaultOrEmpty || status.Leds.All(l => l.Name != led))
+                    return GateDecision.Refuse(GateRefusal.UnknownTarget, "unknown light");
+                if (command.Value is < 0 or > 1) return GateDecision.Refuse(GateRefusal.OutOfRange, "light level must be 0-100 %");
+                // Snapmaker Orca's light switch: printer.control.led over the websocket, not a queued G-code, so it answers during a print.
+                return new(true, GateRefusal.None, "ok", new DeviceRequest(DeviceRequest.RpcPath, "printer.control.led",
+                    "{\"name\":\"" + led["led ".Length..] + "\",\"white\":" + (command.Value >= 0.5 ? "1" : "0") + "}"));
+            }
+        }
+        if (printing || paused) return GateDecision.Refuse(GateRefusal.PrintActive, "not allowed while a print is running or paused");
+        if (status.State == PrintJobState.Unknown) return GateDecision.Refuse(GateRefusal.NotReady, "print state unknown");
+        if (status.IdleState == "Printing" || status.MachineMainState is { } main && main != 0 || status.MachineAction is { } action && action != 0)
+            return GateDecision.Refuse(GateRefusal.Busy, "the printer is busy");
+        var limits = snapshot.Limits;
+        switch (command.Kind)
+        {
+            case DeviceCommandKind.Home:
+                return Script("G28");
+            case DeviceCommandKind.Jog:
+                return Jog(command, status, limits);
+            case DeviceCommandKind.Extrude:
+            {
+                if (command.Value == 0 || Math.Abs(command.Value) > MaximumExtrudeMillimetres) return GateDecision.Refuse(GateRefusal.OutOfRange, "extrude 0-50 mm");
+                if (status.ActiveHead < 0) return GateDecision.Refuse(GateRefusal.UnknownTarget, "active head unknown");
+                // The page names the head; extruding another head would need a tool change (motion), so only the head
+                // in use is allowed.
+                if (command.Target is not { } target || !int.TryParse(target, NumberStyles.None, CultureInfo.InvariantCulture, out var head) || head is < 0 or >= PrinterStatusSnapshot.MaximumHeads)
+                    return GateDecision.Refuse(GateRefusal.UnknownTarget, "unknown head");
+                if (head != status.ActiveHead) return GateDecision.Refuse(GateRefusal.NotActiveHead, "only the head in use can extrude");
+                if (Cold(status, limits, status.ActiveHead) is { } cold) return cold;
+                return Script("SAVE_GCODE_STATE NAME=orca_device_extrude\nM83\nG1 E" + Number(command.Value, "0.###") + " F" + Number(ExtrudeFeedrate, "0")
+                    + "\nRESTORE_GCODE_STATE NAME=orca_device_extrude");
+            }
+            case DeviceCommandKind.LoadFilament or DeviceCommandKind.UnloadFilament:
+            {
+                int head = (int)command.Value;
+                if (head != command.Value || head is < 0 or >= PrinterStatusSnapshot.MaximumHeads || status.Heater(PrinterStatusSnapshot.HeaterObjectOf(head)) is null)
+                    return GateDecision.Refuse(GateRefusal.UnknownTarget, "unknown head");
+                if (status.MachineMainState is null) return GateDecision.Refuse(GateRefusal.NotSupported, "filament load/unload needs the U1 feeder");
+                if (Cold(status, limits, head) is { } cold) return cold;
+                if (!command.Confirmed) return GateDecision.Refuse(GateRefusal.NeedsConfirmation, "load/unload needs a confirmation");
+                return Script("AUTO_FEEDING EXTRUDER=" + head.ToString(CultureInfo.InvariantCulture) + (command.Kind == DeviceCommandKind.LoadFilament ? " LOAD=1" : " UNLOAD=1"));
+            }
+            default:
+                return GateDecision.Refuse(GateRefusal.NotSupported, "unknown command");
+        }
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9 +._-]{0,32}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex FilamentName();
+
+    /// <summary>Snapmaker Orca's filament edit: one SET_PRINT_FILAMENT_CONFIG G-code. Needs filament in the head and is refused for
+    /// official (RFID) filament, which the U1 itself refuses without FORCE. A config write: no motion or heating. Names are limited to
+    /// letters, digits, space and + . _ - (no quotes).</summary>
+    private static GateDecision Filament(DeviceCommand command, PrinterStatusSnapshot status)
+    {
+        int head = (int)command.Value;
+        if (head != command.Value || head is < 0 or >= PrinterStatusSnapshot.MaximumHeads || status.Heater(PrinterStatusSnapshot.HeaterObjectOf(head)) is null)
+            return GateDecision.Refuse(GateRefusal.UnknownTarget, "unknown head");
+        if (status.MachineMainState is null) return GateDecision.Refuse(GateRefusal.NotSupported, "filament settings need the U1");
+        if (command.Filament is not { } f || f.Type.Length == 0 || !FilamentName().IsMatch(f.Vendor) || !FilamentName().IsMatch(f.Type) || !FilamentName().IsMatch(f.SubType)
+            || f.Vendor.Length == 0 || f.ColorRgba.Length != 8 || !f.ColorRgba.All(char.IsAsciiHexDigit))
+            return GateDecision.Refuse(GateRefusal.InvalidValue, "invalid filament settings");
+        var present = status.Filament(head);
+        if (present?.Present != true) return GateDecision.Refuse(GateRefusal.FilamentNotLoaded, "no filament in this head");
+        if (present.Official == true) return GateDecision.Refuse(GateRefusal.OfficialFilament, "official filament is read from its tag");
+        return Script("SET_PRINT_FILAMENT_CONFIG CONFIG_EXTRUDER='" + head.ToString(CultureInfo.InvariantCulture) + "' FILAMENT_TYPE='" + f.Type
+            + "' FILAMENT_SUBTYPE='" + f.SubType + "' FILAMENT_COLOR_RGBA='" + f.ColorRgba.ToUpperInvariant() + "' SAVE='1' VENDOR='" + f.Vendor + "'");
+    }
+
+    private static GateDecision Jog(DeviceCommand command, PrinterStatusSnapshot status, PrinterLimits? limits)
+    {
+        int index = command.Axis switch { 'X' => 0, 'Y' => 1, 'Z' => 2, _ => -1 };
+        if (index < 0) return GateDecision.Refuse(GateRefusal.UnknownTarget, "unknown axis");
+        if (command.Value == 0 || Math.Abs(command.Value) > MaximumJogMillimetres) return GateDecision.Refuse(GateRefusal.OutOfRange, "jog 0-50 mm");
+        if (status.Toolhead is not { } toolhead || !toolhead.IsHomed(command.Axis)) return GateDecision.Refuse(GateRefusal.NotHomed, command.Axis + " is not homed");
+        if (!toolhead.HasLimits) return GateDecision.Refuse(GateRefusal.AxisLimitUnknown, "axis limits unknown");
+        double distance = JogDistance(toolhead.Position[index], command.Value, toolhead.Minimum[index], toolhead.Maximum[index]);
+        if (Math.Abs(distance) < 0.01) return GateDecision.Refuse(GateRefusal.AtAxisLimit, command.Axis + " is at its limit");
+        double feed = index == 2 ? ZFeedrate : XyFeedrate;
+        if ((index == 2 ? limits?.MaxZVelocity : limits?.MaxVelocity) is { } velocity && velocity > 0) feed = Math.Min(feed, velocity * 60);
+        return Script("SAVE_GCODE_STATE NAME=orca_device_jog\nG91\nG1 " + command.Axis + Number(distance, "0.###") + " F" + Number(feed, "0")
+            + "\nRESTORE_GCODE_STATE NAME=orca_device_jog");
+    }
+
+    /// <summary>The part of a relative move <paramref name="requested"/> from <paramref name="position"/> that stays
+    /// inside [<paramref name="minimum"/>, <paramref name="maximum"/>] (0 when already at or beyond the limit in that
+    /// direction). Rounded down to 0.001 mm so rounding never crosses a limit.</summary>
+    public static double JogDistance(double position, double requested, double minimum, double maximum)
+    {
+        if (!double.IsFinite(position) || !double.IsFinite(requested) || !double.IsFinite(minimum) || !double.IsFinite(maximum) || maximum < minimum) return 0;
+        // Bound only the side the move goes to, so a position already outside the range can step back in by at most
+        // the requested distance and never further out.
+        double target = requested > 0 ? Math.Min(position + requested, maximum) : Math.Max(position + requested, minimum);
+        double distance = target - position;
+        if (Math.Sign(distance) != Math.Sign(requested)) return 0;
+        return Math.Sign(distance) * Math.Floor(Math.Abs(distance) * 1000) / 1000;
+    }
+
+    private static GateDecision? Cold(PrinterStatusSnapshot status, PrinterLimits? limits, int head)
+    {
+        var heater = status.Heater(PrinterStatusSnapshot.HeaterObjectOf(head));
+        double minimum = limits?.For(PrinterStatusSnapshot.HeaterObjectOf(head))?.MinExtrudeTemp ?? DefaultMinExtrudeTemp;
+        if (heater?.Temperature is not { } t || t < minimum || heater.CanExtrude == false)
+            return GateDecision.Refuse(GateRefusal.TooCold, "head " + (head + 1).ToString(CultureInfo.InvariantCulture) + " is below " + Number(minimum, "0") + " °C");
+        return null;
+    }
+
+    private static GateDecision Allow(string path, string? script) => new(true, GateRefusal.None, "ok", new DeviceRequest(path, script));
+    private static GateDecision Script(string script) => Allow(DeviceRequest.ScriptPath, script);
+    private static string Number(double value, string format) => value.ToString(format, CultureInfo.InvariantCulture);
+}

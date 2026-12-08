@@ -1,0 +1,24 @@
+<Project>
+  <!-- 集中包版本管理。每个包须在 Book/01-流程与规范/依赖许可清单.md 中登记为"已审计"后方可加入。 -->
+  <ItemGroup>
+    <!-- DEP-001 测试框架 -->
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
+    <!-- DEP-010 VSTest 适配器 -->
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <!-- DEP-011 dotnet test 宿主 -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <!-- DEP-002 快照对比。锁定 32.0.1：33.0.0 起许可由 MIT 改为自定义 EULA（见 Q-0002），不得升级。 -->
+    <PackageVersion Include="Verify.XunitV3" Version="32.0.1" />
+    <!-- DEP-003 性能基准 -->
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+    <!-- DEP-013 禁用 API 分析器（仅构建期，src/、tools/；列表见 src/BannedSymbols.txt）。精确版本，升级须重新审计。 -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="[5.6.0]" />
+    <!-- Roslyn 语法层（只供 tests/SlicerNet.Core.Tests 的架构测试 ReadGateFailOpenTests；依赖许可清单传递依赖表"已审计（测试用）"4.14.0，
+         approved-packages.txt scope=test）。精确版本，升级须重新审计。 -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="[4.14.0]" />
+    <!-- DEP-004 Clipper2：D-GEO-008 1.1 起不再用 NuGet 包，改为 third_party/Clipper2-4be4655/csharp 源码工程的项目引用（上游 main 4be4655）。
+         experiments/Clipper2Eval 对照 NuGet 版本时用 VersionOverride 指定。 -->
+    <!-- DEP-007 LibTessDotNet（GLU 细分器的 C# 移植，SGI-B-2.0）。精确版本 1.1.15，只被 SlicerNet.Core 引用，只在 Mesh/Cut/ 使用 Double 程序集（切割封口，对齐原版 Tesselate.cpp 的 GLdouble 细分）。 -->
+    <PackageVersion Include="LibTessDotNet" Version="[1.1.15]" />
+  </ItemGroup>
+</Project>

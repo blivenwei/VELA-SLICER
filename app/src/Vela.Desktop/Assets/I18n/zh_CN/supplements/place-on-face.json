@@ -1,0 +1,9 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "place-on-face",
+  "messages": {
+    "Convex hull": "凸包",
+    "Triangular facet": "三角面片",
+    "Warning: All triangle areas are too small,The current function is not working.": "警告：所有的三角形面积过小，当前功能不能工作。"
+  }
+}

@@ -1,0 +1,10 @@
+{
+    "type": "filament",
+    "from": "system",
+    "instantiation": "false",
+    "name": "Elegoo PLA Silk @U1 base",
+    "inherits": "fdm_filament_pla_silk_category",
+    "impact_strength_z": [
+        "4.6"
+    ]
+}

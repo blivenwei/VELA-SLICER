@@ -1,0 +1,153 @@
+using System.Diagnostics;
+using Vela.Application.Upload;
+using Vela.Contracts;
+
+namespace Vela.Application.Device.Control;
+
+public enum DeviceCommandOutcome { Refused, Sent, Failed }
+
+public sealed record DeviceCommandRecord(DateTimeOffset Time, DeviceCommand Command, DeviceCommandOutcome Outcome, GateRefusal Refusal, string Detail, string? Script);
+
+public sealed class DeviceControllerOptions
+{
+    public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
+    /// <summary>Test hook: the network handler (default SocketsHttpHandler without redirects or cookies).</summary>
+    public Func<HttpMessageHandler>? NetworkHandler { get; init; }
+    /// <summary>Test hook: the websocket JSON-RPC client (printer.control.led).</summary>
+    public Func<PrinterAddress, Camera.MoonrakerRpcClient>? RpcFactory { get; init; }
+}
+
+/// <summary>Sends device page commands, each re-checked by <see cref="DeviceCommandGate"/> against the newest status immediately
+/// before sending, one at a time, and logged. The only code path that can pause, stop, heat, move or extrude.</summary>
+public sealed class DeviceController : Agents.IDeviceCommandController
+{
+    public const int MaximumLog = 200;
+    private readonly DeviceControllerOptions options;
+    private readonly Func<DeviceSnapshot?> snapshot;
+    private readonly MoonrakerControlClient client;
+    private readonly Camera.MoonrakerRpcClient rpc;
+    private readonly SemaphoreSlim sending = new(1, 1);
+    private readonly object sync = new();
+    private readonly List<DeviceCommandRecord> log = [];
+
+    public PrinterAddress Address { get; }
+    public event Action<DeviceCommandRecord>? Logged;
+    public IReadOnlyList<DeviceCommandRecord> Log { get { lock (sync) return log.ToArray(); } }
+    public bool IsSending => sending.CurrentCount == 0;
+
+    public DeviceController(PrinterAddress address, Func<DeviceSnapshot?> snapshot, DeviceControllerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(address); ArgumentNullException.ThrowIfNull(snapshot);
+        Address = address;
+        this.snapshot = snapshot;
+        this.options = options ?? new();
+        client = new MoonrakerControlClient(address, this.options.RequestTimeout, this.options.NetworkHandler?.Invoke());
+        rpc = this.options.RpcFactory?.Invoke(address) ?? new Camera.MoonrakerRpcClient(address, this.options.RequestTimeout);
+    }
+
+    public GateDecision Check(DeviceCommand command) => DeviceCommandGate.Evaluate(command, snapshot(), options.Clock(), Address);
+
+    public async Task<DeviceCommandRecord> ExecuteAsync(DeviceCommand command, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!await sending.WaitAsync(0, ct).ConfigureAwait(false))
+            return Record(command, DeviceCommandOutcome.Refused, GateRefusal.Busy, "another command is being sent", null);
+        try
+        {
+            var decision = Check(command);
+            if (!decision.Allowed || decision.Request is not { } request) return Record(command, DeviceCommandOutcome.Refused, decision.Refusal, decision.Reason, null);
+            try
+            {
+                if (request.IsRpc)
+                {
+                    var result = await rpc.CallAsync(request.Script!, (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(request.RpcParams ?? "{}")!, ct).ConfigureAwait(false);
+                    // Klipper's control/led answers {"state": "error", "message": …} instead of a JSON-RPC error.
+                    if (result.ValueKind == System.Text.Json.JsonValueKind.Object && result.TryGetProperty("state", out var state) && state.ValueKind == System.Text.Json.JsonValueKind.String
+                        && state.GetString() is { } s && s != "success")
+                        throw new IOException(result.TryGetProperty("message", out var m) ? m.ToString() : s);
+                    return Record(command, DeviceCommandOutcome.Sent, GateRefusal.None, "sent", request.Script + " " + request.RpcParams);
+                }
+                await client.PostAsync(request, ct).ConfigureAwait(false);
+                return Record(command, DeviceCommandOutcome.Sent, GateRefusal.None, "sent", request.Script ?? request.Path);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or TaskCanceledException)
+            {
+                return Record(command, DeviceCommandOutcome.Failed, GateRefusal.None, ex.Message, request.Script ?? request.Path);
+            }
+        }
+        finally { sending.Release(); }
+    }
+
+    private DeviceCommandRecord Record(DeviceCommand command, DeviceCommandOutcome outcome, GateRefusal refusal, string detail, string? script)
+    {
+        var record = new DeviceCommandRecord(options.Clock(), command, outcome, refusal, detail, script);
+        lock (sync) { log.Add(record); if (log.Count > MaximumLog) log.RemoveAt(0); }
+        Trace.WriteLine((outcome == DeviceCommandOutcome.Failed ? ErrorCode.IoError + ": " : "") + "device command " + command + " -> " + outcome
+            + (refusal != GateRefusal.None ? " (" + refusal + ": " + detail + ")" : outcome == DeviceCommandOutcome.Failed ? " (" + detail + ")" : "") + (script is null ? "" : " [" + script.Replace('\n', ';') + "]"));
+        try { Logged?.Invoke(record); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { }
+        return record;
+    }
+
+    public void Dispose() { client.Dispose(); _ = rpc.DisposeAsync().AsTask(); sending.Dispose(); }
+}
+
+/// <summary>Write channel of the device page, separate from the read-only client: POST of exactly
+/// /printer/print/pause|resume|cancel (no query) or /printer/gcode/script?script=… on the printer address; nothing
+/// else can leave (guard handler), no redirects, no cookies. Only <see cref="DeviceController"/> creates it.</summary>
+internal sealed class MoonrakerControlClient : IDisposable
+{
+    private readonly HttpClient http;
+    private readonly Uri baseAddress;
+    private readonly TimeSpan timeout;
+
+    public MoonrakerControlClient(PrinterAddress address, TimeSpan timeout, HttpMessageHandler? inner)
+    {
+        baseAddress = address.BaseUri;
+        this.timeout = timeout;
+        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (address.ApiKey is { } key) keys[baseAddress.GetLeftPart(UriPartial.Authority).ToLowerInvariant()] = key;
+        var network = new MoonrakerApiKeyHandler(keys)
+        {
+            InnerHandler = inner ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(5) },
+        };
+        http = new HttpClient(new ControlGuardHandler(baseAddress, network), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 1024 * 1024 };
+    }
+
+    public async Task PostAsync(DeviceRequest request, CancellationToken ct)
+    {
+        var path = request.Path == DeviceRequest.ScriptPath
+            ? DeviceRequest.ScriptPath + "?script=" + Uri.EscapeDataString(request.Script ?? throw new ArgumentException("A script request needs G-code."))
+            : request.Path;
+        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(baseAddress, path));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeout);
+        try
+        {
+            using var response = await http.SendAsync(message, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                throw new HttpRequestException("Moonraker answered " + (int)response.StatusCode + ": " + (body.Length > 300 ? body[..300] : body), null, response.StatusCode);
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("The printer did not answer within " + timeout.TotalSeconds + " s."); }
+    }
+
+    public void Dispose() => http.Dispose();
+}
+
+internal sealed class ControlGuardHandler(Uri baseAddress, HttpMessageHandler inner) : DelegatingHandler(inner)
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var uri = request.RequestUri;
+        bool ok = request.Method == HttpMethod.Post && request.Content is null && uri is { IsAbsoluteUri: true, UserInfo.Length: 0, Fragment.Length: 0 }
+            && Uri.Compare(uri, baseAddress, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0
+            && (uri.AbsolutePath is DeviceRequest.PausePath or DeviceRequest.ResumePath or DeviceRequest.CancelPath && uri.Query.Length == 0
+                || uri.AbsolutePath == DeviceRequest.ScriptPath && uri.Query.StartsWith("?script=", StringComparison.Ordinal) && uri.Query.IndexOf('&') < 0 && uri.Query.Length > 8);
+        if (!ok) throw new InvalidOperationException("Device control requests are POSTs of the print control and G-code script endpoints only.");
+        return base.SendAsync(request, cancellationToken);
+    }
+}

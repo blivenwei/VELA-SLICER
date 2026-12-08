@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Vela.Contracts/Vela.Contracts.csproj" />
+    <ProjectReference Include="../Vela.F11/Vela.F11.csproj" />
+    <!-- DPAPI for the printer API key at rest (Windows only). -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- D-DCL-009 5.1: triangulating the decal outline for the solid preview; the engine's DEP-007 (SGI-B-2.0), same version. -->
+    <PackageReference Include="LibTessDotNet" Version="1.1.15" />
+  </ItemGroup>
+</Project>

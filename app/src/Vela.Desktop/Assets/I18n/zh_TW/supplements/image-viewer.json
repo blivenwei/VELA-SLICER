@@ -1,0 +1,13 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "image-viewer",
+  "messages": {
+    "Close picture (Esc)": "關閉大圖（Esc）",
+    "Previous picture (←)": "上一張（←）",
+    "Next picture (→)": "下一張（→）",
+    "Fit to window": "符合視窗",
+    "Actual size 1:1": "原始大小 1:1",
+    "Wheel: zoom · Drag: move · Double-click: fit / 1:1 · ← →: other pictures · Esc: close": "滾輪縮放 · 拖曳平移 · 雙擊在符合視窗和 1:1 之間切換 · ← → 切換圖片 · Esc 關閉",
+    "The picture could not be opened.": "這張圖打不開。"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "paint",
+  "messages": {
+    "Color Painting": "涂色",
+    "Brush": "画刷",
+    "Smart fill": "智能填充",
+    "Bucket fill": "批量填充",
+    "Filament": "耗材丝",
+    "Erase": "擦除",
+    "Brush size": "画刷尺寸",
+    "Smart fill angle": "智能填充角度",
+    "Clear all painting": "清除全部涂色",
+    "Left drag paints, Shift + drag erases. Right drag rotates the view.": "左键拖动涂色，Shift + 拖动擦除。右键拖动旋转视图。",
+    "Click a surface to fill it. Shift + click erases.": "点击表面进行填充，Shift + 点击擦除。",
+    "Painting is unavailable while slicing.": "切片进行中，暂不能涂色。",
+    "Painting is not available for complete 3MF projects.": "完整 3MF 工程模式暂不支持涂色。",
+    "Scene changed during the stroke.": "涂色过程中场景已变化，本次笔画未保存。",
+    "Imported, but the model's painting could not be read: ": "已导入，但未能读取模型的涂色：",
+    "Color painting needs at least two filaments.": "涂色至少需要两种耗材。"
+  }
+}

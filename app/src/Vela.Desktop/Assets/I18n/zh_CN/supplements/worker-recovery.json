@@ -1,0 +1,18 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "worker-recovery",
+  "messages": {
+    "Restart slicing engine": "重启切片引擎",
+    "Reopen the saved project": "重新打开工程",
+    "The slicing engine is still recovering by itself. Please wait a moment.": "切片引擎正在自动恢复，请稍等。",
+    "The slicing engine quit unexpectedly and is restarting (attempt {0} of {1})…": "切片引擎意外退出了，正在重新启动（第 {0}/{1} 次）…",
+    "The slicing engine was restarted and your project is back. The slice that was running did not finish; please slice again.": "切片引擎已重新启动，工程已恢复。刚才正在进行的切片没有完成，请重新切片。",
+    "The slicing engine was restarted and your project is back. The previous slice result is gone; please slice again.": "切片引擎已重新启动，工程已恢复。之前的切片结果已失效，请重新切片。",
+    "The slicing engine is not responding. Click \"Restart slicing engine\" to start it again.": "切片引擎没有响应。请点“重启切片引擎”重新启动它。",
+    "The slicing engine is not responding and restarting it did not work. Click \"Restart slicing engine\" to try again; if that keeps failing, close the software and open it again.": "切片引擎没有响应，重新启动也没有成功。请再点一次“重启切片引擎”；如果还是不行，请关闭软件后重新打开。",
+    "The slicing engine quit unexpectedly. To keep your changes from being overwritten, the software did not restore this project automatically. Unsaved changes may have been lost. Click \"Reopen the saved project\" before you continue editing.": "切片引擎意外退出了。为了不丢掉你的改动，软件没有自动恢复这个工程。没保存的改动可能已经丢失。请点“重新打开工程”，打开已保存的工程后再继续编辑。",
+    "The slicing engine quit unexpectedly and was restarted, but this project could not be restored, so automatic restarts have stopped. Unsaved changes may have been lost. Click \"Reopen the saved project\" before you continue editing, or \"Restart slicing engine\" to try again.": "切片引擎意外退出后已重新启动，但没能恢复这个工程，已停止自动重启。没保存的改动可能已经丢失。请点“重新打开工程”，打开已保存的工程后再继续编辑；也可以点“重启切片引擎”再试一次。",
+    "The slicing engine quit unexpectedly {0} times in a row, so automatic restarts have stopped. Click \"Restart slicing engine\" to try again; if that keeps failing, close the software and open it again.": "切片引擎连续 {0} 次意外退出，已停止自动重启。请点“重启切片引擎”再试；如果还是不行，请关闭软件后重新打开。",
+    "The slicing engine quit unexpectedly and could not be restarted automatically. Click \"Restart slicing engine\" to try again; if that keeps failing, close the software and open it again.": "切片引擎意外退出了，自动重启没有成功。请点“重启切片引擎”再试；如果还是不行，请关闭软件后重新打开。"
+  }
+}

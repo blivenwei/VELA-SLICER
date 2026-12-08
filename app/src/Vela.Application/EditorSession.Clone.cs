@@ -1,0 +1,91 @@
+using Vela.Contracts;
+namespace Vela.Application;
+
+// Clone: the selection goes to the clipboard once, the clipboard is pasted <copies> times on the current plate and, when asked, the
+// plate is arranged afterwards. One undo step; a failure or a cancel puts the scene back as it was. Each copy is placed as the app's
+// paste does (arranged into the free space of the plate), not 2.4.1's nearest empty cell. A complete project first makes sure the
+// state before the clone has a restore point and protects it while the clone runs, so the many pastes cannot evict it; a failure or a
+// cancel that made a step folds the steps into one and undoes it through that restore point.
+public sealed partial class EditorSession
+{
+    public const int MaximumCloneCopies = 1000;
+
+    public async Task<KernelResult> CloneSelectionAsync(int copies, ArrangeOptions? arrange = null, Action<int>? pasted = null, CancellationToken ct = default)
+    {
+        if (copies is < 1 or > MaximumCloneCopies) return new(ErrorCode.InvalidArgument, "Number of copies must be 1 to " + MaximumCloneCopies + ".");
+        if (arrange is { Scope: not ArrangeScope.Plate }) return new(ErrorCode.InvalidArgument, "Clone arranges the current plate only.");
+        if (ct.IsCancellationRequested) return new(ErrorCode.Cancelled);
+        // The clone pastes the entry it copied, all N times, even when another tab copies meanwhile; it still becomes the application's
+        // clipboard (as upstream Selection::clone).
+        var clipboard = Clipboard;
+        var copied = await CopyToClipboardAsync(ct);
+        if (copied.Value is not { } entry) return new(copied.ErrorCode, copied.Message);
+        try
+        {
+            var project = Document.Snapshot().ProjectAuthority is not null;
+            if (project)
+            {
+                var ensured = await EnsureProjectRestorePointAsync(ct);
+                if (!ensured.IsSuccess) return new(ensured.ErrorCode, ensured.Message);
+                protectedRestorePoint = ensured.Value;
+            }
+            try { return await CloneStepsAsync(entry, copies, arrange, pasted, project, ct); }
+            finally { protectedRestorePoint = Guid.Empty; }
+        }
+        finally { clipboard.Release(entry); }
+    }
+
+    private async Task<KernelResult> CloneStepsAsync(AppClipboard.Entry entry, int copies, ArrangeOptions? arrange, Action<int>? pasted, bool project, CancellationToken ct)
+    {
+        var mark = Document.MarkHistory();
+        var result = new KernelResult(ErrorCode.Success);
+        // Copied parts: every paste goes into the instance selected when the clone started; decided by the clone's own entry, not the shared
+        // clipboard.
+        var partsTarget = entry.CopiedParts is not null ? PasteTarget() : null;
+        try
+        {
+            for (var i = 0; i < copies && result.IsSuccess; i++)
+            {
+                if (ct.IsCancellationRequested) { result = new(ErrorCode.Cancelled); break; }
+                result = await PasteSelectionAsync(entry, partsTarget, ct);
+                if (result.IsSuccess) pasted?.Invoke(i + 1);
+            }
+            if (result.IsSuccess && ct.IsCancellationRequested) result = new(ErrorCode.Cancelled);
+            if (result.IsSuccess && arrange is not null)
+            {
+                var arranged = await ArrangeAsync(arrange, ct);
+                result = arranged.IsSuccess ? new(ErrorCode.Success) : new(arranged.ErrorCode, arranged.Message);
+            }
+        }
+        catch (OperationCanceledException) { result = new(ErrorCode.Cancelled); }
+        return await EndStepsAsync(mark, result, project, "Scene changed while cloning.");
+    }
+
+    /// <summary>The end of a command made of several steps (clone, fill bed): on success the steps since <paramref name="mark"/> become
+    /// one undo step; on a failure or a cancel the scene goes back to the mark (a complete project through the protected restore point).</summary>
+    private async Task<KernelResult> EndStepsAsync(SceneDocument.HistoryMark mark, KernelResult result, bool project, string changedMessage)
+    {
+        if (result.IsSuccess)
+        {
+            if (!Document.FoldHistorySince(mark)) return new(ErrorCode.Cancelled, changedMessage);
+            return new(ErrorCode.Success);
+        }
+        if (project)
+        {
+            // Nothing was committed: nothing to undo. Otherwise one step, undone through the protected restore point.
+            if (!Document.HasStepsSince(mark)) return result;
+            if (!Document.FoldHistorySince(mark)) return result;
+            var undone = await ExecuteHistoryAsync(SceneHistoryCommand.Undo, Document.Revision, CancellationToken.None);
+            return undone.IsSuccess ? result : new(undone.ErrorCode, undone.Message);
+        }
+        // Undo what was pasted: the Document goes back to the marked state; native follows on the next operation (ResyncNativeModelAsync).
+        try
+        {
+            await sceneGate.WaitAsync(CancellationToken.None);
+            try { if (Document.RevertTo(mark)) Volatile.Write(ref nativeModelDiverged, true); }
+            finally { sceneGate.Release(); }
+        }
+        catch (ObjectDisposedException) { return new(ErrorCode.WorkerExited); }
+        return result;
+    }
+}

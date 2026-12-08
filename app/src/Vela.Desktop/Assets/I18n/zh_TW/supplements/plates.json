@@ -1,0 +1,9 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "plates",
+  "messages": {
+    "This edit is not available for projects with more than one plate yet.": "多盤專案暫不支援此編輯。",
+    "Unknown plate.": "未知的盤。",
+    "Scene changed while selecting the plate.": "選擇盤時場景已改變。"
+  }
+}

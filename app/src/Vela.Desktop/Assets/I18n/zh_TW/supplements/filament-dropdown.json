@@ -1,0 +1,14 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "filament-dropdown",
+  "messages": {
+    "Toolhead filaments": "列印頭線材",
+    "Add/Remove filaments": "新增/刪除線材",
+    "Not compatible with the current printer": "與目前印表機不相容",
+    "Toolhead {0}: {1} {2}": "列印頭 {0}：{1} {2}",
+    "Select all": "全選",
+    "Clear all": "全部取消",
+    "{0} of {1} filaments selected": "已選 {0}/{1} 種線材",
+    "Ticked filaments are listed in the filament dropdowns. A filament in use stays listed.": "勾選的線材會出現在線材下拉清單中；正在使用的線材一律列出。"
+  }
+}

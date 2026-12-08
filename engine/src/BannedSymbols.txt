@@ -1,0 +1,313 @@
+# 禁用 API 清单（DEP-013 Microsoft.CodeAnalysis.BannedApiAnalyzers，仅对 src/ 与 tools/ 工程生效；命中即 RS0030 = 构建错误）。
+# 依据：项目说明书 v0.6 8.2；D-ENG-001 v0.4 2.4-4。格式：<文档注释 ID>;<理由>。
+# 第 1–2 节为区域性条目（R-0001 I-1）；第 3 节为数值与确定性条目（ADR-001 v0.3 §7，随数值底座提交加入）。
+# 个别确需豁免的调用：在调用处 #pragma warning disable RS0030 并写明理由，由审核检查。
+
+# ---- 1. 环境区域性：引擎不得读取或修改当前区域性
+P:System.Globalization.CultureInfo.CurrentCulture;use CultureInfo.InvariantCulture
+P:System.Globalization.CultureInfo.CurrentUICulture;use CultureInfo.InvariantCulture
+P:System.Globalization.CultureInfo.DefaultThreadCurrentCulture;engine must not depend on or change ambient culture
+P:System.Globalization.CultureInfo.DefaultThreadCurrentUICulture;engine must not depend on or change ambient culture
+P:System.Threading.Thread.CurrentCulture;engine must not depend on or change ambient culture
+P:System.Threading.Thread.CurrentUICulture;engine must not depend on or change ambient culture
+P:System.Globalization.NumberFormatInfo.CurrentInfo;use NumberFormatInfo.InvariantInfo
+P:System.Globalization.DateTimeFormatInfo.CurrentInfo;use DateTimeFormatInfo.InvariantInfo
+P:System.StringComparer.CurrentCulture;use StringComparer.Ordinal
+P:System.StringComparer.CurrentCultureIgnoreCase;use StringComparer.OrdinalIgnoreCase
+F:System.StringComparison.CurrentCulture;use StringComparison.Ordinal
+F:System.StringComparison.CurrentCultureIgnoreCase;use StringComparison.OrdinalIgnoreCase
+F:System.StringComparison.InvariantCulture;linguistic comparison; use StringComparison.Ordinal
+F:System.StringComparison.InvariantCultureIgnoreCase;linguistic comparison; use StringComparison.OrdinalIgnoreCase
+
+# ---- 2. 数值与日期的无区域性参数重载（解析与格式化须显式传 CultureInfo.InvariantCulture）
+M:System.Byte.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Byte.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Byte.TryParse(System.String,System.Byte@);pass CultureInfo.InvariantCulture
+M:System.Byte.ToString;pass CultureInfo.InvariantCulture
+M:System.Byte.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.SByte.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.SByte.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.SByte.TryParse(System.String,System.SByte@);pass CultureInfo.InvariantCulture
+M:System.SByte.ToString;pass CultureInfo.InvariantCulture
+M:System.SByte.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.Int16.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Int16.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Int16.TryParse(System.String,System.Int16@);pass CultureInfo.InvariantCulture
+M:System.Int16.ToString;pass CultureInfo.InvariantCulture
+M:System.Int16.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.UInt16.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.UInt16.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.UInt16.TryParse(System.String,System.UInt16@);pass CultureInfo.InvariantCulture
+M:System.UInt16.ToString;pass CultureInfo.InvariantCulture
+M:System.UInt16.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.Int32.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Int32.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Int32.TryParse(System.String,System.Int32@);pass CultureInfo.InvariantCulture
+M:System.Int32.ToString;pass CultureInfo.InvariantCulture
+M:System.Int32.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.UInt32.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.UInt32.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.UInt32.TryParse(System.String,System.UInt32@);pass CultureInfo.InvariantCulture
+M:System.UInt32.ToString;pass CultureInfo.InvariantCulture
+M:System.UInt32.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.Int64.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Int64.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Int64.TryParse(System.String,System.Int64@);pass CultureInfo.InvariantCulture
+M:System.Int64.ToString;pass CultureInfo.InvariantCulture
+M:System.Int64.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.UInt64.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.UInt64.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.UInt64.TryParse(System.String,System.UInt64@);pass CultureInfo.InvariantCulture
+M:System.UInt64.ToString;pass CultureInfo.InvariantCulture
+M:System.UInt64.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.Int128.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Int128.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Int128.TryParse(System.String,System.Int128@);pass CultureInfo.InvariantCulture
+M:System.Int128.ToString;pass CultureInfo.InvariantCulture
+M:System.Int128.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.UInt128.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.UInt128.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.UInt128.TryParse(System.String,System.UInt128@);pass CultureInfo.InvariantCulture
+M:System.UInt128.ToString;pass CultureInfo.InvariantCulture
+M:System.UInt128.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.IntPtr.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.IntPtr.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.IntPtr.TryParse(System.String,System.IntPtr@);pass CultureInfo.InvariantCulture
+M:System.IntPtr.ToString;pass CultureInfo.InvariantCulture
+M:System.IntPtr.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.UIntPtr.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.UIntPtr.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.UIntPtr.TryParse(System.String,System.UIntPtr@);pass CultureInfo.InvariantCulture
+M:System.UIntPtr.ToString;pass CultureInfo.InvariantCulture
+M:System.UIntPtr.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.Half.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Half.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Half.TryParse(System.String,System.Half@);pass CultureInfo.InvariantCulture
+M:System.Half.ToString;pass CultureInfo.InvariantCulture
+M:System.Half.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.Single.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Single.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Single.TryParse(System.String,System.Single@);pass CultureInfo.InvariantCulture
+M:System.Single.ToString;pass CultureInfo.InvariantCulture
+M:System.Single.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.Double.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Double.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Double.TryParse(System.String,System.Double@);pass CultureInfo.InvariantCulture
+M:System.Double.ToString;pass CultureInfo.InvariantCulture
+M:System.Double.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.Decimal.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Decimal.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Decimal.TryParse(System.String,System.Decimal@);pass CultureInfo.InvariantCulture
+M:System.Decimal.ToString;pass CultureInfo.InvariantCulture
+M:System.Decimal.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.Numerics.BigInteger.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.Numerics.BigInteger.Parse(System.String,System.Globalization.NumberStyles);pass CultureInfo.InvariantCulture
+M:System.Numerics.BigInteger.TryParse(System.String,System.Numerics.BigInteger@);pass CultureInfo.InvariantCulture
+M:System.Numerics.BigInteger.ToString;pass CultureInfo.InvariantCulture
+M:System.Numerics.BigInteger.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.DateTime.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.DateTime.TryParse(System.String,System.DateTime@);pass CultureInfo.InvariantCulture
+M:System.DateTime.ToString;pass CultureInfo.InvariantCulture
+M:System.DateTime.ToString(System.String);pass CultureInfo.InvariantCulture
+M:System.DateTimeOffset.Parse(System.String);pass CultureInfo.InvariantCulture
+M:System.DateTimeOffset.TryParse(System.String,System.DateTimeOffset@);pass CultureInfo.InvariantCulture
+M:System.DateTimeOffset.ToString;pass CultureInfo.InvariantCulture
+M:System.DateTimeOffset.ToString(System.String);pass CultureInfo.InvariantCulture
+
+# ---- 3. 复合格式化的无区域性参数重载
+M:System.String.Format(System.String,System.Object);pass CultureInfo.InvariantCulture
+M:System.String.Format(System.String,System.Object,System.Object);pass CultureInfo.InvariantCulture
+M:System.String.Format(System.String,System.Object,System.Object,System.Object);pass CultureInfo.InvariantCulture
+M:System.String.Format(System.String,System.Object[]);pass CultureInfo.InvariantCulture
+M:System.String.Format(System.String,System.ReadOnlySpan{System.Object});pass CultureInfo.InvariantCulture
+M:System.Text.StringBuilder.AppendFormat(System.String,System.Object);pass CultureInfo.InvariantCulture
+M:System.Text.StringBuilder.AppendFormat(System.String,System.Object,System.Object);pass CultureInfo.InvariantCulture
+M:System.Text.StringBuilder.AppendFormat(System.String,System.Object,System.Object,System.Object);pass CultureInfo.InvariantCulture
+M:System.Text.StringBuilder.AppendFormat(System.String,System.Object[]);pass CultureInfo.InvariantCulture
+M:System.Text.StringBuilder.AppendFormat(System.String,System.ReadOnlySpan{System.Object});pass CultureInfo.InvariantCulture
+# TextWriter 按其 FormatProvider（StreamWriter 默认为当前区域性）格式化；先用 string.Create(CultureInfo.InvariantCulture, ...) 得到字符串再写。
+M:System.IO.TextWriter.Write(System.Single);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.Double);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.Decimal);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.Int32);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.UInt32);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.Int64);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.UInt64);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.Object);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.String,System.Object);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.String,System.Object,System.Object);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.String,System.Object,System.Object,System.Object);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.String,System.Object[]);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.Write(System.String,System.ReadOnlySpan{System.Object});format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.Single);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.Double);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.Decimal);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.Int32);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.UInt32);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.Int64);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.UInt64);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.Object);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.String,System.Object);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.String,System.Object,System.Object);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.String,System.Object,System.Object,System.Object);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.String,System.Object[]);format with CultureInfo.InvariantCulture first
+M:System.IO.TextWriter.WriteLine(System.String,System.ReadOnlySpan{System.Object});format with CultureInfo.InvariantCulture first
+
+# ---- 4. 字符串的语言学比较与大小写转换
+M:System.String.Compare(System.String,System.String);use string.CompareOrdinal / StringComparison.Ordinal
+M:System.String.Compare(System.String,System.String,System.Boolean);use StringComparison.Ordinal(IgnoreCase)
+M:System.String.Compare(System.String,System.Int32,System.String,System.Int32,System.Int32);use string.CompareOrdinal
+M:System.String.Compare(System.String,System.Int32,System.String,System.Int32,System.Int32,System.Boolean);use StringComparison.Ordinal(IgnoreCase)
+M:System.String.CompareTo(System.String);use string.CompareOrdinal
+M:System.String.CompareTo(System.Object);use string.CompareOrdinal
+M:System.String.StartsWith(System.String);pass StringComparison.Ordinal
+M:System.String.EndsWith(System.String);pass StringComparison.Ordinal
+M:System.String.IndexOf(System.String);pass StringComparison.Ordinal
+M:System.String.IndexOf(System.String,System.Int32);pass StringComparison.Ordinal
+M:System.String.IndexOf(System.String,System.Int32,System.Int32);pass StringComparison.Ordinal
+M:System.String.LastIndexOf(System.String);pass StringComparison.Ordinal
+M:System.String.LastIndexOf(System.String,System.Int32);pass StringComparison.Ordinal
+M:System.String.LastIndexOf(System.String,System.Int32,System.Int32);pass StringComparison.Ordinal
+M:System.String.ToUpper;use ToUpperInvariant
+M:System.String.ToLower;use ToLowerInvariant
+M:System.Char.ToUpper(System.Char);use char.ToUpperInvariant
+M:System.Char.ToLower(System.Char);use char.ToLowerInvariant
+
+# ---- 5. Convert 的无区域性参数重载（字符串与数值互转）
+M:System.Convert.ToByte(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToByte(System.Object);use explicit invariant conversion
+M:System.Convert.ToSByte(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToSByte(System.Object);use explicit invariant conversion
+M:System.Convert.ToInt16(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToInt16(System.Object);use explicit invariant conversion
+M:System.Convert.ToUInt16(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToUInt16(System.Object);use explicit invariant conversion
+M:System.Convert.ToInt32(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToInt32(System.Object);use explicit invariant conversion
+M:System.Convert.ToUInt32(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToUInt32(System.Object);use explicit invariant conversion
+M:System.Convert.ToInt64(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToInt64(System.Object);use explicit invariant conversion
+M:System.Convert.ToUInt64(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToUInt64(System.Object);use explicit invariant conversion
+M:System.Convert.ToSingle(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToSingle(System.Object);use explicit invariant conversion
+M:System.Convert.ToDouble(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToDouble(System.Object);use explicit invariant conversion
+M:System.Convert.ToDecimal(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToDecimal(System.Object);use explicit invariant conversion
+M:System.Convert.ToDateTime(System.String);use T.Parse(s, CultureInfo.InvariantCulture)
+M:System.Convert.ToDateTime(System.Object);use explicit invariant conversion
+M:System.Convert.ToString(System.Single);use ToString(CultureInfo.InvariantCulture)
+M:System.Convert.ToString(System.Double);use ToString(CultureInfo.InvariantCulture)
+M:System.Convert.ToString(System.Decimal);use ToString(CultureInfo.InvariantCulture)
+M:System.Convert.ToString(System.DateTime);use ToString(CultureInfo.InvariantCulture)
+M:System.Convert.ToString(System.Object);use ToString(CultureInfo.InvariantCulture)
+
+# ---- 3. 数值与确定性（ADR-001 v0.3 §7；ADR-004 v0.2 P7；ADR-005 v0.2 R8）
+# 唯一舍入：产生整数的取整一律经由 SlicerNet.Core.Numerics.Rounding.HalfUp（S-GEO-001 3.3.2）。
+# 整数平方根取整见 ADR-007 §2.2（internal IntegerSqrt.RoundSqrt：精确整数函数，不是第二个舍入入口；D-GEO-001 2.3、D-GEO-005 2.6）。
+M:System.Math.Round(System.Double);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Math.Round(System.Double,System.Int32);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Math.Round(System.Double,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Math.Round(System.Double,System.Int32,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Math.Round(System.Decimal);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Math.Round(System.Decimal,System.Int32);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Math.Round(System.Decimal,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Math.Round(System.Decimal,System.Int32,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.MathF.Round(System.Single);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.MathF.Round(System.Single,System.Int32);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.MathF.Round(System.Single,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.MathF.Round(System.Single,System.Int32,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+# 随机：System.Random 全部禁用（Q-0003 §4；ADR-004 P2）。
+T:System.Random;use the engine's fixed-algorithm PRNG (ADR-004 P2)
+# 哈希：进程随机化的组合哈希不得参与输出或指纹（S-GEO-001 D4）。
+T:System.HashCode;process-randomized; do not use for output or fingerprints (S-GEO-001 D4)
+# 时钟与环境（S-GEO-001 D5）。并行调度入口与日志处以 #pragma 豁免并写理由。
+P:System.DateTime.Now;clock must not enter computation (S-GEO-001 D5)
+P:System.DateTime.UtcNow;clock must not enter computation (S-GEO-001 D5)
+P:System.DateTime.Today;clock must not enter computation (S-GEO-001 D5)
+P:System.DateTimeOffset.Now;clock must not enter computation (S-GEO-001 D5)
+P:System.DateTimeOffset.UtcNow;clock must not enter computation (S-GEO-001 D5)
+P:System.Environment.ProcessorCount;only at the parallel scheduling entry (ADR-004)
+P:System.Environment.TickCount;clock must not enter computation (S-GEO-001 D5)
+P:System.Environment.TickCount64;clock must not enter computation (S-GEO-001 D5)
+# 不稳定排序（说明书 8.2）：用 SlicerNet.Core.Collections.StableSort。
+M:System.Array.Sort``1(``0[]);unstable sort; use StableSort
+M:System.Array.Sort``1(``0[],System.Collections.Generic.IComparer{``0});unstable sort; use StableSort
+M:System.Array.Sort``1(``0[],System.Comparison{``0});unstable sort; use StableSort
+M:System.Collections.Generic.List`1.Sort;unstable sort; use StableSort
+M:System.Collections.Generic.List`1.Sort(System.Collections.Generic.IComparer{`0});unstable sort; use StableSort
+M:System.Collections.Generic.List`1.Sort(System.Comparison{`0});unstable sort; use StableSort
+M:System.MemoryExtensions.Sort``1(System.Span{``0});unstable sort; use StableSort
+M:System.MemoryExtensions.Sort``1(System.Span{``0},System.Comparison{``0});unstable sort; use StableSort
+# 并行：PLINQ 与线程局部归约（ADR-004 P7）。
+T:System.Linq.ParallelEnumerable;PLINQ banned in engine (ADR-004 P7)
+T:System.Collections.Concurrent.ConcurrentBag`1;completion order leaks into output (ADR-004 P7)
+# 浮点格式化：输出数值一律经 NumberFormatter（S-GEO-001 3.7）；无参数与仅格式串的重载已在第 2 节禁用。日志与诊断处豁免。
+M:System.Double.ToString(System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+M:System.Double.ToString(System.String,System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+M:System.Single.ToString(System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+M:System.Single.ToString(System.String,System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+
+# ---- 3a. R-0010 I-1 补全（与 ADR-001 v0.3b §7 一致）
+# 舍入：类型自带的 Round 与 SIMD 取整 / 转整数（绕过 Math.Round 禁令的路径）。
+M:System.Double.Round(System.Double);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Double.Round(System.Double,System.Int32);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Double.Round(System.Double,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Double.Round(System.Double,System.Int32,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Single.Round(System.Single);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Single.Round(System.Single,System.Int32);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Single.Round(System.Single,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Single.Round(System.Single,System.Int32,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Decimal.Round(System.Decimal);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Decimal.Round(System.Decimal,System.Int32);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Decimal.Round(System.Decimal,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Decimal.Round(System.Decimal,System.Int32,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Runtime.Intrinsics.Vector64.Round(System.Runtime.Intrinsics.Vector64{System.Double});SIMD rounding must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector64.Round(System.Runtime.Intrinsics.Vector64{System.Single});SIMD rounding must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector128.Round(System.Runtime.Intrinsics.Vector128{System.Double});SIMD rounding must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector128.Round(System.Runtime.Intrinsics.Vector128{System.Single});SIMD rounding must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector256.Round(System.Runtime.Intrinsics.Vector256{System.Double});SIMD rounding must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector256.Round(System.Runtime.Intrinsics.Vector256{System.Single});SIMD rounding must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector64.ConvertToInt32(System.Runtime.Intrinsics.Vector64{System.Single});SIMD truncation must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector64.ConvertToInt64(System.Runtime.Intrinsics.Vector64{System.Double});SIMD truncation must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector128.ConvertToInt32(System.Runtime.Intrinsics.Vector128{System.Single});SIMD truncation must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector128.ConvertToInt64(System.Runtime.Intrinsics.Vector128{System.Double});SIMD truncation must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector256.ConvertToInt32(System.Runtime.Intrinsics.Vector256{System.Single});SIMD truncation must not produce integer coordinates (ADR-005 R3-3)
+M:System.Runtime.Intrinsics.Vector256.ConvertToInt64(System.Runtime.Intrinsics.Vector256{System.Double});SIMD truncation must not produce integer coordinates (ADR-005 R3-3)
+# 枚举顺序（S-GEO-001 D4）：确需枚举到输出时先按稳定键排序；只查找不枚举的用法无影响。
+M:System.Collections.Generic.Dictionary`2.GetEnumerator;enumeration order is undefined; sort by a stable key first (S-GEO-001 D4)
+M:System.Collections.Generic.HashSet`1.GetEnumerator;enumeration order is undefined; sort by a stable key first (S-GEO-001 D4)
+T:System.Collections.Generic.Dictionary`2.Enumerator;enumeration order is undefined; sort by a stable key first (S-GEO-001 D4)
+T:System.Collections.Generic.HashSet`1.Enumerator;enumeration order is undefined; sort by a stable key first (S-GEO-001 D4)
+P:System.Collections.Generic.Dictionary`2.Keys;enumeration order is undefined; sort by a stable key first (S-GEO-001 D4)
+P:System.Collections.Generic.Dictionary`2.Values;enumeration order is undefined; sort by a stable key first (S-GEO-001 D4)
+# 时钟：Stopwatch 不得进入计算（S-GEO-001 D5）；耗时日志处以 #pragma 豁免并写理由。
+T:System.Diagnostics.Stopwatch;clock must not enter computation (S-GEO-001 D5)
+# 浮点 TryFormat（S-GEO-001 3.7）。
+M:System.Double.TryFormat(System.Span{System.Char},System.Int32@,System.ReadOnlySpan{System.Char},System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+M:System.Double.TryFormat(System.Span{System.Byte},System.Int32@,System.ReadOnlySpan{System.Char},System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+M:System.Single.TryFormat(System.Span{System.Char},System.Int32@,System.ReadOnlySpan{System.Char},System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+M:System.Single.TryFormat(System.Span{System.Byte},System.Int32@,System.ReadOnlySpan{System.Char},System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+# 其余不稳定排序重载。
+M:System.Array.Sort(System.Array);unstable sort; use StableSort
+M:System.Array.Sort(System.Array,System.Collections.IComparer);unstable sort; use StableSort
+M:System.Array.Sort(System.Array,System.Array);unstable sort; use StableSort
+M:System.Array.Sort(System.Array,System.Int32,System.Int32);unstable sort; use StableSort
+M:System.Array.Sort``1(``0[],System.Int32,System.Int32);unstable sort; use StableSort
+M:System.Array.Sort``1(``0[],System.Int32,System.Int32,System.Collections.Generic.IComparer{``0});unstable sort; use StableSort
+M:System.Array.Sort``2(``0[],``1[]);unstable sort; use StableSort
+M:System.Array.Sort``2(``0[],``1[],System.Collections.Generic.IComparer{``0});unstable sort; use StableSort
+M:System.Collections.Generic.List`1.Sort(System.Int32,System.Int32,System.Collections.Generic.IComparer{`0});unstable sort; use StableSort
+M:System.MemoryExtensions.Sort``2(System.Span{``0},``1);unstable sort; use StableSort
+M:System.MemoryExtensions.Sort``2(System.Span{``0},System.Span{``1});unstable sort; use StableSort
+M:System.MemoryExtensions.Sort``3(System.Span{``0},System.Span{``1},``2);unstable sort; use StableSort
+M:System.MemoryExtensions.Sort``2(System.Span{``0},System.Span{``1},System.Comparison{``0});unstable sort; use StableSort
+# ---- 3b. R-0010 确认 R-1 补全
+M:System.Convert.ToString(System.Double,System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+M:System.Convert.ToString(System.Single,System.IFormatProvider);use NumberFormatter (S-GEO-001 3.7)
+M:System.Half.Round(System.Half);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Half.Round(System.Half,System.Int32);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Half.Round(System.Half,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)
+M:System.Half.Round(System.Half,System.Int32,System.MidpointRounding);use Rounding.HalfUp (S-GEO-001 3.3.2)

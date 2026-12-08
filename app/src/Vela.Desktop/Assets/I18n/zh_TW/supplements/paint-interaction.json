@@ -1,0 +1,8 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "paint-interaction",
+  "messages": {
+    "Left drag paints, Shift + drag erases.": "按住左鍵拖曳塗色，按住 Shift 拖曳擦除。",
+    "Ctrl + left drag rotates the view; right or middle drag pans; the wheel zooms. Esc exits painting.": "Ctrl + 左鍵拖曳旋轉視角；右鍵或中鍵拖曳平移；滾輪縮放。按 Esc 結束塗色。"
+  }
+}

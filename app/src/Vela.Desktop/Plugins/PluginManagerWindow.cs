@@ -1,0 +1,690 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Vela.Contracts;
+
+namespace Vela.Desktop.Plugins;
+
+/// <summary>Colours of the plugin notice bars (the amber and red bars of the worker-recovery notice).</summary>
+internal static class PluginStyles
+{
+    internal static readonly IBrush WarningBack = ThemePalette.Brush("#FFF4D6"), WarningEdge = ThemePalette.Brush("#E0A100");
+    internal static readonly IBrush ErrorBack = ThemePalette.Brush("#FDECEA"), ErrorEdge = ThemePalette.Brush("#D93025"), ErrorInk = ThemePalette.Brush("#B3261E");
+    internal static readonly FontFamily Mono = new("Consolas, Cascadia Mono, monospace");
+}
+
+/// <summary>The plugin manager: a centred dialog; every action runs off the UI thread behind a busy card.</summary>
+internal sealed class PluginManagerWindow : Window
+{
+    private readonly PluginHost host;
+    private readonly Grid layers = new();
+    private readonly Panel overlay = new() { Name = "PluginOverlay", IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF)) };
+    private readonly Border dropHint;
+    private readonly StackPanel list = new() { Name = "PluginList", Spacing = 2, Margin = new Thickness(8, 4, 8, 8) };
+    private readonly ContentControl detail = new() { Name = "PluginDetail" };
+    private readonly StackPanel filters = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    private readonly StackPanel banners = new() { Spacing = 0 };
+    private readonly TextBox search;
+    private string filter = "all";
+    private string? selected;
+    private bool showLog;
+    private bool working;
+    private SelectableTextBlock? logText;
+    private ScrollViewer? logScroll;
+    private PluginEntry? logEntry;
+    private Button? logTab;
+
+    internal PluginManagerWindow(PluginHost host)
+    {
+        this.host = host;
+        Title = LocalText.Get("Plugins");
+        Name = "PluginManagerWindow";
+        Width = 960; Height = 640; MinWidth = 760; MinHeight = 520;
+        CanResize = true;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        FontFamily = ShellStyles.SourceFont; FontSize = ShellStyles.SmallFontSize;
+        Background = ShellStyles.Surface;
+
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
+        root.Children.Add(DialogChrome.TitleBar(this, Close));
+        Grid.SetRow(banners, 1); root.Children.Add(banners);
+
+        search = new TextBox { Name = "PluginSearch", Width = 240, Watermark = LocalText.Get("Search plugins"), VerticalAlignment = VerticalAlignment.Center };
+        search.TextChanged += (_, _) => RefreshList();
+        var gear = new Button { Name = "PluginGear", Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2,
+            Children = { ShellStyles.Icon("ui_settings", 18), ShellStyles.Icon("ui_chevron_down", 14) } },
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(6, 4), VerticalAlignment = VerticalAlignment.Center };
+        gear.Classes.Add("tool");
+        ToolTip.SetTip(gear, C("More"));
+        var installItem = new MenuItem { Header = LocalText.Get("Install plugin from disk…"), Name = "PluginInstallFromDisk" };
+        installItem.Click += async (_, _) => await PickAndInstallAsync();
+        var folderItem = new MenuItem { Header = LocalText.Get("Open plugin folder") };
+        folderItem.Click += (_, _) => OpenFolder(host.UserPlugins);
+        var restoreItem = new MenuItem { Header = LocalText.Get("Restore preinstalled plugins"), Name = "PluginRestorePreinstalled" };
+        restoreItem.Click += async (_, _) => await RestorePreinstalledAsync();
+        gear.ContextMenu = new ContextMenu { ItemsSource = new object[] { installItem, folderItem, restoreItem } };
+        gear.Click += (_, _) => gear.ContextMenu.Open(gear);
+        var top = new DockPanel { Margin = new Thickness(16, 10, 12, 6), LastChildFill = false };
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { search, gear } };
+        DockPanel.SetDock(right, Dock.Right); top.Children.Add(right);
+        DockPanel.SetDock(filters, Dock.Left); top.Children.Add(filters);
+        var topBorder = new Border { BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(0, 0, 0, 1), Child = top };
+        Grid.SetRow(topBorder, 2); root.Children.Add(topBorder);
+
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("300,1,*") };
+        dropHint = new Border { Name = "PluginDropHint", Margin = new Thickness(8), Padding = new Thickness(8, 10), CornerRadius = new CornerRadius(6),
+            BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(1),
+            Child = new TextBlock { Text = LocalText.Get("Drop a plugin zip here to install it"), Foreground = ShellStyles.MutedInk, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap } };
+        var left = new DockPanel();
+        DockPanel.SetDock(dropHint, Dock.Bottom); left.Children.Add(dropHint);
+        left.Children.Add(new ScrollViewer { Content = list, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        body.Children.Add(left);
+        var line = new Border { Background = ShellStyles.Outline }; Grid.SetColumn(line, 1); body.Children.Add(line);
+        Grid.SetColumn(detail, 2); body.Children.Add(detail);
+        Grid.SetRow(body, 3); root.Children.Add(body);
+
+        var grip = new Border { Width = 14, Height = 14, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Cursor = new Cursor(StandardCursorType.BottomRightCorner), Child = new TextBlock { Text = "◢", FontSize = 9, Foreground = ShellStyles.Outline, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom } };
+        grip.PointerPressed += (_, e) => { if (e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) FramelessResize.Begin(this, WindowEdge.SouthEast, e); };
+
+        layers.Children.Add(root);
+        layers.Children.Add(grip);
+        layers.Children.Add(overlay);
+        Content = DialogChrome.Frame(this, layers, ShellStyles.Surface);
+
+        DragDrop.SetAllowDrop(this, true);
+        // A drop is taken only while nothing else is on the overlay: a card waiting for an answer (install, uninstall, a
+        // question) is never replaced by the drop cover or another install, so its awaiter always completes.
+        AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        {
+            var zip = DroppedZip(e);
+            var free = zip is not null && AcceptsDrop;
+            e.DragEffects = free ? DragDropEffects.Copy : DragDropEffects.None;
+            if (free && ShownCard?.Name != "PluginDropCover") ShowCard(DropCover(), dim: true);
+        });
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => HideDropCover());
+        AddHandler(DragDrop.DropEvent, async (_, e) =>
+        {
+            var zip = DroppedZip(e);
+            var free = AcceptsDrop;
+            HideDropCover();
+            if (zip is null || !free) return;
+            e.Handled = true;
+            await InstallFromAsync(zip);
+        });
+
+        host.Changed += Refresh;
+        Closed += (_, _) => { host.Changed -= Refresh; if (logEntry is not null) logEntry.Log.Changed -= OnLogChanged; };
+        Refresh();
+    }
+
+    private static string T(string text) => LocalText.Get(text);
+    private static string C(string text) => LocalText.Get(text, "plugins");
+    private static string F(string format, params object?[] args) => string.Format(CultureInfo.CurrentCulture, LocalText.Get(format), args);
+
+#pragma warning disable CS0618 // IDataObject file list (Avalonia 11.3 keeps it as the documented drop source, as MainWindow.AppendModel.cs)
+    private static string? DroppedZip(DragEventArgs e) => (e.Data.GetFiles() ?? []).Select(x => x.TryGetLocalPath()).OfType<string>()
+        .FirstOrDefault(p => p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+#pragma warning restore CS0618
+
+    // ---- list ----
+
+    private void Refresh()
+    {
+        banners.Children.Clear();
+        if (host.SafeMode) banners.Children.Add(Banner(T("Plugins were not loaded in this run (safe mode)."), warning: true, "PluginSafeModeBanner"));
+        if (host.RuntimeError is { } runtime) banners.Children.Add(Banner(T("The plugin runtime could not start.") + " " + runtime, warning: false, "PluginRuntimeBanner"));
+        RefreshList();
+        RefreshDetail();
+    }
+
+    private static bool IsError(PluginEntry e) => e.Status == PluginStatus.Error;
+
+    private void RefreshList()
+    {
+        var all = host.Entries;
+        filters.Children.Clear();
+        foreach (var (key, label, count) in new[]
+        {
+            ("all", C("All"), all.Count),
+            ("enabled", C("Enabled"), all.Count(e => e.Enabled && !IsError(e))),
+            ("disabled", C("Disabled"), all.Count(e => !e.Enabled && !IsError(e))),
+            ("error", C("Errors"), all.Count(IsError)),
+        })
+        {
+            var button = new Button { Name = "PluginFilter-" + key, Content = label + " " + count.ToString(CultureInfo.CurrentCulture), Padding = new Thickness(10, 4),
+                Background = filter == key ? ShellStyles.AccentSoft : Brushes.Transparent, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(4),
+                Foreground = filter == key ? ShellStyles.AccentText : ShellStyles.DialogText };
+            button.Classes.Add("tool");
+            button.Click += (_, _) => { filter = key; RefreshList(); };
+            filters.Children.Add(button);
+        }
+        var text = search.Text?.Trim() ?? "";
+        bool Show(PluginEntry e) => filter switch
+        {
+            "enabled" => e.Enabled && !IsError(e), "disabled" => !e.Enabled && !IsError(e), "error" => IsError(e), _ => true,
+        } && (text.Length == 0 || e.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase) || (e.Manifest?.Author ?? "").Contains(text, StringComparison.CurrentCultureIgnoreCase)
+            || e.Description.Contains(text, StringComparison.CurrentCultureIgnoreCase) || e.Id.Contains(text, StringComparison.OrdinalIgnoreCase));
+        list.Children.Clear();
+        // One list in install order (preinstalled plugins are ordinary plugins).
+        foreach (var e in all.OrderBy(e => e.Order).ThenBy(e => e.Id, StringComparer.Ordinal).Where(Show)) list.Children.Add(Row(e));
+        if (all.Count == 0) list.Children.Add(new TextBlock { Name = "PluginNoPlugins", Text = T("No plugins installed yet"), Foreground = ShellStyles.MutedInk, Margin = new Thickness(12, 10) });
+        if (selected is not null && all.All(e => e.Id != selected)) selected = null;
+    }
+
+    private Control PluginIcon(PluginEntry e, double size)
+    {
+        if (e.Manifest?.Icon is { } icon)
+        {
+            var path = Path.Combine(e.Directory, icon);
+            try { if (File.Exists(path) && path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return new Image { Source = new Bitmap(path), Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center }; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        }
+        return ShellStyles.Icon("ui_plugins", size);
+    }
+
+    private Control Row(PluginEntry e)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
+        grid.Children.Add(PluginIcon(e, 24));
+        var subtitle = e.Crashed && !e.Enabled ? T("Off · stopped the app last time") : e.Subtitle;
+        var text = new StackPanel { Spacing = 2, Children =
+        {
+            new TextBlock { Text = e.Name, FontWeight = FontWeight.SemiBold, Foreground = ShellStyles.Ink, TextTrimming = TextTrimming.CharacterEllipsis },
+            new TextBlock { Text = subtitle, FontSize = 12, Foreground = ShellStyles.MutedInk, TextTrimming = TextTrimming.CharacterEllipsis },
+        } };
+        Grid.SetColumn(text, 1); grid.Children.Add(text);
+        Control state;
+        if (IsError(e)) state = new TextBlock { Name = "PluginRowError", Text = "⚠ " + C("Error"), Foreground = PluginStyles.ErrorInk, VerticalAlignment = VerticalAlignment.Center };
+        else
+        {
+            var check = new CheckBox { Name = "PluginRowSwitch", IsChecked = e.Enabled, IsEnabled = !host.SafeMode && !working, VerticalAlignment = VerticalAlignment.Center, MinWidth = 0 };
+            check.Click += async (_, _) => await ToggleAsync(e, check.IsChecked == true);
+            state = check;
+        }
+        Grid.SetColumn(state, 2); grid.Children.Add(state);
+        var row = new Button { Name = "PluginRow:" + e.Id, Content = grid, Padding = new Thickness(10, 8), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(0),
+            Background = e.Id == selected ? ShellStyles.AccentSoft : Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        row.Classes.Add("tool");
+        Avalonia.Automation.AutomationProperties.SetName(row, e.Name);
+        row.Click += (_, _) => { selected = e.Id; showLog = false; RefreshList(); RefreshDetail(); };
+        return row;
+    }
+
+    // ---- detail ----
+
+    private void RefreshDetail()
+    {
+        if (logEntry is not null) { logEntry.Log.Changed -= OnLogChanged; logEntry = null; }
+        logText = null; logScroll = null; logTab = null;
+        if (selected is null || host.Find(selected) is not { } e) { detail.Content = Empty(); return; }
+        var panel = new DockPanel { Margin = new Thickness(20, 16, 20, 12) };
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14 };
+        head.Children.Add(PluginIcon(e, 44));
+        var lines = new StackPanel { Spacing = 3 };
+        lines.Children.Add(new TextBlock { Name = "PluginDetailName", Text = e.Name, FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = ShellStyles.Ink });
+        lines.Children.Add(new TextBlock { Text = string.Join(" · ", new[] { e.Subtitle, e.Manifest?.Version ?? "", e.Manifest?.Author ?? "" }.Where(s => s.Length > 0)), Foreground = ShellStyles.MutedInk });
+        if (e.InstalledAt is { } at) lines.Children.Add(new TextBlock { Text = F("installed {0}", at), Foreground = ShellStyles.MutedInk, FontSize = 12 });
+        Grid.SetColumn(lines, 1); head.Children.Add(lines);
+        var top = new StackPanel { Spacing = 10 };
+        top.Children.Add(head);
+        top.Children.Add(new Border { Height = 1, Background = ShellStyles.Outline });
+        if (IsError(e))
+        {
+            var bar = Banner(F("{0} (code {1})", e.Error ?? T("The plugin could not be loaded."), (int)e.ErrorCode), warning: false, "PluginErrorBanner");
+            if (bar.Child is DockPanel dock)
+            {
+                var link = new Button { Content = T("View log"), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = ShellStyles.AccentText, Padding = new Thickness(6, 0), VerticalAlignment = VerticalAlignment.Center };
+                link.Classes.Add("tool");
+                link.Click += (_, _) => { showLog = true; RefreshDetail(); };
+                DockPanel.SetDock(link, Dock.Right); dock.Children.Insert(0, link);
+            }
+            top.Children.Add(bar);
+        }
+        else if (e.Crashed && !e.Enabled) top.Children.Add(Banner(T("Turned off because the app stopped while loading it last time."), warning: true, "PluginCrashedBanner"));
+        if (e.RestartVersion is { } waiting)
+        {
+            var bar = Banner(F("Version {0} is installed and takes effect after a restart.", waiting), warning: true, "PluginRestartBanner");
+            if (bar.Child is DockPanel dock)
+            {
+                var restart = new Button { Name = "PluginRestartNowBanner", Content = T("Restart now"), Padding = new Thickness(10, 2), VerticalAlignment = VerticalAlignment.Center };
+                restart.Click += async (_, _) => await RestartNowAsync();
+                DockPanel.SetDock(restart, Dock.Right); dock.Children.Insert(0, restart);
+            }
+            top.Children.Add(bar);
+        }
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var enabled = new CheckBox { Name = "PluginEnabled", Content = C("Enabled"), IsChecked = e.Enabled, IsEnabled = !host.SafeMode && !working && e.Manifest is not null, VerticalAlignment = VerticalAlignment.Center };
+        enabled.Click += async (_, _) => await ToggleAsync(e, enabled.IsChecked == true);
+        var reload = new Button { Name = "PluginReload", Content = T("Reload"), IsEnabled = !host.SafeMode && !working };
+        reload.Click += async (_, _) => await RunAsync(T("Reloading…"), () => host.ReloadAsync(e.Id));
+        var uninstall = new Button { Name = "PluginUninstall", Content = T("Uninstall"), IsEnabled = !working };
+        uninstall.Click += (_, _) => ConfirmUninstall(e);
+        actions.Children.Add(enabled); actions.Children.Add(reload); actions.Children.Add(uninstall);
+        top.Children.Add(actions);
+        top.Children.Add(new Border { Height = 1, Background = ShellStyles.Outline });
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        Button Tab(string text, bool on, Action click, string name)
+        {
+            var b = new Button { Name = name, Content = text, Padding = new Thickness(12, 4), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(4),
+                Background = on ? ShellStyles.AccentSoft : Brushes.Transparent, Foreground = on ? ShellStyles.AccentText : ShellStyles.DialogText };
+            b.Classes.Add("tool"); b.Click += (_, _) => click(); return b;
+        }
+        tabs.Children.Add(Tab(T("Details"), !showLog, () => { showLog = false; RefreshDetail(); }, "PluginTabDetails"));
+        logTab = Tab(LogTabText(e), showLog, () => { showLog = true; RefreshDetail(); }, "PluginTabLog");
+        tabs.Children.Add(logTab);
+        // The tab's count of unread warnings and errors follows the log while the details show.
+        if (!showLog) { logEntry = e; e.Log.Changed += OnLogChanged; }
+        top.Children.Add(tabs);
+        DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top);
+        panel.Children.Add(showLog ? LogView(e) : Details(e));
+        detail.Content = panel;
+    }
+
+    private Control Empty()
+    {
+        var install = new Button { Name = "PluginEmptyInstall", Content = T("Install plugin from disk…"), HorizontalAlignment = HorizontalAlignment.Center, IsEnabled = !host.SafeMode && !working };
+        install.Click += async (_, _) => await PickAndInstallAsync();
+        return new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children =
+        {
+            new TextBlock { Text = T("Plugins add features to the app, such as online model sources on the home page."), Foreground = ShellStyles.MutedInk, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, TextAlignment = TextAlignment.Center },
+            install,
+        } };
+    }
+
+    private Control Details(PluginEntry e)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 16, RowSpacing = 8, Margin = new Thickness(0, 12, 0, 0) };
+        var row = 0;
+        void Add(string label, Control value)
+        {
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var l = new TextBlock { Text = label, Foreground = ShellStyles.MutedInk, VerticalAlignment = VerticalAlignment.Top };
+            Grid.SetRow(l, row); grid.Children.Add(l);
+            Grid.SetRow(value, row); Grid.SetColumn(value, 1); grid.Children.Add(value);
+            row++;
+        }
+        TextBlock Value(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText };
+        var description = new TextBlock { Text = e.Description, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText, Margin = new Thickness(0, 12, 0, 0) };
+        var places = e.Manifest is { } m ? string.Join("\n", m.HomeSources.Select(s => T("Home") + " › " + e.Strings.Text(s.Title))) : "";
+        Add(T("Appears in"), Value(places.Length > 0 ? places : "—"));
+        Add(T("Dependencies"), Value(e.Manifest is { Dependencies.Count: > 0 } d ? string.Join(", ", d.Dependencies) : T("None")));
+        Add(T("Network"), Value(e.Manifest is { Network.Count: > 0 } n ? string.Join(", ", n.Network) : T("None")));
+        Add(C("License"), Value(e.Manifest?.License is { Length: > 0 } lic ? lic : "—"));
+        // A short label instead of the absolute path; "Open" opens the version folder in use.
+        var open = new Button { Name = "PluginOpenFolder", Content = C("Open"), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), Foreground = ShellStyles.AccentText,
+            VerticalAlignment = VerticalAlignment.Top };
+        open.Classes.Add("tool");
+        open.Click += (_, _) => OpenFolder(e.Directory);
+        Add(T("Folder"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children =
+        {
+            new TextBlock { Name = "PluginFolderLabel", Text = FolderLabel(e), Foreground = ShellStyles.DialogText, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Top },
+            open,
+        } });
+        return new ScrollViewer { Content = new StackPanel { Children = { description, grid } }, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    }
+
+    internal static string FolderLabel(PluginEntry e) => T("Plugin folder") + " › " + e.Id;
+
+    private Control LogView(PluginEntry e)
+    {
+        e.Log.MarkReadQuiet();
+        var copy = new Button { Content = T("Copy all"), Name = "PluginLogCopy" };
+        copy.Click += async (_, _) => { if (Clipboard is { } c) await c.SetTextAsync(string.Join(Environment.NewLine, e.Log.Lines)); };
+        var clear = new Button { Content = C("Clear"), Name = "PluginLogClear" };
+        clear.Click += (_, _) => e.Log.Clear();
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 10, 0, 8), Children = { copy, clear } };
+        logText = new SelectableTextBlock { Name = "PluginLogText", FontFamily = PluginStyles.Mono, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText };
+        logScroll = new ScrollViewer { Content = logText, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Background = ThemePalette.Brush("#F7F8FA"), Padding = new Thickness(8) };
+        logEntry = e;
+        e.Log.Changed += OnLogChanged;
+        FillLog();
+        var dock = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Top); dock.Children.Add(bar); dock.Children.Add(logScroll);
+        return dock;
+    }
+
+    private string LogTabText(PluginEntry e) => T("Log") + (e.Log.UnreadProblems is var n and > 0 && !showLog ? " " + n.ToString(CultureInfo.CurrentCulture) : "");
+
+    private void OnLogChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (logEntry is null) return;
+        if (showLog) { logEntry.Log.MarkReadQuiet(); FillLog(); }
+        else if (logTab is not null) logTab.Content = LogTabText(logEntry);
+    });
+
+    private void FillLog()
+    {
+        if (logEntry is null || logText is null) return;
+        logText.Text = string.Join("\n", logEntry.Log.Lines);
+        logScroll?.ScrollToEnd();
+    }
+
+    private static Border Banner(string text, bool warning, string name)
+    {
+        var dock = new DockPanel { Children = { new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = warning ? ShellStyles.Ink : PluginStyles.ErrorInk, VerticalAlignment = VerticalAlignment.Center } } };
+        return new Border { Name = name, Background = warning ? PluginStyles.WarningBack : PluginStyles.ErrorBack, BorderBrush = warning ? PluginStyles.WarningEdge : PluginStyles.ErrorEdge,
+            BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(16, 8), Child = dock };
+    }
+
+    // ---- actions ----
+
+    private async Task ToggleAsync(PluginEntry e, bool on)
+    {
+        if (working) { RefreshList(); return; }
+        if (on && e.Crashed && !await ConfirmAsync(F("{0} stopped the app while loading last time. Turn it on anyway?", e.Name), C("Turn on"), "PluginCrashConfirm"))
+        { RefreshList(); RefreshDetail(); return; }
+        await RunAsync(on ? T("Turning on…") : T("Turning off…"), () => host.SetEnabledAsync(e.Id, on));
+    }
+
+    private async Task RunAsync(string busyText, Func<Task<KernelResult>> operation)
+    {
+        if (working) return;
+        working = true;
+        ShowCard(Busy(busyText), dim: true);
+        KernelResult result;
+        try { result = await operation(); }
+        catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
+        finally { working = false; HideCard(); }
+        Refresh();
+        if (!result.IsSuccess && result.ErrorCode != ErrorCode.Cancelled) ShowMessage(T("The plugin could not be changed."), F("Code {0}. Details are in the plugin's log.", (int)result.ErrorCode));
+    }
+
+    internal async Task RestorePreinstalledAsync()
+    {
+        if (working || host.SafeMode) return;
+        working = true;
+        ShowCard(Busy(T("Restoring…")), dim: true);
+        KernelResult result;
+        try { result = await host.RestorePreinstalledAsync(); }
+        catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
+        finally { working = false; HideCard(); }
+        Refresh();
+        if (!result.IsSuccess) ShowMessage(T("The plugin could not be installed."), F("Code {0}. Details are in the plugin's log.", (int)result.ErrorCode));
+        else if (result.Message == "0") ShowMessage(T("Restore preinstalled plugins"), T("All preinstalled plugins are installed."));
+    }
+
+    private async Task PickAndInstallAsync()
+    {
+        if (working || host.SafeMode) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        { Title = T("Install plugin from disk…"), AllowMultiple = false, FileTypeFilter = [new FilePickerFileType(T("Plugin package")) { Patterns = ["*.zip"] }] });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
+        await InstallFromAsync(path);
+    }
+
+    /// <summary>Install from a zip: check (busy card) -> confirmation card -> install (busy card) -> select it.</summary>
+    internal async Task InstallFromAsync(string zip)
+    {
+        if (working) return;
+        working = true;
+        ShowCard(Busy(T("Checking the plugin…")), dim: true);
+        PluginInstallCandidate candidate;
+        try { candidate = await host.InspectAsync(zip, CancellationToken.None); }
+        catch (Exception ex) { candidate = new(zip, null, null, new(ErrorCode.InternalError, ex.Message), null, PluginStrings.Empty); }
+        finally { working = false; }
+        if (!candidate.CanInstall) { ShowCard(RefusedCard(candidate), dim: true); return; }
+        var install = await ShowInstallCardAsync(candidate);
+        if (!install) { PluginHost.Discard(candidate); HideCard(); return; }
+        working = true;
+        var withDependencies = candidate.Manifest!.Dependencies.Count > 0;
+        using var cancel = new CancellationTokenSource();
+        TextBlock? line = null;
+        if (withDependencies) { var (card, text) = DependencyCard(candidate, cancel); line = text; ShowCard(card, dim: true); }
+        else ShowCard(Busy(T("Installing…")), dim: true);
+        var progress = new Progress<string>(text => { if (line is not null) line.Text = text; });
+        KernelResult result;
+        try { result = await host.InstallAsync(candidate, progress, cancel.Token); }
+        catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
+        finally { working = false; HideCard(); }
+        if (result.IsSuccess) selected = candidate.Manifest!.Id;
+        Refresh();
+        if (result.IsSuccess && result.Message == PluginHost.RestartMessage) { ShowRestartCard(candidate.Strings.Text(candidate.Manifest!.Name), candidate.Manifest.Version); return; }
+        if (result.IsSuccess || result.ErrorCode == ErrorCode.Cancelled) return;
+        if (withDependencies && host.LastDependencyOutput.Length > 0) ShowDependencyFailure(host.LastDependencyOutput, result);
+        else ShowMessage(T("The plugin could not be installed."), F("Code {0}. Details are in the plugin's log.", (int)result.ErrorCode) + "\n" + result.Message);
+    }
+
+    /// <summary>The install card while uv installs the dependencies (uv's latest line, Cancel).</summary>
+    private (Border Card, TextBlock Line) DependencyCard(PluginInstallCandidate candidate, CancellationTokenSource cancel)
+    {
+        var line = new TextBlock { Name = "PluginDependencyLine", Text = string.Join(", ", candidate.Manifest!.Dependencies), Foreground = ShellStyles.MutedInk, FontSize = 12,
+            TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = PluginStyles.Mono };
+        var stop = new Button { Name = "PluginDependencyCancel", Content = T("Cancel"), IsCancel = true };
+        stop.Click += (_, _) => { stop.IsEnabled = false; cancel.Cancel(); };
+        var card = Card(T("Install plugin"), new StackPanel { Spacing = 10, Children =
+        {
+            new TextBlock { Text = candidate.Strings.Text(candidate.Manifest.Name) + " " + candidate.Manifest.Version, FontWeight = FontWeight.SemiBold, Foreground = ShellStyles.Ink },
+            new TextBlock { Name = "PluginDependencyTitle", Text = T("Installing dependencies…"), Foreground = ShellStyles.DialogText },
+            new ProgressBar { IsIndeterminate = true, Height = 4, MinHeight = 4 },
+            line,
+        } }, stop);
+        card.Name = "PluginDependencyCard";
+        return (card, line);
+    }
+
+    /// <summary>A failed dependency install shows a summary of uv's output and "Copy details"; the plugin is not installed.</summary>
+    private void ShowDependencyFailure(string output, KernelResult result)
+    {
+        var close = new Button { Content = T("Close"), IsDefault = true, Name = "PluginCardClose" };
+        close.Click += (_, _) => HideCard();
+        var copy = new Button { Content = T("Copy details"), Name = "PluginCopyDetails" };
+        copy.Click += async (_, _) => { if (Clipboard is { } c) await c.SetTextAsync(output); };
+        var summary = string.Join("\n", output.Split('\n').TakeLast(8));
+        var card = Card(T("The plugin could not be installed."), new StackPanel { Spacing = 8, Children =
+        {
+            new TextBlock { Name = "PluginDependencyFailure", TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText,
+                Text = result.Message?.StartsWith(PluginHost.DownloadFailedMessage, StringComparison.Ordinal) == true
+                    ? F("The dependencies could not be downloaded (code {0}): this plugin needs the internet for them. Check the connection, or ask its author for a package with its wheels. The plugin was not installed.", (int)result.ErrorCode)
+                    : F("Its dependencies could not be installed (code {0}). The plugin was not installed.", (int)result.ErrorCode) },
+            new ScrollViewer { MaxHeight = 180, Background = ThemePalette.Brush("#F7F8FA"), Padding = new Thickness(8), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = new SelectableTextBlock { Name = "PluginDependencyOutput", Text = summary, FontFamily = PluginStyles.Mono, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText } },
+        } }, copy, close);
+        ShowCard(card, dim: true);
+    }
+
+    /// <summary>Test seam: what "Restart now" does once the manager has closed (closes as by the user, unsaved work asked first).</summary>
+    internal static Func<Task<KernelResult>> RestartAction { get; set; } = () => Avalonia.Application.Current is App app ? app.RequestRestartAsync() : Task.FromResult(new KernelResult(ErrorCode.Unsupported));
+
+    private bool restarting;
+
+    /// <summary>"Restart now": the app's close refuses while a child window is open, so the manager closes first.</summary>
+    internal async Task<KernelResult> RestartNowAsync()
+    {
+        if (restarting || working) return new(ErrorCode.Busy);
+        restarting = true;
+        HideCard();
+        if (IsVisible)
+        {
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Closed += (_, _) => closed.TrySetResult();
+            Close();
+            await closed.Task;
+        }
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        KernelResult result;
+        try { result = await RestartAction(); }
+        catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
+        if (!result.IsSuccess) Vela.Application.Diagnostics.AppLog.Info("plugins", "restart now: not restarted (" + result.ErrorCode + ") " + result.Message);
+        return result;
+    }
+
+    /// <summary>An update whose dependencies changed takes effect after a restart.</summary>
+    private void ShowRestartCard(string name, string version)
+    {
+        var later = new Button { Content = T("Later"), IsCancel = true, Name = "PluginCardClose" };
+        later.Click += (_, _) => HideCard();
+        var now = new Button { Content = T("Restart now"), IsDefault = true, Name = "PluginRestartNow" };
+        now.Click += async (_, _) => await RestartNowAsync();
+        ShowCard(Card(T("Update installed"), new TextBlock { Name = "PluginRestartText", TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText,
+            Text = F("{0} {1} takes effect after a restart: its dependencies changed. Until then the current version keeps running.", name, version) }, later, now), dim: true);
+    }
+
+    private Control RefusedCard(PluginInstallCandidate candidate)
+    {
+        var reason = candidate.Check.ErrorCode switch
+        {
+            ErrorCode.Unsupported => T("This plugin needs a newer version of the app."),
+            ErrorCode.ConfigurationInvalid => T("The plugin's plugin.json is not valid."),
+            ErrorCode.IoError => T("The file could not be read."),
+            _ => T("The plugin package did not pass the checks."),
+        };
+        var close = new Button { Content = T("Close"), Name = "PluginCardClose", IsDefault = true };
+        close.Click += (_, _) => HideCard();
+        return Card(T("Install plugin"), new StackPanel { Spacing = 8, Children =
+        {
+            new TextBlock { Name = "PluginRefusedReason", Text = reason, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText },
+            new TextBlock { Text = candidate.Check.Message ?? "", TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.MutedInk, FontSize = 12 },
+            new TextBlock { Text = F("From {0}", Path.GetFileName(candidate.ZipPath)), TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.MutedInk, FontSize = 12 },
+        } }, close);
+    }
+
+    private Task<bool> ShowInstallCardAsync(PluginInstallCandidate c)
+    {
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var m = c.Manifest!;
+        var title = !c.IsUpdate ? T("Install plugin") : c.IsDowngrade ? T("Downgrade plugin") : T("Update plugin");
+        var display = c.Strings.Text(m.Name);
+        var name = !c.IsUpdate ? display + " " + m.Version : display + " " + c.InstalledVersion + " → " + m.Version + (c.IsDowngrade ? " (" + T("downgrade") + ")" : "");
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12 };
+        head.Children.Add(ShellStyles.Icon("ui_plugins", 36));
+        var lines = new StackPanel { Spacing = 2, Children =
+        {
+            new TextBlock { Name = "PluginCardName", Text = name, FontWeight = FontWeight.SemiBold, FontSize = 16, Foreground = ShellStyles.Ink, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = string.Join(" · ", new[] { m.Author.Length > 0 ? F("by {0}", m.Author) : "", m.License }.Where(s => s.Length > 0)), Foreground = ShellStyles.MutedInk },
+            new TextBlock { Text = F("From {0}", Path.GetFileName(c.ZipPath)), Foreground = ShellStyles.MutedInk, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+        } };
+        Grid.SetColumn(lines, 1); head.Children.Add(lines);
+        var facts = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 16, RowSpacing = 6 };
+        var r = 0;
+        void Fact(string label, string value)
+        {
+            facts.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var l = new TextBlock { Text = label, Foreground = ShellStyles.MutedInk }; Grid.SetRow(l, r); facts.Children.Add(l);
+            var v = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText }; Grid.SetRow(v, r); Grid.SetColumn(v, 1); facts.Children.Add(v);
+            r++;
+        }
+        Fact(T("Will appear in"), string.Join("\n", m.HomeSources.Select(s => T("Home") + " › " + c.Strings.Text(s.Title))));
+        Fact(T("Needs to install"), m.Dependencies.Count > 0 ? string.Join(", ", m.Dependencies) : T("None"));
+        if (c.NeedsNetwork) Fact("", "⚠ " + T("The dependencies need to be downloaded from the internet."));
+        else if (m.Dependencies.Count > 0) Fact("", T("The dependencies come with the plugin (no internet needed)."));
+        Fact(T("Will connect to"), m.Network.Count > 0 ? string.Join(", ", m.Network) : T("None"));
+        var cancel = new Button { Name = "PluginCardCancel", Content = T("Cancel"), IsCancel = true };
+        var install = new Button { Name = "PluginCardInstall", Content = c.IsDowngrade ? T("Install anyway") : T("Install"), IsDefault = true };
+        cancel.Click += (_, _) => done.TrySetResult(false);
+        install.Click += (_, _) => done.TrySetResult(true);
+        Closed += (_, _) => done.TrySetResult(false);
+        ShowCard(Card(title, new StackPanel { Spacing = 12, Children =
+        {
+            head, new Border { Height = 1, Background = ShellStyles.Outline }, facts, new Border { Height = 1, Background = ShellStyles.Outline },
+            new TextBlock { Text = "⚠ " + T("Plugins have the same rights as the app. Only install plugins you trust."), TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText },
+        } }, cancel, install), dim: true);
+        return done.Task;
+    }
+
+    private void ConfirmUninstall(PluginEntry e)
+    {
+        if (working) return;
+        var keep = new CheckBox { Name = "PluginKeepData", IsChecked = true, Content = T("Keep plugin data (sign-in, cache)") };
+        var cancel = new Button { Content = T("Cancel"), IsCancel = true, Name = "PluginCardCancel" };
+        var ok = new Button { Content = T("Uninstall"), IsDefault = true, Name = "PluginCardUninstall" };
+        cancel.Click += (_, _) => HideCard();
+        ok.Click += async (_, _) => { HideCard(); var keepData = keep.IsChecked == true; await RunAsync(T("Uninstalling…"), () => host.UninstallAsync(e.Id, keepData)); };
+        ShowCard(Card(F("Uninstall {0}?", e.Name), new StackPanel { Spacing = 8, Children =
+        {
+            keep,
+            new TextBlock { Text = T("Without it, the sign-in and cache are deleted too."), Foreground = ShellStyles.MutedInk, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+        } }, cancel, ok), dim: true);
+    }
+
+    private Task<bool> ConfirmAsync(string text, string yes, string name)
+    {
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancel = new Button { Content = T("Cancel"), IsCancel = true };
+        var ok = new Button { Content = yes, IsDefault = true, Name = name };
+        cancel.Click += (_, _) => { HideCard(); done.TrySetResult(false); };
+        ok.Click += (_, _) => { HideCard(); done.TrySetResult(true); };
+        Closed += (_, _) => done.TrySetResult(false);
+        ShowCard(Card(T("Plugins"), new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText }, cancel, ok), dim: true);
+        return done.Task;
+    }
+
+    private void ShowMessage(string title, string text)
+    {
+        var close = new Button { Content = T("Close"), IsDefault = true, Name = "PluginCardClose" };
+        close.Click += (_, _) => HideCard();
+        ShowCard(Card(title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText }, close), dim: true);
+    }
+
+    // ---- cards ----
+
+    private static Border Card(string title, Control body, params Button[] buttons)
+    {
+        var row = ShellStyles.DialogButtonRow(8);
+        foreach (var b in buttons) row.Children.Add(b);
+        return new Border
+        {
+            Name = "PluginCard", Width = 480, Background = ShellStyles.Surface, CornerRadius = new CornerRadius(8), BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(1),
+            BoxShadow = BoxShadows.Parse("0 6 24 0 #33000000"), Padding = new Thickness(20, 16), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel { Spacing = 14, Children =
+            {
+                new TextBlock { Name = "PluginCardTitle", Text = title, FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = ShellStyles.Ink },
+                body, row,
+            } },
+        };
+    }
+
+    private static Border Busy(string text) => new()
+    {
+        Name = "PluginBusy", Background = ShellStyles.Surface, CornerRadius = new CornerRadius(8), BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(1),
+        BoxShadow = BoxShadows.Parse("0 6 24 0 #33000000"), Padding = new Thickness(24, 18), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        Child = new StackPanel { Spacing = 10, Width = 260, Children =
+        {
+            new TextBlock { Text = text, HorizontalAlignment = HorizontalAlignment.Center, Foreground = ShellStyles.Ink },
+            new ProgressBar { IsIndeterminate = true, Height = 4, MinHeight = 4 },
+        } },
+    };
+
+    private static Control DropCover() => new Border
+    {
+        Name = "PluginDropCover", Margin = new Thickness(16, 54, 16, 16), CornerRadius = new CornerRadius(10), BorderBrush = ShellStyles.Accent, BorderThickness = new Thickness(2),
+        Background = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xF0, 0xE5)),
+        Child = new TextBlock { Text = LocalText.Get("Release to install"), FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = ShellStyles.AccentText, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+    };
+
+    private void ShowCard(Control card, bool dim)
+    {
+        overlay.Children.Clear();
+        overlay.Children.Add(card);
+        overlay.Background = dim ? new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF)) : Brushes.Transparent;
+        overlay.IsVisible = true;
+    }
+
+    private void HideCard() { overlay.Children.Clear(); overlay.IsVisible = false; }
+
+    private void HideDropCover() { if (ShownCard?.Name == "PluginDropCover") HideCard(); }
+
+    internal bool AcceptsDrop => !working && !restarting && !host.SafeMode && (ShownCard is null || ShownCard.Name == "PluginDropCover");
+
+    internal Task DropAsync(string zip) => AcceptsDrop ? InstallFromAsync(zip) : Task.CompletedTask;
+
+    internal Control? ShownCard => overlay.IsVisible ? overlay.Children.FirstOrDefault() : null;
+
+    private static void OpenFolder(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        { Vela.Application.Diagnostics.AppLog.Warning("plugins", "open folder failed: " + ex.Message); }
+    }
+}

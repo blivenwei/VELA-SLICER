@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>WinExe</OutputType><!-- Product name in the file details and the taskbar (owner 2026-12-07: "Vela Slicer.NET", D-REN-001); the executable is Vela.Desktop.exe (was Orca.Desktop.exe). --><Product>Vela Slicer.NET</Product><AssemblyTitle>Vela Slicer.NET</AssemblyTitle><ApplicationManifest>app.manifest</ApplicationManifest><AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.9" />
+    <PackageReference Include="Avalonia.Themes.Simple" Version="11.3.9" />
+    <PackageReference Include="Avalonia.Svg.Skia" Version="11.3.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <!-- D-PLG-001 3: embedded CPython for plugins (MIT). -->
+    <PackageReference Include="pythonnet" Version="3.0.5" />
+    <ProjectReference Include="../Vela.Application/Vela.Application.csproj" />
+    <ProjectReference Include="../Vela.Localization/Vela.Localization.csproj" />
+    <ProjectReference Include="../Vela.Rendering/Vela.Rendering.csproj" />
+    <!-- D-AUT-001: slicer-cli.exe ships next to Vela.Desktop.exe (build and publish output). -->
+    <ProjectReference Include="../Vela.Cli/Vela.Cli.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/**" Exclude="Assets/I18n/**;Assets/HandyModels/**;Assets/Calibration/**;Assets/ParamTips/**" />
+    <Content Include="Assets/I18n/**" Link="I18n/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- D-UI-001 4.6 item 6: Add Handy models (bundled models only, ContextMenus/HandyModels.cs). -->
+    <!-- D-CAL-002: calibration suite models (OrcaSlicer 2.5.2 resources/calib, .drc decoded to geometry 3MF; AGPL-3.0 repository). -->
+    <Content Include="Assets/Calibration/**" Link="calibration/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets/HandyModels/**" Link="handy_models/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- D-UI-012: parameter hover card pictures (Bambu Studio 2.9.2.62 resources/tooltip/images), read from disk on first show. -->
+    <Content Include="Assets/ParamTips/**" Link="param_tips/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- D-HOME-001: only WebView2 Core is used; the package also references its WPF and WinForms controls (WindowsBase conflict). -->
+  <Target Name="DropWebView2UiFrameworks" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup><Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" /></ItemGroup>
+  </Target>
+  <Import Project="Plugins/PythonRuntime.targets" />
+</Project>

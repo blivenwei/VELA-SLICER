@@ -1,0 +1,36 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "decal-panel",
+  "messages": {},
+  "contexts": {
+    "Decal panel": {
+      "Text": "文字",
+      "Shapes": "圖形",
+      "SVG shapes are coming soon": "SVG 圖形即將支援",
+      "Content": "內容",
+      "Font and size": "字型與字號",
+      "Text layout": "文字佈局",
+      "Alignment": "對齊方式",
+      "Align left": "靠左對齊",
+      "Align center": "置中",
+      "Align right": "靠右對齊",
+      "Spacing (mm)": "間距（mm）",
+      "Line spacing (%)": "行距（%）",
+      "Character spacing (font units)": "間距（字型單位）",
+      "Line spacing (font units)": "行距（字型單位）",
+      "The font is not on this computer, so spacing and line spacing are shown in font units.": "這台電腦上沒有這個字型，間距和行距以字型單位顯示。",
+      "More layout settings": "更多排版設定",
+      "Add a base plate": "新增底板",
+      "Plate thickness (mm)": "底板厚度（mm）",
+      "Base plate shape": "底板形狀",
+      "Shape settings": "形狀設定",
+      "How far the text stands out from the surface.": "文字高出表面的高度。",
+      "Edge": "邊緣",
+      "More shape settings": "更多形狀設定",
+      "Corner radius (mm)": "圓角半徑（mm）",
+      "Placement": "放置",
+      "Delete decal": "刪除貼花",
+      "Type the text and choose the font, effect and filament. Click the model to put the text on it, drag the outline to move it, press V to switch the preview and Esc to close.": "輸入文字，選好字型、效果和線材。點擊模型把文字貼上去，拖曳輪廓移動，按 V 切換預覽，按 Esc 關閉。"
+    }
+  }
+}

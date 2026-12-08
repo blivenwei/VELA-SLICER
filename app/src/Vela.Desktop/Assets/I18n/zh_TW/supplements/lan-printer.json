@@ -1,0 +1,11 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "lan-printer",
+  "messages": {
+    "Scan local network": "掃描區域網路",
+    "Choose a printer found on your network, or enter its IP address. Uploading only transfers the file and never starts a print automatically.": "選擇區域網路中找到的印表機，或輸入它的 IP 位址。上傳只傳送檔案，不會自動開始列印。",
+    "Searching the local network…": "正在搜尋區域網路…",
+    "No printer found. Make sure it is on the same network, or enter its IP address.": "沒有找到印表機。請確認它和電腦在同一網路，或直接輸入 IP 位址。",
+    "{0} printer(s) found": "找到 {0} 台印表機"
+  }
+}

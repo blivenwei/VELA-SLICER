@@ -1,0 +1,70 @@
+<Project>
+  <!-- 全局构建设置。依据：项目说明书 v0.6 8.1、8.2、7.3、2.5；D-ENG-001 v0.4 2.2。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningLevel>9999</WarningLevel>
+    <Deterministic>true</Deterministic>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PredefinedCulturesOnly>true</PredefinedCulturesOnly>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    <NuGetAudit>true</NuGetAudit>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RootNamespace>$(MSBuildProjectName)</RootNamespace>
+    <Company>SlicerNet</Company>
+    <Product>SliceCore</Product>
+    <Version>0.5.0</Version>
+    <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
+  </PropertyGroup>
+
+  <!-- CI 下启用可复现构建的路径映射与源链接设置。 -->
+  <PropertyGroup Condition="'$(CI)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <!-- 工程所在区域（src / tools / tests），按相对于仓库根（本文件所在目录）的路径判断，
+       不受仓库克隆位置影响（例如 ~/src/SlicerNet；D-ENG-001 2.2，R-0001 S-7）。 -->
+  <PropertyGroup>
+    <SlicerNetRoot>$(MSBuildThisFileDirectory)</SlicerNetRoot>
+    <_SlicerNetRelDir>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)').Replace('\', '/'))</_SlicerNetRelDir>
+    <SlicerNetArea Condition="$(_SlicerNetRelDir.StartsWith('src/'))">src</SlicerNetArea>
+    <SlicerNetArea Condition="$(_SlicerNetRelDir.StartsWith('tools/'))">tools</SlicerNetArea>
+    <SlicerNetArea Condition="$(_SlicerNetRelDir.StartsWith('tests/'))">tests</SlicerNetArea>
+  </PropertyGroup>
+
+  <!-- src/ 与 tools/ 下的工程：NativeAOT 兼容分析作为硬约束（说明书 8.1）。 -->
+  <PropertyGroup Condition="'$(SlicerNetArea)' == 'src' or '$(SlicerNetArea)' == 'tools'">
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- 两个发布目标在此统一声明：发布时 -r 会传给被引用的库，若库未声明同一组 RID，其锁文件会被改写（D-ENG-001 2.2）。 -->
+    <RuntimeIdentifiers>osx-arm64;win-x64</RuntimeIdentifiers>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <IsTrimmable>true</IsTrimmable>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <!-- X-SYS-003 §2：裁剪器与 ILC 的警告一律视为错误；引用未标注 AOT 兼容的程序集报 IL3058。 -->
+    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+    <VerifyReferenceAotCompatibility>true</VerifyReferenceAotCompatibility>
+  </PropertyGroup>
+
+  <!-- src/ 与 tools/：禁用 API 门禁（DEP-013 BannedApiAnalyzers，仅构建期，不进入产物）。
+       列表在 src/BannedSymbols.txt；命中即 RS0030，在 TreatWarningsAsErrors 下为错误（D-ENG-001 2.4）。 -->
+  <ItemGroup Condition="'$(SlicerNetArea)' == 'src' or '$(SlicerNetArea)' == 'tools'">
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)src/BannedSymbols.txt" Link="BannedSymbols.txt" />
+  </ItemGroup>
+
+  <!-- tests/ 下的工程：测试框架不保证 AOT 兼容，关闭 AOT 分析，其余设置相同。 -->
+  <PropertyGroup Condition="'$(SlicerNetArea)' == 'tests'">
+    <IsPackable>false</IsPackable>
+    <IsTestProject Condition="$(MSBuildProjectName.EndsWith('.Tests'))">true</IsTestProject>
+  </PropertyGroup>
+</Project>

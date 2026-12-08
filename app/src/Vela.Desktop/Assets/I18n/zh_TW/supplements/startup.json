@@ -1,0 +1,9 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "startup",
+  "messages": {
+    "Starting the slicing engine": "正在啟動切片引擎",
+    "Development build": "開發版",
+    "Alpha version": "Alpha 版"
+  }
+}

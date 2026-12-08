@@ -1,0 +1,7 @@
+commit: 86880b750fdacde4111bdefeaa47b5b3b36c02bf
+cl: Microsoft C/C++ x64 19.42.34436
+vs: C:\Program Files\Microsoft Visual Studio\2022\Professional\
+windows sdk: 10.0.22621.0\
+snsvg.lib sha256: cf79e68de35c929118b2718565d14a1b4115034239ee2e8011de9ec65c52ae0d
+snsvg.dll sha256: cbf1791d9710928afedb63878eb33d3f7753e25d23fb7e754d8f07a7e7c03154
+abi: snsvg 1: nanosvg lix-3bd21e04

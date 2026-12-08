@@ -1,0 +1,57 @@
+<Project>
+  <!--
+    D-PLG-001 3: the plugin runtime, built and published offline (owner 2026-11-20: no download, everything works offline).
+    The pinned CPython Windows embeddable package (PSF licence) and the pinned uv.exe (MIT / Apache-2.0) are committed in
+    third_party\plugin-runtime\ with their licences and SHA256SUMS. The build checks both against the pins below, unpacks
+    Python into obj\ and copies it to <output>\python\ (python312._pth left out on purpose: the app sets PythonEngine.PythonPath
+    itself, 3 搜索路径) and uv.exe to <output>\python\uv.exe; publish does the same, so deploy-dev / package-standalone pick them
+    up. A missing file stops the build; it never downloads. scripts\Get-PythonEmbed.ps1 and scripts\Get-Uv.ps1 are maintainer
+    tools for moving to another version.
+    The slicer package (Python\slicer) goes to <output>\python\Lib\slicer\, the built-in plugins (repo plugins\) to <output>\plugins\.
+  -->
+  <PropertyGroup>
+    <U1RuntimeSource>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..', 'third_party', 'plugin-runtime'))</U1RuntimeSource>
+    <U1PythonVersion>3.12.10</U1PythonVersion>
+    <U1PythonZip>$(U1RuntimeSource)python-$(U1PythonVersion)-embed-amd64.zip</U1PythonZip>
+    <U1PythonSha256>4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3</U1PythonSha256>
+    <U1UvVersion>0.13.9</U1UvVersion>
+    <U1UvExe>$(U1RuntimeSource)uv.exe</U1UvExe>
+    <U1UvSha256>7e6349bc24cfc7249f892c41298e4371826a19008c3cbcfe13eacd08ac398470</U1UvSha256>
+    <U1RuntimeStage>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'plugin-runtime'))</U1RuntimeStage>
+    <U1PythonDir>$(U1RuntimeStage)python-$(U1PythonVersion)\</U1PythonDir>
+    <U1UvDir>$(U1RuntimeStage)uv-$(U1UvVersion)\</U1UvDir>
+    <U1PluginsSource>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..', 'plugins'))</U1PluginsSource>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="Python\slicer\**\*" Exclude="Python\slicer\**\__pycache__\**;Python\slicer\**\*.pyc" Link="python\Lib\slicer\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(U1PluginsSource)**\*" Exclude="$(U1PluginsSource)**\__pycache__\**;$(U1PluginsSource)**\*.pyc" Link="plugins\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="U1CheckPluginRuntime">
+    <Error Condition="!Exists('$(U1PythonZip)')" Text="The plugin runtime is missing: $(U1PythonZip). It is committed in third_party\plugin-runtime (the build does not download it); restore it from git." />
+    <Error Condition="!Exists('$(U1UvExe)')" Text="uv is missing: $(U1UvExe). It is committed in third_party\plugin-runtime (the build does not download it); restore it from git." />
+  </Target>
+
+  <Target Name="U1UnpackPythonEmbed" DependsOnTargets="U1CheckPluginRuntime" Inputs="$(U1PythonZip)" Outputs="$(U1PythonDir)complete.txt">
+    <VerifyFileHash File="$(U1PythonZip)" Hash="$(U1PythonSha256)" Algorithm="SHA256" />
+    <RemoveDir Directories="$(U1PythonDir)" />
+    <Unzip SourceFiles="$(U1PythonZip)" DestinationFolder="$(U1PythonDir)" />
+    <WriteLinesToFile File="$(U1PythonDir)complete.txt" Lines="$(U1PythonSha256)" Overwrite="true" />
+  </Target>
+
+  <Target Name="U1StageUv" DependsOnTargets="U1CheckPluginRuntime" Inputs="$(U1UvExe)" Outputs="$(U1UvDir)uv.exe">
+    <VerifyFileHash File="$(U1UvExe)" Hash="$(U1UvSha256)" Algorithm="SHA256" />
+    <Copy SourceFiles="$(U1UvExe)" DestinationFolder="$(U1UvDir)" />
+  </Target>
+
+  <Target Name="U1AddPythonRuntime" BeforeTargets="AssignTargetPaths" DependsOnTargets="U1UnpackPythonEmbed;U1StageUv">
+    <ItemGroup>
+      <_U1PythonFile Include="$(U1PythonDir)**\*" Exclude="$(U1PythonDir)python312._pth;$(U1PythonDir)complete.txt" />
+      <None Include="@(_U1PythonFile)" Link="python\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <None Include="$(U1UvDir)uv.exe" Link="python\uv.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

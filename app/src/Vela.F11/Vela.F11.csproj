@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Vela.Contracts/Vela.Contracts.csproj" />
+  </ItemGroup>
+  <!-- Superseded staged input from 9419f13. Preserve history; no runtime entry under the 2026-10-14 17:35 spec. -->
+  <ItemGroup>
+    <Compile Remove="Input/F11InputCoordinator.cs" />
+    <Compile Remove="Input/F11InputPorts.cs" />
+  </ItemGroup>
+</Project>

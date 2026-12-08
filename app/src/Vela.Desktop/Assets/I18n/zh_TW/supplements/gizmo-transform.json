@@ -1,0 +1,33 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "gizmo-transform",
+  "messages": {},
+  "contexts": {
+    "transform": {
+      "World coordinates": "世界座標",
+      "Object coordinates": "物體座標",
+      "Part coordinates": "零件座標",
+      "Position": "位置",
+      "Translate(Relative)": "平移(相對)",
+      "Rotate (relative)": "旋轉 (相對)",
+      "Rotate (absolute)": "旋轉 (絕對)",
+      "Scale": "縮放",
+      "Size": "大小",
+      "uniform scale": "等比例縮放",
+      "Left mouse button": "滑鼠左鍵",
+      "Part selection": "零件選擇",
+      "Fixed step drag": "固定步長拖動",
+      "Keep holding down Ctrl": "持續按住Ctrl鍵",
+      "Keep holding down Alt": "持續按住Alt鍵",
+      "Select multiple objects": "選擇多個物件",
+      "Select multiple parts": "選擇多個零件",
+      "Single sided scaling": "單邊縮放",
+      "Reset current rotation to the value when open the rotation tool.": "將當前旋轉重置為開啟旋轉工具時的值。",
+      "Reset current rotation to real zeros.": "將當前旋轉重置為實數零。",
+      "Align objects": "對齊物件",
+      "Align Object": "對齊物件",
+      "Align Plate": "對齊盤",
+      "Align": "對齊"
+    }
+  }
+}

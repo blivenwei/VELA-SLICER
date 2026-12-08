@@ -1,0 +1,18 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "object-list",
+  "messages": {
+    "Click the icon to toggle printable property of the object": "滑鼠左鍵點擊此圖示可切換物件的列印屬性",
+    "Unprintable object": "不可列印的物件",
+    "Click the icon to edit the variable layer height of the object": "滑鼠左鍵點擊此圖示可編輯這個物件的可變層高",
+    "Click the icon to edit color painting of the object": "滑鼠左鍵點擊此圖示可編輯這個物件的上色",
+    "Click the icon to edit fuzzy skin painting of the object": "滑鼠左鍵點擊此圖示可編輯這個物件的絨毛表面繪製",
+    "Resetting the settings did not finish": "重設設定沒有完成",
+    "The own settings of the object or part could not be reset.": "物件或零件自己的設定沒能重設。",
+    "Right click the icon to fix model object": "右鍵點擊圖示修復模型物件",
+    "(Including its escape characters)": "（包括其跳脫字元）",
+    "Renaming did not finish": "重新命名沒有完成",
+    "The name could not be changed.": "名稱沒能變更。",
+    "Check the name, then try again.": "檢查名稱，再試一次。"
+  }
+}

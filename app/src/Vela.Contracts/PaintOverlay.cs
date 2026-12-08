@@ -1,0 +1,10 @@
+using System.Numerics;
+
+namespace Vela.Contracts;
+
+public sealed record PaintOverlayGroup(int State, float[] Vertices, uint[] Indices);
+
+public sealed record PaintOverlay(int ObjectIndex, int VolumeIndex, IReadOnlyList<PaintOverlayGroup> Groups);
+
+public readonly record struct PaintHit(int ObjectIndex, int VolumeIndex, int InstanceIndex, int Facet,
+    Vector3 LocalHit, Vector3 LocalCamera, Vector3 WorldHit, Vector3 WorldNormal);

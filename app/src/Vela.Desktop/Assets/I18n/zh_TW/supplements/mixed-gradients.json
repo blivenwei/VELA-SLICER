@@ -1,0 +1,11 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "mixed-gradients",
+  "messages": {
+    "Auto-generate mixed gradients": "自動生成混色漸變",
+    "If enabled, every pair of physical filaments gets an automatically generated mixed filament, and projects saved with such mixed filaments can be opened. An open project keeps this setting until it is opened again.": "開啟後，每兩個實體耗材自動生成一個混色耗材，用這種混色儲存的工程也能開啟。已開啟的工程保持開啟時的設定，重新開啟後才生效。",
+    "Auto gradients": "自動漸變",
+    "Using {0} physical filaments will create {1} auto-generated gradients.\nDo you want to create them now?": "使用 {0} 個實體耗材將自動生成 {1} 個漸變。\n現在生成嗎？",
+    "This project uses automatically generated mixed filaments. Turn on \"Auto-generate mixed gradients\" in Preferences, then reopen the project.": "該工程用了自動生成的混色，在偏好設定中開啟「自動生成混色漸變」後重新開啟工程即可。"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "model-repair",
+  "messages": {
+    "Fix model": "修復模型",
+    "Following model object has been repaired": "以下模型物件已被修復",
+    "Following model objects have been repaired": "以下模型物件已被修復",
+    "Failed to repair following model object": "以下模型物件修復失敗",
+    "Failed to repair following model objects": "以下模型物件修復失敗",
+    "Only Windows 10 is supported.": "僅支援 Windows 10。",
+    "Failed to initialize the WinRT library.": "無法初始化 WinRT 函式庫。",
+    "Exporting 3mf file failed": "匯出 3mf 檔案失敗",
+    "Import 3mf file failed": "匯入 3mf 檔案失敗",
+    "Repaired 3mf file does not contain any object": "已修復的 3mf 檔案不包含任何物件",
+    "Repaired 3mf file contains more than one object": "已修復的 3mf 檔案包含了不止一個物件",
+    "Repaired 3mf file does not contain any volume": "修復的 3mf 檔案不包含任何零件",
+    "Repaired 3mf file contains more than one volume": "已修復的 3mf 檔案包含多個零件",
+    "Failed loading objects.": "載入物件失敗。",
+    "Repair failed.": "修復失敗。",
+    "Saving objects into the 3mf failed.": "將物件儲存到 3mf 失敗。",
+    "Repairing did not finish": "修復沒有完成",
+    "The model could not be repaired.": "模型沒能修復。",
+    "Another operation is running. The repair starts when it finishes.": "正在進行其他操作，完成後會自動開始修復。",
+    "Select the object to repair first.": "請先選取要修復的物件。",
+    "This engine cannot repair models.": "目前引擎無法修復模型。"
+  }
+}

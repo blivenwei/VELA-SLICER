@@ -1,0 +1,29 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "cut-gizmo",
+  "messages": {},
+  "contexts": {
+    "cut-gizmo": {
+      "Mode": "模式",
+      "Planar": "平面",
+      "Dovetail": "燕尾榫",
+      "Rotation": "旋转",
+      "Movement": "移动",
+      "Height": "高度",
+      "Add connectors": "添加连接件",
+      "After cut": "切割后",
+      "Object": "对象",
+      "Part": "零件",
+      "Keep orientation": "保持方向",
+      "Place on cut": "切割面放置到热床",
+      "Flip": "翻转",
+      "Cut to parts": "切割为零件",
+      "Perform cut": "执行切割",
+      "Reset": "重置",
+      "Drag to move the cut plane": "拖动切割平面可移动",
+      "Warning": "警告",
+      "Invalid state. \nNo one part is selected to keep after cut": "无效状态。\n切割后没有选中要保留的部分",
+      "Available later": "后续提供"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "customized-presets",
+  "messages": {
+    "No warnings when loading 3MF with modified G-code": "載入包含修改過 G-code 的 3MF 時不顯示警告"
+  }
+}

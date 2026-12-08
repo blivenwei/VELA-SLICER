@@ -1,0 +1,6 @@
+; snsvg.dll exports (DEP-021 / ADR-053; win-x64). Used by scripts/build-native-svg.ps1 (link /DLL /DEF).
+LIBRARY snsvg
+EXPORTS
+    snsvg_parse
+    snsvg_free
+    snsvg_version

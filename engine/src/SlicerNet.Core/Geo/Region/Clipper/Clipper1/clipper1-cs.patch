@@ -1,0 +1,210 @@
+# SlicerNet self-written behaviour patch for Clipper 6.4.2 C# (DEP-018; ADR-049; D-GEO-007 2.2 items B-1, B-2, B-4, S-1, S-2) and the performance-only item P-1 (scanbeam max-heap; same pops in the same order).
+# Base: third_party/Clipper1-6.4.2/csharp/clipper.cs with the BOM removed and CRLF turned into LF.
+# Applied by scripts/gen-clipper1.py. Written from the behaviour description only; no reference-implementation code.
+--- clipper.cs (original 6.4.2)
++++ clipper.cs (SlicerNet)
+@@ -562,7 +562,10 @@
+     internal LocalMinima m_MinimaList;
+     internal LocalMinima m_CurrentLM;
+     internal List<List<TEdge>> m_edges = new List<List<TEdge>>();
+-    internal Scanbeam m_Scanbeam;
++    // SlicerNet P-1 (performance only): the scanbeam set is a binary max-heap of Y values instead of a sorted linked list;
++    // duplicates are dropped when popped, so PopScanbeam returns the same values in the same order.
++    internal cInt[] m_ScanbeamHeap = new cInt[16];
++    internal int m_ScanbeamCount;
+     internal List<OutRec> m_PolyOuts;
+     internal TEdge m_ActiveEdges;
+     internal bool m_UseFullRange;
+@@ -1137,7 +1140,7 @@
+       if (m_CurrentLM == null) return; //ie nothing to process
+ 
+       //reset all edges ...
+-      m_Scanbeam = null;
++      m_ScanbeamCount = 0; // SlicerNet P-1
+       LocalMinima lm = m_MinimaList;
+       while (lm != null)
+       {
+@@ -1184,42 +1187,45 @@
+ 
+     internal void InsertScanbeam(cInt Y)
+     {
+-        //single-linked list: sorted descending, ignoring dups.
+-        if (m_Scanbeam == null)
++        // SlicerNet P-1: push onto the max-heap (sift up).
++        if (m_ScanbeamCount == m_ScanbeamHeap.Length) Array.Resize(ref m_ScanbeamHeap, m_ScanbeamHeap.Length * 2);
++        int i = m_ScanbeamCount++;
++        while (i > 0)
+         {
+-            m_Scanbeam = new Scanbeam();
+-            m_Scanbeam.Next = null;
+-            m_Scanbeam.Y = Y;
+-        }
+-        else if (Y > m_Scanbeam.Y)
+-        {
+-            Scanbeam newSb = new Scanbeam();
+-            newSb.Y = Y;
+-            newSb.Next = m_Scanbeam;
+-            m_Scanbeam = newSb;
++            int parent = (i - 1) >> 1;
++            if (m_ScanbeamHeap[parent] >= Y) break;
++            m_ScanbeamHeap[i] = m_ScanbeamHeap[parent];
++            i = parent;
+         }
+-        else
+-        {
+-            Scanbeam sb2 = m_Scanbeam;
+-            while (sb2.Next != null && (Y <= sb2.Next.Y)) sb2 = sb2.Next;
+-            if (Y == sb2.Y) return; //ie ignores duplicates
+-            Scanbeam newSb = new Scanbeam();
+-            newSb.Y = Y;
+-            newSb.Next = sb2.Next;
+-            sb2.Next = newSb;
+-        }
++        m_ScanbeamHeap[i] = Y;
+     }
+     //------------------------------------------------------------------------------
+ 
+     internal Boolean PopScanbeam(out cInt Y)
+     {
+-        if (m_Scanbeam == null)
++        // SlicerNet P-1: take the largest Y and drop its duplicates.
++        if (m_ScanbeamCount == 0)
+         {
+             Y = 0;
+             return false;
+         }
+-        Y = m_Scanbeam.Y;
+-        m_Scanbeam = m_Scanbeam.Next;
++        Y = m_ScanbeamHeap[0];
++        do
++        {
++            cInt last = m_ScanbeamHeap[--m_ScanbeamCount];
++            int i = 0;
++            int n = m_ScanbeamCount;
++            while (true)
++            {
++                int child = 2 * i + 1;
++                if (child >= n) break;
++                if (child + 1 < n && m_ScanbeamHeap[child + 1] > m_ScanbeamHeap[child]) child++;
++                if (m_ScanbeamHeap[child] <= last) break;
++                m_ScanbeamHeap[i] = m_ScanbeamHeap[child];
++                i = child;
++            }
++            if (n > 0) m_ScanbeamHeap[i] = last;
++        } while (m_ScanbeamCount > 0 && m_ScanbeamHeap[0] == Y);
+         return true;
+     }
+     //------------------------------------------------------------------------------
+@@ -1379,7 +1385,7 @@
+ #endif
+       public Clipper(int InitOptions = 0): base() //constructor
+       {
+-          m_Scanbeam = null;
++          m_ScanbeamCount = 0; // SlicerNet P-1
+           m_Maxima = null;
+           m_ActiveEdges = null;
+           m_SortedEdges = null;
+@@ -3036,7 +3042,8 @@
+         //pre-condition: intersections are sorted bottom-most first.
+         //Now it's crucial that intersections are made only between adjacent edges,
+         //so to ensure this the order of intersections may need adjusting ...
+-        m_IntersectList.Sort(m_IntersectNodeComparer);
++        // SlicerNet S-1 (D-GEO-007 2.2): stable sort; equal-Y intersections keep the order they were found in.
++        SlicerNet.Core.Collections.StableSort.Sort(m_IntersectList, m_IntersectNodeComparer);
+ 
+         CopyAELToSEL();
+         int cnt = m_IntersectList.Count;
+@@ -3075,7 +3082,8 @@
+ 
+       internal static cInt Round(double value)
+       {
+-          return value < 0 ? (cInt)(value - 0.5) : (cInt)(value + 0.5);
++          // SlicerNet B-2 (D-GEO-007 2.2): ties round toward +infinity; the largest double below 0.5 maps to 0.
++          return value == 0.49999999999999994 ? 0 : (cInt)Math.Floor(value + 0.5);
+       }
+       //------------------------------------------------------------------------------
+ 
+@@ -3109,8 +3117,8 @@
+             }
+             else
+             {
+-                b2 = edge2.Bot.Y - (edge2.Bot.X / edge2.Dx);
+-                ip.Y = Round(ip.X / edge2.Dx + b2);
++                // SlicerNet B-4 (D-GEO-007 2.2): add the bottom Y first, then subtract the X intercept term.
++                ip.Y = Round(ip.X / edge2.Dx + edge2.Bot.Y - edge2.Bot.X / edge2.Dx);
+             }
+         }
+         else if (edge2.Delta.X == 0)
+@@ -3122,8 +3130,8 @@
+             }
+             else
+             {
+-                b1 = edge1.Bot.Y - (edge1.Bot.X / edge1.Dx);
+-                ip.Y = Round(ip.X / edge1.Dx + b1);
++                // SlicerNet B-4 (D-GEO-007 2.2): same evaluation order as above.
++                ip.Y = Round(ip.X / edge1.Dx + edge1.Bot.Y - edge1.Bot.X / edge1.Dx);
+             }
+         }
+         else
+@@ -4443,6 +4451,8 @@
+ 
+     public double ArcTolerance { get; set; }
+     public double MiterLimit { get; set; }
++    // SlicerNet B-1 (D-GEO-007 2.2): input points closer than this to the previously kept point are dropped (0 = off).
++    public double ShortestEdgeLength { get; set; }
+ 
+     private const double two_pi = Math.PI * 2;
+     private const double def_arc_tolerance = 0.25;
+@@ -4465,7 +4475,8 @@
+ 
+     internal static cInt Round(double value)
+     {
+-      return value < 0 ? (cInt)(value - 0.5) : (cInt)(value + 0.5);
++      // SlicerNet B-2 (D-GEO-007 2.2): same rule as Clipper.Round.
++      return Clipper.Round(value);
+     }
+     //------------------------------------------------------------------------------
+ 
+@@ -4478,13 +4489,15 @@
+       newNode.m_endtype = endType;
+ 
+       //strip duplicate points from path and also get index to the lowest point ...
++      // SlicerNet B-1: with a positive ShortestEdgeLength, "duplicate" means strictly closer than it.
++      double minSq = ShortestEdgeLength > 0 ? ShortestEdgeLength * ShortestEdgeLength : 0;
+       if (endType == EndType.etClosedLine || endType == EndType.etClosedPolygon)
+-        while (highI > 0 && path[0] == path[highI]) highI--;
++        while (highI > 0 && TooClose(path[0], path[highI], minSq)) highI--;
+       newNode.m_polygon.Capacity = highI + 1;
+       newNode.m_polygon.Add(path[0]);
+       int j = 0, k = 0;
+       for (int i = 1; i <= highI; i++)
+-        if (newNode.m_polygon[j] != path[i])
++        if (!TooClose(newNode.m_polygon[j], path[i], minSq))
+         {
+           j++;
+           newNode.m_polygon.Add(path[i]);
+@@ -4511,6 +4524,15 @@
+     }
+     //------------------------------------------------------------------------------
+ 
++    // SlicerNet B-1: exact equality when the threshold is 0, else squared distance (in double) strictly below it.
++    private static bool TooClose(IntPoint a, IntPoint b, double minSq)
++    {
++      if (minSq <= 0) return a == b;
++      double dx = (double)(a.X - b.X), dy = (double)(a.Y - b.Y);
++      return dx * dx + dy * dy < minSq;
++    }
++    //------------------------------------------------------------------------------
++
+     public void AddPaths(Paths paths, JoinType joinType, EndType endType)
+     {
+       foreach (Path p in paths)
+@@ -4592,6 +4614,8 @@
+         y = ArcTolerance;
+       //see offset_triginometry2.svg in the documentation folder ...
+       double steps = Math.PI / Math.Acos(1 - y / Math.Abs(delta));
++      // SlicerNet S-2 (D-GEO-007 2.2): cap the steps per full circle at abs(delta) * pi, as the C++ version does (round joins of small offsets).
++      if (steps > Math.Abs(delta) * Math.PI) steps = Math.Abs(delta) * Math.PI;
+       m_sin = Math.Sin(two_pi / steps);
+       m_cos = Math.Cos(two_pi / steps);
+       m_StepsPerRad = steps / two_pi;

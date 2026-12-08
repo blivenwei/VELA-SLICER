@@ -1,0 +1,13 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "image-viewer",
+  "messages": {
+    "Close picture (Esc)": "Close picture (Esc)",
+    "Previous picture (←)": "Previous picture (←)",
+    "Next picture (→)": "Next picture (→)",
+    "Fit to window": "Fit to window",
+    "Actual size 1:1": "Actual size 1:1",
+    "Wheel: zoom · Drag: move · Double-click: fit / 1:1 · ← →: other pictures · Esc: close": "Wheel: zoom · Drag: move · Double-click: fit / 1:1 · ← →: other pictures · Esc: close",
+    "The picture could not be opened.": "The picture could not be opened."
+  }
+}

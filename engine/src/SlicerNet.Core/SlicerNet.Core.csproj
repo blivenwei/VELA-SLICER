@@ -1,0 +1,121 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 引擎核心库。模块按命名空间划分（SlicerNet.Core.Geo / Mesh / Cfg / ...），见 D-ENG-001 2.1。 -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <RootNamespace>SlicerNet.Core</RootNamespace>
+    <!-- ADR-002 §6；D-GEO-002 2.9：IL3058（Clipper2Lib 未标注 IsAotCompatible）降级为警告，不隐藏。
+         不用 NoWarn / #pragma / SuppressMessage，不关闭 VerifyReferenceAotCompatibility。
+         CI 的 build 阶段另把 IL3058 限定到白名单 scripts/il3058-allowlist.txt 中的程序集。 -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3058</WarningsNotAsErrors>
+    <!-- ADR-047：原生 Clipper 垫片的 [LibraryImport] 以 fixed 指针传入平铺缓冲（只在 Geo/Region/Clipper/NativeClipper.cs）。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <!-- DEP-004 Clipper2：只有本工程引用，且只有 Geo/Region/Clipper/ 下的代码可以使用（架构测试 ClipperReferenceBoundaryTests）。
+       PrivateAssets 含 compile：引用本工程的 Cli、Qa 与测试工程只得到运行期资产，不能以 Clipper2Lib 编译（ADR-002 §6；D-GEO-002 2.9）。
+       D-GEO-008 1.1：改用 third_party 中的上游 main 4be4655 源码工程（原 NuGet 1.5.4），程序集身份不变。 -->
+  <ItemGroup>
+    <ProjectReference Include="../../third_party/Clipper2-4be4655/csharp/Clipper2Lib.csproj" PrivateAssets="compile;contentfiles;analyzers;build" />
+  </ItemGroup>
+  <!-- DEP-007 LibTessDotNet：只有本工程引用，只在 Mesh/Cut/ 使用（切割封口细分）。PrivateAssets 同 Clipper2。 -->
+  <ItemGroup>
+    <PackageReference Include="LibTessDotNet" PrivateAssets="compile;contentfiles;analyzers;build" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- S-QA-001 3.1.5 不移动清单，宏模块命令词扫描使用（ADR-020 第 5 节；构建期嵌入，运行时不读文件）。 -->
+    <EmbeddedResource Include="../../assets/qa/nonmoving_commands.json" LogicalName="SlicerNet.Core.Macro.nonmoving_commands.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- G-code 写出器行族表（D-GC-001 v0.2 2.2），构建期嵌入。 -->
+    <EmbeddedResource Include="GCode/Data/line_families.json" LogicalName="SlicerNet.Core.GCode.Data.line_families.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SlicerNet.Core.Tests" />
+    <InternalsVisibleTo Include="SlicerNet.Benchmarks" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- U1 校验器数据文件（S-VAL-001 §2；D-VAL-001 2.8）：嵌入程序集，运行时不读文件。 -->
+    <EmbeddedResource Include="../../assets/val/val_rules.json" LogicalName="SlicerNet.Core.Validation.val_rules.json" />
+    <EmbeddedResource Include="../../assets/support/support_table.json" LogicalName="SlicerNet.Core.Support.support_table.json" />
+    <!-- 原版键定义缺省值表（D-ABT-003；〔Lix 3bd21e04〕，scripts/gen-lix-defaults.py 生成）。 -->
+    <EmbeddedResource Include="../../assets/config/lix_defaults.json" LogicalName="SlicerNet.Core.Config.lix_defaults.json" />
+    <EmbeddedResource Include="../../assets/config/lix_limits.json" LogicalName="SlicerNet.Core.Config.lix_limits.json" />
+    <EmbeddedResource Include="../../assets/config/lix_schema.json" LogicalName="SlicerNet.Core.Config.lix_schema.json" />
+    <EmbeddedResource Include="../../assets/config/orca241_filament_library.json" LogicalName="SlicerNet.Core.Config.orca241_filament_library.json" />
+    <!-- 混色标准配色实测表（Lix 3bd21e04 resources/filament_mixing/standard_color_recipes.json 逐字节；ColorDecomposeRecipe 查表用）。 -->
+    <EmbeddedResource Include="../../assets/mix/standard_color_recipes.json" LogicalName="SlicerNet.Core.Mixed.standard_color_recipes.json" />
+  </ItemGroup>
+  <!-- ADR-047 第 4 条：非 AOT 调用方使用的原生 Clipper 动态库（scripts/build-native-clipper.sh / .ps1 的产物，不进 git）。
+       复制到输出与发布目录供 .NET 原生库探测；打包时分别放 runtimes/osx-arm64/native/、runtimes/win-x64/native/。
+       不按 RID 设条件（库工程作项目引用时不带 RuntimeIdentifier）：哪个平台的产物存在就复制哪个，外平台的文件不会被加载；
+       SlicerNet.Cli.csproj 发布时只留本 RID 的，NativeAOT 发布改为静态链接、一个也不留。产物不存在时不复制，开关打开也只走托管实现。 -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnclipper.dylib')">
+    <None Include="$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnclipper.dylib"
+          Link="libsnclipper.dylib"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/osx-arm64/native/" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/win-x64/snclipper.dll')">
+    <None Include="$(MSBuildThisFileDirectory)../../native/build/win-x64/snclipper.dll"
+          Link="snclipper.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/win-x64/native/" />
+  </ItemGroup>
+  <!-- DEP-019：原生 mcut 网格布尔动态库（scripts/build-native-mcut.sh 的产物，不进 git），复制规则同上面的 snclipper。
+       产物不存在时不复制，NativeMcut.Available 为 false。win-x64 的 snmcut.dll 待项目末期 Windows 工作时出库。 -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnmcut.dylib')">
+    <None Include="$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnmcut.dylib"
+          Link="libsnmcut.dylib"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/osx-arm64/native/" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/win-x64/snmcut.dll')">
+    <None Include="$(MSBuildThisFileDirectory)../../native/build/win-x64/snmcut.dll"
+          Link="snmcut.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/win-x64/native/" />
+  </ItemGroup>
+  <!-- DEP-020 / ADR-052：原生 Draco 解码动态库（scripts/build-native-draco.sh 的产物，不进 git），复制规则同上面的 snmcut。
+       产物不存在时不复制，NativeDraco.Available 为 false。win-x64 的 sndraco.dll 待项目末期 Windows 工作时出库。 -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsndraco.dylib')">
+    <None Include="$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsndraco.dylib"
+          Link="libsndraco.dylib"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/osx-arm64/native/" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/win-x64/sndraco.dll')">
+    <None Include="$(MSBuildThisFileDirectory)../../native/build/win-x64/sndraco.dll"
+          Link="sndraco.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/win-x64/native/" />
+  </ItemGroup>
+  <!-- DEP-021 / ADR-053：原生 SVG 解析动态库（scripts/build-native-svg.sh 的产物，不进 git），复制规则同上面的 snmcut。
+       产物不存在时不复制，NativeSvg.Available 为 false。win-x64 的 snsvg.dll 待项目末期 Windows 工作时出库。 -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnsvg.dylib')">
+    <None Include="$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnsvg.dylib"
+          Link="libsnsvg.dylib"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/osx-arm64/native/" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/win-x64/snsvg.dll')">
+    <None Include="$(MSBuildThisFileDirectory)../../native/build/win-x64/snsvg.dll"
+          Link="snsvg.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/win-x64/native/" />
+  </ItemGroup>
+</Project>

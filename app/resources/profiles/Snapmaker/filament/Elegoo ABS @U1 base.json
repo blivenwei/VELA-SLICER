@@ -1,0 +1,10 @@
+{
+    "type": "filament",
+    "from": "system",
+    "instantiation": "false",
+    "name": "Elegoo ABS @U1 base",
+    "inherits": "fdm_filament_abs_category",
+    "impact_strength_z": [
+        "7.4"
+    ]
+}

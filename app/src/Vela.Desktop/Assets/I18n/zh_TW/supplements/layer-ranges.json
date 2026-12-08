@@ -1,0 +1,11 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "layer-ranges",
+  "messages": {
+    "Layer height is too small.\nIt will set to min_layer_height\n": "層高太小。\n將設為最小層高\n",
+    "Layer height exceeds the limit in Printer Settings -> Extruder -> Layer height limits, this may cause printing quality issues.": "層高超出了印表機設定->擠出機->層高限制中的範圍，這可能導致列印品質問題。",
+    "Editing height ranges did not finish": "高度範圍編輯沒有完成",
+    "The height ranges could not be changed.": "無法修改高度範圍。",
+    "Check the heights and the settings, then try again.": "請檢查高度和設定，然後重試。"
+  }
+}

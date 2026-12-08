@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- template:library, the list page (D-PLG-002 5.1, 6; 0.2: generic controls only): the app's Online Models. Handlers:
+     slicer.templates.LibrarySource. Copy library.xml, detail.xml and card.xml into your plugin's ui folder to change the layout,
+     point the component's "layout" at your library.xml and LibrarySource.detail_layout at your detail.xml. -->
+<Page xmlns="https://snapmaker-orca.local/slicer-ui/1" on_show="refresh" on_hide="pause">
+  <Include src="card.xml" />
+  <Grid rows="52,*">
+    <Row margin="16,8">
+      <Tabs items="{lists}" value="{tab}" on_select="switch_list" />
+      <Button variant="tab" text="@Large cards" selected="{!app.small_cards}" on_click="cards_large" margin="12,0,4,0" />
+      <Button variant="tab" text="@Small cards" selected="{app.small_cards}" on_click="cards_small" margin="0,0,6,0" />
+      <!-- The account box at the right end (the old OnlineLibraryView.RefreshAccount): picture, name and Sign out, or Sign in. -->
+      <Stack dock="right" orientation="horizontal" spacing="8" valign="center" visible="{account.signed_in}">
+        <Image src="{account.avatar}" width="28" height="28" circle="true" fit="cover" background="canvas" />
+        <Text text="{account.nickname}" visible="{account.nickname}" weight="semibold" max_width="160" max_lines="1" valign="center" />
+        <Text text="@Signed in" visible="{!account.nickname}" weight="semibold" valign="center" />
+        <Button text="@Sign out" on_click="sign_out_clicked" />
+      </Stack>
+      <Button dock="right" text="@Sign in" visible="{!account.signed_in}" on_click="sign_in_clicked" />
+      <TextBox dock="right" width="260" margin="0,0,12,0" value="{keyword}" placeholder="{search_hint}" on_submit="search_submit" />
+    </Row>
+    <Scroll row="1">
+      <Stack>
+        <ItemGrid items="{models}" template="model-card" scale="{app.card_scale}" margin="16,8" on_item_click="open_detail" on_reach_end="load_more" />
+        <StatusLine margin="16,12" state="{status}" error="{error}" text="{notice}" retry="retry"
+                    loading_text="@Loading models..." empty_text="@No models found." end_text="@No more models."
+                    error_text="@Loading failed ({0})." error_plain="@Loading failed." />
+        <!-- The next page by hand (owner 2026-11-22), the same handler as on_reach_end: shown while the list has more pages and is
+             neither loading nor failed (Retry covers a failure, "No more models." the end); load_more_shown is set by the template. -->
+        <Button id="load_more" text="@Load more" visible="{load_more_shown}" on_click="load_more" align="center" margin="16,0,16,16" />
+      </Stack>
+    </Scroll>
+  </Grid>
+</Page>

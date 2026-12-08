@@ -1,0 +1,24 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "viewport",
+  "messages": {
+    "Slicer estimate, without the start sequence": "切片估算，不含開機序列",
+    "(including the start sequence)": "（含開機序列）",
+    "Solid": "立體",
+    "Show the text as a solid of its real height while editing (V)": "編輯時按真實高度顯示立體（V）",
+    "The solid preview is not available here: previewed with the grey stand-in": "這裡不能顯示立體預覽，用灰塊預覽",
+    "Proxy": "灰塊",
+    "Projection": "貼圖",
+    "Both": "兩者",
+    "Follow with the last result in grey while dragging (V)": "拖動時用上次的結果以灰色跟隨（V）",
+    "Project the text onto the surface (V)": "把文字投到表面上預覽（V）",
+    "Show both (V)": "兩者同時顯示（V）",
+    "Text changes are previewed with the projection": "改文字時用貼圖預覽",
+    "The font is not on this computer: previewed with the grey stand-in": "本機沒有這個字型，用灰模預覽",
+    "Reading back the last result; close again in a moment.": "正在讀回上一次的結果，稍候再關閉。",
+    "Saving; the tool closes when done.": "正在儲存，稍候關閉。",
+    "The last change was not saved. Fix it and close again, or press Esc to discard it.": "上一次修改沒有儲存成功，改好後再關閉，或按 Esc 放棄。",
+    "The document changed; the switch just requested was not carried out.": "文件已變化，未執行剛才的切換。",
+    "The projection preview is not available on this computer": "貼圖預覽在本機無法使用"
+  }
+}

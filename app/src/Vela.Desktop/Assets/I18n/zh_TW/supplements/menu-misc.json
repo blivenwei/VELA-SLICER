@@ -1,0 +1,8 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "menu-misc",
+  "messages": {
+    "Changing printable did not finish": "變更可列印設定沒有完成",
+    "The printable setting could not be changed.": "可列印設定沒能變更。"
+  }
+}

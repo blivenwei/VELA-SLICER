@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- D-AUT-001: the `slicer-cli` command line. It lives next to Vela.Desktop.exe and talks to the running app over a current-user pipe. -->
+  <PropertyGroup><OutputType>Exe</OutputType><AssemblyName>slicer-cli</AssemblyName><RootNamespace>Vela.Cli</RootNamespace><Product>Vela Slicer.NET command line</Product></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Vela.Application/Vela.Application.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,30 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "ui-workflow",
+  "messages": {
+    "Recent projects": "最近的项目",
+    "Choose slicing scope": "选择切片范围",
+    "Choose output action": "选择输出操作",
+    "Unsaved": "未保存",
+    "Unsaved changes": "有未保存的修改",
+    "Drag to resize the sidebar": "拖动以调整侧栏宽度",
+    "Computing arrangement": "计算摆放方案",
+    "Applying arrangement": "应用摆放结果",
+    "All plates": "全部打印盘",
+    "Plate {0}": "打印盘 {0}",
+    "Current slice is ready.": "当前切片结果可输出。",
+    "Multi-color settings or other inputs changed. Slice again before output.": "多色设置或其他输入已更改，请重新切片后输出。",
+    "Model or settings changed. Slice again before output.": "模型或设置已更改，请重新切片后输出。",
+    "No complete slice is available for this plate.": "此盘没有可用的完整切片结果。",
+    "This project is closing.": "此工程正在关闭。",
+    "Wait for the current operation to finish.": "请等待当前操作完成。",
+    "Add a model to slice.": "添加模型后即可切片。",
+    "Select a printer and print settings first.": "请先选择打印机和工艺设置。",
+    "This plate already has a current slice.": "此盘已有有效切片结果。",
+    "Ready to slice.": "可以开始切片。",
+    "Your current project is kept. Retry this file or choose another file.": "当前工程仍然保留。可重试此文件，或选择其他文件。",
+    "Printer credentials changed; restart the application to reconnect safely.": "打印机凭据已更改，请重启软件以重新连接。",
+    "Whole project": "整个工程",
+    "Items {0}": "元素 {0}"
+  }
+}

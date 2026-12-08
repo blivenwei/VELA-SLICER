@@ -1,0 +1,12 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "ui-object-settings",
+  "messages": {
+  "Select one object or part to edit its print settings.": "請選擇一個模型或零件以編輯列印設定。",
+  "These settings apply to all instances of this object.": "這些設定作用於該模型的所有實例。",
+  "The selected object changed; review the settings again.": "選取的物件已變更，請重新檢查設定。",
+  "Inherited value": "繼承值",
+  "The object or part this value was typed for is no longer in the project. Reset the value.": "這個值所屬的模型或零件已不在專案裡，請按「重設」。",
+  "Object/part settings": "模型／零件設定"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "filament-settings",
+  "messages": {
+    "{0} other filament slot(s) use this preset; saving updates them too.": "另有 {0} 個線材槽使用此預設，儲存後一起更新。",
+    "Discard the changes made to filament {0}?": "放棄線材 {0} 的修改？",
+    "Discard the changes of this filament": "放棄此線材的修改",
+    "In a complete 3MF project the changes can only be discarded when each filament has one column.": "完整 3MF 專案中，只有每個線材只佔一列時才能放棄修改。",
+    "Saved as {0}. The project keeps its previous preset: it cannot take this preset here.": "已存為 {0}。專案仍用原來的預設：這裡不能為專案換上此預設。",
+    "Cool Steel Plate": "低溫冷打鋼板",
+    "Smooth PEI Plate": "光面PEI熱床",
+    "Open filament settings in the sidebar (old way)": "線材設定在側欄展開（舊做法）",
+    "On: Edit in a filament's menu opens its settings below the filament list, as before. Off (default): they open in their own window. Shown only in debug mode; the stored value decides also while debug mode is off.": "開啟：線材選單裡的「編輯」照舊在線材清單下方展開設定。關閉（預設）：在獨立視窗中開啟。只在除錯模式下顯示；關掉除錯模式也按儲存的值生效。"
+  }
+}

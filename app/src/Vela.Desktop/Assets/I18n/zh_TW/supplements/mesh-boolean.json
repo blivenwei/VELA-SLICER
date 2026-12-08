@@ -1,0 +1,43 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "mesh-boolean",
+  "messages": {},
+  "contexts": {
+    "mesh-boolean": {
+      "Mesh Boolean": "布林運算",
+      "Union": "並集",
+      "Intersection": "交集",
+      "Difference": "差集",
+      "Selected Parts": "已選擇的零件",
+      "Selected Objects": "已選擇的物件",
+      "Keep original models": "保留原模型",
+      "Keep all painting": "保留所有塗色",
+      "Includes color, seam, support and fuzzy skin painting. If unchecked, all painting will be removed from the result.": "包含顏色、接縫、支撐及毛邊塗色。若取消勾選，結果中的所有塗色將被移除。",
+      "Entity Only": "僅實體",
+      "Perform Boolean operations on entities only.": "僅對實體執行布林運算。",
+      "This object contains non-part components.": "該物件包含非實體零件。",
+      "Execute": "執行",
+      "Reset": "重置",
+      "Union operation requires at least two volumes.": "並集操作需要至少兩個零件。",
+      "Intersection operation requires at least two volumes.": "交集至少需要兩個零件。",
+      "Difference operation requires at least one volume in both A and B lists.": "差集操作需要 A 和 B 列表中至少各有一個零件。",
+      "Union operation requires at least two objects.": "並集操作需要至少兩個物件。",
+      "Intersection operation requires at least two objects.": "交集操作需要至少兩個物件。",
+      "Difference operation requires at least one object in both A and B lists.": "差集操作需要 A 和 B 列表中至少各有一個物件。",
+      "Unable to perform boolean operation on selected parts.": "無法對所選零件執行布林運算。",
+      "Operation Failed.": "操作失敗。",
+      "Operation Canceled.": "操作已取消。",
+      "No overlapping region found. Boolean intersection failed.": "未找到重疊區域，交集失敗。請確認列表中所有元素存在重疊。",
+      "Unable to perform boolean operation on model meshes. You may fix the meshes and try again.": "無法對模型網格執行布林運算。您可以修復網格，然後重試。",
+      "Reason: part \"%1%\" does not bound a volume.": "原因：零件\"%1%\"沒有封閉一個體積。",
+      "- Object mode: Please select at least two objects.": "- 物件模式：請至少選擇兩個物件。",
+      "- Part mode: Please select one object with at least two meshes.": "- 零件模式：請選擇一個包含至少兩個零件的物件。",
+      "Object mode: Please select at least two objects.": "物件模式：請至少選擇兩個物件。",
+      "Part mode: Please select one object with at least two meshes.": "零件模式：請選擇一個包含至少兩個零件的物件。",
+      "Keeping painting through a Boolean operation is not available yet. Uncheck \"Keep all painting\" to run it without painting.": "布林運算暫時還不能保留塗色。取消勾選\"保留所有塗色\"後可以執行，結果不帶塗色。",
+      "Cut objects cannot be used in a Boolean operation.": "切割得到的物件不能參與布林運算。",
+      "Mesh booleans are not available in this engine yet": "目前引擎不支援布林運算",
+      "Result enters a locked plate": "結果會落在鎖定的盤上"
+    }
+  }
+}

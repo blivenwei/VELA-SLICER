@@ -1,0 +1,13 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "simplify",
+  "messages": {
+    "Mesh name:": "網格名稱：",
+    "Triangle count:": "三角形數量：",
+    "Simplification method": "簡化方法",
+    "Triangles after simplification: %1%": "簡化後的三角形數量：%1%",
+    "Can't apply when process preview.": "處理預覽的過程中無法應用。",
+    "Operation already cancelling. Please wait few seconds.": "操作已在取消中，請等待片刻。",
+    "Simplification cannot keep painting. Clear the painting of this part first.": "簡化無法保留塗色。請先清除這個零件的塗色。"
+  }
+}

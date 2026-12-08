@@ -1,0 +1,49 @@
+<Project>
+  <!-- 全局构建目标（在各工程自身属性之后求值）。依据：D-ENG-001 v0.4 2.2、2.4。 -->
+
+  <!-- 区域性分析器门禁（D-ENG-001 2.4-4，R-0001 I-1）。
+       .NET 分析器在看到 InvariantGlobalization=true 时不报告 CA1304/1305/1307/1309/1310/1311；
+       本仓库要求这些规则不依赖运行期设置兜底。这里只把该属性从"传给分析器的属性"中去掉，
+       运行期设置（runtimeconfig 中的 InvariantGlobalization=true）不变。 -->
+  <Target Name="SlicerNetHideInvariantGlobalizationFromAnalyzers"
+          BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFileCore">
+    <ItemGroup>
+      <CompilerVisibleProperty Remove="InvariantGlobalization" />
+    </ItemGroup>
+  </Target>
+
+  <!-- src/、tools/ 的门禁不得被单个工程关闭（D-ENG-001 2.2，R-0001 S-6）：
+       IL2xxx/IL3xxx（裁剪/AOT）与 RS0030（禁用 API）靠 TreatWarningsAsErrors 成为错误，
+       因此工程里关闭 TreatWarningsAsErrors / IsAotCompatible，或用 NoWarn 屏蔽这些编号，都直接报错。
+       个别调用确需豁免时，在调用处用 #pragma warning disable 并写明理由，由审核检查。 -->
+  <Target Name="SlicerNetGateGuard" BeforeTargets="CoreCompile"
+          Condition="'$(SlicerNetArea)' == 'src' or '$(SlicerNetArea)' == 'tools'">
+    <PropertyGroup>
+      <_SlicerNetNoWarn>;$([System.String]::Copy('$(NoWarn)').Replace(' ', '').Replace(',', ';').ToUpperInvariant());</_SlicerNetNoWarn>
+      <!-- SDK 对可执行工程默认加入 IL2121（"多余的抑制"提示，不属于裁剪/AOT 问题），予以放行。 -->
+      <_SlicerNetNoWarn>$(_SlicerNetNoWarn.Replace(';IL2121;', ';'))</_SlicerNetNoWarn>
+    </PropertyGroup>
+    <Error Condition="'$(TreatWarningsAsErrors)' != 'true'"
+           Text="SlicerNet gate: $(MSBuildProjectName) must keep TreatWarningsAsErrors=true (D-ENG-001 2.2)." />
+    <Error Condition="'$(IsAotCompatible)' != 'true' or '$(EnableAotAnalyzer)' != 'true' or '$(EnableTrimAnalyzer)' != 'true'"
+           Text="SlicerNet gate: $(MSBuildProjectName) must keep IsAotCompatible / EnableAotAnalyzer / EnableTrimAnalyzer = true (D-ENG-001 2.2)." />
+    <Error Condition="$(_SlicerNetNoWarn.Contains(';IL2')) or $(_SlicerNetNoWarn.Contains(';IL3')) or $(_SlicerNetNoWarn.Contains(';RS0030;'))"
+           Text="SlicerNet gate: $(MSBuildProjectName) must not suppress IL2xxx/IL3xxx/RS0030 via NoWarn (D-ENG-001 2.2). NoWarn=$(NoWarn)" />
+  </Target>
+
+  <!-- 提交号兜底（S-CLI-001 3.1 版本选项输出 "<名称> <版本>+<40 位提交号>"；D-ENG-001 2.2）。SDK 自带的 git 读取器
+       在当前分支的引用只存在于 .git/packed-refs（git 自动 gc / pack-refs 之后，没有松散引用文件）时取不到提交号，
+       SourceRevisionId 为空，信息版本就不带 "+提交号"（2026-10-15 在 m4/tc-v01m 上复现）。此时改用 git rev-parse HEAD；
+       只接受 40 位小写十六进制，取不到时保持为空（不猜）。 -->
+  <Target Name="SlicerNetSourceRevisionFallback" AfterTargets="InitializeSourceControlInformation"
+          Condition="'$(SourceRevisionId)' == ''">
+    <Exec Command="git rev-parse HEAD" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" EchoOff="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_SlicerNetGitHead" />
+      <Output TaskParameter="ExitCode" PropertyName="_SlicerNetGitExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(_SlicerNetGitExit)' == '0' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_SlicerNetGitHead.Trim())', '^[0-9a-f]{40}$'))">
+      <SourceRevisionId>$(_SlicerNetGitHead.Trim())</SourceRevisionId>
+    </PropertyGroup>
+  </Target>
+</Project>

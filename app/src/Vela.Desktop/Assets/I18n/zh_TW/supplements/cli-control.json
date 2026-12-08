@@ -1,0 +1,8 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "cli-control",
+  "messages": {
+    "Disable command-line control (slicer-cli)": "禁止命令列控制（slicer-cli）",
+    "By default the slicer-cli command line on this computer can open files, slice, change settings and take screenshots in this app (for automated tests and assistants). Only programs of the same Windows user can connect, never the network. Tick this to turn it off. Takes effect the next time the app starts.": "預設情況下，本機的 slicer-cli 命令列可以在這個軟體裡開啟檔案、切片、改設定和截圖（用於自動化測試和助手）。只有同一個 Windows 使用者的程式能連線，網路連不進來。勾選後關閉。下次啟動軟體時生效。"
+  }
+}

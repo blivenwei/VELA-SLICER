@@ -1,0 +1,43 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "print-preprocess",
+  "messages": {
+    "Choose the print options, then send to the printer and start printing": "選擇列印選項後傳送到印表機並開始列印",
+    "Send starts the print on the printer: clear the build plate first.": "傳送後印表機會開始列印：請先清空熱床。",
+    "The selected head has no filament.": "所選列印頭沒有耗材。",
+    "The safety check blocked this slice; it cannot be sent.": "安全檢查已阻止此切片，無法傳送。",
+    "The slice uses no filament.": "此切片未使用耗材。",
+    "The printer status is out of date; waiting for the printer.": "印表機狀態已過期，正在等待印表機。",
+    "The printer is not ready.": "印表機未就緒。",
+    "Cancelled; no print was started.": "已取消，未開始列印。",
+    "Unknown whether the print started; check the printer before sending again. {0}": "無法確定列印是否已開始，再次傳送前請先檢查印表機。{0}",
+    "The print did not start: {0}": "列印未開始：{0}"
+  },
+  "contexts": {
+    "print-preprocess": {
+      "Warnings (printing is not blocked):": "警告（不影響列印）：",
+      "Print Preprocessing": "列印預處理",
+      "Model Information": "模型資訊",
+      "Estimated Time": "預估用時",
+      "Estimated Materials": "預估用料",
+      "Lan Mode": "區域網路模式",
+      "Edit Filament": "編輯耗材",
+      "Extrusion Flow Calibration": "擠出流量校準",
+      "Time-lapse Camera": "縮時攝影",
+      "Auto Leveling": "自動調平",
+      "When enabled, the printer will automatically calibrate flow compensation before printing. Recommended after each filament change.": "啟用後，印表機將在列印前自動校準流量補償。每次更換線材後建議執行。",
+      "Please select filament type": "請選擇耗材類型",
+      "This nozzle filament type does not match the preset filament type of the model. Please replace this nozzle filament type or change the preset filament type": "此噴嘴耗材類型與模型預設耗材類型不匹配，請更換該噴嘴耗材類型或更改預設耗材類型",
+      "Filaments were not identified. Please mount the filaments on the device or edit the filament information": "未識別到耗材，請在設備上掛載耗材或編輯耗材資訊",
+      "Device is offline": "設備已離線",
+      "device is busy, please waiting ...": "設備繁忙，請等待...",
+      "Sending print job...": "正在傳送列印任務...",
+      "Uploading...": "上傳中...",
+      "Print Started": "開始列印",
+      "Includes flow calibration of {0} head(s), about {1}": "含 {0} 個頭的流量校準，約 {1}",
+      "Includes auto leveling of {0} points, about {1}": "含 {0} 點自動調平，約 {1}",
+      "Machine values from printer {0} (read {1})": "機器參數來自印表機 {0}（{1} 讀取）",
+      "Machine values: U1 factory settings": "機器參數：U1 出廠參數"
+    }
+  }
+}

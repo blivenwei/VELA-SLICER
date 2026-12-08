@@ -1,0 +1,1064 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Layout language of Vela Slicer.NET plugins (D-PLG-002). Generated from UiSchema.cs; do not edit by hand. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="https://snapmaker-orca.local/slicer-ui/1" xmlns="https://snapmaker-orca.local/slicer-ui/1" elementFormDefault="qualified">
+  <xs:group name="control">
+    <xs:choice>
+      <xs:element ref="Use" />
+      <xs:element ref="Include" />
+      <xs:element ref="Stack" />
+      <xs:element ref="Row" />
+      <xs:element ref="Grid" />
+      <xs:element ref="Scroll" />
+      <xs:element ref="Border" />
+      <xs:element ref="Spacer" />
+      <xs:element ref="Divider" />
+      <xs:element ref="Text" />
+      <xs:element ref="Image" />
+      <xs:element ref="Icon" />
+      <xs:element ref="Button" />
+      <xs:element ref="TextBox" />
+      <xs:element ref="Select" />
+      <xs:element ref="Toggle" />
+      <xs:element ref="Tabs" />
+      <xs:element ref="Badge" />
+      <xs:element ref="ColorDot" />
+      <xs:element ref="Progress" />
+      <xs:element ref="Repeat" />
+      <xs:element ref="ItemGrid" />
+      <xs:element ref="List" />
+      <xs:element ref="StatusLine" />
+      <xs:element ref="ImageGallery" />
+      <xs:element ref="WebView" />
+      <xs:element ref="WebToolbar" />
+      <xs:element ref="Markdown" />
+    </xs:choice>
+  </xs:group>
+  <xs:element name="Page">
+    <xs:annotation><xs:documentation>Root of a home source layout. on_show / on_hide when the source is shown or hidden (hiding cancels its running handlers). Named &lt;Template&gt;s and &lt;Include&gt;s may stand beside its one control.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:choice minOccurs="0" maxOccurs="unbounded"><xs:group ref="control" /><xs:element ref="Template" /></xs:choice>
+      <xs:attribute name="on_show" type="xs:string"><xs:annotation><xs:documentation>Handler when the page is shown.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_hide" type="xs:string"><xs:annotation><xs:documentation>Handler when the page is hidden.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Dialog">
+    <xs:annotation><xs:documentation>Root of a dialog layout (ctx.ui.open): width / height (numbers, no {binding}) are the size of its card, title the title bar.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:choice minOccurs="0" maxOccurs="unbounded"><xs:group ref="control" /><xs:element ref="Template" /></xs:choice>
+      <xs:attribute name="title" type="xs:string"><xs:annotation><xs:documentation>Title bar text.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_open" type="xs:string"><xs:annotation><xs:documentation>Handler when the dialog has opened.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Popup">
+    <xs:annotation><xs:documentation>Root of the popup of a viewport-button@1 component (a panel over the 3D view, not a window): its size, title and position come from plugin.json; on_open / on_close when it is shown or hidden (hiding does not stop the plugin's work).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:choice minOccurs="0" maxOccurs="unbounded"><xs:group ref="control" /><xs:element ref="Template" /></xs:choice>
+      <xs:attribute name="title" type="xs:string"><xs:annotation><xs:documentation>Title bar text (default: the popup title of plugin.json).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_open" type="xs:string"><xs:annotation><xs:documentation>Handler when the popup is shown.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_close" type="xs:string"><xs:annotation><xs:documentation>Handler when the popup is hidden.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Templates">
+    <xs:annotation><xs:documentation>Root of a file of named templates only (included with &lt;Include src=...&gt;).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:choice minOccurs="0" maxOccurs="unbounded"><xs:group ref="control" /><xs:element ref="Template" /></xs:choice>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Template">
+    <xs:annotation><xs:documentation>A layout for one item ({item.x} reads the item): inside ItemGrid / List / Repeat, or named (name=...) for &lt;Use&gt; and template=...</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:group ref="control" minOccurs="0" maxOccurs="1" />
+      <xs:attribute name="name" type="xs:string"><xs:annotation><xs:documentation>Name of a shared template.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Use">
+    <xs:annotation><xs:documentation>Draws the named template here (with the current item).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="template" type="xs:string"><xs:annotation><xs:documentation>The template's name.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Include">
+    <xs:annotation><xs:documentation>Inserts another layout file of the plugin here (its control, or its named templates when its root is &lt;Templates&gt;).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="src" type="xs:string"><xs:annotation><xs:documentation>The file: next to this one, else from the plugin folder.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Stack">
+    <xs:annotation><xs:documentation>Children one below the other (or side by side).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:group ref="control" minOccurs="0" maxOccurs="unbounded" />
+      <xs:attribute name="orientation" type="xs:string"><xs:annotation><xs:documentation>vertical (default) or horizontal. Values: vertical, horizontal.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="spacing" type="xs:string"><xs:annotation><xs:documentation>Space between children.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="padding" type="xs:string"><xs:annotation><xs:documentation>Space inside.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Row">
+    <xs:annotation><xs:documentation>Children side by side; dock="right" puts one at the right end, fill="true" lets one take the rest.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:group ref="control" minOccurs="0" maxOccurs="unbounded" />
+      <xs:attribute name="spacing" type="xs:string"><xs:annotation><xs:documentation>Space between children.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="padding" type="xs:string"><xs:annotation><xs:documentation>Space inside.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Grid">
+    <xs:annotation><xs:documentation>Rows and columns: columns="200,1,*", rows="52,*" (pixels, Auto, * or 2*); children use col / row / span.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:group ref="control" minOccurs="0" maxOccurs="unbounded" />
+      <xs:attribute name="columns" type="xs:string"><xs:annotation><xs:documentation>Column widths.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rows" type="xs:string"><xs:annotation><xs:documentation>Row heights.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="spacing" type="xs:string"><xs:annotation><xs:documentation>Space between cells.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="padding" type="xs:string"><xs:annotation><xs:documentation>Space inside.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Scroll">
+    <xs:annotation><xs:documentation>Scrolls its child vertically.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:group ref="control" minOccurs="0" maxOccurs="1" />
+      <xs:attribute name="horizontal" type="xs:string"><xs:annotation><xs:documentation>Scroll sideways too.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Border">
+    <xs:annotation><xs:documentation>A box around its child.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:group ref="control" minOccurs="0" maxOccurs="1" />
+      <xs:attribute name="padding" type="xs:string"><xs:annotation><xs:documentation>Space inside.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="radius" type="xs:string"><xs:annotation><xs:documentation>Corner radius (one value, or top-left,top-right,bottom-right,bottom-left).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="background" type="xs:string"><xs:annotation><xs:documentation>Fill: a style name (accent, accent_soft, muted, canvas, outline, ink, white) or #RRGGBB.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="border" type="xs:string"><xs:annotation><xs:documentation>Edge colour.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="border_width" type="xs:string"><xs:annotation><xs:documentation>Edge width.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="shadow" type="xs:string"><xs:annotation><xs:documentation>A soft shadow under it.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Spacer">
+    <xs:annotation><xs:documentation>Empty space.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="size" type="xs:string"><xs:annotation><xs:documentation>Pixels (default 8).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Divider">
+    <xs:annotation><xs:documentation>A thin line.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="orientation" type="xs:string"><xs:annotation><xs:documentation>horizontal (default) or vertical. Values: horizontal, vertical.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Text">
+    <xs:annotation><xs:documentation>A text.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="text" type="xs:string"><xs:annotation><xs:documentation>The text: plain, @key or {path}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="arg" type="xs:string"><xs:annotation><xs:documentation>Replaces %1% (and {0}) of the text.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="arg2" type="xs:string"><xs:annotation><xs:documentation>Replaces %2% (and {1}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="arg3" type="xs:string"><xs:annotation><xs:documentation>Replaces %3% (and {2}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="style" type="xs:string"><xs:annotation><xs:documentation>title, body (default), muted or caption (a section heading). Values: title, body, muted, caption.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="wrap" type="xs:string"><xs:annotation><xs:documentation>Wraps long lines.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_lines" type="xs:string"><xs:annotation><xs:documentation>Lines shown at most (the rest is cut with …).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="selectable" type="xs:string"><xs:annotation><xs:documentation>The user can select and copy it.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="color" type="xs:string"><xs:annotation><xs:documentation>Colour.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="size" type="xs:string"><xs:annotation><xs:documentation>Font size.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="weight" type="xs:string"><xs:annotation><xs:documentation>normal, semibold or bold. Values: normal, semibold, bold.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="text_align" type="xs:string"><xs:annotation><xs:documentation>left, center or right. Values: left, center, right.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Image">
+    <xs:annotation><xs:documentation>A picture from the web (downloaded and cached by the app with the source's user agent) or a file of the plugin.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="src" type="xs:string"><xs:annotation><xs:documentation>Address or file inside the plugin.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fit" type="xs:string"><xs:annotation><xs:documentation>cover or contain (default). Values: cover, contain.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="radius" type="xs:string"><xs:annotation><xs:documentation>Corner radius.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="circle" type="xs:string"><xs:annotation><xs:documentation>Cut to a circle.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="background" type="xs:string"><xs:annotation><xs:documentation>Shown until the picture is there.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Icon">
+    <xs:annotation><xs:documentation>An icon of the app (name) or a line drawing (path, SVG path data in a 16 × 16 box).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="name" type="xs:string"><xs:annotation><xs:documentation>Icon name, e.g. ui_settings (a fixed name, no {binding}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="path" type="xs:string"><xs:annotation><xs:documentation>SVG path data.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="size" type="xs:string"><xs:annotation><xs:documentation>Pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="color" type="xs:string"><xs:annotation><xs:documentation>Line colour of a path.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Button">
+    <xs:annotation><xs:documentation>A button.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="text" type="xs:string"><xs:annotation><xs:documentation>Label.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="arg" type="xs:string"><xs:annotation><xs:documentation>Replaces %1% of the label.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="icon" type="xs:string"><xs:annotation><xs:documentation>Icon name (a fixed name, no {binding}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="variant" type="xs:string"><xs:annotation><xs:documentation>secondary (default), primary, link or tab. Values: primary, secondary, link, tab.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="selected" type="xs:string"><xs:annotation><xs:documentation>Marked as chosen (tab buttons).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_click" type="xs:string"><xs:annotation><xs:documentation>Handler when clicked.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="TextBox">
+    <xs:annotation><xs:documentation>A one-line text field; value is kept in the state as the user types.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="value" type="xs:string"><xs:annotation><xs:documentation>The text ({path}: written back as the user types).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="placeholder" type="xs:string"><xs:annotation><xs:documentation>Grey hint while empty.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="password" type="xs:string"><xs:annotation><xs:documentation>Hides the text.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_submit" type="xs:string"><xs:annotation><xs:documentation>Handler on Enter (value: the text).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_change" type="xs:string"><xs:annotation><xs:documentation>Handler after a change (value: the text; see debounce).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Select">
+    <xs:annotation><xs:documentation>A drop-down list.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="items" type="xs:string"><xs:annotation><xs:documentation>List of {key, label} or texts.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="value" type="xs:string"><xs:annotation><xs:documentation>The chosen key ({path}: written back).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_select" type="xs:string"><xs:annotation><xs:documentation>Handler when chosen (value: the key).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Toggle">
+    <xs:annotation><xs:documentation>A check box.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="text" type="xs:string"><xs:annotation><xs:documentation>Label.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="value" type="xs:string"><xs:annotation><xs:documentation>Ticked ({path}: written back).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_select" type="xs:string"><xs:annotation><xs:documentation>Handler when changed (value: true / false).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Tabs">
+    <xs:annotation><xs:documentation>A row of tab buttons.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="items" type="xs:string"><xs:annotation><xs:documentation>List of {key, label} or texts.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="value" type="xs:string"><xs:annotation><xs:documentation>The chosen key ({path}: written back; empty marks none).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_select" type="xs:string"><xs:annotation><xs:documentation>Handler when a tab is clicked (value: its key; also when it was chosen already).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Badge">
+    <xs:annotation><xs:documentation>A small label on a coloured background (its text colour follows the background; a very light one gets a hairline).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="text" type="xs:string"><xs:annotation><xs:documentation>Label.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="color" type="xs:string"><xs:annotation><xs:documentation>Background.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="radius" type="xs:string"><xs:annotation><xs:documentation>Corner radius (default 4).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="padding" type="xs:string"><xs:annotation><xs:documentation>Space inside (default 6,2).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="size" type="xs:string"><xs:annotation><xs:documentation>Font size (default 11).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="ColorDot">
+    <xs:annotation><xs:documentation>A filled circle (e.g. a filament colour).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="color" type="xs:string"><xs:annotation><xs:documentation>Colour (#RRGGBB or #RRGGBBAA).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="size" type="xs:string"><xs:annotation><xs:documentation>Diameter.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Progress">
+    <xs:annotation><xs:documentation>A progress bar.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="value" type="xs:string"><xs:annotation><xs:documentation>0 to 1.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="indeterminate" type="xs:string"><xs:annotation><xs:documentation>Moving bar without a value.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Repeat">
+    <xs:annotation><xs:documentation>A small list: its template once per item (not virtualised); wrap="true" flows the items into lines.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence><xs:element ref="Template" minOccurs="0" maxOccurs="1" /></xs:sequence>
+      <xs:attribute name="items" type="xs:string"><xs:annotation><xs:documentation>The list ({path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="template" type="xs:string"><xs:annotation><xs:documentation>A named template (else the &lt;Template&gt; inside).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="orientation" type="xs:string"><xs:annotation><xs:documentation>vertical (default) or horizontal. Values: vertical, horizontal.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="wrap" type="xs:string"><xs:annotation><xs:documentation>Flow into lines.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="spacing" type="xs:string"><xs:annotation><xs:documentation>Space between items.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_item_click" type="xs:string"><xs:annotation><xs:documentation>Handler when an item is clicked (item: its data).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="ItemGrid">
+    <xs:annotation><xs:documentation>A grid of items (cards) that loads more near its end: only the items in view are drawn; hover="dock" lifts the items under the pointer; scale draws every item smaller ({cell.small}, {cell.lifted} and {cell.compact} in the template).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence><xs:element ref="Template" minOccurs="0" maxOccurs="1" /></xs:sequence>
+      <xs:attribute name="items" type="xs:string"><xs:annotation><xs:documentation>The items ({path}; append adds items without redrawing the others).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="template" type="xs:string"><xs:annotation><xs:documentation>A named template (else the &lt;Template&gt; inside).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="item_width" type="xs:string"><xs:annotation><xs:documentation>Width of an item at scale 1 (default: its template's).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="gap" type="xs:string"><xs:annotation><xs:documentation>Space after each item at scale 1 (default 16).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="scale" type="xs:string"><xs:annotation><xs:documentation>1 (default) or e.g. 0.5 for small items.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="hover" type="xs:string"><xs:annotation><xs:documentation>dock (default) or none. Values: dock, none.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_item_click" type="xs:string"><xs:annotation><xs:documentation>Handler when an item is clicked (item: its data); ctx.ui.open(..., from_item=True) grows the dialog out of it.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_reach_end" type="xs:string"><xs:annotation><xs:documentation>Handler when the list is scrolled to 600 pixels before its end (or does not fill the view).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="List">
+    <xs:annotation><xs:documentation>A vertical list whose items can be chosen (the chosen one is marked).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence><xs:element ref="Template" minOccurs="0" maxOccurs="1" /></xs:sequence>
+      <xs:attribute name="items" type="xs:string"><xs:annotation><xs:documentation>The items ({path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="template" type="xs:string"><xs:annotation><xs:documentation>A named template (else the &lt;Template&gt; inside).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="value" type="xs:string"><xs:annotation><xs:documentation>The chosen item's id ({path}: written back).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="key" type="xs:string"><xs:annotation><xs:documentation>Field of an item holding its id (default id).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="spacing" type="xs:string"><xs:annotation><xs:documentation>Space between items (default 6).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="item_padding" type="xs:string"><xs:annotation><xs:documentation>Space inside an item (default 10,8).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="item_radius" type="xs:string"><xs:annotation><xs:documentation>Corner radius of an item (default 6).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_select" type="xs:string"><xs:annotation><xs:documentation>Handler when an item is chosen (value: its id).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="StatusLine">
+    <xs:annotation><xs:documentation>The state of a list: loading, empty, end, error (with a Retry button that counts down after a click) or none; the texts come from its attributes.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="state" type="xs:string"><xs:annotation><xs:documentation>loading, empty, end, error or none. Values: loading, empty, end, error, none.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="error" type="xs:string"><xs:annotation><xs:documentation>The failure detail; only its [code] is shown.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="text" type="xs:string"><xs:annotation><xs:documentation>Shown instead of the state's text when not empty.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="loading_text" type="xs:string"><xs:annotation><xs:documentation>Text while loading.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="empty_text" type="xs:string"><xs:annotation><xs:documentation>Text of an empty list.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="end_text" type="xs:string"><xs:annotation><xs:documentation>Text at the end.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="error_text" type="xs:string"><xs:annotation><xs:documentation>Text of an error with a code ({0} is the code).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="error_plain" type="xs:string"><xs:annotation><xs:documentation>Text of an error without a code.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="retry_text" type="xs:string"><xs:annotation><xs:documentation>Retry button (default the app's Retry).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="countdown_text" type="xs:string"><xs:annotation><xs:documentation>Retry while it rests ({0} seconds).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="cooldown" type="xs:string"><xs:annotation><xs:documentation>Seconds the Retry button rests after a click (default 5).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="retry" type="xs:string"><xs:annotation><xs:documentation>Handler of the Retry button.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="ImageGallery">
+    <xs:annotation><xs:documentation>A big picture with thumbnails; a click opens the full-size viewer over the dialog (previous / next, Esc, arrow keys).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="images" type="xs:string"><xs:annotation><xs:documentation>Thumbnails (addresses).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="pictures" type="xs:string"><xs:annotation><xs:documentation>All pictures of the viewer (default: images).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="current" type="xs:string"><xs:annotation><xs:documentation>The picture shown big ({path}: a thumbnail click writes it back).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="thumbnails" type="xs:string"><xs:annotation><xs:documentation>Thumbnails shown at most (default 12).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="viewer_tip" type="xs:string"><xs:annotation><xs:documentation>Tooltip of the big picture (default the app's View full size).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="WebView">
+    <xs:annotation><xs:documentation>A web page: url (the site, with the manifest's link and download rules) or html (a page of the plugin with slicer.post / slicer.on_message).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="url" type="xs:string"><xs:annotation><xs:documentation>https address; {lang} becomes zh or en.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="html" type="xs:string"><xs:annotation><xs:documentation>Page inside the plugin.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="profile" type="xs:string"><xs:annotation><xs:documentation>shared (default) or own browser data. Values: shared, own.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="links" type="xs:string"><xs:annotation><xs:documentation>JSON file with take / outside / block rules (as plugin.json links).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_message" type="xs:string"><xs:annotation><xs:documentation>Handler for slicer.post(data) of an html page (value: data).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="WebToolbar">
+    <xs:annotation><xs:documentation>Back, refresh, open in browser, download progress and cancel of a WebView.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="for" type="xs:string"><xs:annotation><xs:documentation>id of the WebView.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Markdown">
+    <xs:annotation><xs:documentation>A text: plain, or simple Markdown (# headings, - lists, **bold**).</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="text" type="xs:string"><xs:annotation><xs:documentation>The text.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

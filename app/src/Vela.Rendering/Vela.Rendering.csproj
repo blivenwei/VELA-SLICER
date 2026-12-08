@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.9" />
+    <ProjectReference Include="../Vela.Contracts/Vela.Contracts.csproj" />
+    <ProjectReference Include="../Vela.Rendering.WebGpu/Vela.Rendering.WebGpu.csproj" />
+  </ItemGroup>
+</Project>

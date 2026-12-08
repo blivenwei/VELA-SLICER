@@ -1,0 +1,25 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "object-info",
+  "messages": {},
+  "contexts": {
+    "objectinfo": {
+      "Object name: %1%\n": "对象名字：%1%\n",
+      "Part name: %1%\n": "零件名字：%1%\n",
+      "Size: %1% x %2% x %3% mm\n": "大小： %1% x %2% x %3% 毫米\n",
+      "Volume: %1% mm³\n": "体积： %1% 毫米³\n",
+      "Triangles: %1%\n": "三角形：%1%\n",
+      "Number of currently selected parts: %1%\n": "当前选择的零件数量: %1%\n",
+      "Number of currently selected objects: %1%\n": "当前选择的对象数量: %1%\n",
+      "Prime Tower:": "擦料塔：",
+      "A cube printed during a filament change to purge old color and ensure smooth color transition.": "在换材料过程中打印的立方体，用于清除旧材料并确保平滑的颜色过渡",
+      "Wiki for details": "详情查看Wiki",
+      " (Repair)": "（修复）",
+      "Error: %1$d non-manifold edge": "错误：%1$d 非流形边",
+      "Error: %1$d non-manifold edges": "错误：%1$d 非流形边",
+      "Error: reversed faces detected, which may affect rendering": "错误：存在反向面片，可能导致渲染异常",
+      "Info: %1$d open edge": "信息：发现 %1$d 个开放边",
+      "Info: %1$d open edges": "信息：发现 %1$d 个开放边"
+    }
+  }
+}

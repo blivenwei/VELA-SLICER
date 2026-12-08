@@ -1,0 +1,138 @@
+# SlicerNet self-written behaviour patch for Clipper 6.4.2 C++ (DEP-018; ADR-049; D-GEO-007 2.2 items B-1 to B-4).
+# Base: third_party/Clipper1-6.4.2/cpp/clipper.{hpp,cpp} with CRLF turned into LF.
+# Applied by scripts/build-native-clipper.sh / .ps1 to a temporary copy. Written from the behaviour description only; no reference-implementation code.
+--- a/clipper.hpp
++++ b/clipper.hpp
+@@ -369,6 +369,8 @@
+   void Clear();
+   double MiterLimit;
+   double ArcTolerance;
++  // SlicerNet B-1 (D-GEO-007 2.2): input points closer than this to the previously kept point are dropped (0 = off).
++  double ShortestEdgeLength;
+ private:
+   Paths m_destPolys;
+   Path m_srcPoly;
+--- a/clipper.cpp
++++ b/clipper.cpp
+@@ -122,11 +122,13 @@
+   IntPoint  OffPt;
+ };
+ 
++// SlicerNet B-3 (D-GEO-007 2.2): minima are sorted by ascending Y and taken from the back of the list,
++// so minima with equal Y are processed last-in first-out.
+ struct LocMinSorter
+ {
+   inline bool operator()(const LocalMinimum& locMin1, const LocalMinimum& locMin2)
+   {
+-    return locMin2.Y < locMin1.Y;
++    return locMin1.Y < locMin2.Y;
+   }
+ };
+ 
+@@ -135,8 +137,9 @@
+ 
+ inline cInt Round(double val)
+ {
+-  if ((val < 0)) return static_cast<cInt>(val - 0.5); 
+-  else return static_cast<cInt>(val + 0.5);
++  // SlicerNet B-2 (D-GEO-007 2.2): ties round toward +infinity; the largest double below 0.5 maps to 0.
++  if (val == 0.49999999999999994) return 0;
++  return static_cast<cInt>(std::floor(val + 0.5));
+ }
+ //------------------------------------------------------------------------------
+ 
+@@ -639,8 +642,8 @@
+       ip.Y = Edge2.Bot.Y;
+     else
+     {
+-      b2 = Edge2.Bot.Y - (Edge2.Bot.X / Edge2.Dx);
+-      ip.Y = Round(ip.X / Edge2.Dx + b2);
++      // SlicerNet B-4 (D-GEO-007 2.2): add the bottom Y first, then subtract the X intercept term.
++      ip.Y = Round(ip.X / Edge2.Dx + Edge2.Bot.Y - Edge2.Bot.X / Edge2.Dx);
+     }
+   }
+   else if (Edge2.Dx == 0)
+@@ -650,8 +653,8 @@
+       ip.Y = Edge1.Bot.Y;
+     else
+     {
+-      b1 = Edge1.Bot.Y - (Edge1.Bot.X / Edge1.Dx);
+-      ip.Y = Round(ip.X / Edge1.Dx + b1);
++      // SlicerNet B-4 (D-GEO-007 2.2): same evaluation order as above.
++      ip.Y = Round(ip.X / Edge1.Dx + Edge1.Bot.Y - Edge1.Bot.X / Edge1.Dx);
+     }
+   } 
+   else 
+@@ -1272,7 +1275,7 @@
+     }
+   }
+   m_ActiveEdges = 0;
+-  m_CurrentLM = m_MinimaList.begin();
++  m_CurrentLM = m_MinimaList.end(); // SlicerNet B-3: consumed from the back
+ }
+ //------------------------------------------------------------------------------
+ 
+@@ -1285,9 +1288,10 @@
+ 
+ bool ClipperBase::PopLocalMinima(cInt Y, const LocalMinimum *&locMin)
+ {
+-  if (m_CurrentLM == m_MinimaList.end() || (*m_CurrentLM).Y != Y) return false;
++  // SlicerNet B-3: take from the back (the list is sorted by ascending Y).
++  if (m_CurrentLM == m_MinimaList.begin() || (m_CurrentLM - 1)->Y != Y) return false;
++  --m_CurrentLM;
+   locMin = &(*m_CurrentLM);
+-  ++m_CurrentLM;
+   return true;
+ }
+ //------------------------------------------------------------------------------
+@@ -1464,7 +1468,7 @@
+ 
+ bool ClipperBase::LocalMinimaPending()
+ {
+-  return (m_CurrentLM != m_MinimaList.end());
++  return (m_CurrentLM != m_MinimaList.begin()); // SlicerNet B-3
+ }
+ 
+ //------------------------------------------------------------------------------
+@@ -3787,6 +3791,7 @@
+ {
+   this->MiterLimit = miterLimit;
+   this->ArcTolerance = arcTolerance;
++  this->ShortestEdgeLength = 0; // SlicerNet B-1
+   m_lowest.X = -1;
+ }
+ //------------------------------------------------------------------------------
+@@ -3803,6 +3808,15 @@
+     delete m_polyNodes.Childs[i];
+   m_polyNodes.Childs.clear();
+   m_lowest.X = -1;
++}
++//------------------------------------------------------------------------------
++
++// SlicerNet B-1: exact equality when the threshold is 0, else squared distance (in double) strictly below it.
++static inline bool SnTooClose(const IntPoint& a, const IntPoint& b, double minSq)
++{
++  if (minSq <= 0) return a == b;
++  double dx = (double)(a.X - b.X), dy = (double)(a.Y - b.Y);
++  return dx * dx + dy * dy < minSq;
+ }
+ //------------------------------------------------------------------------------
+ 
+@@ -3815,13 +3829,15 @@
+   newNode->m_endtype = endType;
+ 
+   //strip duplicate points from path and also get index to the lowest point ...
++  // SlicerNet B-1: with a positive ShortestEdgeLength, "duplicate" means strictly closer than it.
++  double minSq = ShortestEdgeLength > 0 ? ShortestEdgeLength * ShortestEdgeLength : 0;
+   if (endType == etClosedLine || endType == etClosedPolygon)
+-    while (highI > 0 && path[0] == path[highI]) highI--;
++    while (highI > 0 && SnTooClose(path[0], path[highI], minSq)) highI--;
+   newNode->Contour.reserve(highI + 1);
+   newNode->Contour.push_back(path[0]);
+   int j = 0, k = 0;
+   for (int i = 1; i <= highI; i++)
+-    if (newNode->Contour[j] != path[i])
++    if (!SnTooClose(newNode->Contour[j], path[i], minSq))
+     {
+       j++;
+       newNode->Contour.push_back(path[i]);

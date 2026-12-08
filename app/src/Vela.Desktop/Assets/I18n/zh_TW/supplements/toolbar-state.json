@@ -1,0 +1,10 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "toolbar-state",
+  "messages": {
+    "And it is valid when there are at least two parts in object or stl has at least two meshes.": "並且當物件中存在至少兩個零件或者stl中存在至少兩個面網格，這個功能是有效的。",
+    "And it is valid when importing an stl with at least two meshes.": "並且當匯入的一個stl中存在至少兩個面網格，這個功能是有效的。",
+    "This changes print positions, so it is not available in the assembly view. Return to the prepare view first.": "這會改變列印位置，組裝總覽裡不能用。請先返回準備檢視。",
+    "Not available in the assembly view. Return to the prepare view first.": "組裝總覽裡不能用。請先返回準備檢視。"
+  }
+}

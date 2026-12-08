@@ -1,0 +1,15 @@
+; snclipper.dll exports (ADR-047; win-x64). Used by scripts/build-native-clipper.ps1 (link /DLL /DEF).
+LIBRARY snclipper
+EXPORTS
+    sn_boolean_tree
+    sn_boolean_paths
+    sn_offset_tree
+    sn_clip_open
+    sn_free
+    sn_version
+    sn1_offset
+    sn1_execute
+    sn1_version
+    sn_voronoi
+    sn_voronoi_repaired
+    sn_voronoi_version

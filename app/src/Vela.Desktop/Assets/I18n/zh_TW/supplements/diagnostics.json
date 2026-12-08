@@ -1,0 +1,9 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "diagnostics",
+  "messages": {
+    "Export diagnostic bundle…": "匯出診斷包…",
+    "Export diagnostic bundle": "匯出診斷包",
+    "Also attached: recent application logs, the last 3 device sessions and the time-table index.": "另附：最近的應用程式日誌、最近 3 次裝置工作階段記錄與時間表索引。"
+  }
+}

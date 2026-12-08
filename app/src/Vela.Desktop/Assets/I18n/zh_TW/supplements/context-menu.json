@@ -1,0 +1,15 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "context-menu",
+  "messages": {
+    "To objects": "拆分到物件",
+    "To parts": "到零件",
+    "Along X axis": "沿 X 軸",
+    "Along Y axis": "沿 Y 軸",
+    "Along Z axis": "沿 Z 軸",
+    "Mixed Filament %d": "混合線材 %d",
+    "Export as one STL...": "匯出為單一 STL...",
+    "Export as STLs...": "匯出為 STLs...",
+    "Replace with STL": "替換為STL"
+  }
+}

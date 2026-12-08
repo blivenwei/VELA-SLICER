@@ -1,0 +1,7 @@
+commit: 86880b750fdacde4111bdefeaa47b5b3b36c02bf
+cl: Microsoft C/C++ x64 19.42.34436
+vs: C:\Program Files\Microsoft Visual Studio\2022\Professional\
+windows sdk: 10.0.22621.0\
+sndraco.lib sha256: cb4510eaa8a5d93ed4b6b2fcb80cffbe9bf65fc6177607e49a1330f458e6dcf7
+sndraco.dll sha256: fcb2847338af695017bacb762b9fc84f653b5141857ee046a66ea434b7a51ab7
+abi: sndraco 1: draco 1.5.7

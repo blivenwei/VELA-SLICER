@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Templates of template:library (D-PLG-002 6, 0.2): the model card of the list and the print profile row of the model window,
+     made of generic controls only. Included by library.xml and detail.xml; copy all three into your plugin's ui folder to change them. -->
+<Templates xmlns="https://snapmaker-orca.local/slicer-ui/1">
+
+  <!-- One model card (the old OnlineLibraryView.Card): cover 228 x 171, title, creator and counts. A small card (ItemGrid scale
+       0.5) shows only the counts at double size until the pointer lifts it ({cell.compact}). Text sizes as Bambu Studio 2.9.2.62's
+       home model card (homepage3/css/online.css): title and creator the page's 14 px, counts 12 px (.HotModel_click_info). -->
+  <Template name="model-card">
+    <Border width="230" background="white" border="outline" radius="8">
+      <Stack>
+        <Image src="{item.cover}" width="228" height="171" fit="cover" radius="8,8,0,0" background="canvas" />
+        <Grid>
+          <Stack margin="10,8" spacing="4" invisible="{cell.compact}">
+            <Text text="{item.title}" weight="semibold" max_lines="1" />
+            <Row>
+              <Stack dock="right" orientation="horizontal" spacing="3">
+                <Icon name="card_downloads" size="14" />
+                <Text style="muted" size="12" text="{item.downloads}" valign="center" />
+                <Icon name="card_likes" size="14" margin="7,0,0,0" />
+                <Text style="muted" size="12" text="{item.likes}" valign="center" />
+              </Stack>
+              <Text fill="true" style="muted" text="{item.creator}" max_lines="1" />
+            </Row>
+          </Stack>
+          <Stack invisible="{!cell.compact}" orientation="horizontal" spacing="7" align="center" valign="center">
+            <Icon name="card_downloads" size="28" />
+            <Text color="muted" size="24" weight="semibold" text="{item.downloads}" valign="center" />
+            <Icon name="card_likes" size="28" margin="14,0,0,0" />
+            <Text color="muted" size="24" weight="semibold" text="{item.likes}" valign="center" />
+          </Stack>
+        </Grid>
+      </Stack>
+    </Border>
+  </Template>
+
+  <!-- One print profile (the old OnlineModelWindow.ProfileRow, D-ONLINEPROF-001): picture, title, time, weight, nozzle, plate
+       count with the plates as its tooltip, and one chip per filament on its colour. Items of kind "file": name and size. Same
+       scale as the model card: title 14 px, details 12 px. -->
+  <Template name="profile-row">
+    <Grid columns="Auto,*">
+      <Image visible="{!item.is_file}" src="{item.picture}" width="128" height="96" fit="cover" radius="4" background="#F2F2F2" valign="top" margin="0,0,14,0" />
+      <Stack col="1" spacing="6" valign="center">
+        <Text text="{item.title_shown}" size="14" max_lines="1" tooltip="{item.title_shown}" />
+        <Stack orientation="horizontal" margin="0,0,0,2" visible="{!item.is_file}">
+          <Stack orientation="horizontal" spacing="3" margin="0,0,10,0" visible="{item.time_text}">
+            <Icon path="M8,1.5 A6.5,6.5 0 1 1 7.99,1.5 Z M8,4.5 V8 L10.5,9.5" />
+            <Text text="{item.time_text}" size="12" valign="center" />
+          </Stack>
+          <Stack orientation="horizontal" spacing="3" margin="0,0,10,0" visible="{item.weight_text}">
+            <Icon path="M8,1.5 L14,4.75 V11.25 L8,14.5 L2,11.25 V4.75 Z M2,4.75 L8,8 L14,4.75 M8,8 V14.5" />
+            <Text text="{item.weight_text}" size="12" valign="center" />
+          </Stack>
+          <Stack orientation="horizontal" spacing="3" margin="0,0,10,0" visible="{item.nozzle_text}">
+            <Icon path="M5,1.5 H11 M6,1.5 V5 M10,1.5 V5 M3.5,5 H12.5 V8 H3.5 Z M5.5,8 L7,11.5 H9 L10.5,8 M8,11.5 V14.5" />
+            <Text text="{item.nozzle_text}" size="12" valign="center" />
+          </Stack>
+          <Stack orientation="horizontal" spacing="3" margin="0,0,10,0" visible="{item.plate_count}" tooltip="{item.plates_tip}">
+            <Icon path="M2.5,2.5 H7 V13.5 H2.5 Z M9,2.5 H13.5 V13.5 H9 Z" />
+            <Text text="@%1% plates" arg="{item.plate_count}" size="12" valign="center" />
+          </Stack>
+        </Stack>
+        <Repeat items="{item.chips}" wrap="true" visible="{!item.is_file}">
+          <Template>
+            <Badge text="{item.text}" color="{item.color}" radius="2" padding="4,2" size="11" margin="0,0,5,5" tooltip="{item.tip}" />
+          </Template>
+        </Repeat>
+        <Text visible="{item.is_file}" text="{item.file_size|bytes}" size="12" />
+      </Stack>
+    </Grid>
+  </Template>
+</Templates>

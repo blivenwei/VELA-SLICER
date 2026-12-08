@@ -1,0 +1,12 @@
+Prebuilt Windows x64 native libraries used by the slicing engine (built with MSVC; the build of this
+repository copies them and needs no C++ toolchain). Sources: engine/native/<name>/ and engine/third_party/;
+build scripts: engine/scripts/build-native-*.ps1. Engine commit that added each file:
+
+snclipper.dll  4d5d5fbd66ebfca0370e464a49c5f832e3fa13b4 2026-11-20
+snclipper.lib  4d5d5fbd66ebfca0370e464a49c5f832e3fa13b4 2026-11-20
+sndraco.dll  4d5d5fbd66ebfca0370e464a49c5f832e3fa13b4 2026-11-20
+sndraco.lib  4d5d5fbd66ebfca0370e464a49c5f832e3fa13b4 2026-11-20
+snmcut.dll  4d5d5fbd66ebfca0370e464a49c5f832e3fa13b4 2026-11-20
+snmcut.lib  4d5d5fbd66ebfca0370e464a49c5f832e3fa13b4 2026-11-20
+snsvg.dll  4d5d5fbd66ebfca0370e464a49c5f832e3fa13b4 2026-11-20
+snsvg.lib  4d5d5fbd66ebfca0370e464a49c5f832e3fa13b4 2026-11-20

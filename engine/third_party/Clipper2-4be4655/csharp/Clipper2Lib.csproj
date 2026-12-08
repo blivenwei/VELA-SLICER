@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    DEP-004 Clipper2 C# 版（上游 main 4be4655，D-GEO-008 1.1）：Clipper2Lib/ 下为上游 CSharp/Clipper2Lib 原样源码（哈希见 ../SHA256SUMS），
+    本文件为自写的工程文件，按上游 Clipper2Lib.csproj 的编译设置：netstandard2.0、LangVersion 8、Nullable、以上游 Clipper2.snk 强名称签名，
+    程序集名 Clipper2Lib、版本 2.0.0.0（与上游同提交的版本号相同，公钥令牌同 NuGet 包），故程序集身份不变。
+    第三方源码不套用本仓库的分析器与"警告即错误"（根 Directory.Build.props 的全局设置在此关闭）；AOT / 裁剪门禁只针对 src/、tools/。
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>8</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Clipper2Lib</AssemblyName>
+    <RootNamespace>Clipper2Lib</RootNamespace>
+    <Version>2.0.0</Version>
+    <Authors>Angus Johnson</Authors>
+    <Company>Angus Johnson</Company>
+    <Product>Clipper2</Product>
+    <Description>Polygon Clipping and Offsetting Library (upstream main 4be4655694d7e15e76ac6bfe9024fa534eed3428)</Description>
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>Clipper2Lib/Clipper2.snk</AssemblyOriginatorKeyFile>
+    <DelaySign>false</DelaySign>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <WarningLevel>4</WarningLevel>
+    <RunAnalyzers>false</RunAnalyzers>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <AnalysisLevel>none</AnalysisLevel>
+  </PropertyGroup>
+</Project>

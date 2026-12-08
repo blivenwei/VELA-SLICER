@@ -1,0 +1,4359 @@
+{
+ "format": 1,
+ "language": "zh_CN",
+ "note": "Translations of messages.json by message id (D-MSG-001 section 12). The app uses text only while en equals the current English; edit en and text together.",
+ "messages": {
+  "BED_SHAPE": {
+   "en": "bed polygon has fewer than 3 points or a zero-area convex hull (the original crashes or finds no object inside)",
+   "text": "热床轮廓少于 3 个点，或凸包面积为零（原版切片软件会崩溃或找不到其中的物体）"
+  },
+  "BED_TYPE_FILAMENT_REFUSED": {
+   "en": "Plate {plate}: {bed} does not support filament {filament}",
+   "text": "第 {plate} 盘：{bed} 不支持耗材 {filament}"
+  },
+  "BRIDGE_LINE_WIDTH_REFUSED": {
+   "en": "the reference engine refuses bridge line width {value}: it, the nozzle diameter, layer_height or a thick bridge option cannot be read",
+   "text": "原版切片软件拒绝桥接线宽 {value}：无法读取该值、喷嘴直径、layer_height 或厚桥接选项"
+  },
+  "BRIDGE_LINE_WIDTH_REFUSED.too_small": {
+   "en": "Line width too small on extruder {extruder}",
+   "text": "打印头 {extruder} 的线宽太小"
+  },
+  "BRIDGE_LINE_WIDTH_REFUSED.too_wide": {
+   "en": "Bridge line width must not exceed the nozzle diameter of extruder {extruder}",
+   "text": "桥接线宽不能超过打印头 {extruder} 的喷嘴直径"
+  },
+  "BRIM_TYPE.brim_ears_detection_length": {
+   "en": "brim_ears_detection_length {value} is not a non-negative length",
+   "text": "brim_ears_detection_length {value} 不是有效的非负长度"
+  },
+  "BRIM_TYPE.brim_ears_max_angle": {
+   "en": "brim_ears_max_angle {value} is not an angle in 0..180",
+   "text": "brim_ears_max_angle {value} 不是 0..180 之间的角度"
+  },
+  "BRIM_TYPE.brim_ears_outer_only": {
+   "en": "brim_ears_outer_only {value} is not a boolean",
+   "text": "brim_ears_outer_only {value} 不是布尔值"
+  },
+  "BRIM_TYPE.brim_object_gap": {
+   "en": "brim_object_gap {value} is not a non-negative length",
+   "text": "brim_object_gap {value} 不是有效的非负长度"
+  },
+  "BRIM_TYPE.brim_type": {
+   "en": "brim type {value} is not supported",
+   "text": "不支持 Brim 类型 {value}"
+  },
+  "BRIM_TYPE.brim_use_efc_outline": {
+   "en": "brim_use_efc_outline {value} is not supported",
+   "text": "不支持 brim_use_efc_outline {value}"
+  },
+  "BRIM_TYPE.brim_width": {
+   "en": "brim_width {value} is not a non-negative length",
+   "text": "brim_width {value} 不是有效的非负长度"
+  },
+  "CALIBRATION_FILE_UNSUPPORTED": {
+   "en": "machine calibration file not accepted: field {value} is not supported",
+   "text": "不接受机器校准文件：不支持字段 {value}"
+  },
+  "CONFIG_READ.wal": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "CONFIG_UNREADABLE": {
+   "en": "{key} is not readable ({value})[: {detail}]",
+   "text": "无法读取 {key}（{value}）[：{detail}]"
+  },
+  "CONFIG_UNREADABLE.initial_layer_print_height": {
+   "en": "initial_layer_print_height is not readable ({value})",
+   "text": "无法读取 initial_layer_print_height（{value}）"
+  },
+  "CONFIG_UNREADABLE.layer_height": {
+   "en": "layer_height is not readable ({value})",
+   "text": "无法读取 layer_height（{value}）"
+  },
+  "CONFIG_UNREADABLE.nozzle_diameter": {
+   "en": "nozzle_diameter of head {index} is not readable ({value})",
+   "text": "无法读取打印头 {index} 的 nozzle_diameter（{value}）"
+  },
+  "CONFIG_UNREADABLE.printable_area": {
+   "en": "printable_area is not readable",
+   "text": "无法读取 printable_area"
+  },
+  "CONFIG_UNREADABLE.printable_height": {
+   "en": "printable_height is not readable ({value})",
+   "text": "无法读取 printable_height（{value}）"
+  },
+  "CONFIG_UNSUPPORTED": {
+   "en": "[slot {slot}: ]{detail}",
+   "text": "[料槽 {slot}：]{detail}"
+  },
+  "COOLING_KEY_INVALID.additional_cooling_fan_speed": {
+   "en": "filament {index}: additional_cooling_fan_speed {value}: {problem}",
+   "text": "耗材 {index}：additional_cooling_fan_speed {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.close_fan_the_first_x_layers": {
+   "en": "filament {index}: close_fan_the_first_x_layers {value}: {problem}",
+   "text": "耗材 {index}：close_fan_the_first_x_layers {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.fan_cooling_layer_time": {
+   "en": "filament {index}: fan_cooling_layer_time {value}: {problem}",
+   "text": "耗材 {index}：fan_cooling_layer_time {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.fan_max_speed": {
+   "en": "filament {index}: fan_max_speed {value}: {problem}",
+   "text": "耗材 {index}：fan_max_speed {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.fan_min_speed": {
+   "en": "filament {index}: fan_min_speed {value}: {problem}",
+   "text": "耗材 {index}：fan_min_speed {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.full_fan_speed_layer": {
+   "en": "filament {index}: full_fan_speed_layer {value}: {problem}",
+   "text": "耗材 {index}：full_fan_speed_layer {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.initial_layer_fan_speed": {
+   "en": "filament {index}: initial_layer_fan_speed {value}: {problem}",
+   "text": "耗材 {index}：initial_layer_fan_speed {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.internal_bridge_fan_speed": {
+   "en": "filament {index}: internal_bridge_fan_speed {value}: {problem}",
+   "text": "耗材 {index}：internal_bridge_fan_speed {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.ironing_fan_speed": {
+   "en": "filament {index}: ironing_fan_speed {value}: {problem}",
+   "text": "耗材 {index}：ironing_fan_speed {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.overhang_fan_speed": {
+   "en": "filament {index}: overhang_fan_speed {value}: {problem}",
+   "text": "耗材 {index}：overhang_fan_speed {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.part_cooling_fan_min_pwm": {
+   "en": "part_cooling_fan_min_pwm {value} must be at most 100",
+   "text": "part_cooling_fan_min_pwm {value} 不能大于 100"
+  },
+  "COOLING_KEY_INVALID.slow_down_layer_time": {
+   "en": "filament {index}: slow_down_layer_time {value}: {problem}",
+   "text": "耗材 {index}：slow_down_layer_time {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.slow_down_min_speed": {
+   "en": "filament {index}: slow_down_min_speed {value}: {problem}",
+   "text": "耗材 {index}：slow_down_min_speed {value}：{problem}"
+  },
+  "COOLING_KEY_INVALID.support_material_interface_fan_speed": {
+   "en": "filament {index}: support_material_interface_fan_speed {value}: {problem}",
+   "text": "耗材 {index}：support_material_interface_fan_speed {value}：{problem}"
+  },
+  "E-3MF-CYCLE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "3MF components refer to each other in a cycle[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "3MF 组件之间存在循环引用[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-3MF-INDEX.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A 3MF triangle refers to a vertex that does not exist[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "3MF 三角面引用了不存在的顶点[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-3MF-MATRIX.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A 3MF transform is invalid[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "3MF 变换矩阵无效[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-3MF-OBJECT.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A 3MF object is invalid[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "3MF 物体无效[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-3MF-PPATH.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A component in a sub-model refers to another model part[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "子模型中的组件引用了另一个模型零件[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-3MF-REF.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A 3MF build item or component refers to an object that does not exist[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "3MF 构建项或组件引用了不存在的物体[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-AMF-INDEX.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An AMF triangle refers to a vertex that does not exist[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "AMF 三角面引用了不存在的顶点[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-AMF-STRUCT.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The AMF file structure is invalid[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "AMF 文件结构无效[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-AMF-UNIT.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The AMF unit is not supported[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "不支持该 AMF 单位[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-ARG.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-CFG-GCODE-BLOCK.tag": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; Config tag \"{tag}\" not found[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；找不到配置标签 \"{tag}\"[；值：{value}]"
+  },
+  "E-CFG-GCODE-FEW-KEYS.count": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; Suspiciously low number of configuration values extracted: {count}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；提取到的配置值数量少得可疑：{count}[；值：{value}]"
+  },
+  "E-CFG-GCODE-HEADER.producer": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; Not a gcode file generated by a known slicer[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；不是已知切片软件生成的 G-code 文件[；值：{value}]"
+  },
+  "E-CFG-NOT-WRITABLE.option": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; Option is not writable: {option}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；该选项不能写入：{option}[；值：{value}]"
+  },
+  "E-CFG-PARSE.bool_value": {
+   "en": [
+    "Invalid value provided for parameter {key}: {value}",
+    "key {key}; scope {scope}[[[{slot}]]]; '{text}': bool accepts only 0 or 1[; value: {value}]"
+   ],
+   "text": [
+    "参数 {key} 的值无效：{value}",
+    "设置 {key}；范围 {scope}[[[{slot}]]]；'{text}'：布尔值只能是 0 或 1[；值：{value}]"
+   ]
+  },
+  "E-CFG-PARSE.duplicate_key": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; duplicate key in JSON object[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；JSON 对象中有重复的键[；值：{value}]"
+  },
+  "E-CFG-PARSE.gcode_not_utf8": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; G-code file is not valid UTF-8[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；G-code 文件不是有效的 UTF-8[；值：{value}]"
+  },
+  "E-CFG-PARSE.int_syntax": {
+   "en": [
+    "Invalid value provided for parameter {key}: {value}",
+    "key {key}; scope {scope}[[[{slot}]]]; '{text}': not a 32-bit integer[; value: {value}]"
+   ],
+   "text": [
+    "参数 {key} 的值无效：{value}",
+    "设置 {key}；范围 {scope}[[[{slot}]]]；'{text}'：不是 32 位整数[；值：{value}]"
+   ]
+  },
+  "E-CFG-PARSE.invalid_json": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; invalid JSON at line {line}, byte {byte}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；JSON 无效，位于第 {line} 行、第 {byte} 字节[；值：{value}]"
+  },
+  "E-CFG-PARSE.invalid_string": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; invalid JSON string content[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；JSON 字符串内容无效[；值：{value}]"
+  },
+  "E-CFG-PARSE.line_comment_form": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; line {line}: expected '; key = value'[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；第 {line} 行：应为 '; key = value' 格式[；值：{value}]"
+  },
+  "E-CFG-PARSE.line_duplicate_key": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; line {line}: duplicate key[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；第 {line} 行：键重复[；值：{value}]"
+  },
+  "E-CFG-PARSE.line_form": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; line {line}: expected 'key = value'[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；第 {line} 行：应为 'key = value' 格式[；值：{value}]"
+  },
+  "E-CFG-PARSE.multi_head": {
+   "en": "{key}[[[{head}]]] cannot be parsed.",
+   "text": "{key}[[[{head}]]] 无法解析。"
+  },
+  "E-CFG-PARSE.not_json_string": {
+   "en": [
+    "Invalid value provided for parameter {key}: {value}",
+    "key {key}; scope {scope}[[[{slot}]]]; value is not a JSON string or string array; kept as text[; value: {value}]"
+   ],
+   "text": [
+    "参数 {key} 的值无效：{value}",
+    "设置 {key}；范围 {scope}[[[{slot}]]]；值不是 JSON 字符串或字符串数组，已按文本保留[；值：{value}]"
+   ]
+  },
+  "E-CFG-PARSE.number_syntax": {
+   "en": [
+    "Invalid value provided for parameter {key}: {value}",
+    "key {key}; scope {scope}[[[{slot}]]]; '{text}': not a configuration number[; value: {value}]"
+   ],
+   "text": [
+    "参数 {key} 的值无效：{value}",
+    "设置 {key}；范围 {scope}[[[{slot}]]]；'{text}'：不是有效的配置数值[；值：{value}]"
+   ]
+  },
+  "E-CFG-PARSE.point_syntax": {
+   "en": [
+    "Invalid value provided for parameter {key}: {value}",
+    "key {key}; scope {scope}[[[{slot}]]]; '{text}': not a point 'XxY'[; value: {value}]"
+   ],
+   "text": [
+    "参数 {key} 的值无效：{value}",
+    "设置 {key}；范围 {scope}[[[{slot}]]]；'{text}'：不是 'XxY' 格式的点[；值：{value}]"
+   ]
+  },
+  "E-CFG-PARSE.redacted": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; <redacted>[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；<已隐藏>[；值：{value}]"
+  },
+  "E-CFG-PARSE.scalar_array_differs": {
+   "en": [
+    "Invalid value provided for parameter {key}: {value}",
+    "key {key}; scope {scope}[[[{slot}]]]; scalar key written as an array whose elements differ[; value: {value}]"
+   ],
+   "text": [
+    "参数 {key} 的值无效：{value}",
+    "设置 {key}；范围 {scope}[[[{slot}]]]；单值设置写成了数组，且各元素不相同[；值：{value}]"
+   ]
+  },
+  "E-CFG-PARSE.text_not_utf8": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; configuration text is not valid UTF-8[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；配置文本不是有效的 UTF-8[；值：{value}]"
+  },
+  "E-CFG-PARSE.top_level": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; top level is not a JSON object[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；顶层不是 JSON 对象[；值：{value}]"
+  },
+  "E-CFG-PARSE.trailing": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; unexpected content after the top-level object[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；顶层对象之后有多余内容[；值：{value}]"
+  },
+  "E-CFG-PARSE.unpaired_backslash": {
+   "en": [
+    "Invalid value provided for parameter {key}: {value}",
+    "key {key}; scope {scope}[[[{slot}]]]; string value ends with an unpaired backslash[; value: {value}]"
+   ],
+   "text": [
+    "参数 {key} 的值无效：{value}",
+    "设置 {key}；范围 {scope}[[[{slot}]]]；字符串值以未配对的反斜杠结尾[；值：{value}]"
+   ]
+  },
+  "E-CFG-PARSE.unreadable": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; the file cannot be read as a configuration[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；无法把该文件当作配置读取[；值：{value}]"
+  },
+  "E-CFG-PARSE.unterminated_quote": {
+   "en": [
+    "Invalid value provided for parameter {key}: {value}",
+    "key {key}; scope {scope}[[[{slot}]]]; string vector has an unterminated quote or text after a closing quote[; value: {value}]"
+   ],
+   "text": [
+    "参数 {key} 的值无效：{value}",
+    "设置 {key}；范围 {scope}[[[{slot}]]]；字符串列表中有未闭合的引号，或闭合引号后还有文本[；值：{value}]"
+   ]
+  },
+  "E-CFG-UNKNOWN-OPTION.option": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; Unknown option: {option}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；未知选项：{option}[；值：{value}]"
+  },
+  "E-CLI-001.blocked": {
+   "en": "{count} blocking item(s); first: {rule} line {line}: {message}",
+   "text": "有 {count} 项拦截打印，第一项在 G-code 第 {line} 行：{message}（{rule}）"
+  },
+  "E-CLI-EMPTY-PLATE.plate": {
+   "en": [
+    "One of the plate is empty or has no object fully inside it. Please check that the 3mf contains no empty plate in Snapmaker Orca before uploading.",
+    "plate {plate} has no printable object instance"
+   ],
+   "text": [
+    "有一个盘是空的，或没有任何物体完全在盘内。上传前请在 Snapmaker Orca 中确认 3mf 里没有空盘。",
+    "第 {plate} 盘没有可打印的物体"
+   ]
+  },
+  "E-CLI-SET-PLATE.conflict": {
+   "en": "--set {key} conflicts with plate {plate}, which also sets it",
+   "text": "--set {key} 与第 {plate} 盘冲突，该盘也设置了它"
+  },
+  "E-CLI-USAGE.arrange": {
+   "en": "--arrange 1 is supported only for STL / OBJ / AMF input",
+   "text": "--arrange 1 只支持 STL / OBJ / AMF 输入"
+  },
+  "E-CLI-USAGE.no_project_settings": {
+   "en": "the model has no {entry}; give --config",
+   "text": "模型中没有 {entry}；请指定 --config"
+  },
+  "E-CLI-USAGE.object_configs": {
+   "en": "--object-configs entry {entry}: {detail}",
+   "text": "--object-configs 条目 {entry}：{detail}"
+  },
+  "E-CLI-USAGE.plate": {
+   "en": "--plate {plate} does not exist in the project; existing plate(s): {plates}",
+   "text": "工程中不存在 --plate {plate}；现有的盘：{plates}"
+  },
+  "E-CLI-USAGE.restrict_plate": {
+   "en": "--restrict-plate {plate} is outside the scene's plates 0..{last}",
+   "text": "--restrict-plate {plate} 超出了场景中的盘范围 0..{last}"
+  },
+  "E-CMB-FILAMENTS.columns": {
+   "en": "the filament variant columns do not add up after loading the filament presets ({variants})",
+   "text": "加载耗材预设后，耗材变体的列数对不上（{variants}）"
+  },
+  "E-CMB-FILAMENTS.count": {
+   "en": "1 to 64 filament presets are required; got {count}",
+   "text": "需要 1 到 64 个耗材预设，实际为 {count}"
+  },
+  "E-CMB-FILAMENTS.project_count": {
+   "en": "the project has {project} filaments; at most that many filament presets can be loaded, got {count}",
+   "text": "工程有 {project} 种耗材，最多只能加载这么多耗材预设，实际为 {count}"
+  },
+  "E-CMB-INCOMPAT.printer": {
+   "en": "process '{process}' is not compatible with printer '{printer}': {reason}",
+   "text": "工艺 '{process}' 与打印机 '{printer}' 不兼容：{reason}"
+  },
+  "E-CMB-OVERRIDE.changes": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; override changes the layout key {option}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；覆盖值修改了布局设置 {option}[；值：{value}]"
+  },
+  "E-CMB-OVERRIDE.introduces": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; override introduces the layout key {option}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；覆盖值引入了布局设置 {option}[；值：{value}]"
+  },
+  "E-CMB-PRESET.not_found": {
+   "en": [
+    "{category} '{name}':",
+    "Preset was not found in the loaded bundle"
+   ],
+   "text": [
+    "{category} '{name}'：",
+    "在已加载的配置包中找不到该预设"
+   ]
+  },
+  "E-CMB-PRESET.not_instantiable": {
+   "en": [
+    "{category} '{name}':",
+    "Source file is not an instantiated preset in its vendor manifest"
+   ],
+   "text": [
+    "{category} '{name}'：",
+    "源文件在其厂商清单中不是可实例化的预设"
+   ]
+  },
+  "E-CMB-PRESET.unavailable": {
+   "en": "{category} '{name}': unavailable ({code})",
+   "text": "{category} '{name}'：不可用（{code}）"
+  },
+  "E-DECAL-FAILED": {
+   "en": "an object's decal could not be generated; fix or delete the decal before slicing",
+   "text": "有物体的贴花生成失败；先修改或删除该贴花再切片"
+  },
+  "E-DIV0.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-DRC-DECODE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The Draco file could not be decoded[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "无法解码 Draco 文件[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-DRC-NATIVE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "This build has no Draco decoder[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "此版本没有 Draco 解码器[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-FMT-EMPTY.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The model file contains no triangles[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "模型文件中没有三角面[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-FMT-EMPTY.obj": {
+   "en": [
+    "This OBJ file couldn't be read because it's empty.",
+    "The OBJ file contains no faces[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "该 OBJ 文件是空的，无法读取。",
+    "OBJ 文件中没有面[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-FMT-UNKNOWN.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The file is not a supported model format[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "该文件不是支持的模型格式[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-GC-W1": {
+   "en": "writer conservation check (W-1) failed at stream line {line} ('{text}'): {detail}",
+   "text": "G-code 写出守恒检查（W-1）在输出流第 {line} 行（'{text}'）失败：{detail}"
+  },
+  "E-GEO-DOMAIN": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-GEO-INPUT": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-GEO-INTERNAL": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-GEO-NATIVE": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-GEO-OFFSET-RANGE": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-GEO-OPEN-DELTA": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-GEO-OUTPUT-DOMAIN": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-GEO-PARAM": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-INDEX.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-INTERNAL.detail": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-INTERNAL.exception": {
+   "en": "{exception} in {stage} at unit {unit}: {detail}",
+   "text": "{stage} 阶段的单元 {unit} 出现 {exception}：{detail}"
+  },
+  "E-IO.detail": {
+   "en": "The input could not be read[ ({part})][ at byte {position}]: {detail}",
+   "text": "无法读取输入[（{part}）][（第 {position} 字节）]：{detail}"
+  },
+  "E-LIMIT-ATTR-LEN.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An XML attribute exceeds the length limit[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "XML 属性长度超出限制[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-ATTRS.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An XML element has too many attributes[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "XML 元素的属性太多[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-COUNT.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The model exceeds a count limit[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "模型超出数量限制[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-ENTRIES.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The archive has too many entries[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包内的条目太多[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-ENTRY-SIZE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An archive entry exceeds the size limit[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包内某个条目超出大小限制[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-EXPAND-PARTS.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The model expands to too many parts[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "模型展开后的零件太多[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-EXPAND-TRIANGLES.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The model expands to too many triangles[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "模型展开后的三角面太多[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-ITEMS.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The model has too many build items[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "模型的构建项太多[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-MODEL-SIZE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The model file exceeds the size limit[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "模型文件超出大小限制[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-OBJ-LINE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A line of the OBJ file exceeds the length limit[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "OBJ 文件中有一行超出长度限制[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-OBJECTS.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The model has too many objects[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "模型中的物体太多[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-PLATES.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The project has too many plates[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "工程中的盘太多[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-RATIO.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An archive entry exceeds the compression ratio limit[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包内某个条目超出压缩比限制[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-STL-LINE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A line of the ASCII STL file exceeds the length limit[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "ASCII STL 文件中有一行超出长度限制[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-STL-SIZE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The STL file exceeds the size limit[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "STL 文件超出大小限制[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-TOTAL-SIZE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The archive content exceeds the total size limit[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包内容超出总大小限制[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LIMIT-XML-DEPTH.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An XML part is nested too deeply[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "XML 内容嵌套层级太深[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-LITERAL.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-MESH-PLACEMENT-NONFINITE.placement": {
+   "en": "object '{object}' part '{part}' instance {instance}: placement failed ({error}, vertex {vertex}, axis {axis})",
+   "text": "物体 '{object}' 零件 '{part}' 实例 {instance}：放置失败（{error}，顶点 {vertex}，轴 {axis}）"
+  },
+  "E-MESH-PLACEMENT-RANGE.placement": {
+   "en": "object '{object}' part '{part}' instance {instance}: placement failed ({error}, vertex {vertex}, axis {axis})",
+   "text": "物体 '{object}' 零件 '{part}' 实例 {instance}：放置失败（{error}，顶点 {vertex}，轴 {axis}）"
+  },
+  "E-MESH-PLACEMENT-SINGULAR.placement": {
+   "en": "object '{object}' part '{part}' instance {instance}: placement failed ({error}, vertex {vertex}, axis {axis})",
+   "text": "物体 '{object}' 零件 '{part}' 实例 {instance}：放置失败（{error}，顶点 {vertex}，轴 {axis}）"
+  },
+  "E-MESH-PLACEMENT-SPAN.placement": {
+   "en": "object '{object}' part '{part}' instance {instance}: placement failed ({error}, vertex {vertex}, axis {axis})",
+   "text": "物体 '{object}' 零件 '{part}' 实例 {instance}：放置失败（{error}，顶点 {vertex}，轴 {axis}）"
+  },
+  "E-MESH-PLACEMENT-SPAN.task": {
+   "en": "task span on axis {axis} is {span} nm, exceeding {max} nm",
+   "text": "任务在 {axis} 轴上的跨度为 {span} nm，超过 {max} nm"
+  },
+  "E-NUM-NONFINITE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A coordinate or transform value in the model file is not finite[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "模型文件中的坐标或变换值不是有限数[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-NUM-SYNTAX.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A number in the model file is malformed[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "模型文件中有格式错误的数字[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-OBJ-FACE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An OBJ face has fewer than 3 vertices[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "OBJ 中有面的顶点少于 3 个[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-OBJ-FACE.more_than_4": {
+   "en": [
+    "The file contains polygons with more than 4 vertices.",
+    "An OBJ face has more than 4 vertices[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "文件中有顶点多于 4 个的多边形。",
+    "OBJ 中有面的顶点多于 4 个[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-OBJ-INDEX.detail": {
+   "en": [
+    "The file contains invalid vertex index.",
+    "An OBJ face refers to a vertex that does not exist[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "文件中有无效的顶点索引。",
+    "OBJ 中有面引用了不存在的顶点[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-OBJ-SYNTAX.detail": {
+   "en": [
+    "load_obj: failed to parse",
+    "The OBJ file has a malformed vertex or face line[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "load_obj：解析失败",
+    "OBJ 文件中有格式错误的顶点行或面行[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-OPC-MISSING.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A model part referred to in the 3MF package does not exist[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "3MF 包中引用的模型部分不存在[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-OPC-NOSTART.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The 3MF package has no 3D model part[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "3MF 包中没有 3D 模型部分[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-OPC-RELS.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "A relationship in the 3MF package is invalid[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "3MF 包中有无效的关联关系[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-ORD-LIMIT": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-OUTPUT.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-OVERFLOW.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-PATH-STRUCT": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-PATH-WALL": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-PRJ-CUSTOM-GCODE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The per-layer custom G-code of the project is invalid[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "工程中的逐层自定义 G-code 无效[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-PRJ-OBJECT.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The project settings refer to an object that does not exist[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "工程设置引用了不存在的物体[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-PRJ-PART.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The project settings parts do not match the model components[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "工程设置中的零件与模型组件不一致[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-PRJ-PLATE-DUP.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An object instance is on more than one plate[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "有物体实例同时放在多个盘上[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-PRJ-PLATE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The project plate settings are invalid[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "工程的盘设置无效[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-PRJ-RANGE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The project height range settings are invalid[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "工程的高度范围设置无效[（{part}）][（第 {position} 字节）]：{detail}"
+   ]
+  },
+  "E-PRS-CYCLE.through": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; inheritance cycle through '{preset}'[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；继承关系在 '{preset}' 处形成循环[；值：{value}]"
+  },
+  "E-PRS-DEPTH.depth": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; inheritance deeper than 64 levels[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；继承层级超过 64 层[；值：{value}]"
+  },
+  "E-PRS-DUPNAME.name_is_old_name": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; name '{name}' is also declared as an old name[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；名称 '{name}' 同时也被声明为旧名称[；值：{value}]"
+  },
+  "E-PRS-DUPNAME.old_name": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; old name '{name}' is ambiguous[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；旧名称 '{name}' 有歧义[；值：{value}]"
+  },
+  "E-PRS-JSON.duplicate_key": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; duplicate key in JSON object[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；JSON 对象中有重复的键[；值：{value}]"
+  },
+  "E-PRS-JSON.invalid_json": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; invalid JSON at line {line}, byte {byte}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；JSON 无效（第 {line} 行，第 {byte} 字节）[；值：{value}]"
+  },
+  "E-PRS-JSON.invalid_string": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; invalid JSON string content[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；JSON 字符串内容无效[；值：{value}]"
+  },
+  "E-PRS-JSON.no_name": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; preset has no 'name'[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；预设缺少 'name'[；值：{value}]"
+  },
+  "E-PRS-JSON.redacted": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; <redacted>[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；<已隐去>[；值：{value}]"
+  },
+  "E-PRS-JSON.top_level": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; top level is not a JSON object[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；顶层不是 JSON 对象[；值：{value}]"
+  },
+  "E-PRS-JSON.trailing": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; unexpected content after the top-level object[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；顶层对象之后有多余内容[；值：{value}]"
+  },
+  "E-PRS-PARENT.missing": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; parent preset '{parent}' not found[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；找不到父预设 '{parent}'[；值：{value}]"
+  },
+  "E-PRS-TYPE.directory": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; type '{type}' does not match directory '{directory}'[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；类型 '{type}' 与目录 '{directory}' 不符[；值：{value}]"
+  },
+  "E-PRS-VENDOR": {
+   "en": "Invalid vendor identity",
+   "text": "厂商标识无效"
+  },
+  "E-PRS-VENDOR-INVALID": {
+   "en": "Vendor preset tree contains invalid profiles[ ({preset}: {reason})]",
+   "text": "厂商预设中有无效的配置[（{preset}：{reason}）]"
+  },
+  "E-PRS-VENDOR-MISSING": {
+   "en": "Bundled vendor manifest not found",
+   "text": "找不到内置的厂商清单"
+  },
+  "E-READONLY.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-REDECL.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-REGEX.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-SAFETY-REJECT.hint": {
+   "en": "{code}: {hint}",
+   "text": "{code}：{hint}"
+  },
+  "E-SAFETY-REJECT.reason": {
+   "en": "{code}: {reason}",
+   "text": "{code}：{reason}"
+  },
+  "E-SCENE-CLEARANCE": {
+   "en": "layered print clearance check failed before slicing",
+   "text": "切片前的分层打印安全距离检查没有通过"
+  },
+  "E-SCENE-IN-UNIT": {
+   "en": "scene validation thrown from a per-unit stage body in {stage}",
+   "text": "场景校验在 {stage} 的单元处理阶段内部抛出"
+  },
+  "E-SCENE-VALIDATION": {
+   "en": "scene validation failed in {stage}[: {issue}][ [[{key}]]][ (and {more} more)]",
+   "text": "场景校验在 {stage} 阶段失败[：{issue}][ [[{key}]]][（另有 {more} 项）]"
+  },
+  "E-SELFCHECK.purge_short": {
+   "en": "wipe of toolchange #{k} wrote {written} mm³, {pct}% less than required; the baseline original (Lix 3bd21e04) writes the same amount here",
+   "text": "第 #{k} 次换头的擦拭只写了 {written} mm³，比要求少 {pct}%；对照的原版切片软件（Lix 3bd21e04）在这里写的量相同"
+  },
+  "E-SELFCHECK.unload_short": {
+   "en": "unload of toolchange #{k} wrote {written} mm³, {pct}% less than required; the official 2.4.1 tower generator stops at the top of the unload box the same way",
+   "text": "第 #{k} 次换头的卸料只写了 {written} mm³，比要求少 {pct}%；官方 2.4.1 的塔生成器在卸料框顶也是这样停下"
+  },
+  "E-SELFCHECK.retract_overlap": {
+   "en": "filament {filament} advanced only {advance} mm between tool change #{k} and its previous one, less than its tool-change retraction of {retract} mm, which the slicer's plan did not foresee; the original slicer has no such check",
+   "text": "耗材 {filament} 在第 #{k} 次换头与它上一次换头之间只前进了 {advance} mm，少于换头回抽量 {retract} mm，切片规划没有预见到；原版切片软件不做这项检查"
+  },
+  "E-SELFCHECK.tower_bound": {
+   "en": "the tool-change tower came out larger than its pre-slice upper bound ({detail}); the final tower checks and the collision simulation use the actual tower",
+   "text": "换刀塔实际尺寸超出了切片前估计的上界（{detail}）；塔的终检与撞头仿真按实际塔判"
+  },
+  "E-SELFCHECK.region_gap": {
+   "en": "layer {layer}: an area up to {width} µm wide between modifier regions was given to no filament and is not printed",
+   "text": "第 {layer} 层：修改器区域之间有一块最宽 {width} µm 的区域没有分给任何耗材，不会打印"
+  },
+  "E-SLC-BOOLEAN-UNAVAILABLE.crossing": {
+   "en": "rings cross; exact boolean with snap rounding is not available until the GEO region pipeline is merged",
+   "text": "轮廓环相互交叉；在 GEO 区域流程合并之前，无法进行带吸附取整的精确布尔运算"
+  },
+  "E-SLC-CONFIG-MISSING.slicing_mode": {
+   "en": "slicing_mode: unknown value {mode}",
+   "text": "slicing_mode：未知的值 {mode}"
+  },
+  "E-SLC-CONFIG-MISSING.status": {
+   "en": "{key}: {status} (no value is assumed)",
+   "text": "{key}：{status}（不会假定任何值）"
+  },
+  "E-SLC-CONFIG-MISSING.unreadable": {
+   "en": "config key not readable: {key}",
+   "text": "无法读取设置：{key}"
+  },
+  "E-SLC-FIRST-LAYER-HEIGHT": {
+   "en": "Layer height cannot exceed nozzle diameter.",
+   "text": "层高不能超过喷嘴直径。"
+  },
+  "E-SLC-FIRST-LAYER-HEIGHT-RANGE": {
+   "en": [
+    "invalid value ",
+    "{value}"
+   ],
+   "text": [
+    "无效的值 ",
+    "{value}"
+   ]
+  },
+  "E-SLC-INPUT.array_length": {
+   "en": "ordinal or origin array length mismatch",
+   "text": "序号数组或原点数组的长度不一致"
+  },
+  "E-SLC-INPUT.duplicate_key": {
+   "en": "{label}: duplicate part key",
+   "text": "{label}：零件键重复"
+  },
+  "E-SLC-INPUT.index_count": {
+   "en": "triangle index count is not a multiple of 3",
+   "text": "三角面索引数量不是 3 的倍数"
+  },
+  "E-SLC-INPUT.instances": {
+   "en": "{label}: instances must be numbered 0..n-1",
+   "text": "{label}：实例必须按 0..n-1 编号"
+  },
+  "E-SLC-INPUT.layer_height": {
+   "en": "layer heights must be > 0",
+   "text": "层高必须 > 0"
+  },
+  "E-SLC-INPUT.layer_tops": {
+   "en": "layer tops must be strictly increasing and > 0",
+   "text": "各层顶面高度必须严格递增且 > 0"
+  },
+  "E-SLC-INPUT.map_coverage": {
+   "en": "filament not covered by filament_map",
+   "text": "有耗材没有包含在 filament_map 中"
+  },
+  "E-SLC-INPUT.map_range": {
+   "en": "filament_map value out of tool range",
+   "text": "filament_map 的值超出打印头范围"
+  },
+  "E-SLC-INPUT.no_resolver": {
+   "en": "{label}: no filament resolver for scene parts",
+   "text": "{label}：场景零件没有耗材解析器"
+  },
+  "E-SLC-INPUT.not_distinct": {
+   "en": "{what} are not distinct",
+   "text": "{what} 有重复"
+  },
+  "E-SLC-INPUT.null_part": {
+   "en": "null part or mesh",
+   "text": "零件或网格为空"
+  },
+  "E-SLC-INPUT.objects": {
+   "en": "objects must be numbered 0..n-1",
+   "text": "物体必须按 0..n-1 编号"
+  },
+  "E-SLC-INPUT.profile_height": {
+   "en": "layer height profile gives a layer height <= 0",
+   "text": "层高曲线给出的层高 <= 0"
+  },
+  "E-SLC-INPUT.tool_count": {
+   "en": "tool count must be >= 1",
+   "text": "打印头数量必须 >= 1"
+  },
+  "E-SLC-INPUT.tool_heights": {
+   "en": "no layer heights for tool",
+   "text": "打印头没有层高"
+  },
+  "E-SLC-INPUT.vertex_domain": {
+   "en": "ring vertex outside the coordinate domain",
+   "text": "轮廓环的顶点超出坐标范围"
+  },
+  "E-SLC-INPUT.vertex_range": {
+   "en": "triangle references a vertex out of range",
+   "text": "三角面引用的顶点超出范围"
+  },
+  "E-SLC-INTERNAL.detail": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-SLC-LAYER-HEIGHT": {
+   "en": "Layer height cannot exceed nozzle diameter.",
+   "text": "层高不能超过喷嘴直径。"
+  },
+  "E-SLC-LAYER-HEIGHT-RANGE.global": {
+   "en": [
+    "invalid value ",
+    "{value}"
+   ],
+   "text": [
+    "无效的值 ",
+    "{value}"
+   ]
+  },
+  "E-SLC-LAYER-HEIGHT-RANGE.object": {
+   "en": "Layer height of object \"{object}\" must be greater than zero.",
+   "text": "物体“{object}”的层高必须大于零。"
+  },
+  "E-SLC-NO-LAYERS": {
+   "en": "No layers were detected. You might want to repair your STL file(s) or check their size or thickness and retry.",
+   "text": "没有检测到任何层。请修复 STL 文件，或检查模型的尺寸和厚度后重试。"
+  },
+  "E-SLC-NO-PRINTABLE-OBJECT": {
+   "en": "One of the plate is empty or has no object fully inside it. Please check that the 3mf contains no empty plate in Snapmaker Orca before uploading.",
+   "text": "有一个盘是空的，或者没有任何物体完全位于盘内。上传前请在 Snapmaker Orca 中确认 3mf 里没有空盘。"
+  },
+  "E-SLC-NO-PRINTABLE.instance": {
+   "en": "{label}: instance has no printable part",
+   "text": "{label}：这个实例没有可打印的零件"
+  },
+  "E-SLC-OFFSET-UNAVAILABLE.offset": {
+   "en": "polygon offset is not available until the GEO offset pipeline is merged",
+   "text": "GEO 偏移流程合并之前，多边形偏移不可用"
+  },
+  "E-SLC-PARTLY-OUTSIDE-BED": {
+   "en": "Some objects are located over the boundary of the heated bed.",
+   "text": "有物体超出了热床边界。"
+  },
+  "E-SLC-PRINTER-TECHNOLOGY": {
+   "en": "Unsupported printer technology (not FDM).",
+   "text": "不支持该打印机类型（不是 FDM）。"
+  },
+  "E-SLC-SHRINK-OUTSIDE": {
+   "en": "After shrinkage compensation scales the objects up, their placement no longer fits the print area; move the objects inward.",
+   "text": "收缩补偿放大后物体的摆放超出了打印范围，请把物体往里挪。"
+  },
+  "E-SLC-SUNK.instance": {
+   "en": "{label}: instance sinks below the bed (z_min {z_min} nm)",
+   "text": "{label}：实例沉到了热床以下（z_min {z_min} nm）"
+  },
+  "E-SLC-TOO-TALL.last_layer": {
+   "en": [
+    "While the object {object} itself fits the build volume, its last layer exceeds the maximum build volume height.",
+    "You might want to reduce the size of your model or change current print settings and retry."
+   ],
+   "text": [
+    "物体 {object} 本身在打印空间内，但它的最后一层超出了打印空间的最大高度。",
+    "请缩小模型或修改当前打印设置后重试。"
+   ]
+  },
+  "E-SLC-TOO-TALL.shrinkage": {
+   "en": "While the object {object} itself fits the build volume, it exceeds the maximum build volume height because of material shrinkage compensation.",
+   "text": "物体 {object} 本身在打印空间内，但因为材料收缩补偿，超出了打印空间的最大高度。"
+  },
+  "E-SLC-TOO-TALL.whole": {
+   "en": "The object {object} exceeds the maximum build volume height.",
+   "text": "物体 {object} 超出了打印空间的最大高度。"
+  },
+  "E-SLC-UNSUPPORTED-CONICAL-OVERHANG.layers": {
+   "en": "make_overhang_printable is unsupported for object {object}: region groups of one instance have different layers and no fine-layer cone was planned",
+   "text": "物体 {object} 不支持 make_overhang_printable：同一实例的各区域组层不一致，也没有规划细层锥体"
+  },
+  "E-SLC-UNSUPPORTED-EF-OUTWARD.outward": {
+   "en": "negative elefant_foot_compensation (outward) is unsupported",
+   "text": "不支持负值的 elefant_foot_compensation（向外补偿）"
+  },
+  "E-SLC-UNSUPPORTED-INTERLOCKING.layers": {
+   "en": "interlocking_beam is unsupported for object {object}: region groups of one instance have different layers",
+   "text": "物体 {object} 不支持 interlocking_beam：同一实例的各区域组层不一致"
+  },
+  "E-SLC-UNSUPPORTED-INTERLOCKING.line_width": {
+   "en": "interlocking_beam is unsupported for object {object}: outer wall line width is not positive",
+   "text": "物体 {object} 不支持 interlocking_beam：外墙线宽不是正数"
+  },
+  "E-SLC-UNSUPPORTED-INTERLOCKING.per_head": {
+   "en": "interlocking_beam is unsupported for object {object}: per-extruder layer heights with more than one region",
+   "text": "物体 {object} 不支持 interlocking_beam：按打印头分别设置层高，且有多个区域"
+  },
+  "E-SLC-UNSUPPORTED-LAYER-SETS.instance": {
+   "en": "{label}: region groups of one instance have different layer sets",
+   "text": "{label}：同一实例的各区域组层集合不一致"
+  },
+  "E-SLC-UNSUPPORTED-PAINT.outer_wall": {
+   "en": "color painting: outer wall spacing is not positive for filament {filament} (outer_wall_line_width too small for the layer height)",
+   "text": "涂色：耗材 {filament} 的外墙间距不是正数（outer_wall_line_width 相对层高太小）"
+  },
+  "E-SLC-UNSUPPORTED-ROLE.part_kind": {
+   "en": "{label}: part kind {kind} is unsupported",
+   "text": "{label}：不支持零件类型 {kind}"
+  },
+  "E-SLC-UNSUPPORTED-ZAA.instances": {
+   "en": "ContourZ: unexpected number of instances: object {object} has {count} instances with Z contouring enabled",
+   "text": "ContourZ：实例数量异常：物体 {object} 有 {count} 个实例开启了 Z 轮廓"
+  },
+  "E-SLC-UNSUPPORTED-ZAA.min_z": {
+   "en": "Bad min Z value: zaa_min_z {min_z} nm does not fit layer {layer} (thickness {thickness} nm) of object {object}",
+   "text": "最小 Z 值有误：zaa_min_z {min_z} nm 与物体 {object} 的第 {layer} 层（厚度 {thickness} nm）不匹配"
+  },
+  "E-SLC-UNSUPPORTED-ZAA.mixed": {
+   "en": "Z contouring is unsupported for object {object} together with mixed filaments",
+   "text": "物体 {object} 不支持同时使用 Z 轮廓和混色耗材"
+  },
+  "E-SLC-WRAPPING-BY-OBJECT": {
+   "en": "Clumping detection is not supported when \"by object\" sequence is enabled.",
+   "text": "开启“逐件打印”顺序时不支持缠料检测。"
+  },
+  "E-STATE.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-STL-SYNTAX.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The ASCII STL file is malformed[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "加载模型文件失败。",
+    "ASCII STL 文件格式有误[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-STL-TRUNCATED.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The binary STL file is truncated[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "加载模型文件失败。",
+    "二进制 STL 文件不完整[（{part}）][，在第 {position} 字节处截断]：{detail}"
+   ]
+  },
+  "E-SUP-CONFIG.config_reason": {
+   "en": "{key}[[[{slot}]]]: {detail}",
+   "text": "{key}[[[{slot}]]]：{detail}"
+  },
+  "E-SUP-CONFIG.filament_count": {
+   "en": "filament_map is missing, empty or unparsed: the logical filaments are unknown",
+   "text": "filament_map 缺失、为空或无法解析：无法确定逻辑耗材"
+  },
+  "E-SUP-CONFIG.head_count": {
+   "en": "nozzle_diameter is missing, empty or unparsed: the head count is unknown",
+   "text": "nozzle_diameter 缺失、为空或无法解析：无法确定打印头数量"
+  },
+  "E-SUP-CONFIG.key": {
+   "en": "{key}: {problem}",
+   "text": "{key}：{problem}"
+  },
+  "E-SUP-CONFIG.map_element": {
+   "en": "filament_map element {index} is not a head 1..{heads} ({status})",
+   "text": "filament_map 第 {index} 项不是 1..{heads} 号打印头（{status}）"
+  },
+  "E-SUP-CONFIG.reason": {
+   "en": "{code}: {reason}",
+   "text": "{code}：{reason}"
+  },
+  "E-SUP-CONFIG.unreadable": {
+   "en": "config key not readable: {key}",
+   "text": "无法读取设置：{key}"
+  },
+  "E-SUP-PIPELINE-UNAVAILABLE": {
+   "en": "slicing pipeline is not available in this build",
+   "text": "此版本不包含切片流程"
+  },
+  "E-SUP-RUNTIME.reason": {
+   "en": "{code}: {reason}",
+   "text": "{code}：{reason}"
+  },
+  "E-SUP-RUNTIME.recorded": {
+   "en": "{code}: {reason}[ (+{more} more recorded R1; see support.reasons)]",
+   "text": "{code}：{reason}[（另有 {more} 项 R1 记录，见 support.reasons）]"
+  },
+  "E-SUP-STATIC": {
+   "en": "the task is outside the supported range[: {code}: {reason}][ (+{more} more; see support.reasons)]",
+   "text": "任务超出支持范围[（{code}）：{reason}][（另有 {more} 项，见 support.reasons）]"
+  },
+  "E-SVG-NATIVE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "This build has no SVG parser[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "加载模型文件失败。",
+    "此版本没有 SVG 解析器[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-SVG-PARSE.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "import svg failed[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "加载模型文件失败。",
+    "导入 SVG 失败[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-SYNTAX.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 无效，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-TC-001.brim": {
+   "en": "wipe tower at ({x}, {y}) overlaps the object brim; move the tower away from the objects",
+   "text": "位于（{x}, {y}）的擦拭塔与物体的 Brim 重叠；请把擦拭塔移开，远离物体"
+  },
+  "E-TC-001.brim_estimate": {
+   "en": "upper-bound estimate: wipe tower at ({x}, {y}) overlaps the object brim; move the tower away from the objects",
+   "text": "上限估算：位于（{x}, {y}）的擦拭塔与物体的 Brim 重叠；请把擦拭塔移开，远离物体"
+  },
+  "E-TC-001.object_estimate": {
+   "en": "upper-bound estimate: wipe tower at ({x}, {y}) overlaps object '{object}'; move the tower away from it",
+   "text": "上限估算：位于（{x}, {y}）的擦拭塔与物体“{object}”重叠；请把擦拭塔移开"
+  },
+  "E-TC-001.support": {
+   "en": "wipe tower at ({x}, {y}) overlaps the support of object '{object}' at layer {layer} (2 mm clearance); move the tower away from it",
+   "text": "位于（{x}, {y}）的擦拭塔在第 {layer} 层与物体“{object}”的支撑重叠（安全距离 2 mm）；请把擦拭塔移开"
+  },
+  "E-TC-001.support_estimate": {
+   "en": "upper-bound estimate: wipe tower at ({x}, {y}) overlaps the support of object '{object}' at layer {layer} (2 mm clearance); move the tower away from it",
+   "text": "上限估算：位于（{x}, {y}）的擦拭塔在第 {layer} 层与物体“{object}”的支撑重叠（安全距离 2 mm）；请把擦拭塔移开"
+  },
+  "E-TC-001.support_recheck": {
+   "en": "wipe tower overlaps the support of object '{object}' at layer {layer} (2 mm clearance; checked again before writing); move the tower away from it",
+   "text": "擦拭塔在第 {layer} 层与物体“{object}”的支撑重叠（安全距离 2 mm；写出前再次检查发现）；请把擦拭塔移开"
+  },
+  "E-TC-002.final": {
+   "en": [
+    "Prime Tower",
+    " is partially outside the printable area, and it cannot be printed.\n",
+    "wipe tower exceeds the printable area by {over_nm} nm"
+   ],
+   "text": [
+    "擦拭塔",
+    "部分超出可打印范围，无法打印。\n",
+    "擦拭塔超出可打印范围 {over_nm} nm"
+   ]
+  },
+  "E-TC-003.estimate": {
+   "en": "upper-bound estimate: wipe tower cannot be planned at width {width_nm} nm: planning row length W - w_max - 2 w_u not positive, or row count out of range (tower height {height_nm} nm)",
+   "text": "上限估算：擦拭塔宽度为 {width_nm} nm 时无法规划：规划行长 W - w_max - 2 w_u 不是正数，或行数超出范围（塔高 {height_nm} nm）"
+  },
+  "E-TC-003.final": {
+   "en": "wipe tower cannot be planned at width {width_nm} nm: planning row length W - w_max - 2 w_u not positive, or row count out of range (tower height {height_nm} nm)",
+   "text": "擦拭塔宽度为 {width_nm} nm 时无法规划：规划行长 W - w_max - 2 w_u 不是正数，或行数超出范围（塔高 {height_nm} nm）"
+  },
+  "E-TC-004.plan": {
+   "en": "toolchange Z {z_nm} nm at layer {layer} (last toolchange layer top {top_nm} nm + {delta_nm} nm) exceeds printable_height {height_nm} nm",
+   "text": "第 {layer} 层的换头 Z {z_nm} nm（上一个换头层顶部 {top_nm} nm + {delta_nm} nm）超过 printable_height {height_nm} nm"
+  },
+  "E-TC-004.writer": {
+   "en": "toolchange Z {z} mm exceeds printable_height {height} mm[ (stream position {position}, layer {output_layer})]",
+   "text": "换头 Z {z} mm 超过 printable_height {height} mm[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-004.writer_template": {
+   "en": "toolchange Z at T {z} mm (after evaluating change_filament_gcode) exceeds printable_height {height} mm[ (stream position {position}, layer {output_layer})]",
+   "text": "执行 change_filament_gcode 后，T 处的换头 Z {z} mm 超过 printable_height {height} mm[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.dock_prime_moves": {
+   "en": "change_filament_gcode at layer {layer} moves after its first T, where the dock prime is inserted; the Z re-assertion must follow it with only non-moving commands in between[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层的 change_filament_gcode 在第一个 T 之后有移动，而停靠位补挤就插在那里；重新设定 Z 必须紧跟其后，中间只能有不移动的命令[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.not_waited": {
+   "en": "change_filament_gcode at layer {layer}: T{tool} is not set to its print temperature (M104 or M109) before T, so the dock pre-extrusion would not be at temperature[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层的 change_filament_gcode：T{tool} 在 T 之前没有设置打印温度（M104 或 M109），停靠位预挤出时温度会不到位[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.preextrude_moves": {
+   "en": "change_filament_gcode at layer {layer} moves after the last SM_PRINT_PREEXTRUDE_FILAMENT; the Z re-assertion must follow it with only non-moving commands in between[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层的 change_filament_gcode 在最后一个 SM_PRINT_PREEXTRUDE_FILAMENT 之后有移动；重新设定 Z 必须紧跟其后，中间只能有不移动的命令[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.preextrude_order": {
+   "en": "change_filament_gcode at layer {layer}: SM_PRINT_PREEXTRUDE_FILAMENT must follow its own T (the incoming T{tool}) with only non-moving commands in between[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层的 change_filament_gcode：SM_PRINT_PREEXTRUDE_FILAMENT 必须紧跟它自己的 T（换入的 T{tool}），中间只能有不移动的命令[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.target_changed": {
+   "en": "change_filament_gcode at layer {layer}: T{tool} has its target temperature changed after it was set, so the dock pre-extrusion would not be at temperature[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层的 change_filament_gcode：T{tool} 的目标温度设置后又被改动，停靠位预挤出时温度会不到位[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.towerless_retracted": {
+   "en": "tower-less toolchange at layer {layer}: T{tool} is already retracted {retracted} mm, more than its toolchange retraction {retract} mm planned as the restore amount[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层的无塔换头：T{tool} 已回抽 {retracted} mm，超过了计划作为恢复量的换头回抽 {retract} mm[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.towerless_template_retract": {
+   "en": "tower-less toolchange at layer {layer}: T{tool} was left retracted by a template (e_retracted read back), so the swap-out cut is unknown[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层的无塔换头：T{tool} 被模板留在回抽状态（回读到 e_retracted），因此换出时的切料量未知[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.z_after": {
+   "en": "toolchange Z check failed after evaluating 'change_filament_gcode' at layer {layer}: predicted Z {predicted} nm, actual Z {actual} nm; required >= {required} nm[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层执行“change_filament_gcode”后换头 Z 检查失败：预计 Z {predicted} nm，实际 Z {actual} nm；要求 >= {required} nm[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.z_after_unknown": {
+   "en": "toolchange Z check failed after evaluating 'change_filament_gcode' at layer {layer}: predicted Z {predicted} nm, actual Z undeterminable; required >= {required} nm[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层执行“change_filament_gcode”后换头 Z 检查失败：预计 Z {predicted} nm，实际 Z 无法确定；要求 >= {required} nm[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-005.z_before": {
+   "en": "toolchange Z check failed before evaluating 'change_filament_gcode' at layer {layer}: the template sets an absolute Z before T, predicted Z {predicted} mm < required {required} mm[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层执行“change_filament_gcode”前换头 Z 检查失败：模板在 T 之前设置了绝对 Z，预计 Z {predicted} mm < 要求的 {required} mm[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "E-TC-006.element": {
+   "en": "{key} element {index} of {count} for plate {plate} is '{text}', not a finite number: the wipe tower position is undefined; write one number in mm per plate, separated by ','",
+   "text": "{key} 中第 {plate} 盘对应的第 {index} 项（共 {count} 项）是“{text}”，不是有效数字：擦拭塔位置无法确定；请为每个盘写一个以 mm 为单位的数字，用“,”分隔"
+  },
+  "E-TC-006.empty": {
+   "en": "{key} has no element: the wipe tower position is undefined; write one number in mm per plate, separated by ','",
+   "text": "{key} 没有任何值：擦拭塔位置无法确定；请为每个盘写一个以 mm 为单位的数字，用“,”分隔"
+  },
+  "E-TC-006.missing": {
+   "en": "{key} is missing (not written at any level): the wipe tower position is undefined; write one number in mm per plate, separated by ','",
+   "text": "{key} 缺失（任何层级都没有写）：擦拭塔位置无法确定；请为每个盘写一个以 mm 为单位的数字，用“,”分隔"
+  },
+  "E-TC-007": {
+   "en": "The relative position of the model and the prime tower does not meet the requirements of the \"No sparse layers\" feature. Please adjust their relative positions, lower the model height, or turn off \"No sparse layers\".",
+   "text": "模型与擦拭塔的相对位置不满足“无稀疏层”功能的要求。请调整它们的相对位置、降低模型高度，或关闭“无稀疏层”。"
+  },
+  "E-TCO-FILAMENT-FIELDS": {
+   "en": "filament-profile-fingerprint takes filament, configuration and canonical",
+   "text": "filament-profile-fingerprint 需要 filament、configuration 和 canonical"
+  },
+  "E-TCO-FILAMENT-INDEX": {
+   "en": "no filament {index} in the config",
+   "text": "配置中没有耗材 {index}"
+  },
+  "E-TCO-FILAMENT-LAYOUT": {
+   "en": "filament setting {key} has {values} values for {filaments} filaments",
+   "text": "耗材设置 {key} 有 {values} 个值，但耗材有 {filaments} 个"
+  },
+  "E-TCO-FILAMENT-NUMBER": {
+   "en": "a filament setting is not a finite number",
+   "text": "有一项耗材设置不是有效数字"
+  },
+  "E-TCO-FILAMENT-READ": {
+   "en": "filament setting {key} cannot be read",
+   "text": "无法读取耗材设置 {key}"
+  },
+  "E-TCO-FILE-VALIDATE.internal": {
+   "en": "the file validation failed unexpectedly; the file is not approved",
+   "text": "文件校验意外失败；该文件未通过"
+  },
+  "E-TCO-FILE-VALIDATE.payload": {
+   "en": "the file-validation request payload is malformed: field {field} has the wrong type",
+   "text": "文件校验请求的数据格式有误：字段 {field} 类型不对"
+  },
+  "E-TCO-FILE-VALIDATE.status": {
+   "en": "TCO status {status} during validation sizing. {reason}",
+   "text": "校验计算大小时 TCO 状态为 {status}。{reason}"
+  },
+  "E-TCO-JOB.epoch": {
+   "en": "TCO_E_STATE: request epoch differs from the retained job.",
+   "text": "TCO_E_STATE：请求的 epoch 与保留的任务不一致。"
+  },
+  "E-TCO-JOB.fingerprint": {
+   "en": "materials_applied filament {filament} fingerprint differs from the requested one.",
+   "text": "materials_applied 中耗材 {filament} 的指纹与请求的不一致。"
+  },
+  "E-TCO-JOB.not_retained": {
+   "en": "TCO_E_STATE: the job is not retained; slice again.",
+   "text": "TCO_E_STATE：任务未保留，请重新切片。"
+  },
+  "E-TCO-JOB.payload": {
+   "en": "the TCO job request payload is malformed: field {field} has the wrong type",
+   "text": "TCO 任务请求的数据格式有误：字段 {field} 类型不对"
+  },
+  "E-TCO-JOB.query_budget": {
+   "en": "TCO query reply exceeds control frame budget; request fewer queries.",
+   "text": "TCO 查询回复超出控制帧预算；请减少查询数量。"
+  },
+  "E-TCO-JOB.query_request": {
+   "en": "Invalid TCO query request.",
+   "text": "TCO 查询请求无效。"
+  },
+  "E-TCO-JOB.session": {
+   "en": "TCO job belongs to another session.",
+   "text": "TCO 任务属于另一个会话。"
+  },
+  "E-TCO-JOB.table_budget": {
+   "en": "TCO time table exceeds control frame budget.",
+   "text": "TCO 时间表超出控制帧预算。"
+  },
+  "E-TCO-JOB.table_end": {
+   "en": "TCO time table does not end at the G-code file size.",
+   "text": "TCO 时间表的结尾与 G-code 文件大小不一致。"
+  },
+  "E-TCO-JOB.table_total": {
+   "en": "TCO time table end differs from TIME_BREAKDOWN.total_s.",
+   "text": "TCO 时间表的结尾与 TIME_BREAKDOWN.total_s 不一致。"
+  },
+  "E-TCO-JOB.unavailable": {
+   "en": "TCO_E_INTERNAL: {query} is not available for this job",
+   "text": "TCO_E_INTERNAL：此任务无法提供 {query}"
+  },
+  "E-TCO-JOB.unknown_query": {
+   "en": "TCO_E_ARG: ",
+   "text": "TCO_E_ARG："
+  },
+  "E-TCO-MATERIALS.array": {
+   "en": "materials{at}: must be an array",
+   "text": "materials{at}：必须是数组"
+  },
+  "E-TCO-MATERIALS.boolean": {
+   "en": "materials{at}: must be a boolean",
+   "text": "materials{at}：必须是布尔值"
+  },
+  "E-TCO-MATERIALS.bound_twice": {
+   "en": "materials{at}: filament {filament} is bound twice",
+   "text": "materials{at}：耗材 {filament} 被绑定了两次"
+  },
+  "E-TCO-MATERIALS.contradicts": {
+   "en": "materials binding of filament {filament}: family_id {family} contradicts filament_type {type}",
+   "text": "耗材 {filament} 的 materials 绑定：family_id {family} 与 filament_type {type} 矛盾"
+  },
+  "E-TCO-MATERIALS.duplicate": {
+   "en": "materials{at}: duplicate \"{key}\"",
+   "text": "materials{at}：“{key}”重复"
+  },
+  "E-TCO-MATERIALS.empty": {
+   "en": "materials{at}: must not be empty",
+   "text": "materials{at}：不能为空"
+  },
+  "E-TCO-MATERIALS.family": {
+   "en": "materials{at}: \"{family}\" is not a family of registry {version}",
+   "text": "materials{at}：“{family}”不是注册表 {version} 中的材料族"
+  },
+  "E-TCO-MATERIALS.filament_index": {
+   "en": "materials{at}: must be a filament index >= 0",
+   "text": "materials{at}：必须是 >= 0 的耗材编号"
+  },
+  "E-TCO-MATERIALS.missing": {
+   "en": "materials{at}: missing {field}",
+   "text": "materials{at}：缺少 {field}"
+  },
+  "E-TCO-MATERIALS.no_entry": {
+   "en": "materials{at}: no entry \"{key}\"",
+   "text": "materials{at}：没有“{key}”这一项"
+  },
+  "E-TCO-MATERIALS.no_filament": {
+   "en": "materials binding of filament {filament}: the job has no such filament",
+   "text": "耗材 {filament} 的 materials 绑定：任务中没有这个耗材"
+  },
+  "E-TCO-MATERIALS.number": {
+   "en": "materials{at}: must be a finite number >= 0",
+   "text": "materials{at}：必须是 >= 0 的有效数字"
+  },
+  "E-TCO-MATERIALS.object": {
+   "en": "materials{at}: must be an object",
+   "text": "materials{at}：必须是对象"
+  },
+  "E-TCO-MATERIALS.parked_print": {
+   "en": "materials binding of filament {filament}: parked_temperature_c above the print temperature ({limit})",
+   "text": "耗材 {filament} 的 materials 绑定：parked_temperature_c 高于打印温度（{limit}）"
+  },
+  "E-TCO-MATERIALS.parked_range": {
+   "en": "materials binding of filament {filament}: parked_temperature_c above nozzle_temperature_range_high ({limit})",
+   "text": "耗材 {filament} 的 materials 绑定：parked_temperature_c 高于 nozzle_temperature_range_high（{limit}）"
+  },
+  "E-TCO-MATERIALS.positive": {
+   "en": "materials{at}: must be > 0",
+   "text": "materials{at}：必须 > 0"
+  },
+  "E-TCO-MATERIALS.registry": {
+   "en": "materials.family_registry: must be \"tco.material_families/1\"",
+   "text": "materials.family_registry：必须是 \"tco.material_families/1\""
+  },
+  "E-TCO-MATERIALS.registry_version": {
+   "en": "materials.registry_version: unknown registry version \"{version}\" (this build: {build})",
+   "text": "materials.registry_version：未知的登记表版本 \"{version}\"（本版本程序为 {build}）"
+  },
+  "E-TCO-MATERIALS.sha": {
+   "en": "materials{at}: must be 64 lower-case hex digits",
+   "text": "materials{at}：必须是 64 位小写十六进制数字"
+  },
+  "E-TCO-MATERIALS.source": {
+   "en": "materials{at}: unknown source \"{source}\"",
+   "text": "materials{at}：未知的来源 \"{source}\""
+  },
+  "E-TCO-MATERIALS.stale": {
+   "en": "materials binding of filament {filament}: effective_profile_sha256 of \"{key}\" does not match the job's settings (stale identity)",
+   "text": "耗材 {filament} 的材料绑定：\"{key}\" 的 effective_profile_sha256 与本次任务的设置不一致（身份信息已过期）"
+  },
+  "E-TCO-MATERIALS.string": {
+   "en": "materials{at}: must be a string",
+   "text": "materials{at}：必须是字符串"
+  },
+  "E-TCO-MATERIALS.unknown_field": {
+   "en": "materials{at}: unknown field \"{field}\"",
+   "text": "materials{at}：未知字段 \"{field}\""
+  },
+  "E-TCO-MATERIALS.version": {
+   "en": "materials.materials_version: must be 1",
+   "text": "materials.materials_version：必须是 1"
+  },
+  "E-TCO-MATERIALS.window": {
+   "en": "materials{at}: a measured observation needs measurement_window_s",
+   "text": "materials{at}：实测记录需要填写 measurement_window_s"
+  },
+  "E-TCO-SLICE.base_materials": {
+   "en": "calibrationBase must not contain materials; pass them separately.",
+   "text": "calibrationBase 里不能包含 materials，请单独传入。"
+  },
+  "E-TCO-SLICE.base_schema": {
+   "en": "calibrationBase must be a tco.calibration/1 object.",
+   "text": "calibrationBase 必须是 tco.calibration/1 对象。"
+  },
+  "E-TCO-SLICE.binding": {
+   "en": "Every binding needs a filament index >= 0 and a material_key.",
+   "text": "每个绑定都需要一个 >= 0 的耗材序号和一个 material_key。"
+  },
+  "E-TCO-SLICE.entry_settings": {
+   "en": "entry {key} is bound to filaments with different settings",
+   "text": "条目 {key} 绑定到了设置不同的多个耗材"
+  },
+  "E-TCO-SLICE.fingerprint": {
+   "en": "Fingerprint of filament {filament}: TCO_E_ARG: {detail}",
+   "text": "耗材 {filament} 的指纹：TCO_E_ARG：{detail}"
+  },
+  "E-TCO-SLICE.identity": {
+   "en": "Every materials entry needs profile_identity.",
+   "text": "每个 materials 条目都需要 profile_identity。"
+  },
+  "E-TCO-SLICE.materials_arrays": {
+   "en": "materials must have entries and bindings arrays.",
+   "text": "materials 必须包含 entries 和 bindings 两个数组。"
+  },
+  "E-TCO-SLICE.materials_base": {
+   "en": "materials require calibrationBase.",
+   "text": "使用 materials 时必须提供 calibrationBase。"
+  },
+  "E-TCO-SLICE.schema": {
+   "en": "TCO_E_SCHEMA: {detail}",
+   "text": "TCO_E_SCHEMA：{detail}"
+  },
+  "E-TCO-SLICE.sha_present": {
+   "en": "effective_profile_sha256 is filled by the Worker and must be absent.",
+   "text": "effective_profile_sha256 由 Worker 填写，这里不能出现。"
+  },
+  "E-TOOLCHANGE.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 有错误，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-TOOLCHANGE.malformed": {
+   "en": "template {template} contains a malformed tool-change line",
+   "text": "模板 {template} 里有一行格式错误的换头指令"
+  },
+  "E-TYPE.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 有错误，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-UNDECLARED.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 有错误，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-UNKNOWN-FUNC.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 有错误，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-UNKNOWN-POS.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 有错误，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-UNKNOWN-VAR.diagnostic": {
+   "en": [
+    "Failed to generate G-code for invalid custom G-code.\n\n",
+    "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+    "Please check the custom G-code or use the default custom G-code."
+   ],
+   "text": [
+    "自定义 G-code 有错误，无法生成 G-code。\n\n",
+    "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}",
+    "请检查自定义 G-code，或改用默认的自定义 G-code。"
+   ]
+  },
+  "E-VOR-DOMAIN": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-VOR-DUPLICATE": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-VOR-FEW-VERTICES": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-VOR-INCONSISTENT": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-VOR-NESTING": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-VOR-PARAM": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-VOR-SELF-INTERSECT": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-VOR-VERTEX-ON-EDGE": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "E-WAL-ALL-THIN": {
+   "en": "Object \"{object}\" consists only of features too thin to print.",
+   "text": "物体 \"{object}\" 全部由太细、无法打印的部分组成。"
+  },
+  "E-WAL-ISLAND": {
+   "en": "wall loop seam vertex is not inside exactly one island",
+   "text": "墙圈的接缝点不是恰好落在一个区域内"
+  },
+  "E-WARN-UNREGISTERED.message": {
+   "en": "message id {message} does not belong to warning code {code}",
+   "text": "消息编号 {message} 不属于警告代码 {code}"
+  },
+  "E-WARN-UNREGISTERED.stage": {
+   "en": "warning code not registered for this stage: {code}",
+   "text": "警告代码没有在此阶段登记：{code}"
+  },
+  "E-WRK-NO-UPSTREAM": {
+   "en": "slice self-check failed[: {code}: {reason}][ (+{more} more; see support.reasons)]",
+   "text": "切片自检没有通过[（{code}）：{reason}][（另有 {more} 项，见 support.reasons）]"
+  },
+  "E-WRK-PRJ-FILAMENT-COUNT": {
+   "en": "adding or removing filament slots of a project is not supported; the project authority is unchanged",
+   "text": "不支持增加或删除工程的料槽；工程内容没有改动"
+  },
+  "E-WRK-PRJ-FULLSAVE-RENDERS": {
+   "en": "full project save with supplied plate renders is not supported by SliceCore yet; save without plateRenders",
+   "text": "SliceCore 暂不支持带上盘预览图的完整工程保存；请不带 plateRenders 保存"
+  },
+  "E-WRK-PRJ-INTERNAL": {
+   "en": "the project command failed unexpectedly; the project authority is unchanged",
+   "text": "工程操作意外失败；工程内容没有改动"
+  },
+  "E-WRK-PRJ-PAYLOAD": {
+   "en": "the project request payload is malformed[: field {field} has the wrong type]",
+   "text": "工程请求的数据格式不对[：字段 {field} 的类型错误]"
+  },
+  "E-WRK-PRJ-SAVE-SESSION": {
+   "en": "saving a project needs the document session (start the worker with --document-session)",
+   "text": "保存工程需要文档会话（用 --document-session 启动 worker）"
+  },
+  "E-XML-DTD.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An XML part contains a DOCTYPE declaration[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "某个 XML 部件含有 DOCTYPE 声明[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-XML-ENCODING.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An XML part is not UTF-8[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "某个 XML 部件不是 UTF-8 编码[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-XML-MALFORMED.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An XML part is not well-formed[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "某个 XML 部件格式不正确[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-ZIP-CRC.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "An archive entry is corrupt (CRC mismatch)[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包里有条目已损坏（CRC 校验不符）[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-ZIP-DUP.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The archive contains duplicate part names[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包里有重名的部件[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-ZIP-ENCRYPTED.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The archive is encrypted[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包已加密[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-ZIP-METHOD.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The archive uses an unsupported compression method[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包使用了不支持的压缩方式[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-ZIP-NAME.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The archive contains a part name that is not valid UTF-8[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包里有部件名称不是有效的 UTF-8[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-ZIP-PATH.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The archive contains an invalid or unsafe part name[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "压缩包里有无效或不安全的部件名称[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "E-ZIP-STRUCT.detail": {
+   "en": [
+    "Loading of a model file failed.",
+    "The 3MF archive is damaged or unreadable[ ({part})][ at byte {position}]: {detail}"
+   ],
+   "text": [
+    "模型文件加载失败。",
+    "3MF 压缩包已损坏或无法读取[（{part}）][，位于第 {position} 字节]：{detail}"
+   ]
+  },
+  "ELEPHANT_FOOT_LAYERS": {
+   "en": "number of elephant foot compensation layers ({value}) is unreadable or below the minimum 1",
+   "text": "象脚补偿层数（{value}）无法读取或小于最小值 1"
+  },
+  "EMPTY_FIRST_LAYER": {
+   "en": "One object has an empty first layer and can't be printed. Please Cut the bottom or enable supports.",
+   "text": "有一个物体的首层是空的，无法打印。请切掉底部或开启支撑。"
+  },
+  "EMPTY_LAYERS": {
+   "en": [
+    "The object has empty layers between {from} and {to} and can’t be printed.",
+    "Object: {value}",
+    "Parts of the object at these heights may be too thin or the object may have a faulty mesh."
+   ],
+   "text": [
+    "该物体在 {from} 到 {to} 之间有空层，无法打印。",
+    "物体：{value}",
+    "物体在这些高度的部分可能太薄，或者模型网格有缺陷。"
+   ]
+  },
+  "EXTRUDER_AREA_GCODE": {
+   "en": "{value}",
+   "text": "{value}"
+  },
+  "EXTRUDER_AREA_PART": {
+   "en": "{value}",
+   "text": "{value}"
+  },
+  "EXTRUDER_LAYER_HEIGHT": {
+   "en": "per-extruder layer height {value} is set while the multi-head independent layer height switch is off",
+   "text": "设置了按打印头的层高 {value}，但“多打印头独立层高”开关是关闭的"
+  },
+  "EXTRUDER_LAYER_HEIGHT.empty_layer_tower": {
+   "en": "a prime tower layer on a layer combined away by per-extruder layer heights is not supported ({value})",
+   "text": "不支持在因按打印头层高而被合并掉的层上打印擦拭塔层（{value}）"
+  },
+  "FILAMENT_MAP_AUTO": {
+   "en": "filament mapping mode {value} is not supported when there are more filaments than tool heads; switch the filament mapping to manual (filament_map_mode = Manual) and give every filament its tool head in filament_map, or use no more filaments than tool heads",
+   "text": "耗材多于喷头时不支持映射方式 {value}。请改为手动映射：把耗材映射方式（filament_map_mode）设为“手动”（Manual），并在 filament_map 里为每个耗材指定喷头；或者把耗材减到不多于喷头数"
+  },
+  "FILAMENT_MAP_NONIDENTITY_MIXED_HEADS": {
+   "en": "the filament map {value} is not identity and the used heads differ in nozzle diameter or variant; not verified on the machine",
+   "text": "耗材分配 {value} 不是一一对应，且所用打印头的喷嘴直径或型号不同；这种情况没有在机器上验证过"
+  },
+  "FILAMENT_MAP_SAME_HEAD": {
+   "en": "filaments {filaments} are all mapped to head {head} (filament map {value}); a U1 head holds one filament: map each used filament to its own head",
+   "text": "耗材 {filaments} 都分配到了打印头 {head}（耗材分配 {value}）；U1 每个打印头只能装一种耗材：请把每种用到的耗材分配到各自的打印头"
+  },
+  "FILAMENT_SHRINK.filament_shrink": {
+   "en": "filament {index}: filament_shrink {value} is out of 50%..150% or unreadable",
+   "text": "耗材 {index}：filament_shrink {value} 超出 50%..150% 或无法读取"
+  },
+  "FILAMENT_SHRINK.filament_shrinkage_compensation_z": {
+   "en": "filament {index}: filament_shrinkage_compensation_z {value} is out of 50%..150% or unreadable",
+   "text": "耗材 {index}：filament_shrinkage_compensation_z {value} 超出 50%..150% 或无法读取"
+  },
+  "FIRMWARE_RETRACTION": {
+   "en": "{key} {value} is not supported (firmware retraction)",
+   "text": "不支持 {key} {value}（固件回抽）"
+  },
+  "FLUSH_INTO_NOZZLE_MISMATCH": {
+   "en": "output layer {layer} has no non-soluble filament with the nozzle diameter of filament {filament} to take its reassigned extrusions",
+   "text": "输出层 {layer} 没有与耗材 {filament} 喷嘴直径相同的非水溶耗材，无法接手它被改派的挤出"
+  },
+  "FULL_FAN_SPEED_LAYER": {
+   "en": "filament {index}: {problem}",
+   "text": "耗材 {index}：{problem}"
+  },
+  "GCODE_FLAVOR": {
+   "en": "{key} {value} is not supported (Klipper only)",
+   "text": "不支持 {key} {value}（只支持 Klipper）"
+  },
+  "GEO_OP_CHAIN_LIMIT.chain": {
+   "en": "object {object} instance {instance} layer {layer} region {region}: geometry operation chain k = {k} exceeds {max}",
+   "text": "物体 {object} 实例 {instance} 第 {layer} 层区域 {region}：几何运算链长度 k = {k}，超过 {max}"
+  },
+  "I-CFG-PROJECT-SCHEMA.version": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; project settings format version[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；工程设置格式版本[；值：{value}]"
+  },
+  "I-CFG-UNUSED-INVALID.redacted": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; <redacted>[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；<已隐藏>[；值：{value}]"
+  },
+  "I-CFG-UNUSED-INVALID.unused_filament": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; filament {filament} is not used by this job: '{text}' is kept as written[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；本次任务没有用到耗材 {filament}：'{text}' 按原样保留[；值：{value}]"
+  },
+  "I-MT2-MODIFIER-OBJKEY": {
+   "en": "object '{object}' modifier '{modifier}': key '{option}' is not a region setting and has no effect on a modifier",
+   "text": "物体 '{object}' 的修改器 '{modifier}'：设置 '{option}' 不是区域设置，对修改器不起作用"
+  },
+  "I-SLC-KEY-NOEFFECT": {
+   "en": "{scope}: key '{option}' has no effect here",
+   "text": "{scope}：设置 '{option}' 在这里不起作用"
+  },
+  "I-SLC-RANGE-NOLH": {
+   "en": "object '{object}' height range {range} has no layer_height; the object layer height is used",
+   "text": "物体 '{object}' 的高度范围 {range} 没有设置 layer_height，将使用物体的层高"
+  },
+  "I-SLC-RANGE-OBJKEY": {
+   "en": "object '{object}' height range {range}: key '{option}' is not a region setting and has no effect on a height range",
+   "text": "物体 '{object}' 的高度范围 {range}：设置 '{option}' 不是区域设置，对高度范围不起作用"
+  },
+  "I-TC-WTPOS-FALLBACK": {
+   "en": "plate {plate}: {option} has {count} element(s); the configuration block writes the first element. This job does not use a wipe tower; the value is only recorded",
+   "text": "第 {plate} 盘：{option} 有 {count} 个元素；配置段只写入第一个元素。本次任务不使用擦拭塔，这个值只做记录"
+  },
+  "INFILL_ANCHOR": {
+   "en": "{key} {value}: {chain}",
+   "text": "{key} {value}：{chain}"
+  },
+  "INFILL_CONFIG.p6": {
+   "en": "P6 cannot read {setting} ({value})",
+   "text": "P6 无法读取 {setting}（{value}）"
+  },
+  "INFILL_CONFIG.rotate_template_angle": {
+   "en": "{setting}: the template item {value} gives an angle that is not a finite number; OrcaSlicer would produce a broken print here and there is no safe automatic fix, so use smaller numbers or remove the item",
+   "text": "{setting}：模板记号 {value} 算出的角度不是有限数；OrcaSlicer 此时会出坏件，没有安全的自动修正，请改小数值或删去该记号"
+  },
+  "INFILL_CONFIG.rotate_template_layers": {
+   "en": "{setting}: the template item {value} asks for a layer count that is out of range; OrcaSlicer would crash here and there is no safe automatic fix, so use a smaller number or remove the item",
+   "text": "{setting}：模板记号 {value} 要求的层数超出范围；OrcaSlicer 此时会崩溃，没有安全的自动修正，请改小数值或删去该记号"
+  },
+  "INFILL_DENSITY.combination": {
+   "en": "sparse_infill_density {value} with infill_combination (combined internal solid infill is not implemented)",
+   "text": "sparse_infill_density {value} 同时开启了 infill_combination（合并内部实心填充尚未实现）"
+  },
+  "INFILL_DENSITY.range": {
+   "en": "sparse_infill_density {value} is outside [[0%, 100%]]",
+   "text": "sparse_infill_density {value} 不在 [[0%, 100%]] 范围内"
+  },
+  "INFILL_DENSITY_FULL.runtime": {
+   "en": "infill parameters outside the supported range at runtime",
+   "text": "运行时填充参数超出支持范围"
+  },
+  "INFILL_OPTION.p6": {
+   "en": "P6 cannot read {setting} ({value})",
+   "text": "P6 无法读取 {setting}（{value}）"
+  },
+  "INFILL_PATTERN.bottom_surface_pattern": {
+   "en": "bottom surface pattern {value} is not supported",
+   "text": "不支持底面图案 {value}"
+  },
+  "INFILL_PATTERN.p6": {
+   "en": "P6 cannot read {setting} ({value})",
+   "text": "P6 无法读取 {setting}（{value}）"
+  },
+  "INFILL_PATTERN.runtime": {
+   "en": "infill parameters outside the supported range at runtime",
+   "text": "运行时填充参数超出支持范围"
+  },
+  "INFILL_PATTERN.sparse_infill_pattern": {
+   "en": "sparse infill pattern {value} is not supported",
+   "text": "不支持稀疏填充图案 {value}"
+  },
+  "INFILL_PATTERN.top_surface_pattern": {
+   "en": "top surface pattern {value} is not supported",
+   "text": "不支持顶面图案 {value}"
+  },
+  "INFILL_WIDTH.runtime": {
+   "en": "infill parameters outside the supported range at runtime",
+   "text": "运行时填充参数超出支持范围"
+  },
+  "INTERFACE_SHELLS.per_extruder": {
+   "en": "Per-extruder layer heights are not supported together with interface shells.",
+   "text": "多头独立层高不能与界面壳同时使用。"
+  },
+  "KEY_MISSING_NO_CONVENTION": {
+   "en": "read key {key} is missing and has no convention default ({value})",
+   "text": "要读取的设置 {key} 缺失，且没有约定的默认值（{value}）"
+  },
+  "LAYER_HEIGHT_PER_OBJECT": {
+   "en": "the object layer height is not supported here: {reason}: {value}",
+   "text": "这里不支持物体层高：{reason}：{value}"
+  },
+  "LINE_WIDTH.chain": {
+   "en": "{key} {value}: {chain}",
+   "text": "{key} {value}：{chain}"
+  },
+  "LINE_WIDTH.fill": {
+   "en": "{key} {value} resolves to zero or less, is unreadable or is not above the layer height",
+   "text": "{key} {value} 换算后小于等于零、无法读取，或不大于层高"
+  },
+  "LINE_WIDTH.wall": {
+   "en": "wall line width {value} resolves to zero or less, is unreadable or is not above the layer height",
+   "text": "墙线宽 {value} 换算后小于等于零、无法读取，或不大于层高"
+  },
+  "MACHINE_PROFILE_MISSING.dock_zone_y_min_mm": {
+   "en": "the machine profile does not give the dock zone boundary that support collision needs ({value})",
+   "text": "机器配置没有给出支撑碰撞检查所需的停靠区边界（{value}）"
+  },
+  "MACRO_EVAL.diagnostic": {
+   "en": "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+   "text": "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}"
+  },
+  "MACRO_NOT_AVAILABLE.diagnostic": {
+   "en": "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+   "text": "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}"
+  },
+  "MACRO_PARSE.parse": {
+   "en": "{detail} at {line}:{column}",
+   "text": "{detail}（位置 {line}:{column}）"
+  },
+  "MACRO_TOOLCHANGE_T.diagnostic": {
+   "en": "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+   "text": "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}"
+  },
+  "MACRO_TOOLCHANGE_T.malformed": {
+   "en": "template {template} contains a malformed tool-change line",
+   "text": "模板 {template} 里有一行格式错误的换头指令"
+  },
+  "MACRO_UNSUPPORTED_FUNC.diagnostic": {
+   "en": "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+   "text": "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}"
+  },
+  "MACRO_UNSUPPORTED_FUNC.function": {
+   "en": "function '{value}' is not provided at {line}:{column}",
+   "text": "没有提供函数 '{value}'（位置 {line}:{column}）"
+  },
+  "MACRO_UNSUPPORTED_KEY.diagnostic": {
+   "en": "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+   "text": "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}"
+  },
+  "MACRO_UNSUPPORTED_KEY.name": {
+   "en": "'{value}' is not supported at {line}:{column}",
+   "text": "不支持 '{value}'（位置 {line}:{column}）"
+  },
+  "MACRO_UNSUPPORTED_REGEX.parse": {
+   "en": "{detail} at {line}:{column}",
+   "text": "{detail}（位置 {line}:{column}）"
+  },
+  "MACRO_UNSUPPORTED_VALUE.diagnostic": {
+   "en": "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+   "text": "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}"
+  },
+  "MACRO_UNSUPPORTED_VALUE.name": {
+   "en": "'{value}' is not supported at {line}:{column}",
+   "text": "不支持 '{value}'（位置 {line}:{column}）"
+  },
+  "MACRO_UNSUPPORTED_VAR.diagnostic": {
+   "en": "MACRO {code}: {template} line {line} column {column}: {detail}\n  | {source}\n  | {pointer}",
+   "text": "宏 {code}：{template} 第 {line} 行第 {column} 列：{detail}\n  | {source}\n  | {pointer}"
+  },
+  "MACRO_UNSUPPORTED_VAR.name": {
+   "en": "'{value}' is not supported at {line}:{column}",
+   "text": "不支持 '{value}'（位置 {line}:{column}）"
+  },
+  "MACRO_VECTOR_UNSUBSCRIPTED.name": {
+   "en": "vector '{value}' used without a subscript where a scalar is required at {line}:{column}",
+   "text": "在需要单个值的地方使用了数组 '{value}'，但没有写下标（位置 {line}:{column}）"
+  },
+  "MIX_UNSUPPORTED_INTERIM.auto_rows": {
+   "en": "mixed filament definitions contain automatic (non-custom) rows",
+   "text": "混色耗材定义里有自动生成（非自定义）的行"
+  },
+  "MIX_UNSUPPORTED_INTERIM.grouped_flush_objects": {
+   "en": "the inner wall uses a per-wall grouped pattern while flush into objects applies to the region",
+   "text": "内墙使用了按墙分组的图案，同时该区域启用了冲刷到物体"
+  },
+  "MIX_UNSUPPORTED_INTERIM.grouped_pattern": {
+   "en": "a mixed filament row uses a per-wall grouped pattern",
+   "text": "有一行混色耗材使用了按墙分组的图案"
+  },
+  "MIX_UNSUPPORTED_INTERIM.setup": {
+   "en": "a mixed filament setting cannot be read ({value})",
+   "text": "有一项混色耗材设置读不出来（{value}）"
+  },
+  "MIX_UNSUPPORTED_INTERIM.slot_params": {
+   "en": "mixed filament slot parameters fail validation ({value})",
+   "text": "混色耗材的料槽参数没有通过校验（{value}）"
+  },
+  "MIX_UNSUPPORTED_INTERIM.support_filament": {
+   "en": "support filament points to a mixed filament ({value})",
+   "text": "支撑耗材指向了一个混色耗材（{value}）"
+  },
+  "MIX_UNSUPPORTED_INTERIM.too_many": {
+   "en": "mixed filaments raise the filament count above 64",
+   "text": "加上混色耗材后，耗材数量超过 64"
+  },
+  "MTV-1": {
+   "en": "The preferred layer height of extruder {head} ({effective} mm) is not a whole multiple of the object layer height ({grid} mm). Set the object layer height (for this object: its own layer height in the object settings) to {suggested} mm, the object layer height derived from the preferred layer heights of the extruders in use, or change the preferred layer heights.",
+   "text": "打印头 {head} 的首选层高（{effective} mm）不是物体层高（{grid} mm）的整数倍。请把物体层高（对这个物体：物体设置里它自己的层高）设为 {suggested} mm，即根据所用打印头的首选层高推算出的物体层高；或者修改首选层高。"
+  },
+  "MTV-10": {
+   "en": "Layer grid {grid} mm of object \"{object}\" exceeds the prime tower layer limit {limit} mm.",
+   "text": "物体“{object}”的层高网格 {grid} mm 超过了擦拭塔的层高上限 {limit} mm。"
+  },
+  "MTV-11": {
+   "en": "Segment layer height {segment} mm of extruder {head} on object \"{object}\" exceeds the prime tower layer limit {limit} mm; lower its preferred layer height to at most {limit} mm.",
+   "text": "物体“{object}”上打印头 {head} 的分段层高 {segment} mm 超过了擦拭塔的层高上限 {limit} mm；请把它的首选层高降到不超过 {limit} mm。"
+  },
+  "MTV-2": {
+   "en": "The layer height of extruder {head} ({preferred} mm) cannot exceed its nozzle diameter.",
+   "text": "打印头 {head} 的层高（{preferred} mm）不能超过它的喷嘴直径。"
+  },
+  "MTV-8": {
+   "en": "The {width} mm line width is too small for the {segment} mm layer height of its extruder. Increase the line width or lower the extruder layer height.",
+   "text": "{width} mm 的线宽对它所在打印头的 {segment} mm 层高来说太小。请增大线宽，或降低该打印头的层高。"
+  },
+  "MTV-9.fallback": {
+   "en": "{issue}",
+   "text": "{issue}"
+  },
+  "MTV-9.missing": {
+   "en": "min_layer_height of extruder {head} is missing, unreadable or not positive.",
+   "text": "打印头 {head} 的 min_layer_height 缺失、读不出来或不是正数。"
+  },
+  "MULTI_HEAD_INPUT": {
+   "en": "{key} {value}: a value needed by per-extruder layer heights cannot be read",
+   "text": "{key} {value}：按打印头分别设置层高所需的一个值读不出来"
+  },
+  "NARROW_SOLID_INFILL.detect_narrow_internal_solid_infill": {
+   "en": "detect_narrow_internal_solid_infill {value} is not supported",
+   "text": "不支持 detect_narrow_internal_solid_infill {value}"
+  },
+  "NEGATIVE_VOLUME_ONLY": {
+   "en": "all parts of an object are negative volumes",
+   "text": "某个物体的所有零件都是负体积"
+  },
+  "NOZZLE_COUNT_MANUAL_REMAP": {
+   "en": "{value}",
+   "text": "{value}"
+  },
+  "NOZZLE_TEMP_BELOW_RANGE.initial_layer": {
+   "en": "filament {filament} prints its first layer below the usable range ({value})",
+   "text": "耗材 {filament} 的首层打印温度低于可用范围（{value}）"
+  },
+  "NOZZLE_TEMP_BELOW_RANGE.nozzle_temperature": {
+   "en": "filament {filament} prints below the usable range ({value})",
+   "text": "耗材 {filament} 的打印温度低于可用范围（{value}）"
+  },
+  "NOZZLE_VOLUME_TYPE.nozzle_volume_type": {
+   "en": "[head {index}: ]nozzle flow type {value} (Hybrid) is not supported",
+   "text": "[打印头 {index}：]不支持喷嘴流量类型 {value}（Hybrid）"
+  },
+  "NO_PRINTABLE_PART": {
+   "en": "an instance has no printable part",
+   "text": "有一个实例没有可打印的零件"
+  },
+  "PART_EXTRUDER_INVALID": {
+   "en": "object '{object}' part '{part}': extruder is not an integer ({value})",
+   "text": "物体 '{object}' 零件 '{part}'：打印头编号不是整数（{value}）"
+  },
+  "PART_EXTRUDER_INVALID.lookup": {
+   "en": "part extruder '{value}' is not an integer",
+   "text": "零件的打印头编号 '{value}' 不是整数"
+  },
+  "PART_EXTRUDER_INVALID.modifier": {
+   "en": "object '{object}' modifier '{part}': extruder is not an integer ({value})",
+   "text": "物体 '{object}' 修改器 '{part}'：打印头编号不是整数（{value}）"
+  },
+  "PERCENT_BASE_INVALID": {
+   "en": "{key} {value}: a percentage of {base}, whose value is a percentage, zero or unreadable",
+   "text": "{key} {value}：这是 {base} 的百分比，但后者的值本身是百分比、为零或读不出来"
+  },
+  "PERCENT_NOT_ACCEPTED": {
+   "en": "{key} {value}: the percentage form is not accepted for this key",
+   "text": "{key} {value}：这个设置不接受百分比写法"
+  },
+  "PER_PART_SETTINGS": {
+   "en": "effective values differ between objects or parts",
+   "text": "各物体或零件之间的实际生效值不一致"
+  },
+  "PLATE_ORIGIN": {
+   "en": "the original would reject the project or the bed is not readable (plater_id not 1..N, bed keys unreadable): {detail}",
+   "text": "原版切片软件会拒绝这个工程文件，或者热床读不出来（plater_id 不在 1..N 范围内、热床设置读不出来）：{detail}"
+  },
+  "PRINTER_CAPABILITY_FLAG.support_object_skip_flush": {
+   "en": "printer capability flag support_object_skip_flush {value} is not supported in phase 1 (only the U1 default {default})",
+   "text": "第一阶段不支持打印机能力标志 support_object_skip_flush {value}（只支持 U1 默认值 {default}）"
+  },
+  "PRINT_SEQUENCE_BY_OBJECT.gc": {
+   "en": "{key} {value} is not supported by the G-code writer (by layer only)",
+   "text": "G-code 生成不支持 {key} {value}（只支持逐层打印）"
+  },
+  "PRINT_SEQUENCE_BY_OBJECT.slc": {
+   "en": "print sequence {value} is not supported",
+   "text": "不支持打印顺序 {value}"
+  },
+  "PROJECT_PRESET_LOAD": {
+   "en": "the original rewrites the project configuration from its system presets, which cannot be done here: {what} ({value})",
+   "text": "原版切片软件会用它的系统预设重写工程配置，这里做不到：{what}（{value}）"
+  },
+  "RAFT": {
+   "en": "raft together with {value} is not supported yet",
+   "text": "暂不支持筏层与 {value} 同时使用"
+  },
+  "RAFT.mixed": {
+   "en": "A prime tower requires that all objects are printed over the same number of raft layers.",
+   "text": "使用擦拭塔时，所有物体下面的筏层层数必须相同。"
+  },
+  "RAFT_CLASSIC_ONE_LAYER_ZERO_GAP": {
+   "en": "classic tree support on a one-layer raft without contact distance is refused (the reference engine drops the first object layer)",
+   "text": "不允许在单层筏层上使用经典树状支撑且不留接触距离（原版切片软件会丢掉物体的第一层）"
+  },
+  "RAFT_SUBLAYER_INTERFACE_SLOT": {
+   "en": "a mixed filament slot on the support interface with mixed colour sub-layers is refused together with a raft (the reference engine prints that interface below support already printed)",
+   "text": "支撑接触面使用混色耗材料槽并带有混色子层时，不能同时使用筏层（原版切片软件会把这层接触面打印在已经打印好的支撑下面）"
+  },
+  "RANGE_EXTRUDER_INVALID": {
+   "en": "object '{object}' height range {range}: extruder is not an integer ({value})",
+   "text": "物体 '{object}' 高度范围 {range}：打印头编号不是整数（{value}）"
+  },
+  "RANGE_LAYER_HEIGHT": {
+   "en": "object '{object}' height range {range}: layer_height cannot be read as a length ({value})",
+   "text": "物体 '{object}' 高度范围 {range}：layer_height 无法读成长度（{value}）"
+  },
+  "RETRACT_BEFORE_WIPE": {
+   "en": "{key} {value} is outside 0..100%",
+   "text": "{key} {value} 不在 0..100% 范围内"
+  },
+  "SEAM_GAP": {
+   "en": "seam_gap {value} is negative or unreadable",
+   "text": "seam_gap {value} 为负数或读不出来"
+  },
+  "SEAM_GAP_NEGATIVE.wal": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "SEAM_POSITION": {
+   "en": "seam position {value} is not supported",
+   "text": "不支持接缝位置 {value}"
+  },
+  "SEAM_POSITION.wal": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "SEAM_SCARF.staggered_inner_seams": {
+   "en": "seam option staggered_inner_seams {value} is not supported",
+   "text": "不支持接缝选项 staggered_inner_seams {value}"
+  },
+  "SEQ_DRAFT_SHIELD_ENCLOSED": {
+   "en": "print sequence by object with per-object layer grids and a draft shield: later objects would be printed inside the shield wall",
+   "text": "逐件打印、各物体层高网格不同且启用了防风罩：后打印的物体会被打印在防风罩墙内"
+  },
+  "SEQ_PRINT_CLEARANCE": {
+   "en": "{value}",
+   "text": "{value}"
+  },
+  "SESSION_STATE_UNVERIFIED": {
+   "en": "session state could not be read back from the original worker: {value}",
+   "text": "无法从原版切片软件的工作进程读回会话状态：{value}"
+  },
+  "SINGLE_EXTRUDER_MULTI_MATERIAL": {
+   "en": "single-extruder multi-material with more than one filament is refused on this printer ({value}): it has independent tool heads, not a shared nozzle",
+   "text": "这台打印机不允许在单挤出机多材料模式下使用多种耗材（{value}）：它有多个独立打印头，没有共用的喷嘴"
+  },
+  "SKIRT_OUT_OF_BOUNDS": {
+   "en": "a skirt loop leaves the printable area at {value}",
+   "text": "有一圈裙边在 {value} 处超出了可打印范围"
+  },
+  "SLICE_CLOSING_RADIUS": {
+   "en": "slice_closing_radius {value} is not readable",
+   "text": "slice_closing_radius {value} 读不出来"
+  },
+  "SPEED_ZERO_NO_VOLUMETRIC.initial_layer_infill_speed": {
+   "en": "[head {index}: ]initial_layer_infill_speed {value} must not be 0 (it is the start speed of the first-layers ramp and is not converted from the volumetric limit)",
+   "text": "[打印头 {index}：]initial_layer_infill_speed {value} 不能为 0（它是前几层速度渐变的起始速度，不会按体积流量上限换算）"
+  },
+  "SPEED_ZERO_NO_VOLUMETRIC.initial_layer_speed": {
+   "en": "[head {index}: ]initial_layer_speed {value} must not be 0 (it is the start speed of the first-layers ramp and is not converted from the volumetric limit)",
+   "text": "[打印头 {index}：]initial_layer_speed {value} 不能为 0（它是前几层速度渐变的起始速度，不会按体积流量上限换算）"
+  },
+  "SPIRAL_MODE_REFUSED.by_object": {
+   "en": "Please select \"By object\" print sequence to print multiple objects in spiral vase mode.",
+   "text": "要在螺旋花瓶模式下打印多个物体，请把打印顺序选为“逐件”。"
+  },
+  "SPIRAL_MODE_REFUSED.multi_material": {
+   "en": "Spiral (vase) mode does not work when an object contains more than one material.",
+   "text": "物体包含多种材料时，螺旋花瓶模式无法使用。"
+  },
+  "SPIRAL_MODE_REFUSED.per_extruder": {
+   "en": "Per-extruder layer heights are not supported in spiral vase mode.",
+   "text": "螺旋花瓶模式不支持按打印头分别设置层高。"
+  },
+  "SPIRAL_MODE_REFUSED.support": {
+   "en": [
+    "Invalid value when spiral vase mode is enabled: ",
+    "{value}"
+   ],
+   "text": [
+    "启用螺旋花瓶模式时，以下值无效：",
+    "{value}"
+   ]
+  },
+  "START_GCODE_EMPTY.change_filament_gcode": {
+   "en": "filament change G-code is empty while the job uses more than one filament",
+   "text": "这次打印用到多种耗材，但换料 G-code 是空的"
+  },
+  "START_GCODE_EMPTY.machine_start_gcode": {
+   "en": "machine start G-code is empty",
+   "text": "打印机起始 G-code 是空的"
+  },
+  "SUPPORT.enable_support": {
+   "en": "enable_support {value} is not supported",
+   "text": "不支持 enable_support {value}"
+  },
+  "SUPPORT.enforce_support_layers": {
+   "en": "enforce_support_layers {value} is not supported",
+   "text": "不支持 enforce_support_layers {value}"
+  },
+  "SUPPORT.raft_layers": {
+   "en": "raft_layers {value} is not supported",
+   "text": "不支持 raft_layers {value}"
+  },
+  "SUPPORT_CROSS_INSTANCE_OVERLAP": {
+   "en": "a support would overlap another instance, its brim or its support: {value}",
+   "text": "支撑会和另一个实例、它的 Brim 或它的支撑重叠：{value}"
+  },
+  "SUPPORT_MT_LAYER_HEIGHT": {
+   "en": "support with independent per-head layer heights is not supported",
+   "text": "各打印头使用独立层高时不支持支撑"
+  },
+  "SUPPORT_OPTION.derive": {
+   "en": "normal support parameters cannot be derived: {detail}",
+   "text": "无法推算普通支撑的参数：{detail}"
+  },
+  "SUPPORT_OPTION.not_for_body_runtime": {
+   "en": "support base follows the current filament but only the interface filament is available on {value}, and the minimum-flush choice is a mixed slot with no layer resolution table; that case is not implemented",
+   "text": "支撑主体跟随当前耗材，但在 {value} 上只有接触面耗材可用，而冲刷量最少的选择是一个没有层分辨率表的混色料槽；这种情况尚未实现"
+  },
+  "SUPPORT_OPTION.p6s": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "SUPPORT_RESTRICTION_REFUSED": {
+   "en": "the support filament restriction cannot be met: {reason}",
+   "text": "无法满足对支撑耗材的限制：{reason}"
+  },
+  "SUPPORT_RESTRICTION_REFUSED.base_material": {
+   "en": "The support/raft base filament is not of the support/raft base material.",
+   "text": "支撑/筏层主体耗材不是支撑/筏层主体所要求的材料。"
+  },
+  "SUPPORT_RESTRICTION_REFUSED.base_nozzle": {
+   "en": "The support/raft base filament prints with a nozzle that does not match the support nozzle diameter.",
+   "text": "支撑/筏层主体耗材所用喷嘴与支撑喷嘴直径不一致。"
+  },
+  "SUPPORT_RESTRICTION_REFUSED.interface_material": {
+   "en": "The support/raft interface filament is not of the support/raft interface material.",
+   "text": "支撑/筏层接触面耗材不是支撑/筏层接触面所要求的材料。"
+  },
+  "SUPPORT_RESTRICTION_REFUSED.interface_nozzle": {
+   "en": "The support/raft interface filament prints with a nozzle that does not match the support nozzle diameter.",
+   "text": "支撑/筏层接触面耗材所用喷嘴与支撑喷嘴直径不一致。"
+  },
+  "SUPPORT_RESTRICTION_REFUSED.no_base_material": {
+   "en": "No loaded filament matches the support/raft base material (and the support nozzle diameter).",
+   "text": "已装载的耗材中没有符合支撑/筏层主体材料（以及支撑喷嘴直径）的。"
+  },
+  "SUPPORT_RESTRICTION_REFUSED.no_interface_material": {
+   "en": "No loaded filament matches the support/raft interface material (and the support nozzle diameter).",
+   "text": "已装载的耗材中没有符合支撑/筏层接触面材料（以及支撑喷嘴直径）的。"
+  },
+  "SUPPORT_RESTRICTION_REFUSED.no_nozzle": {
+   "en": "No extruder has a nozzle matching the support nozzle diameter.",
+   "text": "没有哪个打印头的喷嘴符合支撑喷嘴直径。"
+  },
+  "SUPPORT_STYLE.p6s": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "SUPPORT_TREE_PARAM_RANGE.derive": {
+   "en": "{style} tree parameters cannot be derived: {detail}",
+   "text": "无法推算 {style} 树状支撑的参数：{detail}"
+  },
+  "SUPPORT_TREE_PARAM_RANGE.p6s": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "SUPPORT_TREE_PARAM_RANGE.range": {
+   "en": "organic tree support parameters cannot be read, or tree_support_top_rate is not positive ({value})",
+   "text": "有机树状支撑的参数读不出来，或 tree_support_top_rate 不是正数（{value}）"
+  },
+  "TC_DOCK_PRIME_TOO_LONG": {
+   "en": "dock prime of filament {filament} at layer {layer} needs {total_mm} mm in total, above the 200 mm limit",
+   "text": "耗材 {filament} 在第 {layer} 层的停靠位补挤总共需要 {total_mm} mm，超过 200 mm 上限"
+  },
+  "TC_OPTIMIZER_SWITCH.u1tco_prime_flow": {
+   "en": "prime flow switch is on ({value})",
+   "text": "补挤流量开关已打开（{value}）"
+  },
+  "TEMPLATE_ACCEL_OVER_LIMIT": {
+   "en": "{key} sets SET_VELOCITY_LIMIT ACCEL={value}, above or not checkable against the firmware max_accel {limit} mm/s^2",
+   "text": "{key} 设置了 SET_VELOCITY_LIMIT ACCEL={value}，超过固件 max_accel {limit} mm/s^2，或无法与它比较"
+  },
+  "TEMPLATE_ACCEL_OVER_LIMIT.expanded": {
+   "en": "{key} sets SET_VELOCITY_LIMIT ACCEL={value}, above or not checkable against the firmware max_accel {limit} mm/s^2",
+   "text": "{key} 设置了 SET_VELOCITY_LIMIT ACCEL={value}，超过固件 max_accel {limit} mm/s^2，或无法与它比较"
+  },
+  "THIN_WALL_OPTION.detect_thin_wall": {
+   "en": "detect_thin_wall {value} is not supported",
+   "text": "不支持 detect_thin_wall {value}"
+  },
+  "TIMELAPSE_INLINE_MOTION": {
+   "en": "{key} moves X/Y in the middle of an extrusion for the inline farthest-point timelapse photo ({value})",
+   "text": "{key} 为了拍摄最远点内嵌延时摄影照片，会在挤出途中移动 X/Y（{value}）"
+  },
+  "TIMELAPSE_INLINE_MOTION.unexpanded": {
+   "en": "{key} cannot be expanded for the inline farthest-point timelapse photo, so it cannot be checked for X/Y moves",
+   "text": "{key} 无法为行内最远点延时摄影拍照展开，因此无法检查其中是否有 X/Y 移动"
+  },
+  "TOOLCHANGE_LAYER_TEMPLATE_MOTION": {
+   "en": "layer_change_gcode moves while the object segment is left open for a toolchange that does not use the wipe tower ({value})",
+   "text": "物体段为了一次不经过擦拭塔的换头而保持打开时，layer_change_gcode 中有移动（{value}）"
+  },
+  "TOOLCHANGE_RETRACT_OVERLAP.p8": {
+   "en": "toolchange retractions would overlap or cannot be verified ({value}): {detail}",
+   "text": "换头回抽会重叠或无法确认（{value}）：{detail}"
+  },
+  "TOWERLESS_MULTI_FILAMENT": {
+   "en": "multiple filaments without a wipe tower are not supported",
+   "text": "不支持在没有擦拭塔的情况下使用多种耗材"
+  },
+  "TOWERLESS_MULTI_FILAMENT.by_object": {
+   "en": "multiple filaments without a wipe tower are not supported in this case: {case}",
+   "text": "这种情况下不支持在没有擦拭塔时使用多种耗材：{case}"
+  },
+  "TOWERLESS_MULTI_FILAMENT.retract_length": {
+   "en": "multiple filaments without a wipe tower are not supported in this case: {case}",
+   "text": "这种情况下不支持在没有擦拭塔时使用多种耗材：{case}"
+  },
+  "TOWERLESS_MULTI_FILAMENT.soft_filament": {
+   "en": "multiple filaments without a wipe tower are not supported in this case: {case}",
+   "text": "这种情况下不支持在没有擦拭塔时使用多种耗材：{case}"
+  },
+  "TOWER_LAYERING_REFUSED": {
+   "en": "The prime tower is only supported if all objects have the same variable layer height.",
+   "text": "只有所有物体的可变层高都相同时，才支持擦拭塔。"
+  },
+  "TRAVEL_LIFT_GEOMETRY.resolution": {
+   "en": "resolution {value} must be > 0",
+   "text": "resolution {value} 必须大于 0"
+  },
+  "TRAVEL_LIFT_GEOMETRY.travel_slope": {
+   "en": "[head {index}: ]travel_slope {value} must be within 1..90 degrees",
+   "text": "[打印头 {index}：]travel_slope {value} 必须在 1 到 90 度之间"
+  },
+  "TRI-01": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "TRI-02": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "TRI-03": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "TRI-04": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "TRI-05": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "TRI-06": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "TRI-07": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "TRI-08": {
+   "en": "{detail}",
+   "text": "{detail}"
+  },
+  "V-A.1.hmax_uncertain": {
+   "en": "H_max cannot be confirmed when {command} runs (an earlier extrusion move had unknown Z)",
+   "text": "执行 {command} 时无法确认 H_max（之前有一次挤出移动的 Z 未知）"
+  },
+  "V-A.1.low": {
+   "en": "Z {z} < H_max {hmax} + {clearance} when {command} runs",
+   "text": "执行 {command} 时 Z {z} < H_max {hmax} + {clearance}"
+  },
+  "V-A.10.motion": {
+   "en": "after the pre-extrude macro at line {line}, a command {command} that moves appears before Z is restated with a pure Z move to ≥ H_max + {clearance} ({threshold})",
+   "text": "在 G-code 第 {line} 行的预挤出宏之后，还没用纯 Z 移动把 Z 重新设到 ≥ H_max + {clearance}（{threshold}），就出现了会移动的命令 {command}"
+  },
+  "V-A.10.motion_hmax_unknown": {
+   "en": "after the pre-extrude macro at line {line}, a command {command} that moves appears before Z is restated with a pure Z move to ≥ H_max + {clearance} (H_max uncertain)",
+   "text": "在 G-code 第 {line} 行的预挤出宏之后，还没用纯 Z 移动把 Z 重新设到 ≥ H_max + {clearance}（H_max 不确定），就出现了会移动的命令 {command}"
+  },
+  "V-A.10.xy": {
+   "en": "after the pre-extrude macro at line {line}, Z was not first set with a pure Z move to ≥ H_max + {clearance} ({threshold}) before a move giving X / Y",
+   "text": "在 G-code 第 {line} 行的预挤出宏之后，给出 X / Y 的移动之前，没有先用纯 Z 移动把 Z 设到 ≥ H_max + {clearance}（{threshold}）"
+  },
+  "V-A.10.xy_hmax_unknown": {
+   "en": "after the pre-extrude macro at line {line}, Z was not first set with a pure Z move to ≥ H_max + {clearance} (H_max uncertain) before a move giving X / Y",
+   "text": "在 G-code 第 {line} 行的预挤出宏之后，给出 X / Y 的移动之前，没有先用纯 Z 移动把 Z 设到 ≥ H_max + {clearance}（H_max 不确定）"
+  },
+  "V-A.2": {
+   "en": "Z unknown when {command} runs, with extrusion already done (H_max {hmax})",
+   "text": "执行 {command} 时 Z 未知，而且已经挤出过（H_max {hmax}）"
+  },
+  "V-A.3.layered": {
+   "en": "Z unknown when {command} runs (no extrusion yet), already in the per-layer region",
+   "text": "执行 {command} 时 Z 未知（还没有挤出），已进入逐层区域"
+  },
+  "V-A.3.start": {
+   "en": "Z unknown when {command} runs (no extrusion yet)",
+   "text": "执行 {command} 时 Z 未知（还没有挤出）"
+  },
+  "V-A.4.y_max": {
+   "en": "Y {y} > {max} when {command} runs (the U1 firmware first moves Y back to {max} at the current Z)",
+   "text": "执行 {command} 时 Y {y} > {max}（U1 固件会先在当前 Z 高度把 Y 移回 {max}）"
+  },
+  "V-A.4.y_unknown": {
+   "en": "Y unknown when {command} runs, with extrusion already done (H_max {hmax})",
+   "text": "执行 {command} 时 Y 未知，而且已经挤出过（H_max {hmax}）"
+  },
+  "V-A.5.bad_a": {
+   "en": "invalid T command word (A parameter is not 0/1): the U1 firmware does not change heads",
+   "text": "T 命令无效（A 参数不是 0/1）：U1 固件不会换头"
+  },
+  "V-A.5.heads": {
+   "en": "tool number of {command} ≥ head count {heads}",
+   "text": "{command} 的工具号 ≥ 打印头数量 {heads}"
+  },
+  "V-A.5.leading_zero": {
+   "en": "invalid T command word (tool number has a leading zero): the U1 firmware does not change heads",
+   "text": "T 命令无效（工具号有前导零）：U1 固件不会换头"
+  },
+  "V-A.5.mapped": {
+   "en": "tool number of {command} is outside the effective map (logical filament count {filaments})",
+   "text": "{command} 的工具号超出实际映射范围（逻辑耗材数 {filaments}）"
+  },
+  "V-A.5.no_number": {
+   "en": "invalid T command word (tool number missing): the U1 firmware does not change heads",
+   "text": "T 命令无效（缺少工具号）：U1 固件不会换头"
+  },
+  "V-A.5.physical": {
+   "en": "{command} carries A0 (changes by physical head number, bypassing the filament map)",
+   "text": "{command} 带有 A0（按物理打印头编号换头，绕过了耗材映射）"
+  },
+  "V-A.6": {
+   "en": "after the tool change at line {line}, X and Y were not both given again in absolute coordinates before the first extrusion move",
+   "text": "G-code 第 {line} 行换头之后，第一次挤出移动之前，没有用绝对坐标重新给出 X 和 Y"
+  },
+  "V-A.7.m109": {
+   "en": "M109 inside object segment {object} (the firmware still executes it when the object is excluded)",
+   "text": "M109 位于物体段 {object} 内（即使该物体被排除，固件仍会执行它）"
+  },
+  "V-A.7.tool": {
+   "en": "T command word inside object segment {object} (the firmware still executes it when the object is excluded; owner ruling A3 in 0.2d makes this blocking)",
+   "text": "T 命令位于物体段 {object} 内（即使该物体被排除，固件仍会执行它；按 0.2d 中所有者裁定 A3，这是拦截项）"
+  },
+  "V-A.9.a": {
+   "en": "(a) move path: lowest Z {z} is below the printed top height {top} − {tolerance} of the cells passed",
+   "text": "（a）移动路径：最低 Z {z} 低于经过区域已打印的顶部高度 {top} − {tolerance}"
+  },
+  "V-A.9.arc": {
+   "en": "(a) arc path: lowest Z {z} is below the printed top height {top} − {tolerance} of the cells passed",
+   "text": "（a）圆弧路径：最低 Z {z} 低于经过区域已打印的顶部高度 {top} − {tolerance}"
+  },
+  "V-A.9.b": {
+   "en": "(b) pure Z descent: lowest Z {z} is below the printed top height {top} − {tolerance} of the cells passed",
+   "text": "（b）纯 Z 下降：最低 Z {z} 低于经过区域已打印的顶部高度 {top} − {tolerance}"
+  },
+  "V-A.9.c_cause": {
+   "en": "(c) moving while Z is unknown because of G28, a macro that moves, M600 or an unknown command, with printed parts present (H_max {hmax})",
+   "text": "（c）因为 G28、会移动的宏、M600 或未知命令导致 Z 未知时发生移动，且已有打印好的部分（H_max {hmax}）"
+  },
+  "V-A.9.c_cause_hmax_unknown": {
+   "en": "(c) moving while Z is unknown because of G28, a macro that moves, M600 or an unknown command, with printed parts present (H_max uncertain)",
+   "text": "（c）因为 G28、会移动的宏、M600 或未知命令导致 Z 未知时发生移动，且已有打印好的部分（H_max 不确定）"
+  },
+  "V-A.9.c_low": {
+   "en": "(c) move with unknown start or end position: lowest Z {z} is below the printed maximum {hmax} − {tolerance}",
+   "text": "（c）起点或终点未知的移动：最低 Z {z} 低于已打印的最高点 {hmax} − {tolerance}"
+  },
+  "V-A.9.d": {
+   "en": "(d) command {command} that moves runs with printed parts present (H_max {hmax}): its path cannot be checked",
+   "text": "（d）已有打印好的部分时（H_max {hmax}）执行了会移动的命令 {command}：无法检查它的路径"
+  },
+  "V-A.9.d_hmax_unknown": {
+   "en": "(d) command {command} that moves runs with printed parts present (H_max uncertain): its path cannot be checked",
+   "text": "（d）已有打印好的部分时（H_max 不确定）执行了会移动的命令 {command}：无法检查它的路径"
+  },
+  "V-A.9.e": {
+   "en": "(e) downward relative move of {distance} mm from an unknown Z while printed parts exist",
+   "text": "（e）已有打印好的部分时，从未知 Z 向下相对移动了 {distance} mm"
+  },
+  "V-A.9.f": {
+   "en": "(f) X / Y move starting from an unknown Z while printed parts exist: the path height cannot be determined",
+   "text": "（f）已有打印好的部分时，从未知 Z 开始 X / Y 移动：无法确定路径高度"
+  },
+  "V-A.9.i": {
+   "en": "(i) nozzle at Z {z} passes ({x}, {y}) with printed material up to {top} mm within the nozzle reach, above the nozzle plus the contact tolerance",
+   "text": "（i）喷嘴在 Z {z} 经过 ({x}, {y})，喷嘴范围内已打印材料高达 {top} mm，超过喷嘴高度加接触容差"
+  },
+  "V-A.9.i_arc": {
+   "en": "(i) arc move: printed material up to {top} mm within the nozzle reach is above nozzle Z {z} plus the contact tolerance",
+   "text": "（i）圆弧移动：喷嘴范围内已打印材料高达 {top} mm，超过喷嘴 Z {z} 加接触容差"
+  },
+  "V-A.9.i_scarf": {
+   "en": "(i) travel clearance: lowest Z {z} passes printed material up to {top} mm within the nozzle reach; held as a scarf-start candidate (relaxed by H_eff + {tolerance}) but not followed by a rising slope",
+   "text": "（i）空驶间隙：最低 Z {z} 经过喷嘴范围内高达 {top} mm 的已打印材料；曾作为斜接缝起点候选（放宽 H_eff + {tolerance}），但后面没有接上升坡"
+  },
+  "V-A.L5": {
+   "en": "lane tower {tower} leads the model layer (top {top} mm, layer {layer} mm): the nozzle at Z {z} mm passes ({x}, {y}) within {band} mm of the tower, lower than the tower top + {clear} mm",
+   "text": "分道塔 {tower} 高于模型层（塔顶 {top} mm，层 {layer} mm）：喷嘴在 Z {z} mm 经过 ({x}, {y})，距塔 {band} mm 以内，低于塔顶 + {clear} mm"
+  },
+  "V-A.L7": {
+   "en": "if the print pauses during this tower visit (nozzle down to Z {z} mm, head {head}), the toolhead lifts {lift} mm and sweeps over parts printed up to {height} mm, above the allowed {allowed} mm",
+   "text": "如果在这次去塔时暂停（喷嘴下到 Z {z} mm，打印头 {head}），喷头会抬升 {lift} mm 并扫过已打印到 {height} mm 的部分，超过允许的 {allowed} mm"
+  },
+  "V-A.L7.head": {
+   "en": "the pause route of head {head} is unknown, so a pause near the lane tower cannot be checked",
+   "text": "打印头 {head} 的暂停路线未知，因此无法检查在分道塔附近暂停的情况"
+  },
+  "V-A.L8.a": {
+   "en": "if the print pauses on the lane tower at Z {z} mm, the resume line of head {head} passes parts printed up to {height} mm at only {line} mm",
+   "text": "如果在分道塔上 Z {z} mm 处暂停，打印头 {head} 的恢复路线经过已打印到 {height} mm 的部分时只有 {line} mm"
+  },
+  "V-A.L8.b": {
+   "en": "lane tower {tower} leads the layer: if the print pauses at ({x}, {y}) Z {z} mm, the resume line of head {head} passes the tower (top {top} mm) at only {line} mm",
+   "text": "分道塔 {tower} 高于当前层：如果在 ({x}, {y}) Z {z} mm 处暂停，打印头 {head} 的恢复路线经过塔（塔顶 {top} mm）时只有 {line} mm"
+  },
+  "V-A.S4.1.between": {
+   "en": "the nozzle at Z {z} mm moves from one tower to another, to ({x}, {y}), below the highest printed point {printed} mm",
+   "text": "喷嘴在 Z {z} mm 从一座塔移到另一座塔，到 ({x}, {y})，低于已打印的最高点 {printed} mm"
+  },
+  "V-A.S4.1.notower": {
+   "en": "the nozzle at Z {z} mm is below the highest printed point {printed} mm, but there is no wipe tower to go down to yet",
+   "text": "喷嘴在 Z {z} mm，低于已打印的最高点 {printed} mm，但还没有可以下降到的擦拭塔"
+  },
+  "V-A.S4.1.outside": {
+   "en": "the nozzle at Z {z} mm moves outside the tower to ({x}, {y}), below the highest printed point {printed} mm",
+   "text": "喷嘴在 Z {z} mm 移出塔外到 ({x}, {y})，低于已打印的最高点 {printed} mm"
+  },
+  "V-A.S4.1.unknown": {
+   "en": "the nozzle at Z {z} mm is below the highest printed point {printed} mm at an unknown position, so it cannot be confirmed to be over the tower",
+   "text": "喷嘴在 Z {z} mm，低于已打印的最高点 {printed} mm，但位置未知，无法确认它在塔上方"
+  },
+  "V-A.S4.2": {
+   "en": "going down onto the tower to Z {z} mm: {what} is printed up to {height} mm, a drop of {drop} mm, more than the allowed {allowed} mm",
+   "text": "下降到塔上 Z {z} mm：{what} 已打印到 {height} mm，落差 {drop} mm，超过允许的 {allowed} mm"
+  },
+  "V-A3.sideways": {
+   "en": "nozzle crosses into or out of the lane tower sideways at Z={z}, passing ({x}, {y}) lower than the tower top there + {clearance} mm; entering and leaving the tower must be vertical",
+   "text": "喷嘴在 Z={z} 从侧面进出分道塔，经过 ({x}, {y}) 时低于该处塔顶 + {clearance} mm；进出塔必须垂直"
+  },
+  "V-A3.unknown_from": {
+   "en": "nozzle moves from an unknown position onto the lane tower at ({x}, {y}) Z={z}, lower than the tower top + {clearance} mm: a vertical entry cannot be confirmed",
+   "text": "喷嘴从未知位置移到分道塔上 ({x}, {y}) Z={z}，低于塔顶 + {clearance} mm：无法确认是垂直进入"
+  },
+  "V-A4.drop": {
+   "en": "at this tool change lane tower {tower} top {top} mm lags too far behind: {what} is printed up to {height} mm, a drop of {drop} mm, more than the allowed {allowed} mm",
+   "text": "这次换头时分道塔 {tower} 塔顶 {top} mm 落后太多：{what} 已打印到 {height} mm，落差 {drop} mm，超过允许的 {allowed} mm"
+  },
+  "V-A4.lead": {
+   "en": "at this tool change lane tower {tower} top {top} mm is above the model layer {layer} mm + {lead} mm (nozzle_height − 1)",
+   "text": "这次换头时分道塔 {tower} 塔顶 {top} mm 高于模型层 {layer} mm + {lead} mm（nozzle_height − 1）"
+  },
+  "V-B.1.bed": {
+   "en": "bed target {target} °C > {max} °C",
+   "text": "热床目标温度 {target} °C > {max} °C"
+  },
+  "V-B.1.hotend": {
+   "en": "hotend target {target} °C > {max} °C",
+   "text": "喷嘴目标温度 {target} °C > {max} °C"
+  },
+  "V-B.1.preheat": {
+   "en": "TEMP {target} °C of {command} > hotend_max_c {max} °C",
+   "text": "{command} 的 TEMP {target} °C > hotend_max_c {max} °C"
+  },
+  "V-B.10": {
+   "en": "physical head {head} has stayed at ≥ print temperature − 30 °C while docked for about {seconds} s > {max} s",
+   "text": "物理打印头 {head} 停靠时保持在 ≥ 打印温度 − 30 °C 约 {seconds} s，超过 {max} s"
+  },
+  "V-B.2": {
+   "en": "M104/M109 gives R without S: the U1 treats it as S0 and switches the heater off",
+   "text": "M104/M109 只给了 R 没给 S：U1 会当作 S0 并关闭加热"
+  },
+  "V-B.3.min_extrude": {
+   "en": "cold extrusion: T{tool} target {target} °C < {min} °C",
+   "text": "低温挤出：T{tool} 目标温度 {target} °C < {min} °C"
+  },
+  "V-B.3.tool_unknown": {
+   "en": "current tool unknown at extrusion, the temperature cannot be confirmed",
+   "text": "挤出时当前工具未知，无法确认温度"
+  },
+  "V-B.3.unknown": {
+   "en": "target temperature of T{tool} unknown at extrusion",
+   "text": "挤出时 T{tool} 的目标温度未知"
+  },
+  "V-B.4.after_preheat": {
+   "en": "extrusion without waiting for temperature: the target of T{tool} is unknown after the preheat macro (at most {max} °C) and no definite M104/M109 follows",
+   "text": "未等待温度就挤出：预热宏之后 T{tool} 的目标温度未知（最高 {max} °C），后面也没有明确的 M104/M109"
+  },
+  "V-B.4.never_waited": {
+   "en": "extrusion without waiting for temperature: T{tool} target {target} °C, never waited for, no M109 or tool change after it",
+   "text": "未等待温度就挤出：T{tool} 目标温度 {target} °C，从未等待过，之后也没有 M109 或换头"
+  },
+  "V-B.4.unsettled": {
+   "en": "extrusion without waiting for temperature: T{tool} target {target} °C, last waited at {waited} °C, no M109 or tool change after it",
+   "text": "未等待温度就挤出：T{tool} 目标温度 {target} °C，上次等待时为 {waited} °C，之后没有 M109 或换头"
+  },
+  "V-B.5": {
+   "en": "{count} hotends are heating without being waited for at the same time (limit {max}, the firmware queues them)",
+   "text": "有 {count} 个喷嘴同时在加热且未等待（上限 {max}，固件会让它们排队）"
+  },
+  "V-B.6.tool": {
+   "en": "T{tool} set to {target} °C, above the filament's recommended maximum {max} °C (may clog; check the temperature)",
+   "text": "T{tool} 设为 {target} °C，高于该耗材的推荐上限 {max} °C（可能堵头，请确认温度）"
+  },
+  "V-B.6.uncertain": {
+   "en": "filament uncertain (smallest recommended maximum of all filaments, T{tool}) set to {target} °C, above {max} °C (may clog; check the temperature)",
+   "text": "耗材不确定（取所有耗材中最小的推荐上限，T{tool}）设为 {target} °C，高于 {max} °C（可能堵头，请确认温度）"
+  },
+  "V-B.7": {
+   "en": "T{tool} was set to S > 0, but that tool never extrudes anywhere in the file",
+   "text": "T{tool} 被设为 S > 0，但整个文件中这个工具从未挤出"
+  },
+  "V-B.8": {
+   "en": "{command} appears (waits per physical head; its semantics on the U1 are still to be checked on the machine)",
+   "text": "出现了 {command}（按物理打印头等待；它在 U1 上的行为还需上机确认）"
+  },
+  "V-B.9.index": {
+   "en": "rack pre-extrude macro: INDEX missing or unparsable ({text}), the target temperature cannot be confirmed",
+   "text": "料架预挤出宏：INDEX 缺失或无法解析（{text}），无法确认目标温度"
+  },
+  "V-B.9.target_unknown": {
+   "en": "rack pre-extrude macro: target temperature of INDEX={index} unknown",
+   "text": "料架预挤出宏：INDEX={index} 的目标温度未知"
+  },
+  "V-B.9.too_cold": {
+   "en": "rack pre-extrude macro: INDEX={index} target {target} °C < {min} °C (the macro would switch to pre-extruding at 220 °C)",
+   "text": "料架预挤出宏：INDEX={index} 目标温度 {target} °C < {min} °C（宏会改为在 220 °C 预挤出）"
+  },
+  "V-B.9.too_hot": {
+   "en": "rack pre-extrude macro: INDEX={index} target {target} °C is above the filament's recommended maximum {max} °C (may clog; check the temperature)",
+   "text": "料架预挤出宏：INDEX={index} 目标温度 {target} °C 高于该耗材的推荐上限 {max} °C（可能堵头，请确认温度）"
+  },
+  "V-B.9.unsettled": {
+   "en": "rack pre-extrude macro: INDEX={index} heating not waited for (target {target} °C, no M109 or tool change after it)",
+   "text": "料架预挤出宏：INDEX={index} 加热未等待（目标 {target} °C，之后没有 M109 或换头）"
+  },
+  "V-C.1": {
+   "en": "S9 adaptive bed mesh is on, but there is no BED_MESH_CALIBRATE before the first extrusion",
+   "text": "已开启 S9 自适应调平，但第一次挤出之前没有 BED_MESH_CALIBRATE"
+  },
+  "V-C.2": {
+   "en": "extrusion point ({x}, {y}) is outside the bed mesh area {min} – {max}",
+   "text": "挤出点 ({x}, {y}) 在调平区域 {min} – {max} 之外"
+  },
+  "V-C.3": {
+   "en": "BED_MESH_CALIBRATE PROBE_COUNT={value} needs at least {min} points in each direction (3 points in one direction allow at most 6 in the other)",
+   "text": "BED_MESH_CALIBRATE PROBE_COUNT={value} 每个方向至少需要 {min} 个点（一个方向 3 个点时，另一个方向最多 6 个）"
+  },
+  "V-C.4": {
+   "en": "S9 adaptive bed mesh is on and the file has {count} BED_MESH_CALIBRATE lines; exactly one is allowed",
+   "text": "已开启 S9 自适应调平，文件中有 {count} 行 BED_MESH_CALIBRATE；只允许恰好一行"
+  },
+  "VARIABLE_LAYER_HEIGHT_MULTI_HEAD": {
+   "en": "variable layer heights from height ranges together with per-extruder layer heights are not supported: {value}",
+   "text": "不支持将高度范围产生的可变层高与按打印头设置的层高一起使用：{value}"
+  },
+  "VARIABLE_LAYER_HEIGHT_SUPPORT": {
+   "en": "Variable layer height is not supported with Organic supports.",
+   "text": "可变层高不支持与有机支撑一起使用。"
+  },
+  "W-3MF-DEGENERATE": {
+   "en": "a 3MF triangle repeats a vertex index",
+   "text": "3MF 中有三角形重复使用了同一个顶点索引"
+  },
+  "W-3MF-PAINT-MALFORMED": {
+   "en": "a multi-colour paint string could not be decoded; the triangle is treated as unpainted",
+   "text": "一条多色涂色数据无法解码；该三角形按未涂色处理"
+  },
+  "W-AMF-DANGLING": {
+   "en": "an AMF constellation instance refers to an object that does not exist; skipped",
+   "text": "AMF 组合中的一个实例引用了不存在的物体；已跳过"
+  },
+  "W-AMF-IGNORED": {
+   "en": "AMF material, colour, texture or normal data was ignored",
+   "text": "已忽略 AMF 中的材料、颜色、纹理或法线数据"
+  },
+  "W-BRIM-CLIPPED": {
+   "en": "object brim of {object} (instance {instance}) clipped by the printable area",
+   "text": "物体 {object}（实例 {instance}）的 Brim 被可打印范围裁掉了一部分"
+  },
+  "W-CFG-ASSUMED.condition_not_evaluated": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; {option} could not be evaluated for '{preset}'; judged compatible as the original does[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；无法为 '{preset}' 计算 {option}；按原版切片软件的做法视为兼容[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.convention_value": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; key is not set; the support-range convention value is taken[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；该设置未设定；采用支持范围内的约定值[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.derived_variable": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; configuration key '{option}' is ignored by templates; the variable is derived[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；模板会忽略设置 '{option}'；该变量改为推导得出[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.extra_slot_ids": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; {option} has {count} elements for {variants} variants; the first {variants} are used as in the original[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；{option} 有 {count} 个元素，但只有 {variants} 个变体；与原版切片软件一样使用前 {variants} 个[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.extruder_type": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; extruder type of head {head} not given; support-range default taken[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；未给出打印头 {head} 的挤出机类型；采用支持范围内的默认值[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.filament_kept_missing": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; {option} is not set by filament '{filament_preset}' and is kept missing[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；{option} 在耗材预设 '{filament_preset}' 中没有设置，保持缺失[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.filament_no_slot": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; filament {filament} has no slot for the variant of head {head}; the first one is taken[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；耗材 {filament} 没有对应打印头 {head} 型号的槽位，取第一个[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.filament_no_slot_or_column": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; filament {filament} has no slot or column for its head's variant; the first one is taken[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；耗材 {filament} 没有对应其打印头型号的槽位或列，取第一个[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.flow_type": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; flow type of head {head} not given; assumed '{flow_type}'[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；没有给出打印头 {head} 的流量类型，按 '{flow_type}' 处理[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.head_no_element": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; no element for head {head}; the first one is taken[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；打印头 {head} 没有对应的元素，取第一个[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.length_by_index": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; has {count} elements; expected [{one} or ]{expected}; elements are taken by index, the first one where the index is out of range[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；有 {count} 个元素，应为 [{one} 或 ]{expected} 个；按序号取元素，序号超出范围时取第一个[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.not_an_option": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; {option} is not a {type} option; removed as the original does[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；{option} 不是 {type} 设置项，已按原版切片软件的做法删除[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.override_length": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; override has {count} elements; expected [{one} or ]{expected}; applied as written[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；覆盖值有 {count} 个元素，应为 [{one} 或 ]{expected} 个；按原样应用[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.override_length_below": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; override has {count} elements, the value below has {below}; nil elements take the element below at the same position, or its last one[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；覆盖值有 {count} 个元素，下层的值有 {below} 个；空元素取下层同一位置的元素，没有则取其最后一个[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.project_key_in_preset": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; project-level key in a {category} preset; taken as a {category} key[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；{category} 预设中出现了工程级设置，按 {category} 设置处理[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.redacted": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; <redacted>[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；<内容已隐去>[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.reference_default": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; key is not set; the reference default is taken[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；该设置没有填写，取原版切片软件的默认值[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.repeated_line": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; line {line}: key repeated in CONFIG_BLOCK (first at line {first_line}); last occurrence taken[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；第 {line} 行：该设置在 CONFIG_BLOCK 中重复（首次出现在第 {first_line} 行），取最后一次[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.system_preset_unresolved": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; system preset {option} not resolved; the project keeps its values[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；找不到系统预设 {option}，工程保留自己的值[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.system_preset_value": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; {option} taken from the system preset as the original reads the project[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；{option} 按原版切片软件读取工程的方式，取自系统预设[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.unverified_flow_column": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; flow column '{column}' of head {head} taken per table 3-1 (unverified row)[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；打印头 {head} 的流量列 '{column}' 按表 3-1 选取（该行未经核实）[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.unverified_variant": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; variant '{variant}' of head {head} taken per table 3-1 (unverified row)[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；打印头 {head} 的型号 '{variant}' 按表 3-1 选取（该行未经核实）[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.variant_count_repaired": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; {option} has {count} values for {variants} variants; repaired as the original does[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；{option} 有 {count} 个值，但有 {variants} 个型号；已按原版切片软件的做法修正[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.bool_value": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; '{text}': bool accepts only 0 or 1[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；'{text}'：布尔值只能是 0 或 1[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.duplicate_column": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; duplicate column '{column}'[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；列 '{column}' 重复[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.duplicate_slot": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; duplicate slot ({id}, {variant})[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；槽位重复（{id}，{variant}）[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.int_syntax": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; '{text}': not a 32-bit integer[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；'{text}'：不是 32 位整数[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.key_syntax": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; key name violates the key syntax; kept as text[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；设置名不符合命名规则，按文本保留[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.layout_key_changed": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; override changes the layout key {option}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；覆盖值修改了布局设置 {option}[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.layout_key_introduced": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; override introduces the layout key {option}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；覆盖值新增了布局设置 {option}[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.length_mismatch": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; has {count} elements; expected [{one} or ]{expected}[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；有 {count} 个元素，应为 [{one} 或 ]{expected} 个[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.no_column": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; {option} is empty: layout A has no column[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；{option} 为空：布局 A 没有列[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.not_json_string": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; value is not a JSON string or string array; kept as text[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；值不是 JSON 字符串或字符串数组，按文本保留[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.number_syntax": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; '{text}': not a configuration number[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；'{text}'：不是有效的配置数值[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.point_syntax": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; '{text}': not a point 'XxY'[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；'{text}'：不是 'XxY' 格式的坐标点[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.redacted": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; <redacted>[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；<内容已隐去>[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.scalar_array_differs": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; scalar key written as an array whose elements differ[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；单值设置写成了数组，且各元素不相同[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.slot_id_negative": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; slot id '{id}' is not a non-negative integer[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；槽位编号 '{id}' 不是非负整数[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.slot_id_not_positive": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; slot id '{id}' is not a positive integer[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；槽位编号 '{id}' 不是正整数[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.slots_differ": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; {option} and {variant_option} do not describe the same slots[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；{option} 和 {variant_option} 描述的槽位不一致[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.type_mismatch": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; value cannot be interpreted for the key's type[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；值无法按该设置的类型解析[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.unknown_enum_value": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; '{text}': enum value not among the known values[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；'{text}'：不是已知的枚举值[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.unpaired_backslash": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; string value ends with an unpaired backslash[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；字符串值以落单的反斜杠结尾[；值：{value}]"
+  },
+  "W-CFG-UNPARSED.unterminated_quote": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; string vector has an unterminated quote or text after a closing quote[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；字符串列表中有未闭合的引号，或闭合引号后还有文字[；值：{value}]"
+  },
+  "W-CHK-001": {
+   "en": "Conflicts of G-code paths have been found at layer {layer}, Z = {z}mm. Please separate the conflicted objects farther ({first} <-> {second}).",
+   "text": "在第 {layer} 层（Z = {z}mm）发现 G-code 路径冲突。请把冲突的物体分开得更远一些（{first} <-> {second}）。"
+  },
+  "W-CLI-001": {
+   "en": "the configuration file contains no keys; if it is a G-code configuration block, remove the leading '; ' from each line",
+   "text": "配置文件里没有任何设置；如果这是 G-code 中的配置块，请去掉每行开头的 '; '"
+  },
+  "W-CLI-002.no_estimate": {
+   "en": "--no-estimate: estimate.json is not written",
+   "text": "--no-estimate：不写出 estimate.json"
+  },
+  "W-CLI-002.no_preview": {
+   "en": "--no-preview: preview.orcapreview is not written",
+   "text": "--no-preview：不写出 preview.orcapreview"
+  },
+  "W-CLI-002.no_validate": {
+   "en": "--no-validate: output must not be printed on a machine",
+   "text": "--no-validate：输出文件不得在打印机上打印"
+  },
+  "W-CLI-004": {
+   "en": "--language '{language}': this library does not translate; continuing in English (translate by message id with i18n/messages.json)",
+   "text": "--language '{language}'：本库不做翻译，继续使用英文（可用 i18n/messages.json 按消息编号翻译）"
+  },
+  "W-EST-001": {
+   "en": "filament_map {state}: {elements} elements for {filaments} filaments; heads omitted",
+   "text": "filament_map {state}：{elements} 个元素对应 {filaments} 种耗材；省略打印头信息"
+  },
+  "W-FMT-EXT-MISMATCH": {
+   "en": "the detected format does not match the file name extension",
+   "text": "识别出的文件格式与文件扩展名不一致"
+  },
+  "W-GC-001": {
+   "en": "object name contains characters an object label cannot carry: ASCII other than letters, digits, '_', '-', '.' and space, or non-ASCII control, format, space and separator characters and letters whose upper case is longer (such as 'ß'); they are written as '_' (object {object})",
+   "text": "物体名称含有对象标签不能写入的字符：字母、数字、'_'、'-'、'.' 和空格以外的 ASCII 字符，或非 ASCII 的控制、格式、空白与分隔字符，以及大写后变长的字母（如 'ß'）；这些字符写成 '_'（物体 {object}）"
+  },
+  "W-GC-006": {
+   "en": "filament_map {effective} is not identity; SM_PRINT_PREEXTRUDE_FILAMENT INDEX is written as the logical filament number",
+   "text": "filament_map {effective} 不是一一对应；SM_PRINT_PREEXTRUDE_FILAMENT INDEX 写的是逻辑耗材编号"
+  },
+  "W-GC-007": {
+   "en": "thumbnails are not written yet (thumbnails = {value}); the file has no thumbnail block",
+   "text": "暂不写出缩略图（thumbnails = {value}）；文件中没有缩略图块"
+  },
+  "W-GC-015": {
+   "en": "generator name '{name}' is not recognized by the U1 host; the host will not pass nozzle metadata to the firmware's pre-print checks",
+   "text": "U1 主机不认识生成器名称 '{name}'；主机不会把喷嘴信息传给固件的打印前检查"
+  },
+  "W-GC-016": {
+   "en": "template {template} extrudes at an undeterminable Z; H_max taken as {h_max} mm",
+   "text": "模板 {template} 挤出时的 Z 无法确定；H_max 取 {h_max} mm"
+  },
+  "W-GC-017": {
+   "en": "safe Z and Y written before the tool change (Y moved to 245)",
+   "text": "换头前写入了安全 Z 和 Y（Y 移到 245）"
+  },
+  "W-GC-030": {
+   "en": "no estimated time: interim assembly (not P9) wrote M73 P0 R0 / M73 P100 R0 and 0s",
+   "text": "没有预计时间：中间组装（非 P9）写入了 M73 P0 R0 / M73 P100 R0 和 0s"
+  },
+  "W-GC-034": {
+   "en": "filament_map differs from the project-level value (project {project}, effective {effective}); the project-level map is not used",
+   "text": "filament_map 与工程级的值不同（工程 {project}，实际生效 {effective}）；不使用工程级映射"
+  },
+  "W-GC-035.filament_type": {
+   "en": "filament_type of T{tool} contains non-ASCII characters; written as {written}",
+   "text": "T{tool} 的 filament_type 含有非 ASCII 字符，写成 {written}"
+  },
+  "W-GC-035.template": {
+   "en": "template {template} in the layer region contains non-ASCII text (written unchanged)",
+   "text": "层区域中的模板 {template} 含有非 ASCII 文本（原样写入）"
+  },
+  "W-GC-036": {
+   "en": "spiral lift at layer {layer} near ({x}, {y}) would leave printable_area; vertical lift written instead",
+   "text": "第 {layer} 层在（{x}, {y}）附近的螺旋抬升会超出 printable_area，改为垂直抬升"
+  },
+  "W-GC-038": {
+   "en": [
+    "The acceleration setting exceeds the printer's maximum acceleration (machine_max_acceleration_extruding).\nOrca will automatically cap the acceleration speed to ensure it doesn't surpass the printer's capabilities.\nYou can adjust the machine_max_acceleration_extruding value in your printer's configuration to get higher speeds.",
+    "Acceleration of {what} capped from {from} to {to} mm/s^2 (machine_max_acceleration_* / firmware max_accel)."
+   ],
+   "text": [
+    "加速度设置超过了打印机的最大加速度（machine_max_acceleration_extruding）。\n原版切片软件会自动限制加速度，确保不超出打印机的能力。\n可以在打印机配置中调整 machine_max_acceleration_extruding 的值来获得更高速度。",
+    "{what} 的加速度已从 {from} 限制到 {to} mm/s^2（machine_max_acceleration_* / 固件 max_accel）。"
+   ]
+  },
+  "W-GC-039": {
+   "en": "per-layer custom G-code is not written in a by-object print without a wipe tower (as the original does): {items}",
+   "text": "不带擦拭塔的逐件打印中不写入逐层自定义 G-code（与原版切片软件一致）：{items}"
+  },
+  "W-MCH-001": {
+   "en": "No machine profile matched: acceleration is capped by the preset only; the firmware max_accel is not checked.[ machine_max_acceleration_extruding/_x/_y are all 0 for extruder {extruders}: SET_VELOCITY_LIMIT ACCEL is not written for it.]",
+   "text": "没有匹配的打印机配置：加速度只按预设限制，不检查固件的 max_accel。[ 打印头 {extruders} 的 machine_max_acceleration_extruding/_x/_y 都是 0，不为它写入 SET_VELOCITY_LIMIT ACCEL。]"
+  },
+  "W-MT-001": {
+   "en": "Segment layer height {segment} mm of extruder {head} on object \"{object}\" is above its max_layer_height {max} mm.",
+   "text": "物体“{object}”上打印头 {head} 的分段层高 {segment} mm 超过了它的 max_layer_height {max} mm。"
+  },
+  "W-MT-002": {
+   "en": "Layer multiple of extruder {head} on object \"{object}\" is vetoed: a nozzle used by the region is smaller than the segment layer height.",
+   "text": "物体“{object}”上打印头 {head} 的层高倍数被否决：该区域用到的某个喷嘴小于分段层高。"
+  },
+  "W-MT-003": {
+   "en": "Preferred layer height of extruder {head} rounded from {from} mm to {to} mm.",
+   "text": "打印头 {head} 的首选层高已从 {from} mm 取整为 {to} mm。"
+  },
+  "W-MT-006": {
+   "en": "Not all preferred layer heights can be met; the layer grid falls back to {grid} mm.",
+   "text": "无法满足所有首选层高；层网格退回到 {grid} mm。"
+  },
+  "W-MT-008": {
+   "en": "layer {layer} group {group}: yielded area {yielded_mm2} mm2, intersection with O before yielding {intersect_mm2} mm2",
+   "text": "第 {layer} 层第 {group} 组：让出面积 {yielded_mm2} mm2，让出前与 O 的交集面积 {intersect_mm2} mm2"
+  },
+  "W-NOTAPPLIED.filename_format": {
+   "en": "the file name template filename_format could not be evaluated ({detail}); the default upload name is used",
+   "text": "文件名模板 filename_format 无法求值（{detail}），上传改用缺省文件名"
+  },
+  "W-NOTAPPLIED.setting_ignored": {
+   "en": "setting {key} = {value} is not applied by this slicer",
+   "text": "设置 {key} = {value} 本切片器未实现，没有生效"
+  },
+  "W-NOTAPPLIED.uncatalogued_key": {
+   "en": "setting {key} = {value} is not in the key catalog and is not used by this slicer; it was ignored",
+   "text": "设置 {key} = {value} 不在键目录中，本切片器没有使用，已忽略"
+  },
+  "W-OBJ-IGNORED": {
+   "en": "OBJ texture, normal, material or vertex colour data was ignored",
+   "text": "已忽略 OBJ 的纹理、法线、材质或顶点颜色数据"
+  },
+  "W-OBJ-POLYGON": {
+   "en": "OBJ quadrilateral faces were split into two triangles",
+   "text": "OBJ 中的四边形面已拆成两个三角形"
+  },
+  "W-OPC-DANGLING": {
+   "en": "a relationship in the 3MF package points to a part that does not exist; kept as written",
+   "text": "3MF 包中有一个关联指向不存在的部件；按原样保留"
+  },
+  "W-OPC-NORELS": {
+   "en": "a sub-model part has no relationship entry; read through its path",
+   "text": "有一个子模型部件没有关联条目；按其路径读取"
+  },
+  "W-PRJ-PART-MISSING": {
+   "en": "a component has no part entry in the project settings",
+   "text": "有一个组件在工程设置中没有零件条目"
+  },
+  "W-PRJ-RANGE-EMPTY": {
+   "en": "a height range has min_z not below max_z; kept in the list",
+   "text": "有一个高度范围的 min_z 不小于 max_z；仍保留在列表中"
+  },
+  "W-PRJ-RANGE-SKIP": {
+   "en": "a height range entry has an invalid or repeated id; skipped",
+   "text": "有一个高度范围条目的编号无效或重复；已跳过"
+  },
+  "W-PRJ-SUBTYPE": {
+   "en": "a part has an unknown subtype in the project settings",
+   "text": "工程设置中有一个零件的子类型未知"
+  },
+  "W-PRV-001": {
+   "en": "unknown ;TYPE: '{role}' written as role 0",
+   "text": "未知的 ;TYPE: '{role}'，按类型 0 写入"
+  },
+  "W-RLH-001": {
+   "en": "The layer height of extruder {extruder} ({height} mm) is ignored for some object parts: it must be an integer multiple of the object layer height ({layer} mm), not below it, and must not exceed the extruder's nozzle diameter.",
+   "text": "打印头 {extruder} 的层高（{height} mm）在部分物体零件上被忽略：它必须是物体层高（{layer} mm）的整数倍，不能低于物体层高，也不能超过该打印头的喷嘴直径。"
+  },
+  "W-RLH-002": {
+   "en": "Some object parts prefer {pitch} mm layers, but the nozzle of wall filament {filament} is too small to extrude that height. Outer and inner walls print together, so these walls keep the object layer height. Assign both wall features to filaments with large enough nozzles.",
+   "text": "部分物体零件首选 {pitch} mm 层高，但墙耗材 {filament} 的喷嘴太小，挤不出这个高度。外墙和内墙一起打印，所以这些墙保持物体层高。请把两种墙都分配给喷嘴足够大的耗材。"
+  },
+  "W-RLH-003": {
+   "en": "Some object parts prefer {pitch} mm layers, but the nozzle of filament {filament} printing other features of the part is too small to extrude that height. These parts print with the object layer height instead.",
+   "text": "部分物体零件首选 {pitch} mm 层高，但打印该零件其他部分的耗材 {filament} 喷嘴太小，挤不出这个高度。这些零件改用物体层高打印。"
+  },
+  "W-RLH-004": {
+   "en": "The wall layer height of filament {filament} was adjusted from the preferred {preferred} mm to {adjusted} mm so the outer and inner walls can print at compatible layer heights (\"Adjust wall layer height\"). Only this filament's walls print the adjusted height; its other features keep the preferred one.",
+   "text": "耗材 {filament} 的墙层高已从首选的 {preferred} mm 调整为 {adjusted} mm，让外墙和内墙能以相容的层高打印（“调整墙层高”）。只有该耗材的墙按调整后的层高打印；它的其他部分保持首选层高。"
+  },
+  "W-RLH-005": {
+   "en": "The wall filaments of some object parts prefer different layer heights. Outer and inner walls print together, so these walls print with the lower height ({height} mm).",
+   "text": "部分物体零件的墙耗材首选的层高不同。外墙和内墙一起打印，所以这些墙按较低的层高（{height} mm）打印。"
+  },
+  "W-RLH-006": {
+   "en": "The wall filaments of some object parts prefer different layer heights. Outer and inner walls print together, so these walls keep the object layer height. Assign both wall features to filaments preferring the same height to print thicker walls.",
+   "text": "部分物体零件的墙耗材首选的层高不同。外墙和内墙一起打印，所以这些墙保持物体层高。要打印更厚的墙层，请把两种墙都分配给首选层高相同的耗材。"
+  },
+  "W-RLH-007": {
+   "en": "Some object parts print {pitch} mm layers with filament {filament} whose maximum layer height is {max} mm. Assign the part's features to filaments of the coarser nozzle, raise the filament's maximum layer height, or accept printing above it.",
+   "text": "部分物体零件用耗材 {filament} 打印 {pitch} mm 层高，但该耗材的最大层高是 {max} mm。请把该零件的各部分分配给喷嘴更粗的耗材，或提高该耗材的最大层高，或接受超出最大层高打印。"
+  },
+  "W-RLH-008": {
+   "en": "Some object parts print {height} mm layers with filament {filament} whose minimum layer height is {min} mm. Raise the object layer height (with preferred layer heights: choose heights that share a coarser common divisor), use a filament with a finer nozzle for these features, or accept printing below the extruder's minimum.",
+   "text": "部分物体零件用耗材 {filament} 打印 {height} mm 层高，但该耗材的最小层高是 {min} mm。请提高物体层高（使用首选层高时：选择公约数更大的层高），或为这些部分使用喷嘴更细的耗材，或接受低于该打印头最小层高打印。"
+  },
+  "W-RLH-009": {
+   "en": "Some object parts use filaments whose preferred layer heights cannot all be honored: a part prints its features with one layer pitch (set by its wall filaments, or by the other features' agreement when no wall filament has a preference); the walls, the top surfaces and the infill can each combine to their own height when the rest of the part cannot follow them, but the remaining features print with the part's pitch.",
+   "text": "部分物体零件所用耗材的首选层高无法全部满足：一个零件的各部分按同一层距打印（由墙耗材决定；墙耗材没有偏好时，由其他部分的一致结果决定）；当零件其余部分无法跟随时，墙、顶面和填充可以各自合并成自己的层高，其余部分按零件的层距打印。"
+  },
+  "W-SLC-EMPTY-LAYERS": {
+   "en": [
+    "The object has empty layers between {from} and {to} and can’t be printed.",
+    "Object: {object}",
+    "Parts of the object at these heights may be too thin or the object may have a faulty mesh."
+   ],
+   "text": [
+    "物体在 {from} 到 {to} 之间有空层，无法打印。",
+    "物体：{object}",
+    "物体在这些高度的部分可能太薄，或者物体的网格有缺陷。"
+   ]
+  },
+  "W-SLC-JERK-CAPPED.default_jerk": {
+   "en": "The jerk setting exceeds the printer's maximum jerk (machine_max_jerk_x/machine_max_jerk_y).\nOrca will automatically cap the jerk speed to ensure it doesn't surpass the printer's capabilities.\nYou can adjust the maximum jerk setting in your printer's configuration to get higher speeds.",
+   "text": "抖动值（jerk）设置超过了打印机的最大抖动值（machine_max_jerk_x/machine_max_jerk_y）。\n原版切片软件会自动限制抖动值，确保不超出打印机的能力。\n可以在打印机配置中调整最大抖动值设置来获得更高速度。"
+  },
+  "W-SLC-JERK-CAPPED.infill_jerk": {
+   "en": "The jerk setting exceeds the printer's maximum jerk (machine_max_jerk_x/machine_max_jerk_y).\nOrca will automatically cap the jerk speed to ensure it doesn't surpass the printer's capabilities.\nYou can adjust the maximum jerk setting in your printer's configuration to get higher speeds.",
+   "text": "抖动值（jerk）设置超过了打印机的最大抖动值（machine_max_jerk_x/machine_max_jerk_y）。\n原版切片软件会自动限制抖动值，确保不超出打印机的能力。\n可以在打印机配置中调整最大抖动值设置来获得更高速度。"
+  },
+  "W-SLC-JERK-CAPPED.initial_layer_jerk": {
+   "en": "The jerk setting exceeds the printer's maximum jerk (machine_max_jerk_x/machine_max_jerk_y).\nOrca will automatically cap the jerk speed to ensure it doesn't surpass the printer's capabilities.\nYou can adjust the maximum jerk setting in your printer's configuration to get higher speeds.",
+   "text": "抖动值（jerk）设置超过了打印机的最大抖动值（machine_max_jerk_x/machine_max_jerk_y）。\n原版切片软件会自动限制抖动值，确保不超出打印机的能力。\n可以在打印机配置中调整最大抖动值设置来获得更高速度。"
+  },
+  "W-SLC-JERK-CAPPED.inner_wall_jerk": {
+   "en": "The jerk setting exceeds the printer's maximum jerk (machine_max_jerk_x/machine_max_jerk_y).\nOrca will automatically cap the jerk speed to ensure it doesn't surpass the printer's capabilities.\nYou can adjust the maximum jerk setting in your printer's configuration to get higher speeds.",
+   "text": "抖动值（jerk）设置超过了打印机的最大抖动值（machine_max_jerk_x/machine_max_jerk_y）。\n原版切片软件会自动限制抖动值，确保不超出打印机的能力。\n可以在打印机配置中调整最大抖动值设置来获得更高速度。"
+  },
+  "W-SLC-JERK-CAPPED.outer_wall_jerk": {
+   "en": "The jerk setting exceeds the printer's maximum jerk (machine_max_jerk_x/machine_max_jerk_y).\nOrca will automatically cap the jerk speed to ensure it doesn't surpass the printer's capabilities.\nYou can adjust the maximum jerk setting in your printer's configuration to get higher speeds.",
+   "text": "抖动值（jerk）设置超过了打印机的最大抖动值（machine_max_jerk_x/machine_max_jerk_y）。\n原版切片软件会自动限制抖动值，确保不超出打印机的能力。\n可以在打印机配置中调整最大抖动值设置来获得更高速度。"
+  },
+  "W-SLC-JERK-CAPPED.top_surface_jerk": {
+   "en": "The jerk setting exceeds the printer's maximum jerk (machine_max_jerk_x/machine_max_jerk_y).\nOrca will automatically cap the jerk speed to ensure it doesn't surpass the printer's capabilities.\nYou can adjust the maximum jerk setting in your printer's configuration to get higher speeds.",
+   "text": "抖动值（jerk）设置超过了打印机的最大抖动值（machine_max_jerk_x/machine_max_jerk_y）。\n原版切片软件会自动限制抖动值，确保不超出打印机的能力。\n可以在打印机配置中调整最大抖动值设置来获得更高速度。"
+  },
+  "W-SLC-JERK-CAPPED.travel_jerk": {
+   "en": "The jerk setting exceeds the printer's maximum jerk (machine_max_jerk_x/machine_max_jerk_y).\nOrca will automatically cap the jerk speed to ensure it doesn't surpass the printer's capabilities.\nYou can adjust the maximum jerk setting in your printer's configuration to get higher speeds.",
+   "text": "抖动值（jerk）设置超过了打印机的最大抖动值（machine_max_jerk_x/machine_max_jerk_y）。\n原版切片软件会自动限制抖动值，确保不超出打印机的能力。\n可以在打印机配置中调整最大抖动值设置来获得更高速度。"
+  },
+  "W-SLC-JERK-LOW.default_jerk": {
+   "en": "Setting the jerk speed too low could lead to artifacts on curved surfaces",
+   "text": "抖动值设得太低，可能会在曲面上产生瑕疵"
+  },
+  "W-SLC-JERK-LOW.inner_wall_jerk": {
+   "en": "Setting the jerk speed too low could lead to artifacts on curved surfaces",
+   "text": "抖动值设得太低，可能会在曲面上产生瑕疵"
+  },
+  "W-SLC-JERK-LOW.outer_wall_jerk": {
+   "en": "Setting the jerk speed too low could lead to artifacts on curved surfaces",
+   "text": "抖动值设得太低，可能会在曲面上产生瑕疵"
+  },
+  "W-SLC-PART-OVERLAP": {
+   "en": "parts [[{parts}]] with different filaments overlap at layer top {top_nm} nm, overlap twice-area {overlap2_nm2} nm2 (sum of group areas minus union area); ownership by part volume and object order",
+   "text": "使用不同耗材的零件 [[{parts}]] 在层顶 {top_nm} nm 处重叠，重叠面积的两倍为 {overlap2_nm2} nm2（各组面积之和减去并集面积）；按零件体积和物体顺序决定归属"
+  },
+  "W-SLC-SHRINK-MISMATCH": {
+   "en": "Filament shrinkage will not be used because filament shrinkage for the used filaments does not match.",
+   "text": "所用耗材的收缩率不一致，因此不使用耗材收缩率补偿。"
+  },
+  "W-SLC-XY-COMP-PAINTED": {
+   "en": "An object's XY size compensation will not be used because it is also color-painted.\nXY Size compensation cannot be combined with color-painting.",
+   "text": "有一个物体同时做了涂色，因此不使用它的 XY 尺寸补偿。\nXY 尺寸补偿不能与涂色同时使用。"
+  },
+  "W-STL-MERGE-INEXACT": {
+   "en": "STL corners with different coordinates were merged after quantisation",
+   "text": "量化后，坐标不同的 STL 顶点被合并了"
+  },
+  "W-STL-NO-ENDSOLID": {
+   "en": "the ASCII STL file has no final endsolid; accepted",
+   "text": "ASCII STL 文件末尾没有 endsolid；仍然接受"
+  },
+  "W-STL-NORMAL": {
+   "en": "an STL normal is malformed or not finite; ignored",
+   "text": "有一个 STL 法线格式错误或不是有限值；已忽略"
+  },
+  "W-STL-TRAILING": {
+   "en": "the binary STL file has trailing bytes; ignored",
+   "text": "二进制 STL 文件末尾有多余字节；已忽略"
+  },
+  "W-SUP-001.global": {
+   "en": "Support enforcers are used but support is not enabled. Please enable support.",
+   "text": "使用了支撑强制区域，但没有开启支撑。请开启支撑。"
+  },
+  "W-SUP-001.object": {
+   "en": "Support enforcers are used but support is not enabled. Please enable support.",
+   "text": "使用了支撑强制区域，但没有开启支撑。请开启支撑。"
+  },
+  "W-SUP-002.layer": {
+   "en": "tree support geometry of {object} (instance {instance}) at layer {layer}: {count} {operation} operation(s) raised a Clipper1 library error and used the region kernel instead; the support may differ from the reference",
+   "text": "{object}（实例 {instance}）第 {layer} 层的树状支撑几何：有 {count} 次 {operation} 运算触发了 Clipper1 库错误，已改用区域内核计算；支撑可能与原版切片软件不同"
+  },
+  "W-SUP-002.unknown_layer": {
+   "en": "tree support geometry of {object} (instance {instance}) at an unknown layer: {count} {operation} operation(s) raised a Clipper1 library error and used the region kernel instead; the support may differ from the reference",
+   "text": "{object}（实例 {instance}）某个未知层的树状支撑几何：有 {count} 次 {operation} 运算触发了 Clipper1 库错误，已改用区域内核计算；支撑可能与原版切片软件不同"
+  },
+  "W-SUP-003": {
+   "en": "Support may print with extruders of differing nozzle diameters. Set the support nozzle diameter (or explicit support and interface filaments) to keep the support on one nozzle size.",
+   "text": "支撑可能会用喷嘴直径不同的打印头打印。请设置支撑喷嘴直径（或明确指定支撑和支撑接触面的耗材），让支撑只用一种喷嘴尺寸。"
+  },
+  "W-SUP-004.hollow": {
+   "en": "The Hollow base pattern is not supported by this support type; Rectilinear will be used instead.",
+   "text": "这种支撑类型不支持 Hollow（空心）底部图案，将改用 Rectilinear（直线）。"
+  },
+  "W-SUP-004.lightning": {
+   "en": "The Lightning base pattern is not supported by this support type; Rectilinear will be used instead.",
+   "text": "这种支撑类型不支持 Lightning（闪电）底部图案，将改用 Rectilinear（直线）。"
+  },
+  "W-SUP-OVERHANG-UNSUPPORTED.below_first_layer": {
+   "en": "overhang of {object} (instance {instance}) at layer {layer} left without support: its contact layer would be below the first layer, area {area_mm2} mm2",
+   "text": "{object}（实例 {instance}）第 {layer} 层的悬垂没有支撑：它的接触层会低于首层，面积 {area_mm2} mm²"
+  },
+  "W-SUP-OVERHANG-UNSUPPORTED.tips_dropped": {
+   "en": "overhang of {object} (instance {instance}) at layer {layer} left without support: area {area_mm2} mm2, {tips} tips dropped",
+   "text": "{object}（实例 {instance}）第 {layer} 层的悬垂没有支撑：面积 {area_mm2} mm²，丢弃了 {tips} 个支撑尖端"
+  },
+  "W-TC-004": {
+   "en": "wipe tower extends beyond Y 250; toolchanges need an extra move",
+   "text": "擦拭塔超出了 Y 250；换头时需要多走一段"
+  },
+  "W-TC-005": {
+   "en": "no prime tower: filament T{tool} is swapped back in {count} time(s) without purge; first at layer {layer}, toolchange #{toolchange}",
+   "text": "没有擦拭塔：耗材 T{tool} 换回来 {count} 次都没有冲刷；第一次在第 {layer} 层，第 {toolchange} 次换头"
+  },
+  "W-TC-007": {
+   "en": "more than 2 heads heating at once without M109 confirmation: {heads} (firmware queues the third)",
+   "text": "有超过 2 个打印头同时加热，且没有用 M109 确认：{heads}（固件会让第三个排队等待）"
+  },
+  "W-TC-012": {
+   "en": "wipe tower stacks filaments of different material families ({families}), handled as the original slicer does; height / short side ratio {ratio}",
+   "text": "擦拭塔上叠放了不同材料类别的耗材（{families}），按原版切片软件的方式处理；高度与短边之比 {ratio}"
+  },
+  "W-TC-014": {
+   "en": "plate {plate} has no wipe tower position of its own (wipe_tower_x has {x_count} element(s), wipe_tower_y has {y_count}); the first element is used as in the original slicer: tower at ({x}, {y}) in plate coordinates, checked as usual",
+   "text": "第 {plate} 盘没有自己的擦拭塔位置（wipe_tower_x 有 {x_count} 个元素，wipe_tower_y 有 {y_count} 个）；和原版切片软件一样使用第一个元素：塔位于盘坐标 ({x}, {y})，照常检查"
+  },
+  "W-TC-015": {
+   "en": "estimate: the support of object '{object}' may come within 2 mm of the wipe tower; the actual support is checked after generation (E-TC-001)",
+   "text": "估计：物体 '{object}' 的支撑可能离擦拭塔不到 2 mm；生成支撑后会再检查实际支撑（E-TC-001）"
+  },
+  "W-TC-016": {
+   "en": "wipe tower moved into the printable area from ({from_x}, {from_y}) to ({to_x}, {to_y}); estimated tower {width} x {depth} mm, brim {brim} mm",
+   "text": "擦拭塔已从 ({from_x}, {from_y}) 移到可打印范围内的 ({to_x}, {to_y})；估计塔尺寸 {width} x {depth} mm，Brim {brim} mm"
+  },
+  "W-TC-017": {
+   "en": "wipe_tower_filament = {value} is outside 0..{heads}; treated as 0 (automatic), like the reference slicer",
+   "text": "wipe_tower_filament = {value} 不在 0..{heads} 范围内；和原版切片软件一样按 0（自动）处理"
+  },
+  "W-TC-018": {
+   "en": [
+    "Prime Tower",
+    " is too close to clumping detection area, there may be collisions when printing."
+   ],
+   "text": [
+    "擦拭塔",
+    "离缠料检测区域太近，打印时可能会碰撞。"
+   ]
+  },
+  "W-TC-019": {
+   "en": "A prime tower is required for clumping detection; otherwise, there may be flaws on the model.",
+   "text": "缠料检测需要擦拭塔；否则模型上可能出现瑕疵。"
+  },
+  "W-TC-020": {
+   "en": "Your print is very close to the priming regions. Make sure there is no collision.",
+   "text": "打印内容离预挤出区域很近。请确认不会碰撞。"
+  },
+  "W-TC-021": {
+   "en": "wipe tower moved from ({from_x}, {from_y}) to ({to_x}, {to_y}) to clear the objects",
+   "text": "擦拭塔已从 ({from_x}, {from_y}) 移到 ({to_x}, {to_y})，以避开物体"
+  },
+  "W-TC-022": {
+   "en": "wipe tower moved from ({from_x}, {from_y}) to ({to_x}, {to_y}) to fit the printable area",
+   "text": "擦料塔超出可打印区，已从 ({from_x}, {from_y}) 移到 ({to_x}, {to_y})"
+  },
+  "W-TC-023": {
+   "en": [
+    "Prime Tower",
+    " is too close to others, and collisions may be caused."
+   ],
+   "text": [
+    "擦拭塔",
+    "离其它对象太近，可能会发生碰撞。"
+   ]
+  },
+  "W-ZIP-NAME-UTF8": {
+   "en": "an archive part name is UTF-8 without the UTF-8 flag; read as UTF-8",
+   "text": "压缩包里有一个部件名是 UTF-8 编码但没有 UTF-8 标志；已按 UTF-8 读取"
+  },
+  "WAIT_FOR_TEMP_ON_WIPE_TOWER": {
+   "en": "{value}",
+   "text": "{value}"
+  },
+  "WALL_DIRECTION.wal": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "WALL_DIRECTION.wall_direction": {
+   "en": "wall_direction {value} is not supported",
+   "text": "不支持 wall_direction {value}"
+  },
+  "WALL_GENERATOR": {
+   "en": "wall generator {value} is not supported",
+   "text": "不支持墙生成器 {value}"
+  },
+  "WALL_GENERATOR.wal": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "WALL_LOOPS_OUT_OF_RANGE.wal": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "WALL_OPTION.alternate_extra_wall": {
+   "en": "alternate_extra_wall {value} is not supported",
+   "text": "不支持 alternate_extra_wall {value}"
+  },
+  "WALL_OPTION.detect_overhang_wall": {
+   "en": "detect_overhang_wall {value} is not supported",
+   "text": "不支持 detect_overhang_wall {value}"
+  },
+  "WALL_OPTION.only_one_wall_first_layer": {
+   "en": "only_one_wall_first_layer {value} is not supported",
+   "text": "不支持 only_one_wall_first_layer {value}"
+  },
+  "WALL_OPTION.only_one_wall_top": {
+   "en": "only_one_wall_top {value} is not supported",
+   "text": "不支持 only_one_wall_top {value}"
+  },
+  "WALL_OPTION.precise_outer_wall": {
+   "en": "precise_outer_wall {value} is not supported",
+   "text": "不支持 precise_outer_wall {value}"
+  },
+  "WALL_OPTION.top_one_wall_type": {
+   "en": "top_one_wall_type {value} is not supported",
+   "text": "不支持 top_one_wall_type {value}"
+  },
+  "WALL_SEQUENCE.wal": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "WALL_SEQUENCE.wall_sequence": {
+   "en": "wall_sequence {value} is not supported",
+   "text": "不支持 wall_sequence {value}"
+  },
+  "WALL_WIDTH.wal": {
+   "en": "{problem}",
+   "text": "{problem}"
+  },
+  "WIPE_LOOP_OPTION.wipe_before_external_loop": {
+   "en": "wipe_before_external_loop {value} is not readable",
+   "text": "无法读取 wipe_before_external_loop {value}"
+  },
+  "WIPE_LOOP_OPTION.wipe_on_loops": {
+   "en": "wipe_on_loops {value} is not readable",
+   "text": "无法读取 wipe_on_loops {value}"
+  },
+  "WIPE_TOWER_FILAMENT": {
+   "en": "wipe tower filament {value}: {reason}",
+   "text": "擦拭塔耗材 {value}：{reason}"
+  },
+  "WIPE_TOWER_FILAMENT.above_top": {
+   "en": "a tool change above the wipe tower top is not supported ({value})",
+   "text": "不支持在擦拭塔顶部以上换头（{value}）"
+  },
+  "WIPE_TOWER_FILAMENT.mixed": {
+   "en": "The wipe tower filament cannot be a mixed filament.",
+   "text": "擦拭塔耗材不能是混色耗材。"
+  },
+  "WIPE_TOWER_FILAMENT.off_grid": {
+   "en": "the wipe tower filament with off-grid support layers is not supported ({value})",
+   "text": "支撑层不对齐层网格时，不支持指定擦拭塔耗材（{value}）"
+  },
+  "WIPE_TOWER_NO_SPARSE_LAYERS": {
+   "en": "wipe tower without sparse layers ({value}) is not supported",
+   "text": "不支持不带稀疏层的擦拭塔（{value}）"
+  },
+  "WIPE_TOWER_RIB.length": {
+   "en": "E-TC-090: extra rib length {value} must be a number",
+   "text": "E-TC-090：加强筋额外长度 {value} 必须是数字"
+  },
+  "WIPE_TOWER_RIB.width": {
+   "en": "E-TC-090: rib width {value} must be a number",
+   "text": "E-TC-090：加强筋宽度 {value} 必须是数字"
+  },
+  "WIPE_TOWER_SPACING_UNSUPPORTED": {
+   "en": "wipe tower extra spacing {value} is not supported",
+   "text": "不支持擦拭塔额外间距 {value}"
+  },
+  "WIPE_TOWER_TYPE": {
+   "en": "wipe tower type {value} is not supported",
+   "text": "不支持擦拭塔类型 {value}"
+  },
+  "WIPE_TOWER_WALL_TYPE.cone_angle": {
+   "en": "E-TC-090: wipe_tower_cone_angle {value} must be between 0 and 90 degrees",
+   "text": "E-TC-090：wipe_tower_cone_angle {value} 必须在 0 到 90 度之间"
+  },
+  "WIPE_TOWER_WALL_TYPE.wall": {
+   "en": "E-TC-090: only rib, rectangle and cone tower walls are supported ({value})",
+   "text": "E-TC-090：塔壁只支持加强筋、矩形和锥形（{value}）"
+  },
+  "WRAPPING_AREA_CLEARANCE": {
+   "en": "{value}",
+   "text": "{value}"
+  },
+  "X-AIR.0.arc_cells": {
+   "en": "the cells passed by the tower arc extrusion cannot be determined: the support of the tower extrusion cannot be judged",
+   "text": "无法确定塔上圆弧挤出经过的格子：无法判断塔挤出下方是否有支撑"
+  },
+  "X-AIR.0.arc_run": {
+   "en": "cells passed by the tower arc extrusion include unsupported ones; upper bound of the continuous unsupported length {run} mm > {max} mm; {count} unsupported stretch(es) on this tower layer, longest {worst} mm",
+   "text": "塔上圆弧挤出经过的格子里有无支撑的格子；连续悬空长度上限 {run} mm > {max} mm；这一层塔上共有 {count} 段悬空，最长 {worst} mm"
+  },
+  "X-AIR.0.before_layer": {
+   "en": "tower extrusion occurs before any ;LAYER_CHANGE (the per-layer region has not started): the support of the tower extrusion cannot be judged",
+   "text": "塔挤出出现在第一个 ;LAYER_CHANGE 之前（逐层区段还没开始）：无法判断塔挤出下方是否有支撑"
+  },
+  "X-AIR.0.first_z": {
+   "en": "first-layer Z unknown (no parsable ;Z: marker), so whether the tower extrusion is above the first layer cannot be decided: the support of the tower extrusion cannot be judged",
+   "text": "首层 Z 未知（没有可解析的 ;Z: 标记），无法确定塔挤出是否在首层之上：无法判断塔挤出下方是否有支撑"
+  },
+  "X-AIR.0.height": {
+   "en": "no valid ;HEIGHT: on this layer (missing, unparsable or ≤ 0), layer height unknown: the support of the tower extrusion cannot be judged",
+   "text": "这一层没有有效的 ;HEIGHT:（缺失、无法解析或 ≤ 0），层高未知：无法判断塔挤出下方是否有支撑"
+  },
+  "X-AIR.0.no_layer": {
+   "en": "the file has tower blocks or tower extrusion but no ;LAYER_CHANGE (the per-layer region cannot be delimited): the support of the tower extrusion cannot be judged",
+   "text": "文件里有塔段落或塔挤出，但没有 ;LAYER_CHANGE（无法划分逐层区段）：无法判断塔挤出下方是否有支撑"
+  },
+  "X-AIR.0.nozzle": {
+   "en": "no usable nozzle_diameter in the configuration, H_eff cannot be capped: the support of the tower extrusion cannot be judged",
+   "text": "配置里没有可用的 nozzle_diameter，无法给 H_eff 设上限：无法判断塔挤出下方是否有支撑"
+  },
+  "X-AIR.0.run": {
+   "en": "tower extrusion unsupported for {run} mm > {max} mm (only printed top heights of lower layers count); {count} unsupported stretch(es) on this tower layer, longest {worst} mm",
+   "text": "塔挤出悬空 {run} mm > {max} mm（只计下方各层已打印的顶部高度）；这一层塔上共有 {count} 段悬空，最长 {worst} mm"
+  },
+  "X-AIR.0.run_sparse": {
+   "en": "tower extrusion unsupported for {run} mm > {max} mm (only printed top heights of lower layers count; wipe_tower_bridging applies inside the sparse region of the tower layer below); {count} unsupported stretch(es) on this tower layer, longest {worst} mm",
+   "text": "塔挤出悬空 {run} mm > {max} mm（只计下方各层已打印的顶部高度；在下一层塔的稀疏区域内按 wipe_tower_bridging 计）；这一层塔上共有 {count} 段悬空，最长 {worst} mm"
+  },
+  "X-AIR.0.run_type1": {
+   "en": "tower extrusion unsupported for {run} mm > {max} mm (only printed top heights of lower layers count; inside the type1 tower outline of the tower layer below the limit is its longer side); {count} unsupported stretch(es) on this tower layer, longest {worst} mm",
+   "text": "塔挤出悬空 {run} mm > {max} mm（只计下方各层已打印的顶部高度；在下一层 type1 塔轮廓内，限值为其长边）；这一层塔上共有 {count} 段悬空，最长 {worst} mm"
+  },
+  "X-AIR.0.xy_unknown": {
+   "en": "start or end XY of the tower extrusion unknown: the support of the tower extrusion cannot be judged",
+   "text": "塔挤出的起点或终点 XY 未知：无法判断塔挤出下方是否有支撑"
+  },
+  "X-AIR.0.z_unknown": {
+   "en": "nozzle Z unknown during tower extrusion: the support of the tower extrusion cannot be judged",
+   "text": "塔挤出时喷嘴 Z 未知：无法判断塔挤出下方是否有支撑"
+  },
+  "X-AIR.2.air": {
+   "en": "tower extrudes at Z {z} (X {x} Y {y}) with printed material only up to {below} mm nearby: gap {gap} mm > 1.5 × H_eff + air_mm = {allowed} mm ({hits} sample points of this move); {count} move(s) on this tower layer, largest gap {worst} mm",
+   "text": "塔在 Z {z}（X {x} Y {y}）挤出，附近已打印的材料只到 {below} mm：间隙 {gap} mm > 1.5 × H_eff + air_mm = {allowed} mm（这次移动有 {hits} 个采样点）；这一层塔上共有 {count} 次移动，最大间隙 {worst} mm"
+  },
+  "X-AIR.2.air_arc": {
+   "en": "tower arc extrudes at Z {z} (bounding-box point X {x} Y {y}) with printed material only up to {below} mm nearby: gap {gap} mm > 1.5 × H_eff + air_mm = {allowed} mm ({hits} cells of this move); {count} move(s) on this tower layer, largest gap {worst} mm",
+   "text": "塔上圆弧在 Z {z}（包围盒点 X {x} Y {y}）挤出，附近已打印的材料只到 {below} mm：间隙 {gap} mm > 1.5 × H_eff + air_mm = {allowed} mm（这次移动有 {hits} 个格子）；这一层塔上共有 {count} 次移动，最大间隙 {worst} mm"
+  },
+  "X-AIR.2.arc_cells": {
+   "en": "the cells passed by the tower arc extrusion cannot be determined: per-point tower support cannot be judged",
+   "text": "无法确定塔上圆弧挤出经过的格子：无法逐点判断塔的支撑"
+  },
+  "X-AIR.2.height": {
+   "en": "layer height unknown (no valid ;HEIGHT: or no nozzle_diameter): per-point tower support cannot be judged",
+   "text": "层高未知（没有有效的 ;HEIGHT: 或没有 nozzle_diameter）：无法逐点判断塔的支撑"
+  },
+  "X-AIR.2.xyz_unknown": {
+   "en": "start or end XY or Z of the tower extrusion unknown: per-point tower support cannot be judged",
+   "text": "塔挤出的起点或终点 XY 或 Z 未知：无法逐点判断塔的支撑"
+  },
+  "X-BOUNDS.1.arc_exclude": {
+   "en": "extreme point ({x}, {y}) of an extrusion arc is inside bed_exclude_area",
+   "text": "挤出圆弧的极值点 ({x}, {y}) 在 bed_exclude_area 禁区内"
+  },
+  "X-BOUNDS.1.arc_start_exclude": {
+   "en": "start point ({x}, {y}) of an extrusion arc is inside bed_exclude_area",
+   "text": "挤出圆弧的起点 ({x}, {y}) 在 bed_exclude_area 禁区内"
+  },
+  "X-BOUNDS.1.exclude": {
+   "en": "extrusion end point ({x}, {y}) is inside bed_exclude_area",
+   "text": "挤出终点 ({x}, {y}) 在 bed_exclude_area 禁区内"
+  },
+  "X-BOUNDS.1.outside": {
+   "en": "move end point ({x}, {y}) is outside the printable area",
+   "text": "移动终点 ({x}, {y}) 超出可打印范围"
+  },
+  "X-BOUNDS.1.outside_x": {
+   "en": "move end point X {x} is outside the X range of the printable area (Y unknown)",
+   "text": "移动终点 X {x} 超出可打印范围的 X 区间（Y 未知）"
+  },
+  "X-BOUNDS.1.outside_y": {
+   "en": "move end point Y {y} is outside the Y range of the printable area (X unknown)",
+   "text": "移动终点 Y {y} 超出可打印范围的 Y 区间（X 未知）"
+  },
+  "X-BOUNDS.1.relative": {
+   "en": "relative move of {distance} mm with the {axis} position unknown exceeds the {axis} span of the printable area: certainly out of bounds",
+   "text": "{axis} 位置未知时相对移动了 {distance} mm，超过可打印范围在 {axis} 方向的跨度：肯定越界"
+  },
+  "X-BOUNDS.2.above": {
+   "en": "move end point Z {z} is above printable_height {height}",
+   "text": "移动终点 Z {z} 高于 printable_height {height}"
+  },
+  "X-BOUNDS.2.relative": {
+   "en": "relative move of {distance} mm with the Z position unknown exceeds the printable height",
+   "text": "Z 位置未知时相对移动了 {distance} mm，超过可打印高度"
+  },
+  "X-BOUNDS.3.below": {
+   "en": "move end point Z {z} is below {floor}",
+   "text": "移动终点 Z {z} 低于 {floor}"
+  },
+  "X-BOUNDS.3.extrusion": {
+   "en": "extrusion move end point Z {z} ≤ 0",
+   "text": "挤出移动终点 Z {z} ≤ 0"
+  },
+  "X-BOUNDS.3.relative": {
+   "en": "downward relative move of {distance} mm with the Z position unknown: may hit the bed",
+   "text": "Z 位置未知时向下相对移动了 {distance} mm：可能撞到热床"
+  },
+  "X-BOUNDS.4.extrusion_xy": {
+   "en": "X/Y position unknown at the start of an extrusion move",
+   "text": "挤出移动开始时 X/Y 位置未知"
+  },
+  "X-BOUNDS.4.extrusion_z": {
+   "en": "end point Z of an extrusion move is unknown",
+   "text": "挤出移动终点的 Z 未知"
+  },
+  "X-BOUNDS.4.mode": {
+   "en": "coordinate or extrusion mode unknown (G90 / G91, M82 / M83 not given again after RESTORE_GCODE_STATE or a macro that moves): the end point cannot be determined",
+   "text": "坐标或挤出模式未知（RESTORE_GCODE_STATE 或会移动的宏之后没有重新给出 G90 / G91、M82 / M83）：无法确定终点"
+  },
+  "X-BOUNDS.4.offset": {
+   "en": "{axes} axis changed by G92 or SET_GCODE_OFFSET offset unknown: the physical end point cannot be determined",
+   "text": "{axes} 轴被 G92 或 SET_GCODE_OFFSET 改过，偏移量未知：无法确定实际终点"
+  },
+  "X-BOUNDS.5.far": {
+   "en": "extent of the arc cannot be determined (end point too far from the centre)",
+   "text": "无法确定圆弧范围（终点离圆心太远）"
+  },
+  "X-BOUNDS.5.outside": {
+   "en": "arc extreme point ({x}, {y}) is outside the printable area",
+   "text": "圆弧极值点 ({x}, {y}) 超出可打印范围"
+  },
+  "X-BOUNDS.5.unknown": {
+   "en": "extent of the arc cannot be determined (start or end point unknown, offset, or beyond the exact range)",
+   "text": "无法确定圆弧范围（起点或终点未知、有偏移，或超出精确计算范围）"
+  },
+  "X-BOUNDS.6.outside": {
+   "en": "extrusion end point ({x}, {y}) is outside the printable area of extruder {head}",
+   "text": "挤出终点 ({x}, {y}) 超出打印头 {head} 的可打印范围"
+  },
+  "X-BOUNDS.7.above": {
+   "en": "extrusion end point Z {z} is above the printable height {height} of extruder {head}",
+   "text": "挤出终点 Z {z} 高于打印头 {head} 的可打印高度 {height}"
+  },
+  "X-COLLIDE.body": {
+   "en": "toolhead body hits printed material at G-code line {line}: nozzle at ({x}, {y}, {z}), material {depth} mm above the body bottom, segment {segment}",
+   "text": "G-code 第 {line} 行喷头机身撞到已打印的材料：喷嘴位于 ({x}, {y}, {z})，材料高出机身底部 {depth} mm，所在段：{segment}"
+  },
+  "X-COLLIDE.more": {
+   "en": "{total} toolhead collisions in total (body {body}, rod {rod}); only the first {listed} are listed here, all are in tco_collision.json",
+   "text": "喷头共发生 {total} 次碰撞（机身 {body} 次，横杆 {rod} 次）；这里只列出前 {listed} 次，全部记录见 tco_collision.json"
+  },
+  "X-COLLIDE.rod": {
+   "en": "toolhead cross rod hits printed material at G-code line {line}: nozzle at ({x}, {y}, {z}), material {depth} mm above the rod bottom, segment {segment}",
+   "text": "G-code 第 {line} 行喷头横杆撞到已打印的材料：喷嘴位于 ({x}, {y}, {z})，材料高出横杆底部 {depth} mm，所在段：{segment}"
+  },
+  "X-COLLIDE.unchecked": {
+   "en": "the toolhead collision check could not read the G-code: {detail}",
+   "text": "喷头碰撞检查无法读取 G-code：{detail}"
+  },
+  "X-FLOW.1.block": {
+   "en": "volumetric flow {flow} mm³/s > {ratio} × {max} mm³/s ({who}, blocking tier)",
+   "text": "体积流量 {flow} mm³/s > {ratio} × {max} mm³/s（{who}，拦截级）"
+  },
+  "X-FLOW.1.feed_unknown": {
+   "en": "feed of a positive E move unknown: the volumetric flow cannot be determined",
+   "text": "正向 E 移动的速度未知：无法确定体积流量"
+  },
+  "X-FLOW.1.soft_unload": {
+   "en": "volumetric flow in the soft-filament unload {flow} mm³/s > {ratio} × {max} × (1 + {tolerance}) mm³/s ({who}, soft-filament unload blocking tier)",
+   "text": "软耗材退料时的体积流量 {flow} mm³/s > {ratio} × {max} × (1 + {tolerance}) mm³/s（{who}，软耗材退料拦截级）"
+  },
+  "X-FLOW.1.warn": {
+   "en": "volumetric flow {flow} mm³/s > {max} mm³/s ({who})",
+   "text": "体积流量 {flow} mm³/s > {max} mm³/s（{who}）"
+  },
+  "X-FLOW.2": {
+   "en": "off-tower window (from line {start}, {length} mm) volumetric flow {flow} mm³/s > {max} mm³/s ({who})",
+   "text": "塔外窗口（从第 {start} 行起，{length} mm）的体积流量 {flow} mm³/s > {max} mm³/s（{who}）"
+  },
+  "X-FLOW.3": {
+   "en": "tower purge volumetric flow {flow} mm³/s > {max} mm³/s with u1tco_prime_flow on ({who})",
+   "text": "开启 u1tco_prime_flow 时，塔上冲刷的体积流量 {flow} mm³/s > {max} mm³/s（{who}）"
+  },
+  "X-LANE-PLAN.count": {
+   "en": "{planned} towers planned, {printed} printed in the file",
+   "text": "计划 {planned} 座塔，文件里实际打印了 {printed} 座"
+  },
+  "X-LANE-PLAN.footprint": {
+   "en": "tower {tower} footprint ({x}, {y}) {w} × {h} mm, planned ({px}, {py}) with side {side} mm",
+   "text": "塔 {tower} 占地 ({x}, {y}) {w} × {h} mm，计划为 ({px}, {py})、边长 {side} mm"
+  },
+  "X-LANE-PLAN.height": {
+   "en": "tower {tower} final height {height} mm, planned {planned} mm: more than one layer apart",
+   "text": "塔 {tower} 最终高度 {height} mm，计划 {planned} mm：相差超过一层"
+  },
+  "X-LANE-PLAN.no_tower": {
+   "en": "the file header carries a lane tower plan, but the file has no tower extrusion",
+   "text": "文件头里有分道塔计划，但文件中没有塔的挤出"
+  },
+  "X-LANE-PLAN.step": {
+   "en": "tower {tower} layer height between Z {z0} and {z1} is {step} mm, planned tower layer height {layer_height} mm",
+   "text": "塔 {tower} 在 Z {z0} 到 {z1} 之间的层高为 {step} mm，计划的塔层高为 {layer_height} mm"
+  },
+  "X-LANE-PLAN.unreadable": {
+   "en": "the lane tower plan in the file header cannot be read",
+   "text": "无法读取文件头中的分道塔计划"
+  },
+  "X-OVERLAP.1.arc_other": {
+   "en": "the cells passed by the part arc extrusion cannot be determined: whether the tower overlaps the part cannot be judged",
+   "text": "无法确定零件圆弧挤出经过的网格：无法判断塔是否与零件重叠"
+  },
+  "X-OVERLAP.1.arc_tower": {
+   "en": "the cells passed by the tower arc extrusion cannot be determined: whether the tower overlaps the part cannot be judged",
+   "text": "无法确定塔的圆弧挤出经过的网格：无法判断塔是否与零件重叠"
+  },
+  "X-OVERLAP.1.overlap_other": {
+   "en": "part extrusion lands in a cell already holding tower extrusion (cell {x}, {y}): the tower overlaps the part",
+   "text": "零件挤出落在已有塔挤出的网格中（网格 {x}, {y}）：塔与零件重叠"
+  },
+  "X-OVERLAP.1.overlap_tower": {
+   "en": "tower extrusion lands in a cell already holding part extrusion (cell {x}, {y}): the tower overlaps the part",
+   "text": "塔的挤出落在已有零件挤出的网格中（网格 {x}, {y}）：塔与零件重叠"
+  },
+  "X-OVERLAP.2.arc_other": {
+   "en": "the cells passed by the skirt arc extrusion cannot be determined: whether the tower overlaps the skirt cannot be judged",
+   "text": "无法确定裙边圆弧挤出经过的网格：无法判断塔是否与裙边重叠"
+  },
+  "X-OVERLAP.2.arc_tower": {
+   "en": "the cells passed by the tower arc extrusion cannot be determined: whether the tower overlaps the skirt cannot be judged",
+   "text": "无法确定塔的圆弧挤出经过的网格：无法判断塔是否与裙边重叠"
+  },
+  "X-OVERLAP.2.overlap_other": {
+   "en": "skirt extrusion lands in a cell already holding tower extrusion (cell {x}, {y}): the tower overlaps the skirt",
+   "text": "裙边挤出落在已有塔挤出的网格中（网格 {x}, {y}）：塔与裙边重叠"
+  },
+  "X-OVERLAP.2.overlap_tower": {
+   "en": "tower extrusion lands in a cell already holding skirt extrusion (cell {x}, {y}): the tower overlaps the skirt",
+   "text": "塔的挤出落在已有裙边挤出的网格中（网格 {x}, {y}）：塔与裙边重叠"
+  },
+  "X-OVERLAP.3.arc": {
+   "en": "the cells passed by the arc extrusion cannot be determined: whether the tower overlaps the part cannot be judged",
+   "text": "无法确定圆弧挤出经过的网格：无法判断塔是否与零件重叠"
+  },
+  "X-OVERLAP.3.overlap_other": {
+   "en": "part extrusion lands in a {cell} mm cell already holding tower extrusion (cell centre X {x} Y {y}): the tower overlaps the part",
+   "text": "零件挤出落在已有塔挤出的 {cell} mm 网格中（网格中心 X {x} Y {y}）：塔与零件重叠"
+  },
+  "X-OVERLAP.3.overlap_tower": {
+   "en": "tower extrusion lands in a {cell} mm cell already holding part extrusion (cell centre X {x} Y {y}): the tower overlaps the part",
+   "text": "塔的挤出落在已有零件挤出的 {cell} mm 网格中（网格中心 X {x} Y {y}）：塔与零件重叠"
+  },
+  "X-RETRACT.1.single": {
+   "en": "single retraction {retract} mm > {max} mm",
+   "text": "单次回抽 {retract} mm > {max} mm"
+  },
+  "X-RETRACT.1.unknown_e": {
+   "en": "E coordinate unknown in absolute E mode (not set again with G92 E after a tool change, a macro that moves or a G92 without E): the E increment cannot be determined",
+   "text": "绝对 E 模式下 E 坐标未知（换头后、执行会移动的宏后或不带 E 的 G92 后没有再用 G92 E 重新设定）：无法确定 E 增量"
+  },
+  "X-RETRACT.2": {
+   "en": "accumulated unrecovered retraction of {who} {retract} mm > {max} + {tolerance} mm",
+   "text": "{who} 累计未恢复的回抽 {retract} mm > {max} + {tolerance} mm"
+  },
+  "X-RETRACT.3.excess": {
+   "en": "E-only unretract exceeds the retraction depth by {excess} mm > {max} mm (a blob extruded in place)",
+   "text": "只有 E 的回抽恢复超出回抽深度 {excess} mm > {max} mm（会在原地挤出一团料）"
+  },
+  "X-RETRACT.3.not_run": {
+   "en": "X-RETRACT.3 did not run: no ;LAYER_CHANGE",
+   "text": "X-RETRACT.3 没有执行：没有 ;LAYER_CHANGE"
+  },
+  "X-RETRACT.config": {
+   "en": "tool change retraction length of filament {filament} cannot be read the way the slicer writes it (filament_retract_length_toolchange, else retract_length_toolchange of the head in filament_map): the retraction limit cannot be determined",
+   "text": "无法按切片软件的写法读取耗材 {filament} 的换头回抽长度（filament_retract_length_toolchange，否则取 filament_map 中对应打印头的 retract_length_toolchange）：无法确定回抽上限"
+  },
+  "X-S6.1.index": {
+   "en": "dock prime (FORCE) pre-extrude: INDEX={index} is not the current tool (the macro would change tools at the current Z)",
+   "text": "停靠位补挤（FORCE）预挤出：INDEX={index} 不是当前打印头（该宏会在当前 Z 高度换头）"
+  },
+  "X-S6.1.length": {
+   "en": "dock prime (FORCE) pre-extrude: LENGTH {length} mm outside {min}–{max} mm",
+   "text": "停靠位补挤（FORCE）预挤出：LENGTH {length} mm 超出 {min}–{max} mm"
+  },
+  "X-S6.1.params": {
+   "en": "dock prime (FORCE) pre-extrude: parameters must be exactly INDEX, FORCE (non-zero integer) and LENGTH, once each ({text})",
+   "text": "停靠位补挤（FORCE）预挤出：参数必须正好是 INDEX、FORCE（非零整数）和 LENGTH，各一次（{text}）"
+  },
+  "X-S6.2.total": {
+   "en": "dock prime (FORCE) pre-extrude: consecutive lines for INDEX={index} total {total} mm > {max} mm",
+   "text": "停靠位补挤（FORCE）预挤出：INDEX={index} 的连续行合计 {total} mm > {max} mm"
+  },
+  "X-STRUCT-L.aspect": {
+   "en": "lane tower {tower} is {height} mm tall with a {side} mm side: height to side ratio above {aspect}",
+   "text": "分道塔 {tower} 高 {height} mm、边长 {side} mm，高宽比超过 {aspect}"
+  },
+  "X-STRUCT-L.family": {
+   "en": "lane tower {tower} mixes material families: T{tool} ({type}, tower group {group}) extrudes on the tower of group {tower_group}",
+   "text": "分道塔 {tower} 混用了不同材料类别：T{tool}（{type}，塔组 {group}）在塔组 {tower_group} 的塔上挤出"
+  },
+  "X-STRUCT-L.soft": {
+   "en": "lane tower {tower} is printed with T{tool} in {type}: soft or unregistered materials never go on the lane tower",
+   "text": "分道塔 {tower} 用 T{tool}（{type}）打印：软料或未登记的材料不能打在分道塔上"
+  },
+  "X-STRUCT-L.step": {
+   "en": "lane tower {tower} rises {rise} mm between Z {z0} and {z1}, more than the planned tower layer height {layer_height} mm",
+   "text": "分道塔 {tower} 在 Z {z0} 到 {z1} 之间升高了 {rise} mm，超过计划的塔层高 {layer_height} mm"
+  },
+  "X-STRUCTURE.1": {
+   "en": "forbidden command {command}",
+   "text": "禁止使用的命令 {command}"
+  },
+  "X-STRUCTURE.10": {
+   "en": "{count} M118 lines, more than m118_max {max}",
+   "text": "有 {count} 行 M118，超过 m118_max {max}"
+  },
+  "X-STRUCTURE.11.cp_markers": {
+   "en": "CP TOOLCHANGE START / END do not pair up ({count} places): the tool-change blocks cannot be determined",
+   "text": "CP TOOLCHANGE START / END 没有成对出现（{count} 处）：无法确定换头段落"
+  },
+  "X-STRUCTURE.11.object_markers": {
+   "en": "EXCLUDE_OBJECT_START / END do not pair up ({count} places): the object segments cannot be determined",
+   "text": "EXCLUDE_OBJECT_START / END 没有成对出现（{count} 处）：无法确定物体段落"
+  },
+  "X-STRUCTURE.11.tower_end": {
+   "en": "WIPE_TOWER_END without a matching WIPE_TOWER_START",
+   "text": "WIPE_TOWER_END 没有对应的 WIPE_TOWER_START"
+  },
+  "X-STRUCTURE.11.tower_nested": {
+   "en": "nested tower block markers: the WIPE_TOWER_START at line {line} has not ended",
+   "text": "塔段落标记嵌套：G-code 第 {line} 行的 WIPE_TOWER_START 还没有结束"
+  },
+  "X-STRUCTURE.11.tower_open": {
+   "en": "tower block not closed at the end of the file (WIPE_TOWER_START without a matching WIPE_TOWER_END)",
+   "text": "文件结尾时塔段落没有关闭（WIPE_TOWER_START 没有对应的 WIPE_TOWER_END）"
+  },
+  "X-STRUCTURE.13": {
+   "en": "G4 with S but no P: the U1 G4 does not read S, so the dwell is silently skipped",
+   "text": "G4 带 S 但没有 P：U1 的 G4 不读 S，停顿会被悄悄跳过"
+  },
+  "X-STRUCTURE.14": {
+   "en": "move has F ≤ 0 (or no value): the U1 firmware reports an error and aborts the print",
+   "text": "移动的 F ≤ 0（或没有值）：U1 固件会报错并中止打印"
+  },
+  "X-STRUCTURE.15": {
+   "en": "{reasons}: their additional safety rules are not implemented yet",
+   "text": "{reasons}：其额外的安全规则尚未实现"
+  },
+  "X-STRUCTURE.16.config_blocks": {
+   "en": "{count} configuration blocks: it is uncertain which one the per-filament checks take",
+   "text": "有 {count} 个配置块：不确定按耗材的检查用的是哪一个"
+  },
+  "X-STRUCTURE.16.incomplete": {
+   "en": "incomplete configuration: {key} is missing or empty, so the per-filament temperature and limit checks cannot be done and safety cannot be confirmed",
+   "text": "配置不完整：{key} 缺失或为空，无法按耗材检查温度和限值，无法确认安全"
+  },
+  "X-STRUCTURE.16.no_config": {
+   "en": "safety-only without a configuration: the per-filament temperature and limit checks were not done, so safety cannot be confirmed",
+   "text": "仅安全检查模式下没有配置：没有按耗材检查温度和限值，无法确认安全"
+  },
+  "X-STRUCTURE.17.count": {
+   "en": "per-filament key {key} has {count} elements, not the filament count {filaments} (filament_type): indexing would read another filament's limits",
+   "text": "按耗材的设置 {key} 有 {count} 个元素，与耗材数 {filaments}（filament_type）不一致：按序号读取会读到别的耗材的限值"
+  },
+  "X-STRUCTURE.17.fold": {
+   "en": "config.ini uses the filament slot layout and the validator cannot fold it into a per-filament view ({reason}): the per-filament limits cannot be determined",
+   "text": "config.ini 使用料槽布局，校验无法将其换算为按耗材的视图（{reason}）：无法确定按耗材的限值"
+  },
+  "X-STRUCTURE.18.invalid": {
+   "en": "{reason} ({source}): logical numbers cannot be converted to physical heads, so per-filament temperatures and limits would be checked against the wrong head",
+   "text": "{reason}（{source}）：无法把逻辑编号换算成实际打印头，按耗材的温度和限值会对照错误的打印头检查"
+  },
+  "X-STRUCTURE.18.missing": {
+   "en": "no filament_map in the configuration, but the file uses {count} filaments ({tools}), including a number beyond the heads: logical numbers cannot be converted to physical heads",
+   "text": "配置中没有 filament_map，但文件用了 {count} 种耗材（{tools}），其中有超出打印头数的编号：无法把逻辑编号换算成实际打印头"
+  },
+  "X-STRUCTURE.18.unknown_tool": {
+   "en": "no filament_map in the configuration, but the file extrudes while the tool is unknown (any logical number may be in use): logical numbers cannot be converted to physical heads",
+   "text": "配置中没有 filament_map，但文件在打印头未知时挤出（可能使用任何逻辑编号）：无法把逻辑编号换算成实际打印头"
+  },
+  "X-STRUCTURE.19": {
+   "en": "filament_map in config.ini ({ini}) differs from the configuration block ({block}): the conversion uses the configuration block",
+   "text": "config.ini 中的 filament_map（{ini}）与配置块中的（{block}）不同：换算使用配置块中的值"
+  },
+  "X-STRUCTURE.2.scientific": {
+   "en": "parameter value uses scientific notation",
+   "text": "参数值使用了科学计数法"
+  },
+  "X-STRUCTURE.2.scientific_e": {
+   "en": "parameter value uses scientific notation (the U1 firmware splits the e off as an E parameter)",
+   "text": "参数值使用了科学计数法（U1 固件会把 e 拆出来当作 E 参数）"
+  },
+  "X-STRUCTURE.20.extrusion": {
+   "en": "positive E move after PRINT_END",
+   "text": "PRINT_END 之后有正向 E 的移动"
+  },
+  "X-STRUCTURE.20.heat_command": {
+   "en": "command {command} that may heat appears after PRINT_END",
+   "text": "PRINT_END 之后出现可能加热的命令 {command}"
+  },
+  "X-STRUCTURE.20.heater": {
+   "en": "heating command with S > 0 after PRINT_END",
+   "text": "PRINT_END 之后有 S > 0 的加热命令"
+  },
+  "X-STRUCTURE.20.macro": {
+   "en": "macro {command} that extrudes or heats appears after PRINT_END",
+   "text": "PRINT_END 之后出现会挤出或加热的宏 {command}"
+  },
+  "X-STRUCTURE.20.motion": {
+   "en": "move giving X, Y or Z after PRINT_END",
+   "text": "PRINT_END 之后有给出 X、Y 或 Z 的移动"
+  },
+  "X-STRUCTURE.20.motion_command": {
+   "en": "command {command} that moves appears after PRINT_END",
+   "text": "PRINT_END 之后出现会移动的命令 {command}"
+  },
+  "X-STRUCTURE.20.tool": {
+   "en": "T command after PRINT_END",
+   "text": "PRINT_END 之后有 T 命令"
+  },
+  "X-STRUCTURE.21.flow": {
+   "en": "{command} S{factor}: extrusion factor is not 100; the validator does not track factors, so the flow and temperature checks are inaccurate",
+   "text": "{command} S{factor}：挤出倍率不是 100；校验不跟踪倍率，流量和温度检查不准确"
+  },
+  "X-STRUCTURE.21.speed": {
+   "en": "{command} S{factor}: speed factor exceeds 100; the validator does not track factors, so the flow and temperature checks are inaccurate",
+   "text": "{command} S{factor}：速度倍率超过 100；校验不跟踪倍率，流量和温度检查不准确"
+  },
+  "X-STRUCTURE.22.a": {
+   "en": "excluding the object would accumulate retraction: (a) the object segment (from line {line}) ends on a retraction: its final value is {depth} mm below the E peak inside the segment",
+   "text": "排除该物体会累积回抽：（a）物体段落（从 G-code 第 {line} 行起）以回抽结束：最终值比段内 E 峰值低 {depth} mm"
+  },
+  "X-STRUCTURE.22.b_after_xy": {
+   "en": "excluding the object would accumulate retraction: (b) the retraction after the object segment (from line {line}) comes after an X / Y move",
+   "text": "排除该物体会累积回抽：（b）物体段落（从 G-code 第 {line} 行起）之后的回抽出现在 X / Y 移动之后"
+  },
+  "X-STRUCTURE.22.b_not_first": {
+   "en": "excluding the object would accumulate retraction: (b) the retraction after the object segment (from line {line}) is not the first move after END that changes E",
+   "text": "排除该物体会累积回抽：（b）物体段落（从 G-code 第 {line} 行起）之后的回抽不是 END 之后第一个改变 E 的移动"
+  },
+  "X-STRUCTURE.22.b_with_xy": {
+   "en": "excluding the object would accumulate retraction: (b) the retraction after the object segment (from line {line}) carries X / Y",
+   "text": "排除该物体会累积回抽：（b）物体段落（从 G-code 第 {line} 行起）之后的回抽带有 X / Y"
+  },
+  "X-STRUCTURE.22.c": {
+   "en": "excluding the object would accumulate retraction: (c) the lift at the exit of the object segment (from line {line}) changes Z together with X / Y",
+   "text": "排除该物体会累积回抽：（c）物体段落（从 G-code 第 {line} 行起）出口处的抬升同时改变了 Z 和 X / Y"
+  },
+  "X-STRUCTURE.27": {
+   "en": "SET_PRESSURE_ADVANCE ADVANCE={value}: the value is negative or unreadable; the U1 firmware reports an error and stops the print",
+   "text": "SET_PRESSURE_ADVANCE ADVANCE={value}：该值为负或无法读取；U1 固件会报错并停止打印"
+  },
+  "X-STRUCTURE.3.line_length": {
+   "en": "line is longer than {max} bytes",
+   "text": "该行超过 {max} 字节"
+  },
+  "X-STRUCTURE.3.parameter": {
+   "en": "absolute value {value} of parameter {parameter} > {max}",
+   "text": "参数 {parameter} 的绝对值 {value} > {max}"
+  },
+  "X-STRUCTURE.3.value": {
+   "en": "absolute parameter value {value} > {max}",
+   "text": "参数绝对值 {value} > {max}"
+  },
+  "X-STRUCTURE.4.bad_number": {
+   "en": "line cannot be parsed (number does not follow the grammar): {text}",
+   "text": "无法解析该行（数字不符合语法）：{text}"
+  },
+  "X-STRUCTURE.4.command_number_too_long": {
+   "en": "line cannot be parsed (command number too long): {text}",
+   "text": "无法解析该行（命令编号太长）：{text}"
+  },
+  "X-STRUCTURE.4.control_character": {
+   "en": "line cannot be parsed (contains a control character): {text}",
+   "text": "无法解析该行（含有控制字符）：{text}"
+  },
+  "X-STRUCTURE.4.duplicate_parameter": {
+   "en": "line cannot be parsed (repeated parameter letter): {text}",
+   "text": "无法解析该行（参数字母重复）：{text}"
+  },
+  "X-STRUCTURE.4.empty_value": {
+   "en": "parameter {parameter} of {command} has no value: how the firmware reads it is unpredictable",
+   "text": "{command} 的参数 {parameter} 没有值：固件会如何读取无法预料"
+  },
+  "X-STRUCTURE.4.extended_without_equals": {
+   "en": "line cannot be parsed (parameter word of an extended command has no =): {text}",
+   "text": "无法解析该行（扩展命令的参数没有 =）：{text}"
+  },
+  "X-STRUCTURE.4.invalid_utf8": {
+   "en": "line cannot be parsed (invalid UTF-8): {text}",
+   "text": "无法解析该行（无效的 UTF-8）：{text}"
+  },
+  "X-STRUCTURE.4.lone_cr": {
+   "en": "line cannot be parsed (lone CR inside the line): {text}",
+   "text": "无法解析该行（行内有单独的 CR）：{text}"
+  },
+  "X-STRUCTURE.4.multi_letter_parameter": {
+   "en": "line cannot be parsed (parameter name has more than one letter): {text}",
+   "text": "无法解析该行（参数名超过一个字母）：{text}"
+  },
+  "X-STRUCTURE.4.non_ascii_command": {
+   "en": "line cannot be parsed (non-ASCII characters in the command part): {text}",
+   "text": "无法解析该行（命令部分含有非 ASCII 字符）：{text}"
+  },
+  "X-STRUCTURE.4.other": {
+   "en": "line cannot be parsed ({reason}): {text}",
+   "text": "无法解析该行（{reason}）：{text}"
+  },
+  "X-STRUCTURE.4.parameter_without_letter": {
+   "en": "line cannot be parsed (parameter without a letter): {text}",
+   "text": "无法解析该行（参数没有字母）：{text}"
+  },
+  "X-STRUCTURE.5": {
+   "en": "the file heats or extrudes but has no PRINT_END line: heaters and motors are not switched off after the print, or the file is truncated",
+   "text": "文件有加热或挤出，但没有 PRINT_END 行：打印结束后加热器和电机不会关闭，或者文件被截断了"
+  },
+  "X-STRUCTURE.6.leading_zero": {
+   "en": "command word {text} has a leading zero; the firmware looks it up as written, finds nothing and treats it as an unknown command",
+   "text": "命令字 {text} 带前导零；固件按原样查找，找不到，就当作未知命令"
+  },
+  "X-STRUCTURE.6.unknown": {
+   "en": "command word {command} is not in the known list",
+   "text": "命令字 {command} 不在已知列表中"
+  },
+  "X-STRUCTURE.6.unknown_moving": {
+   "en": "command word {command} is not in the known list (nor in the non-moving list: its heating and motion cannot be judged)",
+   "text": "命令字 {command} 不在已知列表中（也不在不移动列表中：无法判断它是否加热、是否移动）"
+  },
+  "X-STRUCTURE.7.line_number": {
+   "en": "line starts with an N line number (the firmware skips it and executes the line)",
+   "text": "该行以 N 行号开头（固件会跳过行号并执行该行）"
+  },
+  "X-STRUCTURE.7.no_space": {
+   "en": "no whitespace between parameters (the firmware executes the line anyway): {text}",
+   "text": "参数之间没有空白（固件仍会执行该行）：{text}"
+  },
+  "X-STRUCTURE.8": {
+   "en": "command number has a leading zero ({text}): the U1 firmware does not execute the line",
+   "text": "命令编号带前导零（{text}）：U1 固件不会执行该行"
+  },
+  "X-STRUCTURE.9": {
+   "en": "arc form rejected by the U1 firmware (under G91, R form, or missing centre parameters): it reports an error and aborts the print",
+   "text": "U1 固件不接受的圆弧写法（在 G91 下、R 写法或缺少圆心参数）：会报错并中止打印"
+  },
+  "Z_HOP_INVALID": {
+   "en": "{key} {value}: lift height must be a number",
+   "text": "{key} {value}：抬升高度必须是数字"
+  },
+  "Z_HOP_TYPE": {
+   "en": "{key} {value}: lift type outside the known values",
+   "text": "{key} {value}：抬升类型不在已知值中"
+  },
+  "hint.safety_reject.extruder_area_gcode": {
+   "en": "Some extrusions reach an area or a height that the assigned extruder cannot print. Move the objects inside that extruder's printable area, lower them, or assign the filaments to another extruder.",
+   "text": "有些挤出到达了所分配打印头无法打印的区域或高度。请把物体移到该打印头的可打印范围内、降低物体高度，或把耗材分配给其他打印头。"
+  },
+  "hint.safety_reject.extruder_area_part": {
+   "en": "An object is outside the printable area of the extruder its filament is assigned to. Move the object inside that extruder's area, or assign the filament to another extruder.",
+   "text": "有物体超出了其耗材所分配打印头的可打印范围。请把物体移到该打印头的范围内，或把耗材分配给其他打印头。"
+  },
+  "hint.safety_reject.nozzle_count_manual_remap": {
+   "en": "With extruder_max_nozzle_count above 1 the manual filament map would be regrouped, so some filaments would print on a head loaded with another material. Set extruder_max_nozzle_count to 1, or map each filament to the head it would be printed on.",
+   "text": "extruder_max_nozzle_count 大于 1 时，手动的耗材分配会被重新分组，有些耗材会在装了别的材料的打印头上打印。请把 extruder_max_nozzle_count 设为 1，或把每种耗材分配到它实际会用来打印的打印头。"
+  },
+  "hint.safety_reject.raft_classic_one_layer_zero_gap": {
+   "en": "Classic tree support cannot be printed on a one-layer raft with no contact distance. Set a raft contact distance and top Z distance above zero, use more raft layers, or use organic tree or normal support.",
+   "text": "在没有接触距离的单层筏层上无法打印经典树状支撑。请把筏层接触距离和顶部 Z 距离设为大于零、增加筏层层数，或改用有机树状支撑或普通支撑。"
+  },
+  "hint.safety_reject.raft_sublayer_interface_slot": {
+   "en": "A mixed filament slot used for the support interface cannot be printed with mixed colour sub-layers on a raft. Turn off the mixed colour sub-layers, use a physical filament for the support interface, or print without a raft.",
+   "text": "用于支撑接触面的混色耗材料槽无法在筏层上以混色子层打印。请关闭混色子层、支撑接触面改用实体耗材，或不用筏层打印。"
+  },
+  "hint.safety_reject.seq_draft_shield_enclosed": {
+   "en": "Printing by object with a draft shield is not supported when the objects use different layer heights: the shield is as tall as the first object and surrounds all of them, so the print head would hit it while printing the later objects. Turn off the draft shield, print by layer, or use the same layer height for all objects.",
+   "text": "物体使用不同层高时，不支持带防风罩的逐件打印：防风罩与第一个物体一样高，并围住所有物体，打印后面的物体时打印头会撞到它。请关闭防风罩、改为逐层打印，或让所有物体使用相同层高。"
+  },
+  "hint.safety_reject.seq_print_clearance": {
+   "en": "Printing by object needs more room between the objects, or lower objects, so that the print head clears the parts already printed. Move the objects apart, lower them, or print by layer.",
+   "text": "逐件打印需要物体之间留出更多空间，或物体更矮，打印头才能避开已打印好的零件。请把物体分开、降低高度，或改为逐层打印。"
+  },
+  "hint.safety_reject.single_extruder_multi_material": {
+   "en": "Single-extruder multi-material is not supported on this printer: each filament has its own tool head. Set single_extruder_multi_material to 0.",
+   "text": "此打印机不支持单挤出机多材料：每种耗材都有自己的打印头。请把 single_extruder_multi_material 设为 0。"
+  },
+  "hint.safety_reject.skirt_out_of_bounds": {
+   "en": "The skirt goes outside the printable area. Move the model away from the edge, or reduce the skirt distance or the number of skirt loops.",
+   "text": "裙边超出了可打印范围。请把模型移离边缘，或减小裙边距离或裙边圈数。"
+  },
+  "hint.safety_reject.support_cross_instance_overlap": {
+   "en": "The supports would overlap a neighbouring part. Place the parts further apart.",
+   "text": "支撑会与相邻零件重叠。请把零件放得更开一些。"
+  },
+  "hint.safety_reject.template_accel_over_limit": {
+   "en": "The {template} G-code sets SET_VELOCITY_LIMIT ACCEL={value}, but the printer's firmware acceleration limit is {limit} mm/s². Change it in that G-code to a number no higher than {limit}.",
+   "text": "{template} G-code 设置了 SET_VELOCITY_LIMIT ACCEL={value}，但打印机固件的加速度上限是 {limit} mm/s²。请在该 G-code 中把它改为不超过 {limit} 的数值。"
+  },
+  "hint.safety_reject.timelapse_inline_motion": {
+   "en": "The time-lapse G-code for the inline farthest-point photo may move the print head in the middle of a line (X/Y moves, arcs, homing, coordinate resets, tool changes, macros not known to stay in place, or ending below the starting Z). Take the photo in place in that G-code when timelapse_inline_photo is true, or turn off farthest-point time-lapse.",
+   "text": "用于最远点原位拍照的延时摄影 G-code 可能在打印一条线的中途移动打印头（X/Y 移动、圆弧、归零、坐标重设、换头、不确定会停在原地的宏，或结束时低于起始 Z）。当 timelapse_inline_photo 为 true 时，请在该 G-code 中原地拍照，或关闭最远点延时摄影。"
+  },
+  "hint.safety_reject.wrapping_area_clearance": {
+   "en": "An object or the prime tower is inside the clumping detection area, so the print head may hit it during detection. Move the objects or the prime tower out of the area.",
+   "text": "有物体或擦拭塔位于缠料检测区域内，检测时打印头可能撞到它。请把物体或擦拭塔移出该区域。"
+  },
+  "W-TC-024": {
+   "en": "the filament change template has no tool change line; T{tool} was added after it (first at tool change #{count})",
+   "text": "换料模板里没有换头命令，已在模板之后补上 T{tool}（第一次在第 {count} 次换料）"
+  },
+  "E-TC-005.towerless_no_t": {
+   "en": "change_filament_gcode at layer {layer} writes no T line; a tower-less toolchange needs the template's own T line (the dock prime and the temperature checks follow it)[ (stream position {position}, layer {output_layer})]",
+   "text": "第 {layer} 层的换料模板没有换头命令；无塔换头要求模板自己写换头命令（料架起挤和温度检查都跟在它后面）[（输出位置 {position}，第 {output_layer} 层）]"
+  },
+  "W-GC-040": {
+   "en": "{template}: \"{text}\" pauses with S (seconds), which the U1 firmware ignores; written as G4 P (milliseconds) so the pause happens",
+   "text": "{template}：“{text}”用 S（秒）写停顿，U1 固件不认 S、不会停；已改写成 G4 P（毫秒），照常停顿"
+  },
+  "W-GC-041": {
+   "en": "the pressure advance used while unloading on the wipe tower is negative ({value}); written as 0, because the U1 firmware stops the print on a negative value",
+   "text": "擦拭塔卸料时用的压力提前是负值（{value}），U1 固件遇到负值会中途停打；已按 0 写出"
+  },
+  "W-GC-042": {
+   "en": "the end G-code has no PRINT_END line; one was added after it so the heaters and motors are switched off when the print ends",
+   "text": "结束 G-code 里没有 PRINT_END；已在其后补一行，打印结束时照常关闭加热和电机"
+  },
+  "W-GC-043": {
+   "en": "the machine start G-code is empty, so the file has no heating, homing or bed levelling and cannot be printed; it is written only so it can be inspected",
+   "text": "打印机起始 G-code 是空的：文件里没有加热、归零和调平，不能打印；照常生成只为方便查看"
+  },
+  "X-STRUCTURE.18.unmapped": {
+   "en": "no filament_map in the configuration; the file uses {count} filaments ({tools}), so which head prints each is taken from the filament mapping sent with the print job",
+   "text": "配置中没有耗材映射；文件用了 {count} 种耗材（{tools}），各耗材由哪个打印头打印按发送打印任务时的映射表"
+  },
+  "W-CFG-ASSUMED.duplicate_preset": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; preset name '{name}' is defined more than once; this copy is ignored and the one in {kept} is used[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；预设名“{name}”重复，这一份不用，改用 {kept} 中的那份[；值：{value}]"
+  },
+  "W-CFG-ASSUMED.parent_fallback": {
+   "en": "key {key}; scope {scope}[[[{slot}]]]; parent preset '{parent}' not found; '{fallback}' is used instead[; value: {value}]",
+   "text": "设置 {key}；范围 {scope}[[[{slot}]]]；找不到父预设“{parent}”，改用“{fallback}”[；值：{value}]"
+  }
+ }
+}

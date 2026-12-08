@@ -1,0 +1,32 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "device-filament",
+  "messages": {
+    "Bed lift": "熱床升降",
+    "Bed lift needs homing first.": "熱床升降需要先歸零。",
+    "Changing it during a print makes the printer use the default K for this head.": "列印中修改，印表機會把這個頭的 K 換成預設值。",
+    "Current filament not loaded, please load filament first": "目前未裝載線材，請先裝料",
+    "Filament Manager": "線材管理",
+    "K is saved in this head's filament preset, not on the printer; a system preset is saved as a user preset.": "K 存進這個頭的線材預設，不寫進印表機；選的是系統預設時會另存為使用者預設。",
+    "K set": "已設K",
+    "K was not saved: {0} {1}": "K 沒有儲存：{0} {1}",
+    "K {0} saved in filament preset \"{1}\".": "K {0} 已存進線材預設「{1}」。",
+    "Moving the toolhead needs homing first.": "移動噴頭需要先歸零。",
+    "No filaments": "無線材",
+    "Nozzle: not reported by the printer, compatible presets cannot be confirmed": "噴嘴：印表機未回報，無法確認相容的預設",
+    "Nozzle: {0} mm": "噴嘴：{0} mm",
+    "Official filament is identified by its tag and cannot be edited.": "官方線材由標籤識別，不能修改。",
+    "Preset value": "預設的值",
+    "Printer record: {0}": "印表機記錄：{0}",
+    "Search filament": "搜尋線材",
+    "The name of this preset cannot be written to the printer.": "這個預設的名字不能寫進印表機。",
+    "The preset lists cannot be read now. Open this again later.": "預設列表暫時讀不到，請稍後再開啟。",
+    "The printer changed while the window was open. Nothing was changed.": "視窗開啟期間印表機換了，什麼都沒改。",
+    "When flow calibration is ticked for a print, the printer measures K itself and overrides this value.": "列印時勾選了流量校準，印表機會自己測 K，並覆蓋這裡的值。"
+  },
+  "contexts": {
+    "device-action": {
+      "Home": "歸零"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "instance-assemble",
+  "messages": {
+    "Set as an individual object": "設定為獨立物件",
+    "Set as individual objects": "設定為獨立物件",
+    "Instances": "實例",
+    "Instance %d": "實例 %d",
+    "Setting instances as objects did not finish": "設定為獨立物件沒有完成",
+    "The instances could not be set as individual objects.": "選取的實例沒能設定為獨立物件。",
+    "Check the selected instances, then try again.": "檢查選取的實例，然後再試一次。",
+    "Assemble did not finish": "組合沒有完成",
+    "The selected objects could not be assembled.": "選取的物件沒能組合。"
+  }
+}

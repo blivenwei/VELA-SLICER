@@ -1,0 +1,9 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "assembly-view",
+  "messages": {
+    "Left mouse button: object selection. Alt + left mouse button: part selection.": "滑鼠左鍵：物體選擇。Alt + 滑鼠左鍵：零件選擇。",
+    "Return to prepare view": "返回準備檢視",
+    "Please confirm explosion ratio = 1.": "請確認爆炸比例為 1。"
+  }
+}

@@ -1,0 +1,205 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 命令行入口。只做参数解析、进度输出、调用 Core。发布形态 NativeAOT（说明书 2.5、8.1）。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>slicecore</AssemblyName>
+    <RootNamespace>SlicerNet.Cli</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <!-- 并发 GC / DATAS 开关待 X-SYS-003 E3 实验后以 ADR 决定，此处保持默认。 -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StackTraceSupport>true</StackTraceSupport>
+    <!-- 引擎从不经网络解析 XML（ADR-009 5.3：XmlResolver = null）；关闭 XmlUrlResolver 的网络支持，使 System.Xml 不再把 HTTP/TLS 栈带进 AOT 产物。 -->
+    <XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SlicerNet.Core/SlicerNet.Core.csproj" />
+  </ItemGroup>
+  <!-- 2.4 兼容导出的 2.4 已知选项清单（D-EXP-001；原样取自应用 Worker 的 Snapmaker24Options.json）。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../assets/config/snapmaker24_options.json" LogicalName="SlicerNet.Cli.Worker.Export24.snapmaker24_options.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SlicerNet.Core.Tests" />
+  </ItemGroup>
+  <!-- 消息文本表随程序分发（S-CLI-001 3.2.9 第 7 条；项目经理 2026-10-28 Q-2）：<可执行文件目录>/assets/i18n/messages.json。引擎运行时不读它。 -->
+  <ItemGroup>
+    <None Include="../../assets/i18n/messages.json" Link="assets/i18n/messages.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 消息表的译文（D-MSG-001 第 11 节）：应用按消息号查，引擎不读。 -->
+    <None Include="../../assets/i18n/messages.*.json" Link="assets/i18n/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- 发布版附带的系统资源树（S-CLI-001 3.2.1 第 3 条；接入说明"部署"一节）：发布时把资源树整份拷到 <发布目录>/profiles（含 Snapmaker.json 与 Snapmaker/，
+       与 SN_PRESET_ROOT 用的同一份，原版 Lix 3bd21e04 resources/profiles），PipelineBackend.BundledPresetRoot 只给工程配置时用它。
+       来源依次取：-p:SnProfilesRoot=<目录>；仓库根下的 profiles/（打包脚本放进导出副本或 Windows 出包工具包，不进 git）；环境变量 SN_PRESET_ROOT。
+       都没有时照常发布并警告（发布出的程序遇到只给工程配置的任务判 PROJECT_PRESET_LOAD）。只在发布时拷，普通构建的输出目录不带。 -->
+  <PropertyGroup>
+    <SnProfilesRoot Condition="'$(SnProfilesRoot)' == '' And Exists('$(MSBuildThisFileDirectory)../../profiles/Snapmaker.json')">$(MSBuildThisFileDirectory)../../profiles</SnProfilesRoot>
+    <SnProfilesRoot Condition="'$(SnProfilesRoot)' == ''">$(SN_PRESET_ROOT)</SnProfilesRoot>
+  </PropertyGroup>
+  <Target Name="SnProfilesPublish" AfterTargets="Publish">
+    <Warning Condition="'$(SnProfilesRoot)' == '' Or !Exists('$(SnProfilesRoot)/Snapmaker.json')"
+             Text="System preset tree not found (SnProfilesRoot='$(SnProfilesRoot)'): the published executable has no profiles directory and refuses project-only jobs with PROJECT_PRESET_LOAD. Set SN_PRESET_ROOT (or -p:SnProfilesRoot) to the tree holding Snapmaker.json and Snapmaker/." />
+    <ItemGroup Condition="'$(SnProfilesRoot)' != '' And Exists('$(SnProfilesRoot)/Snapmaker.json')">
+      <SnProfileFile Include="$(SnProfilesRoot)/**/*" />
+    </ItemGroup>
+    <!-- 来源就是发布目录下的 profiles（往已装目录里重发、SN_PRESET_ROOT 指向它）时不删不拷，否则 RemoveDir 会先删掉来源。 -->
+    <PropertyGroup>
+      <_SnProfilesSrcFull>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(SnProfilesRoot)'))</_SnProfilesSrcFull>
+      <_SnProfilesDstFull>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)', 'profiles'))</_SnProfilesDstFull>
+    </PropertyGroup>
+    <Message Importance="high" Text="profiles: source is the publish profiles directory itself ($(_SnProfilesDstFull)), kept as is" Condition="'@(SnProfileFile)' != '' And '$(_SnProfilesSrcFull)' == '$(_SnProfilesDstFull)'" />
+    <ItemGroup Condition="'$(_SnProfilesSrcFull)' == '$(_SnProfilesDstFull)'">
+      <SnProfileFile Remove="@(SnProfileFile)" />
+    </ItemGroup>
+    <RemoveDir Directories="$(PublishDir)profiles" Condition="'@(SnProfileFile)' != ''" />
+    <Copy SourceFiles="@(SnProfileFile)" DestinationFiles="@(SnProfileFile->'$(PublishDir)profiles/%(RecursiveDir)%(Filename)%(Extension)')" Condition="'@(SnProfileFile)' != ''" />
+    <Message Importance="high" Text="profiles: @(SnProfileFile->Count()) files from $(SnProfilesRoot)" Condition="'@(SnProfileFile)' != ''" />
+  </Target>
+  <!-- ADR-047 第 4 条：NativeAOT 发布把原生 Clipper 垫片（scripts/build-native-clipper.sh / .ps1 的产物，不进 git）静态链接进可执行文件。
+       osx-arm64：libsnclipper.a（另需 libc++）；win-x64：snclipper.lib（MSVC /MT，C++ 运行时随之静态链入，UCRT 由 NativeAOT 链接参数改为动态）。
+       产物不存在时不链接，开关缺省开也只走托管实现（NativeClipper.LoadFailed，记入 build_info 诊断）；SLICERNET_GEO_NATIVE=0 关闭。 -->
+  <PropertyGroup>
+    <SnClipperStatic Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnclipper.a</SnClipperStatic>
+    <SnClipperStatic Condition="'$(RuntimeIdentifier)' == 'win-x64'">$(MSBuildThisFileDirectory)../../native/build/win-x64/snclipper.lib</SnClipperStatic>
+  </PropertyGroup>
+  <!-- 原生库 ABI 印记（构建脚本写在库旁）：与此不符的静态库是旧版（例如缺 Clipper1 的 sn1_*，ADR-049），不链接，发布时报错提示重编。 -->
+  <PropertyGroup>
+    <SnClipperAbi>snclipper 5: clipper2 2.0.1+pc884ba82; clipper1 6.4.2+sn1; voronoi boost.polygon 1.92.0+repair</SnClipperAbi>
+    <SnClipperAbiFile Condition="'$(SnClipperStatic)' != ''">$([System.IO.Path]::GetDirectoryName('$(SnClipperStatic)'))/snclipper-abi.txt</SnClipperAbiFile>
+  </PropertyGroup>
+  <!-- NativeAOT 发布前检查（ADR-047 第 3 条修订：原生缺省开）。有静态库而印记缺失或不符：报错，提示重编原生库。
+       没有静态库：照常发布，警告发布出的程序只用托管几何（运行时 report.json / build_info.json 记 geo_native = load_failed，退出码不变）。 -->
+  <Target Name="SnClipperCheck" BeforeTargets="PrepareForPublish" Condition="'$(PublishAot)' == 'true' And '$(SnClipperStatic)' != ''">
+    <ReadLinesFromFile File="$(SnClipperAbiFile)" Condition="Exists('$(SnClipperStatic)') And Exists('$(SnClipperAbiFile)')">
+      <Output TaskParameter="Lines" PropertyName="SnClipperAbiFound" />
+    </ReadLinesFromFile>
+    <Error Condition="Exists('$(SnClipperStatic)') And '$(SnClipperAbiFound)' != '$(SnClipperAbi)'"
+           Text="Native Clipper library $(SnClipperStatic) is out of date (ABI stamp '$(SnClipperAbiFound)', expected '$(SnClipperAbi)'; an old build lacks the Clipper1 sn1_* or Voronoi sn_voronoi entries). Rebuild it: scripts/build-native-clipper.sh (macOS) or scripts\build-native-clipper.ps1 (Windows), then publish again." />
+    <Warning Condition="!Exists('$(SnClipperStatic)')"
+             Text="Native Clipper library $(SnClipperStatic) not found: the published executable will use managed geometry only (report.json and build_info.json carry geo_native=load_failed). Run scripts/build-native-clipper.sh (macOS) or scripts\build-native-clipper.ps1 (Windows) to include it." />
+  </Target>
+  <ItemGroup Condition="'$(SnClipperStatic)' != '' And Exists('$(SnClipperStatic)')">
+    <DirectPInvoke Include="snclipper" />
+    <NativeLibrary Include="$(SnClipperStatic)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-arm64' And '$(SnClipperStatic)' != '' And Exists('$(SnClipperStatic)')">
+    <LinkerArg Include="-lc++" />
+  </ItemGroup>
+  <!-- 发布目录只带本 RID 的动态库（Core 两个平台的动态库存在即复制）；已静态链接（NativeAOT）时一个也不带；不指定 RID 的 JIT 发布全部保留。 -->
+  <Target Name="SnClipperFilterPublishedLibraries" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libsnclipper.dylib' And ('$(PublishAot)' == 'true' Or ('$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'osx-arm64'))" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'snclipper.dll' And ('$(PublishAot)' == 'true' Or ('$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'win-x64'))" />
+    </ItemGroup>
+  </Target>
+  <!-- DEP-019：原生 mcut 垫片（scripts/build-native-mcut.sh 的产物，不进 git），NativeAOT 发布时静态链接，结构同上面的 snclipper。
+       osx-arm64：libsnmcut.a（另需 libc++；与 snclipper 重复的 -lc++ 无害）；win-x64：snmcut.lib（待项目末期 Windows 工作时出库）。
+       产物不存在时不链接，NativeMcut.Available 为 false。 -->
+  <PropertyGroup>
+    <SnMcutStatic Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnmcut.a</SnMcutStatic>
+    <SnMcutStatic Condition="'$(RuntimeIdentifier)' == 'win-x64'">$(MSBuildThisFileDirectory)../../native/build/win-x64/snmcut.lib</SnMcutStatic>
+    <SnMcutAbi>snmcut 2: mcut 1.2.0</SnMcutAbi>
+    <SnMcutAbiFile Condition="'$(SnMcutStatic)' != ''">$([System.IO.Path]::GetDirectoryName('$(SnMcutStatic)'))/snmcut-abi.txt</SnMcutAbiFile>
+  </PropertyGroup>
+  <Target Name="SnMcutCheck" BeforeTargets="PrepareForPublish" Condition="'$(PublishAot)' == 'true' And '$(SnMcutStatic)' != ''">
+    <ReadLinesFromFile File="$(SnMcutAbiFile)" Condition="Exists('$(SnMcutStatic)') And Exists('$(SnMcutAbiFile)')">
+      <Output TaskParameter="Lines" PropertyName="SnMcutAbiFound" />
+    </ReadLinesFromFile>
+    <Error Condition="Exists('$(SnMcutStatic)') And '$(SnMcutAbiFound)' != '$(SnMcutAbi)'"
+           Text="Native mcut library $(SnMcutStatic) is out of date (ABI stamp '$(SnMcutAbiFound)', expected '$(SnMcutAbi)'). Rebuild it: scripts/build-native-mcut.sh (macOS) or scripts\build-native-mcut.ps1 (Windows), then publish again." />
+    <Warning Condition="!Exists('$(SnMcutStatic)')"
+             Text="Native mcut library $(SnMcutStatic) not found: the published executable has no native mesh boolean (NativeMcut.Available = false). Run scripts/build-native-mcut.sh (macOS) or scripts\build-native-mcut.ps1 (Windows) to include it." />
+  </Target>
+  <ItemGroup Condition="'$(SnMcutStatic)' != '' And Exists('$(SnMcutStatic)')">
+    <DirectPInvoke Include="snmcut" />
+    <NativeLibrary Include="$(SnMcutStatic)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-arm64' And '$(SnMcutStatic)' != '' And Exists('$(SnMcutStatic)')">
+    <LinkerArg Include="-lc++" />
+  </ItemGroup>
+  <Target Name="SnMcutFilterPublishedLibraries" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libsnmcut.dylib' And ('$(PublishAot)' == 'true' Or ('$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'osx-arm64'))" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'snmcut.dll' And ('$(PublishAot)' == 'true' Or ('$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'win-x64'))" />
+    </ItemGroup>
+  </Target>
+  <!-- DEP-020 / ADR-052：原生 Draco 解码垫片（scripts/build-native-draco.sh 的产物，不进 git），NativeAOT 发布时静态链接，结构同上面的 snmcut。
+       osx-arm64：libsndraco.a（另需 libc++，重复的 -lc++ 无害）；win-x64：sndraco.lib（项目末期 Windows 工作时出库，见 Windows构建准备.md）。
+       产物不存在时不链接，NativeDraco.Available 为 false，.drc 导入报 E-DRC-NATIVE。 -->
+  <PropertyGroup>
+    <SnDracoStatic Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsndraco.a</SnDracoStatic>
+    <SnDracoStatic Condition="'$(RuntimeIdentifier)' == 'win-x64'">$(MSBuildThisFileDirectory)../../native/build/win-x64/sndraco.lib</SnDracoStatic>
+    <SnDracoAbi>sndraco 1: draco 1.5.7</SnDracoAbi>
+    <SnDracoAbiFile Condition="'$(SnDracoStatic)' != ''">$([System.IO.Path]::GetDirectoryName('$(SnDracoStatic)'))/sndraco-abi.txt</SnDracoAbiFile>
+  </PropertyGroup>
+  <Target Name="SnDracoCheck" BeforeTargets="PrepareForPublish" Condition="'$(PublishAot)' == 'true' And '$(SnDracoStatic)' != ''">
+    <ReadLinesFromFile File="$(SnDracoAbiFile)" Condition="Exists('$(SnDracoStatic)') And Exists('$(SnDracoAbiFile)')">
+      <Output TaskParameter="Lines" PropertyName="SnDracoAbiFound" />
+    </ReadLinesFromFile>
+    <Error Condition="Exists('$(SnDracoStatic)') And '$(SnDracoAbiFound)' != '$(SnDracoAbi)'"
+           Text="Native Draco library $(SnDracoStatic) is out of date (ABI stamp '$(SnDracoAbiFound)', expected '$(SnDracoAbi)'). Rebuild it: scripts/build-native-draco.sh (macOS) or scripts\build-native-draco.ps1 (Windows), then publish again." />
+    <Warning Condition="!Exists('$(SnDracoStatic)')"
+             Text="Native Draco library $(SnDracoStatic) not found: the published executable cannot import .drc (NativeDraco.Available = false). Run scripts/build-native-draco.sh (macOS) or scripts\build-native-draco.ps1 (Windows) to include it." />
+  </Target>
+  <ItemGroup Condition="'$(SnDracoStatic)' != '' And Exists('$(SnDracoStatic)')">
+    <DirectPInvoke Include="sndraco" />
+    <NativeLibrary Include="$(SnDracoStatic)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-arm64' And '$(SnDracoStatic)' != '' And Exists('$(SnDracoStatic)')">
+    <LinkerArg Include="-lc++" />
+  </ItemGroup>
+  <Target Name="SnDracoFilterPublishedLibraries" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libsndraco.dylib' And ('$(PublishAot)' == 'true' Or ('$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'osx-arm64'))" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'sndraco.dll' And ('$(PublishAot)' == 'true' Or ('$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'win-x64'))" />
+    </ItemGroup>
+  </Target>
+  <!-- DEP-021 / ADR-053：原生 SVG 解析垫片（scripts/build-native-svg.sh 的产物，不进 git），NativeAOT 发布时静态链接，结构同上面的 snmcut。
+       osx-arm64：libsnsvg.a（另需 libc++，重复的 -lc++ 无害）；win-x64：snsvg.lib（项目末期 Windows 工作时出库，见 Windows构建准备.md）。
+       产物不存在时不链接，NativeSvg.Available 为 false，.svg 导入报 E-SVG-NATIVE。 -->
+  <PropertyGroup>
+    <SnSvgStatic Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnsvg.a</SnSvgStatic>
+    <SnSvgStatic Condition="'$(RuntimeIdentifier)' == 'win-x64'">$(MSBuildThisFileDirectory)../../native/build/win-x64/snsvg.lib</SnSvgStatic>
+    <SnSvgAbi>snsvg 1: nanosvg lix-3bd21e04</SnSvgAbi>
+    <SnSvgAbiFile Condition="'$(SnSvgStatic)' != ''">$([System.IO.Path]::GetDirectoryName('$(SnSvgStatic)'))/snsvg-abi.txt</SnSvgAbiFile>
+  </PropertyGroup>
+  <Target Name="SnSvgCheck" BeforeTargets="PrepareForPublish" Condition="'$(PublishAot)' == 'true' And '$(SnSvgStatic)' != ''">
+    <ReadLinesFromFile File="$(SnSvgAbiFile)" Condition="Exists('$(SnSvgStatic)') And Exists('$(SnSvgAbiFile)')">
+      <Output TaskParameter="Lines" PropertyName="SnSvgAbiFound" />
+    </ReadLinesFromFile>
+    <Error Condition="Exists('$(SnSvgStatic)') And '$(SnSvgAbiFound)' != '$(SnSvgAbi)'"
+           Text="Native SVG library $(SnSvgStatic) is out of date (ABI stamp '$(SnSvgAbiFound)', expected '$(SnSvgAbi)'). Rebuild it: scripts/build-native-svg.sh (macOS) or scripts\build-native-svg.ps1 (Windows), then publish again." />
+    <Warning Condition="!Exists('$(SnSvgStatic)')"
+             Text="Native SVG library $(SnSvgStatic) not found: the published executable cannot import .svg (NativeSvg.Available = false). Run scripts/build-native-svg.sh (macOS) or scripts\build-native-svg.ps1 (Windows) to include it." />
+  </Target>
+  <ItemGroup Condition="'$(SnSvgStatic)' != '' And Exists('$(SnSvgStatic)')">
+    <DirectPInvoke Include="snsvg" />
+    <NativeLibrary Include="$(SnSvgStatic)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-arm64' And '$(SnSvgStatic)' != '' And Exists('$(SnSvgStatic)')">
+    <LinkerArg Include="-lc++" />
+  </ItemGroup>
+  <Target Name="SnSvgFilterPublishedLibraries" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libsnsvg.dylib' And ('$(PublishAot)' == 'true' Or ('$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'osx-arm64'))" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'snsvg.dll' And ('$(PublishAot)' == 'true' Or ('$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'win-x64'))" />
+    </ItemGroup>
+  </Target>
+  <!-- AOT 守门发布（scripts/ci.sh aot 阶段，-p:AotGate=true）：把整个引擎库作为根，
+       使未被 CLI 触达的引擎代码也经过 ILC 的裁剪/AOT 分析（X-SYS-003 §2 门禁 2）。正式发布不设此属性。
+       Clipper2Lib（DEP-004）同样整体根化：它未标注 IsAotCompatible（IL3058），由守门发布证明其全部代码无 IL2xxx / 其他 IL3xxx
+       （ADR-002 §6 第 3 条；D-GEO-002 2.9 第 5 条）。 -->
+  <ItemGroup Condition="'$(AotGate)' == 'true'">
+    <TrimmerRootAssembly Include="SlicerNet.Core" />
+    <TrimmerRootAssembly Include="Clipper2Lib" />
+  </ItemGroup>
+</Project>

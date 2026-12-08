@@ -1,0 +1,10 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "project-info",
+  "messages": {
+    "Open attachment": "開啟附件",
+    "The project page could not be shown.": "無法顯示專案頁面。",
+    "The project page is missing from this installation (resources/web/model).": "此安裝缺少專案頁面（resources/web/model）。",
+    "\"{0}\" is not a plain document, image or model file. Opening it may run it as a program or script on this computer.\n\nOnly open attachments from projects you trust. Open it anyway?": "「{0}」不是一般文件、圖片或模型檔案，開啟它可能會在這台電腦上當作程式或指令碼執行。\n\n只開啟來自可信專案的附件。仍要開啟嗎？"
+  }
+}

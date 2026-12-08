@@ -1,0 +1,43 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "print-preprocess",
+  "messages": {
+    "Choose the print options, then send to the printer and start printing": "选择打印选项后发送到打印机并开始打印",
+    "Send starts the print on the printer: clear the build plate first.": "发送后打印机会开始打印：请先清空热床。",
+    "The selected head has no filament.": "所选打印头没有耗材。",
+    "The safety check blocked this slice; it cannot be sent.": "安全检查已阻止此切片，无法发送。",
+    "The slice uses no filament.": "此切片未使用耗材。",
+    "The printer status is out of date; waiting for the printer.": "打印机状态已过期，正在等待打印机。",
+    "The printer is not ready.": "打印机未就绪。",
+    "Cancelled; no print was started.": "已取消，未开始打印。",
+    "Unknown whether the print started; check the printer before sending again. {0}": "无法确定打印是否已开始，再次发送前请先检查打印机。{0}",
+    "The print did not start: {0}": "打印未开始：{0}"
+  },
+  "contexts": {
+    "print-preprocess": {
+      "Warnings (printing is not blocked):": "警告（不影响打印）：",
+      "Print Preprocessing": "打印预处理",
+      "Model Information": "模型信息",
+      "Estimated Time": "预估用时",
+      "Estimated Materials": "预估用料",
+      "Lan Mode": "局域网模式",
+      "Edit Filament": "编辑耗材",
+      "Extrusion Flow Calibration": "挤出流量校准",
+      "Time-lapse Camera": "延时摄影",
+      "Auto Leveling": "自动调平",
+      "When enabled, the printer will automatically calibrate flow compensation before printing. Recommended after each filament change.": "启用后，打印机将在打印前自动校准流量补偿。每次更换丝材后建议执行。",
+      "Please select filament type": "请选择耗材类型",
+      "This nozzle filament type does not match the preset filament type of the model. Please replace this nozzle filament type or change the preset filament type": "此喷嘴耗材类型与模型预设耗材类型不匹配，请更换该喷嘴耗材类型或更改预设耗材类型",
+      "Filaments were not identified. Please mount the filaments on the device or edit the filament information": "未识别到耗材，请在设备上挂载耗材或编辑耗材信息",
+      "Device is offline": "设备已离线",
+      "device is busy, please waiting ...": "设备繁忙，请等待...",
+      "Sending print job...": "正在发送打印任务...",
+      "Uploading...": "上传中...",
+      "Print Started": "开始打印",
+      "Includes flow calibration of {0} head(s), about {1}": "含 {0} 个头的流量校准，约 {1}",
+      "Includes auto leveling of {0} points, about {1}": "含 {0} 点自动调平，约 {1}",
+      "Machine values from printer {0} (read {1})": "机器参数来自打印机 {0}（{1} 读取）",
+      "Machine values: U1 factory settings": "机器参数：U1 出厂参数"
+    }
+  }
+}

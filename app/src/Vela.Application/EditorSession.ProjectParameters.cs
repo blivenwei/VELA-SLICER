@@ -1,0 +1,201 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Vela.Contracts;
+namespace Vela.Application;
+
+/// <summary>Global parameters of a complete project: the sidebar edits one layer shared by every plate; per-plate and per-object
+/// settings stay read-only.</summary>
+public sealed partial class EditorSession
+{
+    private async Task<KernelResult> SetProjectParametersAsync(SceneSnapshot previous, ProjectReadAuthority authority,
+        IReadOnlyDictionary<string, string> edits)
+    {
+        if (previous.Revision != authority.PublishedSceneRevision || previous.InputIdentity != authority.Identity)
+            return new(ErrorCode.Cancelled, "Scene changed before the project parameter edit.");
+        if (JsonNode.Parse(previous.ConfigurationJson) is not JsonObject config || config.Count == 0)
+            return new(ErrorCode.InvalidArgument, "No configuration is loaded.");
+        // The sidebar edits the global layer, even when the active plate overrides one of these values.
+        var global = JsonNode.Parse(GlobalPlateConfiguration(previous))!.AsObject();
+        foreach (var key in new[] { "curr_bed_type", "print_sequence", "spiral_mode" })
+            if (global.TryGetPropertyValue(key, out var value)) config[key] = value?.DeepClone();
+        var layer = ProjectLayerWithEdits(config, previous.PresetBaselineJson, authority, edits);
+        if (!layer.IsSuccess || layer.Value is null) return new(layer.ErrorCode, layer.Message);
+        return await SendProjectLayerAsync(previous, authority, layer.Value, next => Document.EditReadAuthority(next, ProjectGeometry(next, previous.Geometry)));
+    }
+
+    /// <summary>The edited global layer after <paramref name="edits"/>: a value equal to the opened (preset) value removes the
+    /// key from the layer, any other change sets it. Success with null: nothing changes.</summary>
+    internal static KernelResult<string> ProjectLayerWithEdits(JsonObject config, string? baselineJson, ProjectReadAuthority authority,
+        IReadOnlyDictionary<string, string> edits)
+    {
+        var unknown = edits.Keys.Where(k => !config.ContainsKey(k)).Order(StringComparer.Ordinal).ToArray();
+        if (unknown.Length != 0) return new(ErrorCode.ConfigurationInvalid, null, "Unknown options: " + string.Join(", ", unknown));
+        var scoped = edits.Keys.Where(k => authority.PlateScopedKeys.Contains(k) && k is not ("curr_bed_type" or "print_sequence" or "spiral_mode")).Order(StringComparer.Ordinal).ToArray();
+        if (scoped.Length != 0) return new(ErrorCode.ConfigurationInvalid, null, string.Join(", ", scoped) + ": set per plate; per-plate parameters are not editable.");
+        if (JsonNode.Parse(authority.GlobalOverridesJson) is not JsonObject layer) return new(ErrorCode.ProtocolMismatch, null, "Project summary has no parameter layer.");
+        var baseline = baselineJson is null ? null : JsonNode.Parse(baselineJson) as JsonObject;
+        var baselineKey = authority.Summary.TryGetProperty("presetGlobalConfig", out _) ? "presetGlobalConfig" : "globalConfig";
+        if (authority.Summary.TryGetProperty(baselineKey, out var globalBase) && globalBase.ValueKind == JsonValueKind.Object)
+            foreach (var key in new[] { "curr_bed_type", "print_sequence", "spiral_mode" })
+                if (globalBase.TryGetProperty(key, out var value)) (baseline ??= new JsonObject())[key] = JsonNode.Parse(value.GetRawText());
+        var changed = false;
+        foreach (var (key, value) in edits)
+        {
+            if (Text(config[key]) == value) continue;
+            if (layer.ContainsKey(key) && baseline is not null && Text(baseline[key]) == value) layer.Remove(key);
+            else layer[key] = value;
+            changed = true;
+        }
+        if (!changed) return new(ErrorCode.Success, null);
+        if (layer.Count > MaximumEditedConfigurationKeys)
+            return new(ErrorCode.Unsupported, null, $"Edited layer has {layer.Count} keys; the limit is {MaximumEditedConfigurationKeys}.");
+        var json = layer.ToJsonString();
+        var bytes = Encoding.UTF8.GetByteCount(json);
+        if (bytes > MaximumEditedConfigurationBytes)
+            return new(ErrorCode.Unsupported, null, $"Edited layer is {bytes.ToString(CultureInfo.InvariantCulture)} bytes; the limit is {MaximumEditedConfigurationBytes} bytes.");
+        return new(ErrorCode.Success, json);
+        static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+    }
+
+    /// <summary>Sends a complete layer; on success publishes the rebound authority through <paramref name="publish"/> inside the
+    /// document's revision lock. Not cancellable once sent (the Worker reply decides).</summary>
+    private async Task<KernelResult> SendProjectLayerAsync(SceneSnapshot previous, ProjectReadAuthority authority, string layerJson,
+        Action<ProjectReadAuthority> publish)
+    {
+        var applied = await RequestProjectLayerAsync(authority, previous.Revision, layerJson);
+        if (!applied.IsSuccess || applied.Value is null) return new(applied.ErrorCode, applied.Message);
+        var next = applied.Value;
+        if (!Document.TryPublish(previous.Revision, () =>
+        {
+            if (Document.Snapshot().ContentKey != previous.ContentKey) throw new OperationCanceledException("Scene identity changed before publication.");
+            publish(next);
+        })) return new(ErrorCode.Cancelled, "Scene changed while applying project parameters.");
+        return new(ErrorCode.Success);
+    }
+
+    /// <summary>Sends a complete layer at <paramref name="expectedSceneRevision"/>; the rebound authority is one scene revision
+    /// later. Not cancellable once sent.</summary>
+    private async Task<KernelResult<ProjectReadAuthority>> RequestProjectLayerAsync(ProjectReadAuthority authority, long expectedSceneRevision, string layerJson)
+    {
+        using var layer = JsonDocument.Parse(layerJson);
+        var request = new ProjectGlobalConfigurationInput(SessionId, authority.AuthorityId, authority.NativeRevision,
+            expectedSceneRevision, checked(expectedSceneRevision + 1), layer.RootElement.Clone());
+        var response = await worker.RequestAsync("project-set-configuration", request, lifetime.Token);
+        return await ProjectEditReplyAsync("project-set-configuration", response, authority);
+    }
+
+    internal const string ProjectReadbackLost = "The change was applied, but the project could not be read back. Reopen the project.";
+
+    /// <summary>The rebound authority of an edit reply. When native applied the edit but its readback failed
+    /// (<see cref="ProjectWorkerReadbackFailed"/>), the project is read again so the document adopts native's state.</summary>
+    private async Task<KernelResult<ProjectReadAuthority>> ProjectEditReplyAsync(string command, WorkerResponse response, ProjectReadAuthority authority, bool allowTopologyChange = false)
+    {
+        if (response.ErrorCode == ErrorCode.Success)
+        {
+            var configured = response.Data?.Deserialize<ProjectWorkerConfigured>(WorkerProtocol.JsonOptions)
+                ?? throw new JsonException(command + " omitted its authority.");
+            return new(ErrorCode.Success, allowTopologyChange ? authority.RebindWorkflow(configured) : authority.Rebind(configured));
+        }
+        if (response.Data is not { ValueKind: JsonValueKind.Object } data || !data.TryGetProperty("readbackFailed", out var flag) || !flag.GetBoolean())
+            return new(response.ErrorCode, null, response.Message);
+        var moved = data.Deserialize<ProjectWorkerReadbackFailed>(WorkerProtocol.JsonOptions)!;
+        if (moved.AuthorityId != authority.AuthorityId) return new(ErrorCode.ProtocolMismatch, null, command + " reported another authority.");
+        System.Diagnostics.Trace.TraceWarning(command + ": readback failed after native applied it (" + response.ErrorCode + " " + response.Message + "); reading the project again");
+        var reread = await ReadProjectStateAsync(authority, moved, allowTopologyChange);
+        return reread.IsSuccess ? reread : new(reread.ErrorCode, null, ProjectReadbackLost);
+    }
+
+    private async Task<KernelResult<ProjectReadAuthority>> ReadProjectStateAsync(ProjectReadAuthority authority, ProjectWorkerReadbackFailed moved, bool allowTopologyChange = false)
+    {
+        var summary = await worker.RequestAsync("project-summary", new ProjectAuthorityRequest(SessionId, authority.AuthorityId, moved.NativeRevision), lifetime.Token);
+        if (summary.ErrorCode != ErrorCode.Success) return new(summary.ErrorCode, null, summary.Message);
+        var opened = summary.Data?.Deserialize<ProjectWorkerOpened>(WorkerProtocol.JsonOptions) ?? throw new JsonException("project-summary omitted its summary.");
+        // The whole binding, as every project query checks it: authority, identity and both revisions.
+        if (opened.AuthorityId != authority.AuthorityId || opened.Identity != authority.Identity || opened.NativeRevision != moved.NativeRevision
+            || opened.PublishedSceneRevision != moved.PublishedSceneRevision)
+            return new(ErrorCode.ProtocolMismatch, null, "project-summary does not match the reported authority and revisions.");
+        var plates = new List<ProjectWorkerPlateConfiguration>();
+        try
+        {
+            foreach (var plate in opened.Summary.GetProperty("plates").EnumerateArray())
+            {
+                var id = plate.GetProperty("id").GetUInt64();
+                var configured = await worker.RequestAsync("project-configuration", new ProjectPlateRequest(SessionId, authority.AuthorityId, moved.NativeRevision, id), lifetime.Token);
+                if (configured.ErrorCode != ErrorCode.Success) return new(configured.ErrorCode, null, configured.Message);
+                plates.Add(new(id, RequireProjectData(configured, opened, id).GetProperty("configuration").Clone()));
+            }
+        }
+        catch (ProjectInputException ex) { return new(ErrorCode.ProtocolMismatch, null, ex.Message); }
+        var configuredState = new ProjectWorkerConfigured(authority.AuthorityId, authority.Identity,
+            moved.PublishedSceneRevision, moved.NativeRevision, opened.Summary, plates.ToArray());
+        return new(ErrorCode.Success, allowTopologyChange ? authority.RebindWorkflow(configuredState) : authority.Rebind(configuredState));
+    }
+
+    /// <summary>Undo/redo of a complete project: native takes the target state's filaments, slot presets and layer, then the document
+    /// moves. A failure part-way leaves native ahead of the document (the next edit reports it; reopen the project).</summary>
+    internal const string ProjectHistoryStopped = "Undo/redo stopped part-way; the project shows its current state.";
+    private async Task<KernelResult> ExecuteProjectHistoryAsync(SceneHistoryCommand command, long expectedRevision)
+    {
+        var snapshot = Document.Snapshot();
+        if (snapshot.Revision != expectedRevision) return new(ErrorCode.Cancelled, "Scene changed before the history command.");
+        if (snapshot.ProjectAuthority is not { } authority) return new(ErrorCode.InvalidArgument);
+        if (Document.ProjectHistoryTarget(command) is not { } target) return new(ErrorCode.InvalidArgument, "No document history is available.");
+        if (target.AuthorityId != authority.AuthorityId) return new(ErrorCode.Unsupported, "History crosses another project authority.");
+        try
+        {
+            var native = authority;
+            var scene = snapshot.Revision;
+            // A step that fails after native already moved: the document records native's state as a new step so its revision keeps binding.
+            KernelResult Stop(KernelResult failure)
+            {
+                if (ReferenceEquals(native, authority)) return failure;
+                var adopted = native;
+                Document.TryPublish(snapshot.Revision, () => Document.AdoptProjectState(adopted, ProjectGeometry(adopted, snapshot.Geometry)));
+                System.Diagnostics.Trace.TraceWarning("project history stopped: " + failure.ErrorCode + " " + failure.Message);
+                return new(failure.ErrorCode, ProjectHistoryStopped);   // translatable as a whole; the detail is in the log
+            }
+            // Across a filament count or printer change the live project takes back the target's own snapshot; the diffs below then find nothing.
+            if (NeedsRestorePoint(authority, target))
+            {
+                var restored = await RequestProjectRestoreAsync(native, scene, Document.ProjectHistoryRestorePoint(command));
+                if (!restored.IsSuccess || restored.Value is null) return Stop(new(restored.ErrorCode, restored.Message));
+                native = restored.Value; scene = native.PublishedSceneRevision;
+                // The target history state already owns the snapshot's immutable meshes/paint; avoid fallible I/O after native moved.
+                if (ProjectGeometryHistoryKey(authority) != ProjectGeometryHistoryKey(target))
+                {
+                    try { native = native.WithSnapshotGeometryFrom(target); }
+                    catch (InvalidOperationException ex)
+                    { return BlockProjectGeometryRecovery(ErrorCode.ProtocolMismatch, "Restored geometry binding failed; editing has stopped: " + ex.Message); }
+                }
+            }
+            foreach (var edit in ProjectExtruderDiff(native.Summary, target.Summary))
+            {
+                var step = await RequestProjectObjectConfigAsync(native, scene, edit);
+                if (!step.IsSuccess || step.Value is null) return Stop(new(step.ErrorCode, step.Message));
+                native = step.Value; scene = native.PublishedSceneRevision;
+            }
+            // Slot presets go back by name with their layer entries dropped; the target layer below restores those.
+            foreach (var (slot, preset) in ProjectSlotPresetDiff(native, target))
+            {
+                var step = await RequestProjectFilamentPresetAsync(native, scene, slot, preset, keepEdits: false);
+                if (!step.IsSuccess || step.Value is null) return Stop(new(step.ErrorCode, step.Message));
+                native = step.Value; scene = native.PublishedSceneRevision;
+            }
+            if (native == authority || native.GlobalOverridesJson != target.GlobalOverridesJson)
+            {
+                var layer = await RequestProjectLayerAsync(native, scene, target.GlobalOverridesJson);
+                if (!layer.IsSuccess || layer.Value is null) return Stop(new(layer.ErrorCode, layer.Message));
+                native = layer.Value;
+            }
+            if (!Document.TryPublish(snapshot.Revision, () =>
+            {
+                if (Document.Snapshot().ContentKey != snapshot.ContentKey) throw new OperationCanceledException("Scene identity changed before publication.");
+                if (!Document.ApplyProjectHistory(command, snapshot.Revision, native)) throw new OperationCanceledException("History changed before publication.");
+            })) return new(ErrorCode.Cancelled, "Scene changed while replaying project history.");
+            return new(ErrorCode.Success);
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException) { return new(ErrorCode.ProtocolMismatch, ex.Message); }
+    }
+}

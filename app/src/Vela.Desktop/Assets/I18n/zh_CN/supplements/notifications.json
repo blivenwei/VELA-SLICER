@@ -1,0 +1,15 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "notifications",
+  "messages": {
+    "How to use keyboard shortcuts\nDid you know that Snapmaker Orca offers a wide range of keyboard shortcuts and 3D scene operations.": "如何使用快捷键\n您知道吗？Snapmaker Orca 提供了丰富的键盘快捷键和 3D 场景操作。",
+    "Auto-Arrange\nDid you know that you can auto-arrange all objects in your project?": "自动摆放\n您知道吗？您可以一键自动摆放项目中的所有对象。",
+    "Auto-Orient\nDid you know that you can rotate objects to an optimal orientation for printing by a simple click?": "自动朝向\n您知道吗？只需轻点一下，即可将对象旋转到最适合打印的朝向。",
+    "Search Functionality\nDid you know that you use the Search tool to quickly find a specific Snapmaker Orca setting?": "搜索功能\n您知道吗？您可以使用搜索工具快速找到 Snapmaker Orca 的某项设置。",
+    "Brim for better adhesion\nDid you know that when printing models have a small contact interface with the printing surface, it's recommended to use a brim?": "使用 Brim 增强附着\n您知道吗？当模型与打印面的接触面积较小时，建议使用 Brim。",
+    "Set parameters for multiple objects\nDid you know that you can set slicing parameters for all selected objects at one time?": "为多个对象设置参数\n您知道吗？您可以一次为所有选中的对象设置切片参数。",
+    "Avoid warping\nDid you know that when printing materials that are prone to warping such as ABS, appropriately increasing the heatbed temperature can reduce the probability of warping.": "避免翘曲\n您知道吗？打印 ABS 等容易翘曲的材料时，适当提高热床温度可以降低翘曲的概率。",
+    "Printing blocked:": "禁止打印：",
+    "Preparing to slice…": "准备切片…"
+  }
+}

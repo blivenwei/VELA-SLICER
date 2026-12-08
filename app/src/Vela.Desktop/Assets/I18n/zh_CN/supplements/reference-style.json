@@ -1,0 +1,17 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "reference-style",
+  "messages": {
+    "Nozzle settings": "喷头设置",
+    "Collapse or expand section": "折叠或展开板块",
+    "+  Add mixed filament (coming soon)": "+  添加混色耗材（开发中）",
+    "Mixed filament recipes are not available yet.": "混色配方尚未开放，当前仅展示界面入口。",
+    "Auto arrange": "自动摆放",
+    "Add": "添加",
+    "Color Painting": "涂色",
+    "This engine cannot import models yet.": "此引擎暂不能导入模型。",
+    "This engine does not support this tool yet.": "此引擎暂不支持该工具。",
+    "Painted models need the reference engine to slice; this engine does not support painting yet.": "带涂色的模型需要参考引擎才能切片；此引擎暂不支持涂色。",
+    "Painted models need the reference engine to change filament slots; this engine does not support painting yet.": "带涂色的模型需要参考引擎才能更改耗材槽；此引擎暂不支持涂色。"
+  }
+}

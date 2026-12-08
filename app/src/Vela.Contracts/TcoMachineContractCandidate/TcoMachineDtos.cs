@@ -1,0 +1,126 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+namespace Vela.Contracts.TcoMachineContractCandidate;
+public enum TcoFirmwareFamily { [JsonStringEnumMemberName("official")] Official, [JsonStringEnumMemberName("paxx")] Paxx }
+public enum TcoFirmwareSpeedTier { [JsonStringEnumMemberName("stock")] Stock, [JsonStringEnumMemberName("balanced")] Balanced, [JsonStringEnumMemberName("aggressive")] Aggressive }
+public enum TcoCalibrationSource { [JsonStringEnumMemberName("config")] Config, [JsonStringEnumMemberName("firmware_source")] FirmwareSource, [JsonStringEnumMemberName("derived")] Derived, [JsonStringEnumMemberName("estimate")] Estimate, [JsonStringEnumMemberName("measured")] Measured }
+public enum TcoValidationRule { [JsonStringEnumMemberName("V-A")] VA, [JsonStringEnumMemberName("V-B")] VB, [JsonStringEnumMemberName("V-C")] VC, [JsonStringEnumMemberName("X-BOUNDS")] XBounds, [JsonStringEnumMemberName("X-FLOW")] XFlow, [JsonStringEnumMemberName("X-RETRACT")] XRetract, [JsonStringEnumMemberName("X-STRUCTURE")] XStructure, [JsonStringEnumMemberName("X-OVERLAP")] XOverlap, [JsonStringEnumMemberName("X-AIR")] XAir }
+public sealed record TcoCalibrationDtoFirmware(
+ [property: JsonPropertyName("family")] TcoFirmwareFamily? Family,
+ [property: JsonPropertyName("version")] string? Version,
+ [property: JsonPropertyName("speed_tier")] TcoFirmwareSpeedTier? SpeedTier,
+ [property: JsonPropertyName("source_ref")] string? SourceRef,
+ [property: JsonPropertyName("source")] TcoCalibrationSource? Source);
+public sealed record TcoCalibrationDtoKinematics(
+ [property: JsonPropertyName("firmware_family")] TcoFirmwareFamily FirmwareFamily,
+ [property: JsonPropertyName("max_velocity")] double? MaxVelocity,
+ [property: JsonPropertyName("max_accel")] double? MaxAccel,
+ [property: JsonPropertyName("max_z_velocity")] double? MaxZVelocity,
+ [property: JsonPropertyName("max_z_accel")] double? MaxZAccel,
+ [property: JsonPropertyName("square_corner_velocity")] double? SquareCornerVelocity,
+ [property: JsonPropertyName("minimum_cruise_ratio")] double? MinimumCruiseRatio,
+ [property: JsonPropertyName("lookahead_flush_time_s")] double? LookaheadFlushTimeS,
+ [property: JsonPropertyName("buffer_time_start_s")] double? BufferTimeStartS,
+ [property: JsonPropertyName("instant_corner_velocity")] double? InstantCornerVelocity,
+ [property: JsonPropertyName("max_extrude_only_velocity")] double? MaxExtrudeOnlyVelocity,
+ [property: JsonPropertyName("max_extrude_only_accel")] double? MaxExtrudeOnlyAccel,
+ [property: JsonPropertyName("arc_resolution_mm")] double? ArcResolutionMm,
+ [property: JsonPropertyName("source")] TcoCalibrationSource? Source);
+public sealed record TcoCalibrationDtoToolchangeDocksItem(
+ [property: JsonPropertyName("head")] long Head,
+ [property: JsonPropertyName("park_x_mm")] double ParkXMm,
+ [property: JsonPropertyName("park_y_mm")] double ParkYMm,
+ [property: JsonPropertyName("grab_dir")] bool? GrabDir);
+public sealed record TcoCalibrationDtoToolchangePairsItem(
+ [property: JsonPropertyName("from")] long From,
+ [property: JsonPropertyName("to")] long To,
+ [property: JsonPropertyName("base_s")] double BaseS,
+ [property: JsonPropertyName("per_mm_s")] double PerMmS,
+ [property: JsonPropertyName("fit_max_error_s")] double? FitMaxErrorS);
+public sealed record TcoCalibrationDtoToolchange(
+ [property: JsonPropertyName("y_idle_mm")] double? YIdleMm,
+ [property: JsonPropertyName("fast_speed_mm_s")] double? FastSpeedMmS,
+ [property: JsonPropertyName("slow_speed_mm_s")] double? SlowSpeedMmS,
+ [property: JsonPropertyName("grab_speed_mm_s")] double? GrabSpeedMmS,
+ [property: JsonPropertyName("accel_mm_s2")] double? AccelMmS2,
+ [property: JsonPropertyName("queue_restart_s")] double? QueueRestartS,
+ [property: JsonPropertyName("queue_restarts")] long? QueueRestarts,
+ [property: JsonPropertyName("docks")] ImmutableArray<TcoCalibrationDtoToolchangeDocksItem>? Docks,
+ [property: JsonPropertyName("pairs")] ImmutableArray<TcoCalibrationDtoToolchangePairsItem>? Pairs,
+ [property: JsonPropertyName("notes")] string? Notes,
+ [property: JsonPropertyName("source")] TcoCalibrationSource? Source);
+public sealed record TcoCalibrationDtoHeatersHeadsItem(
+ [property: JsonPropertyName("head")] long Head,
+ [property: JsonPropertyName("heat_rate_c_per_s")] double? HeatRateCPerS,
+ [property: JsonPropertyName("lag_s")] double? LagS,
+ [property: JsonPropertyName("cool_rate_c_per_s")] double? CoolRateCPerS);
+public sealed record TcoCalibrationDtoHeaters(
+ [property: JsonPropertyName("max_concurrent_heating")] long? MaxConcurrentHeating,
+ [property: JsonPropertyName("inactive_temp_delta_c")] double? InactiveTempDeltaC,
+ [property: JsonPropertyName("settle_delta_c")] double? SettleDeltaC,
+ [property: JsonPropertyName("settle_slope_c_per_s")] double? SettleSlopeCPerS,
+ [property: JsonPropertyName("min_extrude_temp_c")] double? MinExtrudeTempC,
+ [property: JsonPropertyName("heads")] ImmutableArray<TcoCalibrationDtoHeatersHeadsItem>? Heads,
+ [property: JsonPropertyName("notes")] string? Notes,
+ [property: JsonPropertyName("source")] TcoCalibrationSource? Source);
+public sealed record TcoCalibrationDtoStartSequence(
+ [property: JsonPropertyName("total_s")] double? TotalS,
+ [property: JsonPropertyName("mesh_probe_point_s")] double? MeshProbePointS,
+ [property: JsonPropertyName("official_probe_count")] ImmutableArray<long>? OfficialProbeCount,
+ [property: JsonPropertyName("notes")] string? Notes,
+ [property: JsonPropertyName("source")] TcoCalibrationSource? Source);
+public sealed record TcoCalibrationDtoMacrosPreextrude(
+ [property: JsonPropertyName("fixed_s")] ImmutableArray<double>? FixedS,
+ [property: JsonPropertyName("speed_mm_s")] double? SpeedMmS,
+ [property: JsonPropertyName("first_length_mm")] double? FirstLengthMm,
+ [property: JsonPropertyName("soft_length_mm")] double? SoftLengthMm,
+ [property: JsonPropertyName("soft_speed_mm_s")] double? SoftSpeedMmS);
+public sealed record TcoCalibrationDtoMacros(
+ [property: JsonPropertyName("preextrude")] TcoCalibrationDtoMacrosPreextrude? Preextrude,
+ [property: JsonPropertyName("notes")] string? Notes,
+ [property: JsonPropertyName("source")] TcoCalibrationSource? Source);
+public sealed record TcoCalibrationClearance(
+ [property: JsonPropertyName("radius_mm")] double? RadiusMm,
+ [property: JsonPropertyName("height_to_rod_mm")] double? HeightToRodMm,
+ [property: JsonPropertyName("dist_to_rod_mm")] double? DistToRodMm,
+ [property: JsonPropertyName("height_to_lid_mm")] double? HeightToLidMm,
+ [property: JsonPropertyName("nozzle_height_mm")] double? NozzleHeightMm,
+ [property: JsonPropertyName("source")] TcoCalibrationSource? Source);
+public sealed record TcoCalibrationDtoGeometry(
+ [property: JsonPropertyName("clearance")] TcoCalibrationClearance? Clearance);
+public sealed record TcoCalibrationDto(
+ [property: JsonPropertyName("schema")] string Schema,
+ [property: JsonPropertyName("firmware")] TcoCalibrationDtoFirmware? Firmware,
+ [property: JsonPropertyName("kinematics")] TcoCalibrationDtoKinematics? Kinematics,
+ [property: JsonPropertyName("toolchange")] TcoCalibrationDtoToolchange? Toolchange,
+ [property: JsonPropertyName("heaters")] TcoCalibrationDtoHeaters? Heaters,
+ [property: JsonPropertyName("start_sequence")] TcoCalibrationDtoStartSequence? StartSequence,
+ [property: JsonPropertyName("macros")] TcoCalibrationDtoMacros? Macros,
+ [property: JsonPropertyName("materials")] ImmutableDictionary<string, JsonElement>? Materials,
+ [property: JsonPropertyName("bias")] ImmutableDictionary<string, JsonElement>? Bias,
+ [property: JsonPropertyName("geometry")] TcoCalibrationDtoGeometry? Geometry);
+public sealed record TcoValidationFinding(
+ [property: JsonPropertyName("rule")] TcoValidationRule Rule,
+ [property: JsonPropertyName("line")] long Line,
+ [property: JsonPropertyName("message")] string Message,
+ [property: JsonPropertyName("fallback_switches")] ImmutableArray<string>? FallbackSwitches);
+public sealed record TcoValidationDtoClearance(
+ [property: JsonPropertyName("radius_mm")] double? RadiusMm,
+ [property: JsonPropertyName("height_to_rod_mm")] double? HeightToRodMm,
+ [property: JsonPropertyName("dist_to_rod_mm")] double? DistToRodMm,
+ [property: JsonPropertyName("height_to_lid_mm")] double? HeightToLidMm,
+ [property: JsonPropertyName("nozzle_height_mm")] double? NozzleHeightMm,
+ [property: JsonPropertyName("from_calibration")] bool? FromCalibration);
+public sealed record TcoValidationDto(
+ [property: JsonPropertyName("schema")] string Schema,
+ [property: JsonPropertyName("validator_version")] long ValidatorVersion,
+ [property: JsonPropertyName("rules_version")] string RulesVersion,
+ [property: JsonPropertyName("pass")] bool Pass,
+ [property: JsonPropertyName("failures")] ImmutableArray<TcoValidationFinding> Failures,
+ [property: JsonPropertyName("warnings")] ImmutableArray<TcoValidationFinding>? Warnings,
+ [property: JsonPropertyName("failure_count")] long? FailureCount,
+ [property: JsonPropertyName("warning_count")] long? WarningCount,
+ [property: JsonPropertyName("line_count")] long? LineCount,
+ [property: JsonPropertyName("s4_checks")] bool? S4Checks,
+ [property: JsonPropertyName("clearance")] TcoValidationDtoClearance? Clearance);

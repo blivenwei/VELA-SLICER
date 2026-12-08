@@ -1,0 +1,16 @@
+{
+    "type": "filament",
+    "from": "system",
+    "instantiation": "false",
+    "name": "Snapmaker PLA Rainbow @U1 base",
+    "inherits": "fdm_filament_pla_category",
+    "impact_strength_z": [
+        "13.8"
+    ],
+    "filament_vendor": [
+        "Snapmaker"
+    ],
+    "filament_type": [
+        "PLA"
+    ]
+}

@@ -1,0 +1,10 @@
+{
+    "type": "filament",
+    "from": "system",
+    "instantiation": "false",
+    "name": "Elegoo PETG-GF @U1 base",
+    "inherits": "fdm_filament_petg_gf_category",
+    "impact_strength_z": [
+        "10"
+    ]
+}

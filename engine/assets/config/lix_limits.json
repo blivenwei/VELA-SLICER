@@ -1,0 +1,1596 @@
+{
+ "schema": "slicernet.lix.limits/1",
+ "source": "〔Lix 3bd21e04〕 src/libslic3r/PrintConfig.cpp: def->min / def->max literals of init_common_params(), init_fff_params(), init_sla_params()",
+ "generator": "scripts/gen-lix-limits.py",
+ "keys": {
+  "accel_to_decel_factor": {
+   "min": 1.0,
+   "max": 100.0
+  },
+  "adaptive_pressure_advance_bridges": {
+   "max": 2.0
+  },
+  "additional_cooling_fan_speed": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "additional_fan_full_speed_layer": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "area_fill": {
+   "min": 0.0
+  },
+  "bed_mesh_probe_distance": {
+   "min": 0.0
+  },
+  "bottle_cost": {
+   "min": 0.0
+  },
+  "bottle_volume": {
+   "min": 50.0
+  },
+  "bottle_weight": {
+   "min": 0.0
+  },
+  "bottom_color_penetration_layers": {
+   "min": 0.0
+  },
+  "bottom_layer_direction": {
+   "min": -1.0,
+   "max": 360.0
+  },
+  "bottom_shell_layers": {
+   "min": 0.0
+  },
+  "bottom_shell_thickness": {
+   "min": 0.0
+  },
+  "bottom_solid_infill_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "bottom_surface_density": {
+   "min": 10.0,
+   "max": 100.0
+  },
+  "bottom_surface_filament_id": {
+   "min": 0.0
+  },
+  "bridge_acceleration": {
+   "min": 0.0
+  },
+  "bridge_angle": {
+   "min": 0.0,
+   "max": 180.0
+  },
+  "bridge_density": {
+   "min": 10.0,
+   "max": 125.0
+  },
+  "bridge_flow": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "bridge_line_width": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "bridge_speed": {
+   "min": 1.0
+  },
+  "brim_ears_detection_length": {
+   "min": 0.0
+  },
+  "brim_ears_max_angle": {
+   "min": 0.0,
+   "max": 180.0
+  },
+  "brim_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "brim_object_gap": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "brim_width": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "chamber_minimal_temperature": {
+   "min": 0.0,
+   "max": 1500.0
+  },
+  "chamber_temperature": {
+   "min": 0.0,
+   "max": 1500.0
+  },
+  "close_additional_fan_first_x_layers": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "close_fan_the_first_x_layers": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "complete_print_exhaust_fan_speed": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "cool_plate_temp": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "cool_plate_temp_initial_layer": {
+   "min": 0.0,
+   "max": 120.0
+  },
+  "cooling_tube_length": {
+   "min": 0.0
+  },
+  "cooling_tube_retraction": {
+   "min": 0.0
+  },
+  "default_acceleration": {
+   "min": 0.0
+  },
+  "default_jerk": {
+   "min": 0.0
+  },
+  "default_junction_deviation": {
+   "min": 0.0,
+   "max": 0.3
+  },
+  "delta_temperature": {
+   "min": -50.0,
+   "max": 50.0
+  },
+  "display_height": {
+   "min": 1.0
+  },
+  "display_pixels_x": {
+   "min": 100.0
+  },
+  "display_pixels_y": {
+   "min": 100.0
+  },
+  "display_width": {
+   "min": 1.0
+  },
+  "dithering_z_step_size": {
+   "min": 0.0
+  },
+  "during_print_exhaust_fan_speed": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "elefant_foot_compensation": {
+   "min": 0.0
+  },
+  "elefant_foot_compensation_layers": {
+   "min": 1.0
+  },
+  "elefant_foot_layers_density": {
+   "min": 50.0,
+   "max": 100.0
+  },
+  "elefant_foot_min_width": {
+   "min": 0.0
+  },
+  "enforce_support_layers": {
+   "min": 0.0,
+   "max": 5000.0
+  },
+  "eng_plate_temp": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "eng_plate_temp_initial_layer": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "exposure_time": {
+   "min": 0.0
+  },
+  "extruder": {
+   "min": 0.0
+  },
+  "extruder_clearance_dist_to_rod": {
+   "min": 0.0
+  },
+  "extruder_clearance_height_to_lid": {
+   "min": 0.0
+  },
+  "extruder_clearance_height_to_rod": {
+   "min": 0.0
+  },
+  "extruder_clearance_radius": {
+   "min": 0.0
+  },
+  "extruder_layer_height": {
+   "min": 0.0
+  },
+  "extruder_printable_height": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "faded_layers": {
+   "min": 3.0,
+   "max": 20.0
+  },
+  "fan_cooling_layer_time": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "fan_kickstart": {
+   "min": 0.0
+  },
+  "fan_max_speed": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "fan_min_speed": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "fast_tilt_time": {
+   "min": 0.0
+  },
+  "filament_adhesiveness_category": {
+   "min": 0.0
+  },
+  "filament_change_length": {
+   "min": 0.0
+  },
+  "filament_change_length_nc": {
+   "min": 0.0
+  },
+  "filament_colour_mode": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "filament_cooling_final_speed": {
+   "min": 0.0
+  },
+  "filament_cooling_initial_speed": {
+   "min": 0.0
+  },
+  "filament_cooling_moves": {
+   "min": 0.0,
+   "max": 20.0
+  },
+  "filament_cost": {
+   "min": 0.0
+  },
+  "filament_density": {
+   "min": 0.0
+  },
+  "filament_diameter": {
+   "min": 0.0
+  },
+  "filament_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "filament_flush_temp": {
+   "min": 0.0,
+   "max": 1500.0
+  },
+  "filament_flush_temp_fast": {
+   "min": 0.0,
+   "max": 1500.0
+  },
+  "filament_flush_volumetric_speed": {
+   "min": 0.0,
+   "max": 200.0
+  },
+  "filament_ironing_flow": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "filament_ironing_inset": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "filament_ironing_spacing": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "filament_ironing_speed": {
+   "min": 1.0
+  },
+  "filament_loading_speed": {
+   "min": 0.0
+  },
+  "filament_loading_speed_start": {
+   "min": 0.0
+  },
+  "filament_max_volumetric_speed": {
+   "min": 0.0
+  },
+  "filament_minimal_purge_on_wipe_tower": {
+   "min": 0.0
+  },
+  "filament_multitool_ramming_flow": {
+   "min": 0.0
+  },
+  "filament_multitool_ramming_volume": {
+   "min": 0.0
+  },
+  "filament_pre_cooling_temperature": {
+   "min": 0.0
+  },
+  "filament_pre_cooling_temperature_nc": {
+   "min": 0.0
+  },
+  "filament_prime_volume": {
+   "min": 1.0
+  },
+  "filament_prime_volume_nc": {
+   "min": 1.0
+  },
+  "filament_ramming_travel_time": {
+   "min": 0.0
+  },
+  "filament_ramming_travel_time_nc": {
+   "min": 0.0
+  },
+  "filament_ramming_volumetric_speed": {
+   "min": -1.0,
+   "max": 200.0
+  },
+  "filament_ramming_volumetric_speed_nc": {
+   "min": -1.0,
+   "max": 200.0
+  },
+  "filament_retract_length_nc": {
+   "min": 0.0,
+   "max": 18.0
+  },
+  "filament_retract_lift_above": {
+   "min": 0.0
+  },
+  "filament_retract_lift_below": {
+   "min": 0.0
+  },
+  "filament_retraction_distances_when_cut": {
+   "min": 10.0,
+   "max": 18.0
+  },
+  "filament_shrink": {
+   "min": 50.0,
+   "max": 150.0
+  },
+  "filament_shrinkage_compensation_z": {
+   "min": 50.0,
+   "max": 150.0
+  },
+  "filament_stamping_distance": {
+   "min": 0.0
+  },
+  "filament_stamping_loading_speed": {
+   "min": 0.0
+  },
+  "filament_toolchange_delay": {
+   "min": 0.0
+  },
+  "filament_tower_interface_pre_extrusion_dist": {
+   "min": 0.0
+  },
+  "filament_tower_interface_pre_extrusion_length": {
+   "min": 0.0
+  },
+  "filament_tower_interface_print_temp": {
+   "min": -1.0
+  },
+  "filament_tower_interface_purge_volume": {
+   "min": 0.0
+  },
+  "filament_tower_ironing_area": {
+   "min": 0.0
+  },
+  "filament_unloading_speed": {
+   "min": 0.0
+  },
+  "filament_unloading_speed_start": {
+   "min": 0.0
+  },
+  "filament_wipe_distance": {
+   "min": 0.0
+  },
+  "filament_z_hop": {
+   "min": 0.0,
+   "max": 5.0
+  },
+  "fill_multiline": {
+   "min": 1.0,
+   "max": 10.0
+  },
+  "first_layer_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "first_layer_print_sequence": {
+   "min": 0.0,
+   "max": 16.0
+  },
+  "first_x_layer_fan_speed": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "full_fan_speed_layer": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "fuzzy_skin_layers_between_ripple_offset": {
+   "min": 1.0
+  },
+  "fuzzy_skin_octaves": {
+   "min": 1.0,
+   "max": 10.0
+  },
+  "fuzzy_skin_persistence": {
+   "min": 0.01,
+   "max": 1.0
+  },
+  "fuzzy_skin_point_distance": {
+   "min": 0.01,
+   "max": 5.0
+  },
+  "fuzzy_skin_ripple_offset": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "fuzzy_skin_ripples_per_layer": {
+   "min": 1.0
+  },
+  "fuzzy_skin_scale": {
+   "min": 0.1,
+   "max": 500.0
+  },
+  "fuzzy_skin_thickness": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "gamma_correction": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "gap_fill_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "gap_infill_speed": {
+   "min": 1.0
+  },
+  "grab_length": {
+   "min": 0.0
+  },
+  "graphic_effect_plate_temp": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "graphic_effect_plate_temp_initial_layer": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "hole_to_polyhole_max_edges": {
+   "min": 3.0
+  },
+  "hollowing_closing_distance": {
+   "min": 0.0,
+   "max": 10.0
+  },
+  "hollowing_min_thickness": {
+   "min": 1.0,
+   "max": 10.0
+  },
+  "hollowing_quality": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "hot_plate_temp": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "hot_plate_temp_initial_layer": {
+   "max": 300.0
+  },
+  "idle_temperature": {
+   "min": 0.0,
+   "max": 1500.0
+  },
+  "infill_combination_max_layer_height": {
+   "min": 0.0
+  },
+  "infill_direction": {
+   "min": 0.0,
+   "max": 360.0
+  },
+  "infill_jerk": {
+   "min": 0.0
+  },
+  "infill_lock_depth": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "infill_overhang_angle": {
+   "min": 15.0,
+   "max": 75.0
+  },
+  "infill_shift_step": {
+   "min": 0.0,
+   "max": 10.0
+  },
+  "initial_exposure_time": {
+   "min": 0.0
+  },
+  "initial_layer_acceleration": {
+   "min": 0.0
+  },
+  "initial_layer_fan_speed": {
+   "min": -1.0,
+   "max": 100.0
+  },
+  "initial_layer_height": {
+   "min": 0.0
+  },
+  "initial_layer_infill_speed": {
+   "min": 1.0
+  },
+  "initial_layer_jerk": {
+   "min": 0.0
+  },
+  "initial_layer_line_width": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "initial_layer_min_bead_width": {
+   "min": 0.0
+  },
+  "initial_layer_print_height": {
+   "min": 0.0
+  },
+  "initial_layer_speed": {
+   "min": 1.0
+  },
+  "initial_layer_travel_acceleration": {
+   "min": 0.0
+  },
+  "initial_layer_travel_jerk": {
+   "min": 0.0
+  },
+  "initial_layer_travel_speed": {
+   "min": 1.0
+  },
+  "inner_wall_acceleration": {
+   "min": 0.0
+  },
+  "inner_wall_filament_id": {
+   "min": 0.0
+  },
+  "inner_wall_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "inner_wall_jerk": {
+   "min": 0.0
+  },
+  "inner_wall_line_width": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "inner_wall_speed": {
+   "min": 1.0
+  },
+  "input_shaping_damp_x": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "input_shaping_damp_y": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "input_shaping_freq_x": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "input_shaping_freq_y": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "interlocking_beam_layer_count": {
+   "min": 1.0
+  },
+  "interlocking_beam_width": {
+   "min": 0.01
+  },
+  "interlocking_boundary_avoidance": {
+   "min": 0.0
+  },
+  "interlocking_depth": {
+   "min": 1.0
+  },
+  "interlocking_orientation": {
+   "min": 0.0,
+   "max": 360.0
+  },
+  "internal_bridge_angle": {
+   "min": 0.0,
+   "max": 180.0
+  },
+  "internal_bridge_density": {
+   "min": 10.0,
+   "max": 125.0
+  },
+  "internal_bridge_fan_speed": {
+   "min": -1.0,
+   "max": 100.0
+  },
+  "internal_bridge_flow": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "internal_bridge_speed": {
+   "min": 1.0
+  },
+  "internal_solid_filament_id": {
+   "min": 0.0
+  },
+  "internal_solid_infill_acceleration": {
+   "min": 0.0
+  },
+  "internal_solid_infill_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "internal_solid_infill_line_width": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "internal_solid_infill_speed": {
+   "min": 1.0
+  },
+  "ironing_angle": {
+   "min": 0.0,
+   "max": 359.0
+  },
+  "ironing_expansion": {
+   "min": -100.0,
+   "max": 100.0
+  },
+  "ironing_fan_speed": {
+   "min": -1.0,
+   "max": 100.0
+  },
+  "ironing_flow": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "ironing_inset": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "ironing_spacing": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "ironing_speed": {
+   "min": 1.0
+  },
+  "lateral_lattice_angle_1": {
+   "min": -75.0,
+   "max": 75.0
+  },
+  "lateral_lattice_angle_2": {
+   "min": -75.0,
+   "max": 75.0
+  },
+  "layer_height": {
+   "min": 0.0
+  },
+  "lightning_overhang_angle": {
+   "min": 5.0,
+   "max": 85.0
+  },
+  "lightning_prune_angle": {
+   "min": 5.0,
+   "max": 85.0
+  },
+  "lightning_straightening_angle": {
+   "min": 5.0,
+   "max": 85.0
+  },
+  "line_width": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "local_z_wipe_tower_purge_lines": {
+   "min": 1.0
+  },
+  "machine_bed_mass_Y": {
+   "min": 0.0
+  },
+  "machine_hotend_change_time": {
+   "min": 0.0
+  },
+  "machine_load_filament_time": {
+   "min": 0.0
+  },
+  "machine_max_acceleration_e": {
+   "min": 0.0
+  },
+  "machine_max_acceleration_extruding": {
+   "min": 0.0
+  },
+  "machine_max_acceleration_retracting": {
+   "min": 0.0
+  },
+  "machine_max_acceleration_travel": {
+   "min": 0.0
+  },
+  "machine_max_acceleration_x": {
+   "min": 0.0
+  },
+  "machine_max_acceleration_y": {
+   "min": 0.0
+  },
+  "machine_max_acceleration_z": {
+   "min": 0.0
+  },
+  "machine_max_force_Y": {
+   "min": 0.0
+  },
+  "machine_max_jerk_e": {
+   "min": 0.0
+  },
+  "machine_max_jerk_x": {
+   "min": 0.0
+  },
+  "machine_max_jerk_y": {
+   "min": 0.0
+  },
+  "machine_max_jerk_z": {
+   "min": 0.0
+  },
+  "machine_max_junction_deviation": {
+   "min": 0.0,
+   "max": 0.3
+  },
+  "machine_max_printed_mass": {
+   "min": 0.0
+  },
+  "machine_max_speed_e": {
+   "min": 0.0
+  },
+  "machine_max_speed_x": {
+   "min": 0.0
+  },
+  "machine_max_speed_y": {
+   "min": 0.0
+  },
+  "machine_max_speed_z": {
+   "min": 0.0
+  },
+  "machine_min_extruding_rate": {
+   "min": 0.0
+  },
+  "machine_min_travel_rate": {
+   "min": 0.0
+  },
+  "machine_tool_change_time": {
+   "min": 0.0
+  },
+  "machine_unload_filament_time": {
+   "min": 0.0
+  },
+  "make_overhang_printable_angle": {
+   "min": 0.0,
+   "max": 90.0
+  },
+  "make_overhang_printable_hole_size": {
+   "min": 0.0
+  },
+  "material_correction": {
+   "min": 0.0
+  },
+  "material_correction_x": {
+   "min": 0.0
+  },
+  "material_correction_y": {
+   "min": 0.0
+  },
+  "material_correction_z": {
+   "min": 0.0
+  },
+  "material_density": {
+   "min": 0.0
+  },
+  "max_bridge_length": {
+   "min": 0.0
+  },
+  "max_exposure_time": {
+   "min": 0.0
+  },
+  "max_initial_exposure_time": {
+   "min": 0.0
+  },
+  "max_layer_height": {
+   "min": 0.0
+  },
+  "max_resonance_avoidance_speed": {
+   "min": 0.0
+  },
+  "max_travel_detour_distance": {
+   "min": 0.0
+  },
+  "max_volumetric_extrusion_rate_slope": {
+   "min": 0.0
+  },
+  "max_volumetric_extrusion_rate_slope_segment_length": {
+   "min": 0.5,
+   "max": 5.0
+  },
+  "min_bead_width": {
+   "min": 0.0
+  },
+  "min_exposure_time": {
+   "min": 0.0
+  },
+  "min_feature_size": {
+   "min": 0.0
+  },
+  "min_initial_exposure_time": {
+   "min": 0.0
+  },
+  "min_layer_height": {
+   "min": 0.0
+  },
+  "min_length_factor": {
+   "min": 0.0,
+   "max": 25.0
+  },
+  "min_resonance_avoidance_speed": {
+   "min": 0.0
+  },
+  "min_skirt_length": {
+   "min": 0.0
+  },
+  "min_width_top_surface": {
+   "min": 0.0
+  },
+  "minimum_sparse_infill_area": {
+   "min": 0.0
+  },
+  "mixed_color_layer_height_a": {
+   "min": 0.0
+  },
+  "mixed_color_layer_height_b": {
+   "min": 0.0
+  },
+  "mixed_filament_height_lower_bound": {
+   "min": 0.01
+  },
+  "mixed_filament_height_upper_bound": {
+   "min": 0.01
+  },
+  "mixed_filament_pointillism_line_gap": {
+   "min": 0.0
+  },
+  "mixed_filament_pointillism_pixel_size": {
+   "min": 0.0
+  },
+  "mixed_filament_surface_indentation": {
+   "min": -2.0,
+   "max": 2.0
+  },
+  "mmu_segmented_region_interlocking_depth": {
+   "min": 0.0
+  },
+  "mmu_segmented_region_max_width": {
+   "min": 0.0
+  },
+  "nozzle_diameter": {
+   "max": 100.0
+  },
+  "nozzle_height": {
+   "min": 0.0
+  },
+  "nozzle_hrc": {
+   "min": 0.0,
+   "max": 500.0
+  },
+  "nozzle_temperature": {
+   "min": 0.0,
+   "max": 1500.0
+  },
+  "nozzle_temperature_initial_layer": {
+   "min": 0.0,
+   "max": 1500.0
+  },
+  "nozzle_temperature_range_high": {
+   "min": 0.0,
+   "max": 1500.0
+  },
+  "nozzle_temperature_range_low": {
+   "min": 0.0,
+   "max": 1500.0
+  },
+  "other_layers_print_sequence": {
+   "min": 0.0,
+   "max": 16.0
+  },
+  "outer_wall_acceleration": {
+   "min": 0.0
+  },
+  "outer_wall_filament_id": {
+   "min": 0.0
+  },
+  "outer_wall_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "outer_wall_jerk": {
+   "min": 0.0
+  },
+  "outer_wall_line_width": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "outer_wall_speed": {
+   "min": 1.0
+  },
+  "overhang_1_4_speed": {
+   "min": 0.0
+  },
+  "overhang_2_4_speed": {
+   "min": 0.0
+  },
+  "overhang_3_4_speed": {
+   "min": 0.0
+  },
+  "overhang_4_4_speed": {
+   "min": 0.0
+  },
+  "overhang_fan_speed": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "overhang_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "overhang_reverse_threshold": {
+   "min": 0.0
+  },
+  "pad_brim_size": {
+   "min": 0.0,
+   "max": 30.0
+  },
+  "pad_max_merge_distance": {
+   "min": 0.0
+  },
+  "pad_object_connector_penetration": {
+   "min": 0.0
+  },
+  "pad_object_connector_stride": {
+   "min": 0.0
+  },
+  "pad_object_connector_width": {
+   "min": 0.0
+  },
+  "pad_object_gap": {
+   "min": 0.0,
+   "max": 10.0
+  },
+  "pad_wall_height": {
+   "min": 0.0,
+   "max": 30.0
+  },
+  "pad_wall_slope": {
+   "min": 45.0,
+   "max": 90.0
+  },
+  "pad_wall_thickness": {
+   "min": 0.0,
+   "max": 30.0
+  },
+  "parallel_printheads_count": {
+   "min": 1.0,
+   "max": 4.0
+  },
+  "parking_pos_retraction": {
+   "min": 0.0
+  },
+  "part_cooling_fan_min_pwm": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "pellet_flow_coefficient": {
+   "min": 0.0
+  },
+  "preferred_orientation": {
+   "max": 360.0,
+   "min": -360.0
+  },
+  "preheat_steps": {
+   "min": 1.0,
+   "max": 10.0
+  },
+  "preheat_time": {
+   "min": 0.0,
+   "max": 120.0
+  },
+  "pressure_advance": {
+   "max": 2.0
+  },
+  "prime_tower_brim_chamfer_max_width": {
+   "min": 0.0
+  },
+  "prime_tower_brim_width": {
+   "min": -1.0
+  },
+  "prime_tower_infill_gap": {
+   "min": 100.0
+  },
+  "prime_tower_width": {
+   "min": 2.0
+  },
+  "prime_volume": {
+   "min": 1.0
+  },
+  "print_flow_ratio": {
+   "max": 2.0,
+   "min": 0.01
+  },
+  "printable_height": {
+   "min": 0.0,
+   "max": 214700.0
+  },
+  "raft_contact_distance": {
+   "min": 0.0
+  },
+  "raft_expansion": {
+   "min": 0.0
+  },
+  "raft_first_layer_density": {
+   "min": 10.0,
+   "max": 100.0
+  },
+  "raft_first_layer_expansion": {
+   "min": -1.0
+  },
+  "raft_layers": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "relative_correction": {
+   "min": 0.0
+  },
+  "relative_correction_x": {
+   "min": 0.0
+  },
+  "relative_correction_y": {
+   "min": 0.0
+  },
+  "relative_correction_z": {
+   "min": 0.0
+  },
+  "required_nozzle_HRC": {
+   "min": 0.0,
+   "max": 500.0
+  },
+  "resolution": {
+   "min": 0.0
+  },
+  "retract_lift_above": {
+   "min": 0.0
+  },
+  "retract_lift_below": {
+   "min": 0.0
+  },
+  "retraction_distances_when_cut": {
+   "min": 10.0,
+   "max": 18.0
+  },
+  "retraction_distances_when_ec": {
+   "min": 0.0,
+   "max": 10.0
+  },
+  "scarf_angle_threshold": {
+   "min": 0.0,
+   "max": 180.0
+  },
+  "scarf_joint_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "scarf_joint_speed": {
+   "min": 1.0
+  },
+  "scarf_overhang_threshold": {
+   "min": 0.0
+  },
+  "seam_gap": {
+   "min": 0.0
+  },
+  "seam_slope_min_length": {
+   "min": 0.0
+  },
+  "seam_slope_start_height": {
+   "min": 0.0
+  },
+  "seam_slope_steps": {
+   "min": 1.0
+  },
+  "skeleton_infill_density": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "skeleton_infill_line_width": {
+   "min": 0.0
+  },
+  "skin_infill_density": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "skin_infill_depth": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "skin_infill_line_width": {
+   "min": 0.0
+  },
+  "skirt_distance": {
+   "min": 0.0,
+   "max": 60.0
+  },
+  "skirt_height": {
+   "max": 10000.0
+  },
+  "skirt_loops": {
+   "min": 0.0,
+   "max": 10.0
+  },
+  "skirt_speed": {
+   "min": 0.0
+  },
+  "skirt_start_angle": {
+   "min": -180.0,
+   "max": 180.0
+  },
+  "slice_closing_radius": {
+   "min": 0.0
+  },
+  "slow_down_layer_time": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "slow_down_layers": {
+   "min": 0.0
+  },
+  "slow_down_min_speed": {
+   "min": 0.0
+  },
+  "slow_tilt_time": {
+   "min": 0.0
+  },
+  "small_perimeter_speed": {
+   "min": 1.0
+  },
+  "small_perimeter_threshold": {
+   "min": 0.0
+  },
+  "small_support_perimeter_speed": {
+   "min": 1.0
+  },
+  "small_support_perimeter_threshold": {
+   "min": 0.0
+  },
+  "solid_infill_direction": {
+   "min": 0.0,
+   "max": 360.0
+  },
+  "sparse_infill_acceleration": {
+   "min": 0.0
+  },
+  "sparse_infill_density": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "sparse_infill_filament_id": {
+   "min": 0.0
+  },
+  "sparse_infill_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "sparse_infill_line_width": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "sparse_infill_smooth_factor": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "sparse_infill_speed": {
+   "min": 1.0
+  },
+  "spiral_finishing_flow_ratio": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "spiral_mode_max_xy_smoothing": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "spiral_starting_flow_ratio": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "standby_temperature_delta": {
+   "min": -1500.0,
+   "max": 1500.0
+  },
+  "supertack_plate_temp": {
+   "min": 0.0,
+   "max": 120.0
+  },
+  "supertack_plate_temp_initial_layer": {
+   "min": 0.0,
+   "max": 120.0
+  },
+  "support_angle": {
+   "min": 0.0,
+   "max": 359.0
+  },
+  "support_base_diameter": {
+   "min": 0.0,
+   "max": 30.0
+  },
+  "support_base_height": {
+   "min": 0.0
+  },
+  "support_base_pattern_spacing": {
+   "min": 0.0
+  },
+  "support_base_safety_distance": {
+   "min": 0.0,
+   "max": 10.0
+  },
+  "support_bottom_interface_spacing": {
+   "min": 0.0
+  },
+  "support_bottom_z_distance": {
+   "min": 0.0
+  },
+  "support_critical_angle": {
+   "min": 0.0,
+   "max": 90.0
+  },
+  "support_filament": {
+   "min": 0.0
+  },
+  "support_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "support_head_front_diameter": {
+   "min": 0.0
+  },
+  "support_head_penetration": {
+   "min": 0.0
+  },
+  "support_head_width": {
+   "min": 0.0,
+   "max": 20.0
+  },
+  "support_interface_bottom_layers": {
+   "min": -1.0
+  },
+  "support_interface_filament": {
+   "min": 0.0
+  },
+  "support_interface_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "support_interface_min_area": {
+   "min": 0.0
+  },
+  "support_interface_spacing": {
+   "min": 0.0
+  },
+  "support_interface_speed": {
+   "min": 1.0
+  },
+  "support_interface_top_layers": {
+   "min": 0.0
+  },
+  "support_ironing_flow": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "support_ironing_spacing": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "support_line_width": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "support_material_interface_fan_speed": {
+   "min": -1.0,
+   "max": 100.0
+  },
+  "support_max_bridge_length": {
+   "min": 0.0
+  },
+  "support_max_bridges_on_pillar": {
+   "min": 0.0,
+   "max": 50.0
+  },
+  "support_max_pillar_link_distance": {
+   "min": 0.0
+  },
+  "support_nozzle_diameter": {
+   "min": 0.0
+  },
+  "support_object_elevation": {
+   "min": 0.0,
+   "max": 150.0
+  },
+  "support_object_first_layer_gap": {
+   "min": 0.0,
+   "max": 10.0
+  },
+  "support_object_xy_distance": {
+   "min": 0.0,
+   "max": 10.0
+  },
+  "support_pillar_diameter": {
+   "min": 0.0,
+   "max": 15.0
+  },
+  "support_pillar_widening_factor": {
+   "min": 0.0,
+   "max": 1.0
+  },
+  "support_points_density_relative": {
+   "min": 0.0
+  },
+  "support_points_minimal_distance": {
+   "min": 0.0
+  },
+  "support_small_pillar_diameter_percent": {
+   "min": 1.0,
+   "max": 100.0
+  },
+  "support_speed": {
+   "min": 1.0
+  },
+  "support_threshold_angle": {
+   "min": 0.0,
+   "max": 90.0
+  },
+  "support_threshold_overlap": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "support_top_z_distance": {
+   "min": 0.0
+  },
+  "support_transition_flow_ratio": {
+   "min": 0.1,
+   "max": 2.0
+  },
+  "support_transition_speed": {
+   "min": 1.0
+  },
+  "textured_cool_plate_temp": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "textured_cool_plate_temp_initial_layer": {
+   "min": 0.0,
+   "max": 120.0
+  },
+  "textured_plate_temp": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "textured_plate_temp_initial_layer": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "time_cost": {
+   "min": 0.0
+  },
+  "top_color_penetration_layers": {
+   "min": 0.0
+  },
+  "top_layer_direction": {
+   "min": -1.0,
+   "max": 360.0
+  },
+  "top_shell_layers": {
+   "min": 0.0
+  },
+  "top_shell_thickness": {
+   "min": 0.0
+  },
+  "top_solid_infill_flow_ratio": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "top_surface_acceleration": {
+   "min": 0.0
+  },
+  "top_surface_density": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "top_surface_expansion": {
+   "min": 0.0
+  },
+  "top_surface_expansion_margin": {
+   "min": 0.0,
+   "max": 10.0
+  },
+  "top_surface_filament_id": {
+   "min": 0.0
+  },
+  "top_surface_jerk": {
+   "min": 0.0
+  },
+  "top_surface_line_width": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "top_surface_speed": {
+   "min": 1.0
+  },
+  "travel_acceleration": {
+   "min": 0.0
+  },
+  "travel_jerk": {
+   "min": 0.0
+  },
+  "travel_slope": {
+   "min": 1.0,
+   "max": 90.0
+  },
+  "travel_speed": {
+   "min": 1.0
+  },
+  "travel_speed_z": {
+   "min": 0.0
+  },
+  "tree_support_angle_slow": {
+   "min": 10.0,
+   "max": 85.0
+  },
+  "tree_support_branch_angle": {
+   "min": 0.0,
+   "max": 60.0
+  },
+  "tree_support_branch_angle_organic": {
+   "min": 0.0,
+   "max": 60.0
+  },
+  "tree_support_branch_diameter": {
+   "min": 1.0,
+   "max": 10.0
+  },
+  "tree_support_branch_diameter_angle": {
+   "min": 0.0,
+   "max": 15.0
+  },
+  "tree_support_branch_diameter_organic": {
+   "min": 1.0,
+   "max": 10.0
+  },
+  "tree_support_branch_distance": {
+   "min": 1.0,
+   "max": 10.0
+  },
+  "tree_support_branch_distance_organic": {
+   "min": 1.0,
+   "max": 10.0
+  },
+  "tree_support_brim_width": {
+   "min": 0.0
+  },
+  "tree_support_tip_diameter": {
+   "min": 0.1,
+   "max": 100.0
+  },
+  "tree_support_top_rate": {
+   "min": 5.0
+  },
+  "tree_support_transition_layers": {
+   "min": 0.0,
+   "max": 3.0
+  },
+  "tree_support_wall_count": {
+   "min": 0.0,
+   "max": 2.0
+  },
+  "wall_distribution_count": {
+   "min": 1.0
+  },
+  "wall_loops": {
+   "min": 0.0,
+   "max": 1000.0
+  },
+  "wall_maximum_deviation": {
+   "min": 0.005,
+   "max": 0.05
+  },
+  "wall_maximum_resolution": {
+   "min": 0.005,
+   "max": 0.5
+  },
+  "wall_transition_angle": {
+   "min": 1.0,
+   "max": 59.0
+  },
+  "wall_transition_filter_deviation": {
+   "min": 0.0
+  },
+  "wall_transition_length": {
+   "min": 0.0
+  },
+  "wipe_distance": {
+   "min": 0.0
+  },
+  "wipe_inward_distance": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "wipe_speed": {
+   "min": 0.0
+  },
+  "wipe_tower_cone_angle": {
+   "min": 0.0,
+   "max": 90.0
+  },
+  "wipe_tower_extra_flow": {
+   "min": 100.0,
+   "max": 300.0
+  },
+  "wipe_tower_extra_rib_length": {
+   "max": 300.0
+  },
+  "wipe_tower_extra_spacing": {
+   "min": 100.0,
+   "max": 300.0
+  },
+  "wipe_tower_filament": {
+   "min": 0.0
+  },
+  "wipe_tower_max_purge_speed": {
+   "min": 10.0
+  },
+  "wipe_tower_rib_width": {
+   "min": 0.0,
+   "max": 300.0
+  },
+  "wrapping_detection_layers": {
+   "min": 0.0
+  },
+  "z_hop": {
+   "min": 0.0,
+   "max": 5.0
+  },
+  "zaa_min_z": {
+   "min": 0.0,
+   "max": 100.0
+  },
+  "zaa_minimize_perimeter_height": {
+   "min": 0.0,
+   "max": 90.0
+  }
+ }
+}

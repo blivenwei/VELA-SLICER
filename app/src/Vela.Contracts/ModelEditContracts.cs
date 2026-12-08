@@ -1,0 +1,36 @@
+namespace Vela.Contracts;
+
+/// <summary>The bed drop after an edit: Move puts every floating auto-drop instance back on the bed (sinking ones stay), Rotate
+/// (rotate and scale) also lifts one an edit pushed below the bed unless it was sinking before, None leaves the heights.</summary>
+public enum TransformDrop { Move, Rotate, None }
+
+/// <summary>A new transform for one instance (VolumeIndex -1) or one part of an object (VolumeIndex >= 0; InstanceIndex unused):
+/// 16 numbers, row-major 4x4 as the scene summary's "transform".</summary>
+public sealed record TransformEdit(int ObjectIndex, int InstanceIndex, int VolumeIndex, IReadOnlyList<double> Transform);
+
+/// <summary>Worker "set-instance-transforms": payload {instances:[{object, instance, transform}], volumes:[{object, volume,
+/// transform}], drop, ownedPath}; reply {sceneValidation}. Worker "wipe-tower-estimate": payload {x?, y?, configuration?, sliced?};
+/// reply the estimate (with the real tower after slicing when sliced).</summary>
+public static class ModelEditProtocol
+{
+    public const string Command = "set-instance-transforms";
+    public const string WipeTowerCommand = "wipe-tower-estimate";
+    public static readonly string[] Fields = ["instances", "volumes", "drop", "ownedPath"];
+    public static readonly string[] WipeTowerFields = ["x", "y", "configuration", "sliced"];
+    public static string DropName(TransformDrop drop) => drop switch { TransformDrop.Rotate => "rotate", TransformDrop.None => "none", _ => "move" };
+}
+
+/// <summary>The prime tower placeholder: shown when Visible; X / Y the clamped position of the tower body's corner on the plate,
+/// ConfigX / ConfigY the configured one, Width x Depth x Height the estimated body, Margin brim plus cone bulge, Rotation degrees
+/// about Z, Filaments the plate's 1-based filaments (one body slab each), the brim slab triangles in tower-local mm.</summary>
+public sealed record WipeTowerEstimate(bool Visible, string? Reason, double X, double Y, double ConfigX, double ConfigY, double Width, double Depth,
+    double Height, double BrimWidth, double Margin, double Rotation, IReadOnlyList<int> Filaments, double PlateWidth, double PlateDepth,
+    IReadOnlyList<float> BrimVertices, IReadOnlyList<uint> BrimIndices)
+{
+    public static WipeTowerEstimate Hidden(string? reason) => new(false, reason, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [], 0, 0, [], []);
+    /// <summary>After slicing: the real tower with its brim from the slice, tower-local mm at X / Y with the Rotation, drawn instead of
+    /// the estimate; empty before slicing or once the slice is stale.</summary>
+    public bool Real => RealIndices.Count > 0;
+    public IReadOnlyList<float> RealVertices { get; init; } = [];
+    public IReadOnlyList<uint> RealIndices { get; init; } = [];
+}

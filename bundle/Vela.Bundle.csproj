@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Assembles the runnable program in out\Vela-Slicer.NET\ after the solution build:
+      Vela.Desktop.exe, slicer-cli.exe   app\src\Vela.Desktop output
+      slicecore\                         slicing engine (engine\src\SlicerNet.Cli output) with the printer presets in profiles\
+      resources\                         printer presets, flush tables, guide pages, printer pictures (app\resources)
+      contracts\                         printer calibration tables (app\contracts)
+      Vela.cmd                           launcher
+    -p:VelaOut=<folder>\ puts it elsewhere.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <VelaRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</VelaRoot>
+    <VelaOut Condition="'$(VelaOut)' == ''">$(VelaRoot)out\Vela-Slicer.NET\</VelaOut>
+    <VelaOut>$([MSBuild]::EnsureTrailingSlash('$(VelaOut)'))</VelaOut>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\app\src\Vela.Desktop\Vela.Desktop.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\engine\src\SlicerNet.Cli\SlicerNet.Cli.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+  <Target Name="VelaAssemble" AfterTargets="Build">
+    <MSBuild Projects="..\app\src\Vela.Desktop\Vela.Desktop.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" ItemName="_VelaDesktopTarget" />
+    </MSBuild>
+    <MSBuild Projects="..\engine\src\SlicerNet.Cli\SlicerNet.Cli.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" ItemName="_VelaEngineTarget" />
+    </MSBuild>
+    <PropertyGroup>
+      <_VelaDesktopDir>@(_VelaDesktopTarget->'%(RootDir)%(Directory)')</_VelaDesktopDir>
+      <_VelaEngineDir>@(_VelaEngineTarget->'%(RootDir)%(Directory)')</_VelaEngineDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_VelaDesktopFile Include="$(_VelaDesktopDir)**\*" Exclude="$(_VelaDesktopDir)**\*.pdb" />
+      <_VelaEngineFile Include="$(_VelaEngineDir)**\*" Exclude="$(_VelaEngineDir)**\*.pdb" />
+      <_VelaResourceFile Include="$(VelaRoot)app\resources\**\*" />
+      <_VelaProfileFile Include="$(VelaRoot)app\resources\profiles\**\*" />
+      <_VelaContractFile Include="$(VelaRoot)app\contracts\*.json" />
+    </ItemGroup>
+    <Error Condition="'@(_VelaProfileFile)' == ''" Text="Printer presets missing: $(VelaRoot)app\resources\profiles" />
+    <Error Condition="!Exists('$(_VelaDesktopDir)Vela.Desktop.exe') Or !Exists('$(_VelaEngineDir)slicecore.exe')" Text="Build output not found: $(_VelaDesktopDir) / $(_VelaEngineDir)" />
+    <Copy SourceFiles="@(_VelaDesktopFile)" DestinationFiles="@(_VelaDesktopFile->'$(VelaOut)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_VelaEngineFile)" DestinationFiles="@(_VelaEngineFile->'$(VelaOut)slicecore\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_VelaProfileFile)" DestinationFiles="@(_VelaProfileFile->'$(VelaOut)slicecore\profiles\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_VelaResourceFile)" DestinationFiles="@(_VelaResourceFile->'$(VelaOut)resources\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_VelaContractFile)" DestinationFolder="$(VelaOut)contracts" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)Vela.cmd" DestinationFolder="$(VelaOut)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Vela Slicer.NET is ready: $(VelaOut)Vela.cmd" />
+  </Target>
+</Project>

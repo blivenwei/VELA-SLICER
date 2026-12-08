@@ -1,0 +1,42 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "preferences",
+  "messages": {
+    "General Settings": "通用設定",
+    "User Settings": "使用者設定",
+    "3D Settings": "3D設定",
+    "Mouse Settings": "滑鼠設定",
+    "Developer Mode": "開發者模式",
+    "time format for print progress": "列印進度的時間格式",
+    "Display time in 12-hour format with AM/PM instead of 24-hour format": "以12小時制(AM/PM)顯示時間，而不是24小時制",
+    "12-hour": "12 小時制",
+    "24-hour": "24 小時制",
+    "Automatically transfer modified value when switching process and filament presets": "切換工藝和材料預設時自動遷移修改值",
+    "After closing, a popup will appear to ask each time": "關閉後，每次切換將彈窗詢問",
+    "Grabber scale": "抓手比例",
+    "Set grabber size for move,rotate,scale tool.": "為平移，旋轉，縮放工具設定抓手比例",
+    "Tooltip offset": "資訊提示偏移量",
+    "Set tooltip offset for different mouse size.": "設定不同滑鼠尺寸的資訊提示偏移量。",
+    "Value range": "值範圍",
+    "Remember last used color scheme": "記住上次使用的顏色方案",
+    "When enabled, the last used color scheme (e.g., Line Type, Speed) will be automatically applied on next startup.": "啟用後，將在下次啟動時自動套用上次使用的顏色方案（如走線型別、速度）。",
+    "Reverse direction of zoom with mouse wheel": "使用滑鼠滾輪反轉縮放方向",
+    "Drag with left mouse button to move": "按住滑鼠左鍵拖曳移動",
+    "If enabled, the left mouse button can move models by dragging; if disabled, the left button only selects or clicks.": "啟用後，滑鼠左鍵可拖曳移動模型；若停用，滑鼠左鍵僅用於選取或點選。",
+    "Mouse rotation sensitivity": "滑鼠旋轉靈敏度",
+    "Set the mouse rotation sensitivity, medium by default.": "設定滑鼠旋轉的靈敏度，預設為中。",
+    "Maximum recent projects": "近期專案的最大數量",
+    "Maximum count of recent projects": "近期專案的最大計數",
+    "Enable dark mode": "開啟深色模式",
+    "Reset preferences": "重設偏好設定",
+    "Are you sure you want to reset all preferences? Changes will take effect after restart.": "確定要重設所有偏好設定嗎？變更將在重新啟動後生效。"
+  },
+  "contexts": {
+    "Preference": {
+      "General": "常規",
+      "User": "使用者",
+      "3D": "3D設定",
+      "Other": "其他"
+    }
+  }
+}

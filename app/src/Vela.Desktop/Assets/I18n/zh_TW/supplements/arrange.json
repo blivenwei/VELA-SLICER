@@ -1,0 +1,9 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "arrange",
+  "messages": {
+    "Object %s has zero size and can't be arranged.": "物件 %s 尺寸為零，無法自動擺放。",
+    "Arranging is not available for complete 3MF projects.": "完整 3MF 專案模式暫不支援自動擺放。",
+    "Not arranged: {0}": "未擺入列印板：{0}"
+  }
+}

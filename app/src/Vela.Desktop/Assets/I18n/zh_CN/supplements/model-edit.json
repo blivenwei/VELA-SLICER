@@ -1,0 +1,21 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "model-edit",
+  "messages": {
+    "Moving objects is not available for complete 3MF projects.": "完整 3MF 工程模式暂不支持移动对象。",
+    "Objects cannot be moved while an operation is running.": "有操作正在进行，暂时无法移动对象。",
+    "Objects are moved in the Prepare view.": "请在准备视图中移动对象。",
+    "Close the painting tool to move objects.": "请先关闭涂色工具再移动对象。",
+    "Objects cannot be moved now.": "当前无法移动对象。",
+    "Undoing…": "正在撤销…",
+    "Redoing…": "正在重做…",
+    "Applying the change…": "正在应用修改…",
+    "Mirroring…": "正在镜像…",
+    "Pasting…": "正在粘贴…",
+    "This change could not be applied; the object is back where it was.": "没能完成这次改动，已退回原位。",
+    "The plate is locked, so the object is back where it was.": "这个盘已锁定，没能改动，已退回原位。",
+    "The slicing engine stopped, so the object is back where it was.": "切片引擎停止了，没能改动，已退回原位。",
+    "Deleting…": "正在删除…",
+    "Exporting STL...": "正在导出 STL..."
+  }
+}

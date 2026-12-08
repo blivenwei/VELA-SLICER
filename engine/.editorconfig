@@ -1,0 +1,55 @@
+# SlicerNet 代码风格。依据：D-ENG-001 v0.4 第 2.4 节（确定性与区域性的工程化规则）。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml,props,targets,csproj,sln,slnx,xml,md}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+# 命名与风格
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+csharp_style_namespace_declarations = file_scoped:error
+csharp_prefer_braces = true:error
+csharp_style_var_for_built_in_types = false:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_var_elsewhere = false:suggestion
+dotnet_style_readonly_field = true:error
+dotnet_style_require_accessibility_modifiers = always:error
+csharp_prefer_static_local_function = true:warning
+csharp_style_prefer_primary_constructors = false:none
+
+# 区域性无关（说明书 8.2）：缺少 IFormatProvider / StringComparison 的调用一律报错。
+# 这些规则在 InvariantGlobalization=true 时默认不报告；Directory.Build.targets 不把该属性传给分析器，使其照常生效（D-ENG-001 2.4-4）。
+dotnet_diagnostic.CA1305.severity = error   # 指定 IFormatProvider
+dotnet_diagnostic.CA1304.severity = error   # 指定 CultureInfo
+dotnet_diagnostic.CA1307.severity = error   # 指定 StringComparison（明确性）
+dotnet_diagnostic.CA1310.severity = error   # 指定 StringComparison（正确性）
+dotnet_diagnostic.CA1309.severity = error   # 使用序号 StringComparison
+dotnet_diagnostic.CA1311.severity = error   # 指定区域性或使用不变区域性
+
+# 性能热路径相关，先作为警告（TreatWarningsAsErrors 下即报错）。
+dotnet_diagnostic.CA1805.severity = warning
+dotnet_diagnostic.CA1810.severity = warning
+dotnet_diagnostic.CA1825.severity = warning
+dotnet_diagnostic.CA1851.severity = warning
+
+# 文档注释非强制。
+dotnet_diagnostic.CS1591.severity = none
+
+[tests/**.cs]
+# 测试代码允许公共类型不以集合后缀命名等。
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA2007.severity = none

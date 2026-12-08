@@ -1,0 +1,30 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "ui-workflow",
+  "messages": {
+    "Recent projects": "最近的專案",
+    "Choose slicing scope": "選擇切片範圍",
+    "Choose output action": "選擇輸出操作",
+    "Unsaved": "未儲存",
+    "Unsaved changes": "有未儲存的修改",
+    "Drag to resize the sidebar": "拖曳以調整側欄寬度",
+    "Computing arrangement": "計算擺放方案",
+    "Applying arrangement": "套用擺放結果",
+    "All plates": "全部列印盤",
+    "Plate {0}": "列印盤 {0}",
+    "Current slice is ready.": "目前切片結果可輸出。",
+    "Multi-color settings or other inputs changed. Slice again before output.": "多色設定或其他輸入已變更，請重新切片後輸出。",
+    "Model or settings changed. Slice again before output.": "模型或設定已變更，請重新切片後輸出。",
+    "No complete slice is available for this plate.": "此盤沒有可用的完整切片結果。",
+    "This project is closing.": "此專案正在關閉。",
+    "Wait for the current operation to finish.": "請等待目前操作完成。",
+    "Add a model to slice.": "新增模型後即可切片。",
+    "Select a printer and print settings first.": "請先選擇印表機與工藝設定。",
+    "This plate already has a current slice.": "此盤已有有效切片結果。",
+    "Ready to slice.": "可以開始切片。",
+    "Your current project is kept. Retry this file or choose another file.": "目前專案仍然保留。可重試此檔案，或選擇其他檔案。",
+    "Printer credentials changed; restart the application to reconnect safely.": "印表機憑證已變更，請重新啟動軟體以重新連線。",
+    "Whole project": "整個專案",
+    "Items {0}": "項目 {0}"
+  }
+}

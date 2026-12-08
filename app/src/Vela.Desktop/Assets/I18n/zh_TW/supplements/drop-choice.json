@@ -1,0 +1,12 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "drop-choice",
+  "messages": {
+    "Add or replace?": "新增還是取代？",
+    "The current scene already has models. Add \"{0}\" to the current scene, or replace the current scene with it?": "目前場景已有模型。要把「{0}」新增到目前場景，還是用它取代目前場景？",
+    "The current scene already has models. Add \"{0}\" to the current scene, replace the current scene with it, or open it in a new tab?": "目前場景已有模型。要把「{0}」新增到目前場景、用它取代目前場景，還是在新分頁中開啟？",
+    "{0} and {1} more files": "{0} 及另外 {1} 個檔案",
+    "Replace": "取代",
+    "Open in new tab": "在新分頁中開啟"
+  }
+}

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- template:library-detail, the model window (D-PLG-002 5.3, 6; 0.2: generic controls only): pictures, author, print
+     profiles, description and "Download and Open". Handlers: slicer.templates.LibrarySource (detail_open, pick, download_open). -->
+<Dialog xmlns="https://snapmaker-orca.local/slicer-ui/1" title="{title}" width="1100" height="700" min_width="800" min_height="520" on_open="detail_open">
+  <Include src="card.xml" />
+  <Grid columns="9*,11*">
+    <Grid rows="Auto,*" margin="20">
+      <Text text="{creator}" style="muted" margin="0,0,0,12" />
+      <ImageGallery row="1" images="{images}" pictures="{gallery}" current="{picture}" />
+    </Grid>
+    <Grid col="1" rows="*,Auto" margin="0,20,20,20">
+      <Scroll>
+        <Stack spacing="12" margin="0,0,12,0">
+          <Text text="@Print profiles" weight="semibold" />
+          <List items="{profiles}" value="{profile}" template="profile-row" on_select="pick" />
+          <Text style="muted" text="@This model has no print profile to open." visible="{no_profiles}" />
+          <Text text="@Description" weight="semibold" margin="0,8,0,0" />
+          <Markdown text="{description}" />
+        </Stack>
+      </Scroll>
+      <Row row="1" margin="0,12,0,0">
+        <Button dock="right" variant="primary" text="@Download and Open" enabled="{can_download}" on_click="download_open" />
+        <StatusLine fill="true" state="{status}" error="{error}" text="{status_text}" loading_text="@Loading models..."
+                    error_text="{error_text}" error_plain="{error_plain}" />
+      </Row>
+    </Grid>
+  </Grid>
+</Dialog>

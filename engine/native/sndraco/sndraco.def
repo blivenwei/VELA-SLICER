@@ -1,0 +1,6 @@
+; sndraco.dll exports (DEP-020 / ADR-052; win-x64). Used by scripts/build-native-draco.ps1 (link /DLL /DEF).
+LIBRARY sndraco
+EXPORTS
+    sndraco_decode
+    sndraco_free
+    sndraco_version

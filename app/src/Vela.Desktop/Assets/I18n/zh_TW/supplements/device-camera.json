@@ -1,0 +1,13 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "device-camera",
+  "messages": {
+    "Camera diagnostics copied to the clipboard and saved to {0}": "攝影機診斷資訊已複製到剪貼簿，並儲存到 {0}",
+    "Camera diagnostics copied to the clipboard.": "攝影機診斷資訊已複製到剪貼簿。",
+    "Camera not on": "攝影機未開啟",
+    "Camera start failed": "攝影機開啟失敗",
+    "Copy camera diagnostics": "複製攝影機診斷資訊",
+    "Stop video": "停止影片",
+    "Wait for device response...": "等待裝置回應..."
+  }
+}

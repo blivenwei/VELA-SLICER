@@ -1,0 +1,10 @@
+{
+    "type": "filament",
+    "from": "system",
+    "instantiation": "false",
+    "name": "Generic PETG HF @U1 base",
+    "inherits": "fdm_filament_petg_hf_category",
+    "impact_strength_z": [
+        "10.6"
+    ]
+}

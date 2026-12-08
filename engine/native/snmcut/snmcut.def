@@ -1,0 +1,10 @@
+; snmcut.dll exports (DEP-019; win-x64). Used by scripts/build-native-mcut.ps1 (link /DLL /DEF); same list as build-native-mcut.sh.
+LIBRARY snmcut
+EXPORTS
+    snm_boolean_single
+    snm_free
+    snm_version
+    snm_seam_corefine
+    snm_clip_fragments
+    snm_result_field
+    snm_result_free

@@ -1,0 +1,10 @@
+{
+    "type": "filament",
+    "from": "system",
+    "instantiation": "false",
+    "name": "Elegoo PLA Galaxy @U1 base",
+    "inherits": "fdm_filament_pla_category",
+    "impact_strength_z": [
+        "5.8"
+    ]
+}

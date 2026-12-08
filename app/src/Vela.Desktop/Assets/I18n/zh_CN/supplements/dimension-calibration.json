@@ -1,0 +1,26 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "dimension-calibration",
+  "messages": {
+    "Dimension calibration was not applied to this slice": "本次未套用尺寸校准",
+    "From dimension calibration: {0}": "来自尺寸校准：{0}",
+    "Applied by dimension calibration when slicing": "切片时按尺寸校准套用",
+    "Slicing with dimension calibration did not succeed ({0}), so this slice is uncalibrated.": "带尺寸校准切片没有成功（{0}），这次按未校准切片。",
+    "the calibrated size no longer fits the print area": "校准后的尺寸超出打印范围",
+    "the elephant foot setting cannot be used": "象脚补偿设置不能用",
+    "the sliced file did not pass the safety check": "切片文件没有通过安全检查",
+    "an internal check did not agree": "内部核对不一致",
+    "a slicing error": "切片出错",
+    "The dimension calibration data is wrong, so it was not applied.": "尺寸校准数据有误，这次未套用。",
+    "The current slicing engine does not support dimension calibration.": "当前切片核心不支持尺寸校准。",
+    "The dimension calibration data could not be prepared.": "尺寸校准数据准备失败。",
+    "The slicing engine did not report dimension calibration.": "切片核心没有回报尺寸校准结果。",
+    "Objects with multi-colour painting do not use dimension calibration": "多色涂绘的物体不套用尺寸校准",
+    "The calibration values of the parts of these objects disagree; not applied": "这些物体各部分的校准值不一致，未套用",
+    "Objects whose outer wall uses a mixed filament do not use dimension calibration": "外墙用混色的物体不套用尺寸校准",
+    "These objects change layer height, line width, wall count or outer wall speed locally; not applied": "这些物体局部改了层高、线宽、墙数或外墙速度，未套用",
+    "The calibration values of these objects cannot be used; not applied": "这些物体的校准值不能用，未套用",
+    "The objects on the plate need different XY shrinkage, so XY shrinkage is not compensated this time": "板上物体的 XY 收缩率不一致，本次不做 XY 收缩补偿",
+    "The Z shrinkage presets of the filaments on the plate differ, so neither XY nor Z shrinkage is compensated this time": "板上耗材的 Z 收缩率预设不一致，本次 XY、Z 都不做收缩补偿"
+  }
+}

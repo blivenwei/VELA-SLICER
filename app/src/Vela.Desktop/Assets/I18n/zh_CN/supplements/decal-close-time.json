@@ -1,0 +1,24 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "decal-close-time",
+  "messages": {
+    "Generating \"{0}\"…": "正在生成「{0}」…",
+    "The text \"{0}\" was not generated: {1}": "文字「{0}」没有生成：{1}",
+    "the result could not be read back.": "读回失败。",
+    "Back to the text tool": "回到文字工具",
+    "Cancelled: the change was not generated.": "已取消，修改未生成。",
+    "The text was generated, but its decal information could not be read; it is read again shortly.": "文字已生成，贴花信息读取失败，稍后自动重读。",
+    "Close the text tool first to undo earlier steps.": "先关闭文字工具再撤销之前的操作。",
+    "Height and other shape changes take effect when the tool closes.": "高度等改动关闭工具后生效。",
+    "Discard changes": "放弃修改",
+    "The text is being generated; open the tool again when it is done.": "正在生成文字，完成后再打开。",
+    "The text changes were not generated: the object changed.": "文字修改未生成：对象已变。",
+    "Text not generated: \"{0}\"": "有未生成的文字「{0}」",
+    "The object of a text that was not generated is gone; that change was dropped.": "未生成的文字所在的物体已不在，这处修改已丢弃。",
+    "Text changes not generated": "文字修改未生成",
+    "{0} text change(s) were not generated ({1}). Going on uses the state before the change.": "有 {0} 处文字修改没有生成（{1}），继续会用修改前的状态。",
+    "Discard these changes and go on": "放弃这些修改并继续",
+    "Generate text and shapes when the tool closes": "关闭文字工具时再生成文字 / 图形",
+    "On: while the text and shapes tool is open, changes are only previewed; the text is generated once when the tool closes or another decal is opened. Off: the old way, the text is generated after every pause. Shown only in debug mode; the stored value decides also while debug mode is off. A change applies the next time the tool opens.": "打开：文字 / 图形工具打开期间只预览修改，关闭工具或打开另一个贴花时生成一次。关闭：旧做法，每次停顿后就生成。只在调试模式下显示；关掉调试模式也按保存的值生效。改动在下次打开工具时生效。"
+  }
+}

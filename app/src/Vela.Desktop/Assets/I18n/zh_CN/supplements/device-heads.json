@@ -1,0 +1,12 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "device-heads",
+  "messages": {
+    "Extrude ({0})": "挤出（{0}）",
+    "Load ({0})": "进料（{0}）",
+    "Only the head in use can extrude; change the tool on the printer first.": "只有正在使用的喷头可以挤出；请先在打印机上切换喷头。",
+    "Retract ({0})": "回抽（{0}）",
+    "Tool {0}": "头 {0}",
+    "Unload ({0})": "退料（{0}）"
+  }
+}

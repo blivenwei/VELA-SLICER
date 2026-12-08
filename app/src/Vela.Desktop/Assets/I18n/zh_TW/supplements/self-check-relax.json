@@ -1,0 +1,8 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "self-check-relax",
+  "messages": {
+    "Exported with a not-printable mark: this slice has red warnings, so this app will not upload or start it.": "已匯出，檔案末尾帶有「不能列印」標記：本次切片有紅色警告，本軟體不會上傳或開始列印這個檔案。",
+    "This U1 project's embedded presets are incomplete, so the closest Snapmaker U1 system presets were selected and the project's own settings kept on top of them. Check the printer, process and filament presets before printing.": "此 U1 專案的內嵌預設不完整，已改用最接近的 Snapmaker U1 系統預設，並保留專案自己的設定值。列印前請檢查印表機、工藝和耗材預設。"
+  }
+}

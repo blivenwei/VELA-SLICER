@@ -1,0 +1,256 @@
+{
+  "schema": "tco.calibration/1",
+  "firmware": {
+    "family": "official",
+    "version": "2.0.0",
+    "speed_tier": "stock",
+    "source_ref": "Snapmaker U1_2.0.0.205_20260914173503_upgrade.bin (sha256 e6269eb0) printer.cfg; measured on a real U1, bench/results/2026-10-17*",
+    "source": "firmware_source"
+  },
+  "kinematics": {
+    "firmware_family": "official",
+    "max_velocity": 500.0,
+    "max_accel": 20000.0,
+    "max_z_velocity": 30.0,
+    "max_z_accel": 500.0,
+    "square_corner_velocity": 8.0,
+    "minimum_cruise_ratio": 0.5,
+    "lookahead_flush_time_s": 0.25,
+    "buffer_time_start_s": 0.25,
+    "instant_corner_velocity": 1.0,
+    "max_extrude_only_velocity": 100.0,
+    "max_extrude_only_accel": 5000.0,
+    "arc_resolution_mm": 0.5,
+    "source": "firmware_source"
+  },
+  "toolchange": {
+    "source": "measured",
+    "notes": "v0 planner fit, then base_s(pair) shifted by the mean measured residual (y <= y_idle) and beyond_idle_s added for y > y_idle; real printer 2026-10-17, 228 changes (69 beyond y_idle). Dock X stays the v0 values; this printer measured 34.57/102.29/169.58/237.05 (<1 ms effect). Revision 2026-11-20 (SlicerNet, not the RC1 original): every base_s raised by 0.9 s. Two app prints (thin_v1, alt_ratio_card_v1, 2026-11-19) re-timed line by line with the engine estimator against the console progress markers: the change itself (TC_BEGIN to TC_END) is within 0.03 s (median of 122), but every change adds 0.86-0.99 s in the stretch between changes (1 change in a stretch: +0.9 s, 2 changes: +1.9 s); which command it sits on is not resolved. Booked on the pair because it scales with the number of changes. Whole-print totals against Moonraker total_duration, old -> new table: side_v2 5751 -> 6026 s (actual 6030), thin_v1 3338 -> 3453 s (actual 3473), alt_ratio_card_v1 3933 -> 4043 s (actual 4106). Evidence: scratch/topstack/print/seg_cmp.py, Book/60-实测数据/实测结论汇总.md section 8.",
+    "y_idle_mm": 250.0,
+    "fast_speed_mm_s": 400.0,
+    "slow_speed_mm_s": 60.0,
+    "grab_speed_mm_s": 10.0,
+    "accel_mm_s2": 5000.0,
+    "queue_restart_s": 0.25,
+    "queue_restarts": 2,
+    "docks": [
+      {
+        "head": 0,
+        "park_x_mm": 35.0,
+        "park_y_mm": 332.2,
+        "grab_dir": true
+      },
+      {
+        "head": 1,
+        "park_x_mm": 102.7,
+        "park_y_mm": 332.2,
+        "grab_dir": false
+      },
+      {
+        "head": 2,
+        "park_x_mm": 170.2,
+        "park_y_mm": 332.2,
+        "grab_dir": false
+      },
+      {
+        "head": 3,
+        "park_x_mm": 237.7,
+        "park_y_mm": 332.2,
+        "grab_dir": false
+      }
+    ],
+    "pairs": [
+      {
+        "from": 0,
+        "to": 1,
+        "base_s": 4.479,
+        "per_mm_s": 0.0024,
+        "fit_max_error_s": 0.08,
+        "fit_samples": 12,
+        "fit_residual_sd_s": 0.021
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "base_s": 4.599,
+        "per_mm_s": 0.0024,
+        "fit_max_error_s": 0.08,
+        "fit_samples": 14,
+        "fit_residual_sd_s": 0.024
+      },
+      {
+        "from": 0,
+        "to": 3,
+        "base_s": 4.814,
+        "per_mm_s": 0.0024,
+        "fit_max_error_s": 0.08,
+        "fit_samples": 13,
+        "fit_residual_sd_s": 0.016
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "base_s": 4.472,
+        "per_mm_s": 0.00241,
+        "fit_max_error_s": 0.078,
+        "fit_samples": 14,
+        "fit_residual_sd_s": 0.037
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "base_s": 4.49,
+        "per_mm_s": 0.00241,
+        "fit_max_error_s": 0.078,
+        "fit_samples": 13,
+        "fit_residual_sd_s": 0.033
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "base_s": 4.599,
+        "per_mm_s": 0.00241,
+        "fit_max_error_s": 0.078,
+        "fit_samples": 14,
+        "fit_residual_sd_s": 0.035
+      },
+      {
+        "from": 2,
+        "to": 0,
+        "base_s": 4.633,
+        "per_mm_s": 0.00236,
+        "fit_max_error_s": 0.073,
+        "fit_samples": 13,
+        "fit_residual_sd_s": 0.01
+      },
+      {
+        "from": 2,
+        "to": 1,
+        "base_s": 4.458,
+        "per_mm_s": 0.00236,
+        "fit_max_error_s": 0.073,
+        "fit_samples": 12,
+        "fit_residual_sd_s": 0.048
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "base_s": 4.51,
+        "per_mm_s": 0.00236,
+        "fit_max_error_s": 0.073,
+        "fit_samples": 13,
+        "fit_residual_sd_s": 0.017
+      },
+      {
+        "from": 3,
+        "to": 0,
+        "base_s": 4.781,
+        "per_mm_s": 0.00243,
+        "fit_max_error_s": 0.099,
+        "fit_samples": 14,
+        "fit_residual_sd_s": 0.017
+      },
+      {
+        "from": 3,
+        "to": 1,
+        "base_s": 4.572,
+        "per_mm_s": 0.00243,
+        "fit_max_error_s": 0.099,
+        "fit_samples": 14,
+        "fit_residual_sd_s": 0.021
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "base_s": 4.493,
+        "per_mm_s": 0.00243,
+        "fit_max_error_s": 0.099,
+        "fit_samples": 13,
+        "fit_residual_sd_s": 0.04
+      }
+    ],
+    "beyond_idle_s": 0.078,
+    "grab_end_offset_mm": 8.5
+  },
+  "heaters": {
+    "source": "measured",
+    "notes": "Firmware facts: at most 2 heads heating at once, a third waits in a queue; M109 settles within settle_delta and settle_slope. Fitted to the four heat-ups of R1a (2026-10-17: T0 45->140, 130->170, 130->220, T1 35->220; 1 s samples, least squares over the curves): full power at 8.5 C/s after a 1.5 s lag, then within 20 C of the target an exponential approach with tau 2.0 s (the PID closing in; fitted, the extruders set no full_power_threshold); M109 waits for settle_delta and settle_slope and is polled once a second (heaters.py). The heating test has not run; heads 2 and 3 are assumed equal. Cooling unknown.",
+    "max_concurrent_heating": 2,
+    "inactive_temp_delta_c": 2.0,
+    "settle_delta_c": 1.5,
+    "wait_poll_s": 1.0,
+    "tail_band_c": 20.0,
+    "tail_tau_s": 2.0,
+    "settle_slope_c_per_s": 0.5,
+    "min_extrude_temp_c": 170.0,
+    "heads": [
+      {
+        "head": 0,
+        "heat_rate_c_per_s": 8.5,
+        "lag_s": 1.5,
+        "cool_rate_c_per_s": null
+      },
+      {
+        "head": 1,
+        "heat_rate_c_per_s": 8.5,
+        "lag_s": 1.5,
+        "cool_rate_c_per_s": null
+      },
+      {
+        "head": 2,
+        "heat_rate_c_per_s": 8.5,
+        "lag_s": 1.5,
+        "cool_rate_c_per_s": null
+      },
+      {
+        "head": 3,
+        "heat_rate_c_per_s": 8.5,
+        "lag_s": 1.5,
+        "cool_rate_c_per_s": null
+      }
+    ]
+  },
+  "start_sequence": {
+    "source": "measured",
+    "notes": "START_PHASE 1 -> 37 of start_small: hot 234.9 s, cold 234.5 s (2026-10-17); independent of the start temperature. Larger footprints (start_medium/start_full) not measured yet. to_first_heat_s: START_PHASE 1 -> 36 (just before the first-layer M109) of the same two runs, 199.6 and 201.2 s; the rest up to the first layer is simulated (2026-10-20, Snapmaker Orca prints with tool changes and primings before layer 1). Revision 2026-11-30: total_s and to_first_heat_s +73 s (234.7 -> 307.7, 200.4 -> 273.4). Six app prints 11-24..11-29 (PETG, firmware 2.0.0.205, no levelling, no flow calibration, 1-3 heads), timed from print start to the first layer with the Klipper Stats sd_pos lines and the app's recorded file positions, ran 300.1-325.5 s against the model's 233.7-234.2 s (+66.4/+67.0/+67.6/+72.0/+75.5/+91.3 s, mean +73.3). DEFECT_DETECTION_DETECT_BED alone takes 66-70 s and M109 S165 after the 255 C pre-extrude 44-46 s; SM_PRINT_CHECK_SWITCH_EXTRUDER adds about 6 s per head beyond the first (not modelled). The layers after the start were within -0.14 % to +0.77 % and are unchanged.",
+    "total_s": 307.7,
+    "to_first_heat_s": 273.4,
+    "mesh_probe_point_s": 1.06,
+    "official_probe_count": [
+      11,
+      11
+    ]
+  },
+  "end_sequence": {
+    "source": "measured",
+    "notes": "PARK_EXTRUDER of PRINT_END, the rest is simulated: what the tail after the last layer still lacked with park_s 0 in R1a (2.6 s) and start_small (2.4 s), 2026-10-17. The automatic unload is skipped for Moonraker uploads (extruders_used false).",
+    "park_s": 2.5
+  },
+  "macros": {
+    "source": "measured",
+    "notes": "SM_PRINT_PREEXTRUDE_FILAMENT (INNER_PREEXTRUDE_FILAMENT): time = fixed_s + length_mm / speed_mm_s, nozzle already hot; fixed_s covers the moves to and from the waste chute, G4 P5000, cut, clean, discard. Soft filament extrudes 10 mm at 2 mm/s. First use: length 20 mm. v1: fixed_s shifted by the mean residual of the FORCE=1 LENGTH=8.3 primes per head (2026-10-17). The firmware skipped all four first-use primes in that file; when it primes on first use is not settled.",
+    "preextrude": {
+      "fixed_s": [
+        9.722,
+        9.704,
+        10.292,
+        11.119
+      ],
+      "speed_mm_s": 6.0,
+      "first_length_mm": 20.0,
+      "soft_length_mm": 10.0,
+      "soft_speed_mm_s": 2.0,
+      "first_use_runs": false
+    }
+  },
+  "geometry": {
+    "clearance": {
+      "radius_mm": 72.5,
+      "height_to_rod_mm": 26,
+      "dist_to_rod_mm": 41.2,
+      "height_to_lid_mm": 140,
+      "nozzle_height_mm": 2.5,
+      "source": "config"
+    }
+  }
+}

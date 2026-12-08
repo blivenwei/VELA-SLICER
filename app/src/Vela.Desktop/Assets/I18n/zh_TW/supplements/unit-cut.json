@@ -1,0 +1,16 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "unit-cut",
+  "messages": {
+    "Convert from inches": "從英寸轉換",
+    "Restore to inches": "恢復到英寸",
+    "Convert from meters": "從公尺轉換",
+    "Restore to meters": "恢復到公尺",
+    "Invalidate cut info": "解除切割關係",
+    "Unit conversion did not finish": "單位換算沒有完成",
+    "The selected model could not be converted.": "選取的模型沒能換算。",
+    "Invalidating the cut info did not finish": "解除切割關係沒有完成",
+    "The cut information could not be removed.": "切割資訊沒能解除。",
+    "Check the selected object, then try again.": "檢查選取的物件，然後再試一次。"
+  }
+}

@@ -1,0 +1,9 @@
+Handy models (right-click menu "Add Handy models"), copied unchanged from Snapmaker Orca 2.4.1 resources/handy_models.
+
+OrcaCube_v2.3mf            Orca Cube, OrcaSlicer project (AGPL-3.0, https://github.com/OrcaSlicer/OrcaSlicer)
+OrcaToleranceTest.stl      Orca Tolerance Test, OrcaSlicer project (AGPL-3.0, https://github.com/OrcaSlicer/OrcaSlicer)
+3DBenchy.3mf               #3DBenchy by Creative Tools, CC0 1.0 Universal (https://www.3dbenchy.com/license/)
+Voron_Design_Cube_v7.3mf   Voron Design Cube v7 by Voron Design, GPL-3.0 (https://github.com/VoronDesign/Voron-2)
+
+Not shipped (licence unclear or not for commercial use): Autodesk FDM Test (ksr_fdmtest_v4.3mf),
+Stanford Bunny (Stanford_Bunny.3mf), Orca String Hell (Orca_stringhell.3mf, derived from the Autodesk FDM Test).

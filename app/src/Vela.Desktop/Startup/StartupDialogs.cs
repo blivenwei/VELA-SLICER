@@ -1,0 +1,146 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Vela.Application;
+using Vela.Contracts;
+using Vela.Localization;
+
+namespace Vela.Desktop.Startup;
+
+/// <summary>Texts of the start-up dialogs, before the UI language session exists: the system language.</summary>
+internal static class StartupText
+{
+    private static LocalizationService? service;
+    internal static string Get(string source)
+    {
+        try
+        {
+            if (service is null)
+            {
+                var created = new LocalizationService(Path.Combine(AppContext.BaseDirectory, "I18n"));
+                created.Select(created.ResolveLanguage(CultureInfo.CurrentUICulture));
+                service = created;
+            }
+            return service.Get(source);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException) { return source; }
+    }
+    internal static string Format(string source, params object[] values) => string.Format(CultureInfo.CurrentCulture, Get(source), values);
+}
+
+/// <summary>
+/// Start-up dialogs shown before Avalonia runs: the system message box (Windows; elsewhere stderr only) and the system progress
+/// dialog for the migration copy. Choices are Yes / No buttons whose meaning the text states (no custom button names).
+/// </summary>
+internal static class StartupDialogs
+{
+    internal const string StartFailedTitle = "Start-up failed";
+    internal const string StartFailedText = "The software could not start (code {0}).";
+    internal const string ArgumentsText = "The command line is not valid (code {0}).";
+    internal const string StartingText = "The software is starting (it may be copying old data). Please try again in a moment.";
+    internal const string OtherVersionText = "Another version of the software is running from this folder. Close it, then start again.";
+    internal const string NotWritableTitle = "Cannot save user data";
+    internal const string NotWritableText = "The software needs to save its settings in \"{0}\", but this folder cannot be written.";
+    internal const string NotWritableHelp = "What you can do: 1. Unpack the software to a folder you can write to, for example D:\\Vela Slicer.NET. 2. Or give this folder the \"Modify\" permission.";
+    internal const string OpenFolderQuestion = "Open the folder? (Yes: open it and quit. No: quit.)";
+    internal const string TemporaryTitle = "Unpack the software first";
+    internal const string TemporaryText = "The software runs from a temporary folder (\"{0}\"), for example straight from a zip file. It works, but its data is lost when that folder is cleaned up. Unpack the zip file first and start the software from there.";
+    internal const string ContinueQuestion = "Continue anyway?";
+    internal const string MigrationTitle = "Old data found";
+    internal const string MigrationText = "Old data was found ({0}). Copy it to {1}?";
+    internal const string MigrationChoice = "Yes: copy. No: do not copy (you will not be asked again).";
+    internal const string MigrationProgress = "Copying old data";
+    internal const string MigrationCancelling = "Stopping; nothing is kept from the copy.";
+    internal const string MigrationFailed = "The old data was not copied (code {0}). It is unchanged; you will be asked again at the next start.";
+    internal const string MigrationOldRunning = "An old version is still running ({0}). Close it to copy its data; you will be asked at the next start.";
+    internal const string ProtocolTitle = "snapmaker-orca:// links";
+    internal const string ProtocolQuestion = "snapmaker-orca:// links are opened by another program ({0}). Open them with this software instead? (You will not be asked again; you can change this later in Preferences, Links and files.)";
+
+    private const uint Ok = 0x0, YesNo = 0x4, IconError = 0x10, IconQuestion = 0x20, IconWarning = 0x30, IconInfo = 0x40, Foreground = 0x10000, TopMost = 0x40000;
+    private const int Yes = 6;
+
+    internal static void Error(string title, string text) => Show(title, text, Ok | IconError);
+    internal static void Info(string title, string text) => Show(title, text, Ok | IconInfo);
+    internal static bool AskYesNo(string title, string text, bool warning = false) => Show(title, text, YesNo | (warning ? IconWarning : IconQuestion)) == Yes;
+    internal static bool AskErrorYesNo(string title, string text) => Show(title, text, YesNo | IconError) == Yes;
+
+    /// <summary>A start-up failure: the code only; the message goes to stderr and the trace.</summary>
+    internal static int Fail(ErrorCode code, string? message, string? text = null)
+    {
+        Console.Error.WriteLine(code + ": " + message);
+        System.Diagnostics.Trace.WriteLine("startup: " + code + ": " + message);
+        Error(ProductBrand.DisplayName + " - " + StartupText.Get(StartFailedTitle), text ?? StartupText.Format(StartFailedText, (int)code));
+        return 1;
+    }
+
+    private static int Show(string title, string text, uint flags)
+    {
+        if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine(title + ": " + text); return 0; }
+        try { return MessageBoxW(IntPtr.Zero, text, title, flags | Foreground | TopMost); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { Console.Error.WriteLine(title + ": " + text); return 0; }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr owner, string text, string caption, uint type);
+
+    /// <summary>Runs <paramref name="work"/> on a background thread behind the system progress dialog (centred, with Cancel; the
+    /// start-up has no window of its own yet). Cancel sets the token; the call returns when the work has ended.</summary>
+    internal static KernelResult RunWithProgress(string title, Func<IProgress<double>, CancellationToken, KernelResult> work)
+    {
+        using var cancel = new CancellationTokenSource();
+        var fraction = 0.0;
+        var direct = new DirectProgress(v => Volatile.Write(ref fraction, v));
+        var task = Task.Run(() => work(direct, cancel.Token));
+        IProgressDialog? dialog = null;
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                dialog = (IProgressDialog)new ProgressDialogClass();
+                dialog.SetTitle(title);
+                dialog.SetLine(1, title, false, IntPtr.Zero);
+                dialog.SetCancelMsg(StartupText.Get(MigrationCancelling), IntPtr.Zero);
+                dialog.StartProgressDialog(IntPtr.Zero, null, 0x2 | 0x8, IntPtr.Zero); // PROGDLG_AUTOTIME | PROGDLG_NOMINIMIZE
+            }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or NotSupportedException)
+            { System.Diagnostics.Trace.WriteLine("progress dialog: " + ex.Message); dialog = null; }
+        }
+        try
+        {
+            while (!task.Wait(100))
+            {
+                if (dialog is null) continue;
+                dialog.SetProgress64((ulong)(Volatile.Read(ref fraction) * 1000), 1000);
+                if (dialog.HasUserCancelled()) cancel.Cancel();
+            }
+        }
+        finally
+        {
+            if (dialog is not null)
+            {
+                try { dialog.StopProgressDialog(); } catch (COMException) { }
+                if (OperatingSystem.IsWindows()) Marshal.FinalReleaseComObject(dialog);
+            }
+        }
+        return task.GetAwaiter().GetResult();
+    }
+
+    private sealed class DirectProgress(Action<double> report) : IProgress<double> { public void Report(double value) => report(value); }
+
+    [ComImport, Guid("F8383852-FCD3-11d1-A6B9-006097DF5BD4")]
+    private class ProgressDialogClass;
+
+    [ComImport, Guid("EBBC7C04-315E-11d2-B62F-006097DF5BD4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IProgressDialog
+    {
+        void StartProgressDialog(IntPtr parent, [MarshalAs(UnmanagedType.IUnknown)] object? enableModeless, uint flags, IntPtr reserved);
+        void StopProgressDialog();
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+        void SetAnimation(IntPtr instance, ushort animation);
+        [PreserveSig][return: MarshalAs(UnmanagedType.Bool)] bool HasUserCancelled();
+        void SetProgress(uint completed, uint total);
+        void SetProgress64(ulong completed, ulong total);
+        void SetLine(uint line, [MarshalAs(UnmanagedType.LPWStr)] string text, [MarshalAs(UnmanagedType.Bool)] bool compactPath, IntPtr reserved);
+        void SetCancelMsg([MarshalAs(UnmanagedType.LPWStr)] string text, IntPtr reserved);
+        void Timer(uint action, IntPtr reserved);
+    }
+}

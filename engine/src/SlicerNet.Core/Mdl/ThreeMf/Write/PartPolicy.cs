@@ -1,0 +1,376 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
+using SlicerNet.Core.Mdl.Zip;
+using SlicerNet.Core.Session;
+
+namespace SlicerNet.Core.Mdl.ThreeMf.Write;
+
+/// <summary>
+/// 部件策略：认领包内一组条目，并在写出时生成它们的字节（连同各自的关系与内容类型登记）。
+/// 被认领的源条目一律不再拷贝（策略不生成即删除）；没有任何策略认领的源条目由写出器逐字节拷贝。
+/// <c>[Content_Types].xml</c> 与各 <c>_rels/*.rels</c> 由写出器最后汇总生成，策略不得认领或生成。
+/// </summary>
+public interface IPartPolicy
+{
+    /// <summary>策略名（诊断用）。</summary>
+    public string Name { get; }
+
+    public bool Claims(string entryName);
+
+    public void Write(PackageWriteContext context);
+}
+
+/// <summary>部件策略表：按登记次序生成条目（条目在包中也按此次序）。</summary>
+public sealed class PartPolicyTable
+{
+    private readonly List<IPartPolicy> policies = [];
+
+    public IReadOnlyList<IPartPolicy> Policies => policies;
+
+    public PartPolicyTable Add(IPartPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        policies.Add(policy);
+        return this;
+    }
+
+    /// <summary>
+    /// 几何层：<see cref="GeometryParts"/>、<see cref="ModelSettingsParts"/>（只含对象、部件、盘三段）、浮雕 SVG 条目（<see
+    /// cref="EmbossFileParts"/>）、层高曲线（<see cref="LayerHeightProfileParts"/>）、
+    /// 按对象序号存的条目（<see cref="ObjectIndexedParts"/>）、逐层自定义 G-code（<see cref="CustomGcodeParts"/>，按会话配置）与贴花条目（<see cref="DecalParts"/>）。
+    /// </summary>
+    public static PartPolicyTable Geometry() => new PartPolicyTable().Add(new GeometryParts()).Add(new ModelSettingsParts()).Add(new EmbossFileParts()).Add(new LayerHeightProfileParts()).Add(new ObjectIndexedParts())
+        .Add(new CustomGcodeParts()).Add(new DecalParts()).Add(new AssemblyModelParts());
+
+    internal IPartPolicy? Claimant(string entryName)
+    {
+        foreach (IPartPolicy p in policies)
+        {
+            if (p.Claims(entryName))
+            {
+                return p;
+            }
+        }
+
+        return null;
+    }
+}
+
+/// <summary>一个实例在盘上的成员记录：对象下标、实例下标（都从 0 起）。</summary>
+public readonly record struct PlateMember(int ObjectIndex, int InstanceIndex);
+
+/// <summary>
+/// 3MF 中对象与部件的编号，照原版：对象的各部件依次取号，对象本身取其后一个号，下一个对象接着编
+/// 〔Lix bbs_3mf.cpp：volume_id 从 object_id 起递增，object_id = 最后的 volume_id + 1，再 +1 进入下一对象〕。每个对象的网格放在自己的子模型文件中。
+/// </summary>
+public sealed class ObjectNumbering
+{
+    internal ObjectNumbering(ImmutableArray<DocumentObject> objects)
+    {
+        var objectIds = new int[objects.Length];
+        var volumeIds = new int[objects.Length][];
+        var paths = new string[objects.Length];
+        int next = 1;
+        for (int i = 0; i < objects.Length; i++)
+        {
+            int[] v = new int[objects[i].Volumes.Length];
+            for (int k = 0; k < v.Length; k++)
+            {
+                v[k] = next++;
+            }
+
+            volumeIds[i] = v;
+            objectIds[i] = next++;
+            paths[i] = "3D/Objects/object_" + XmlText.Number(i + 1) + ".model";
+        }
+
+        ObjectIds = objectIds;
+        VolumeIds = volumeIds;
+        SubModelPaths = paths;
+    }
+
+    public IReadOnlyList<int> ObjectIds { get; }
+
+    public IReadOnlyList<int[]> VolumeIds { get; }
+
+    /// <summary>对象 i 的子模型条目名（不带前导 /）。</summary>
+    public IReadOnlyList<string> SubModelPaths { get; }
+}
+
+/// <summary>一次写出的上下文：输入状态、生成程序身份、编号与盘成员（各策略共用），源包只读访问，以及条目、关系、内容类型的登记。"改过"的判断：与 <see cref="DocumentState.Origin"/> 中同 ID 的项按引用比较；配置看
+/// <see cref="ConfigChanged"/>。</summary>
+public sealed class PackageWriteContext
+{
+    private readonly SourcePackage? source;
+    private readonly List<ProducedEntry> entries = [];
+    private readonly List<PackageRelationship> relationships = [];
+    private readonly List<KeyValuePair<string, string>> defaults = [];
+    private readonly List<KeyValuePair<string, string>> overrides = [];
+    private readonly Dictionary<ulong, object> originById = [];
+    private ObjectNumbering? numbering;
+    private IReadOnlyList<IReadOnlyList<PlateMember>>? plateMembers;
+    private FinalEntry? finalEntry;
+
+    internal PackageWriteContext(DocumentState state, GeneratorIdentity generator, SourcePackage? source)
+    {
+        State = state;
+        Generator = generator;
+        this.source = source;
+        if (state.Origin is { } origin)
+        {
+            foreach (DocumentObject o in origin.Objects)
+            {
+                originById[o.Id] = o;
+                foreach (DocumentVolume v in o.Volumes)
+                {
+                    originById[v.Id] = v;
+                }
+
+                foreach (DocumentInstance i in o.Instances)
+                {
+                    originById[i.Id] = i;
+                }
+            }
+
+            foreach (DocumentPlate p in origin.Plates)
+            {
+                originById[p.EntityId] = p;
+            }
+        }
+    }
+
+    public DocumentState State { get; }
+
+    public GeneratorIdentity Generator { get; }
+
+    /// <summary>写出的取消令牌（owned 文件写出中途可取消）；条目写出过程中按物体 / 部件检查。</summary>
+    public System.Threading.CancellationToken Cancel { get; init; }
+
+    public ObjectNumbering Numbering => numbering ??= new ObjectNumbering(State.Objects);
+
+    /// <summary>
+    /// 各盘的成员（盘下标从 0 起；盘数 = max(1, 盘记录数)）。按位置归盘（<see cref="PlateLayout.PlateOf"/>，同原版）；
+    /// 不在任何盘上的实例不进成员表。床形无效时全部归第 0 块盘。工程模式（盘记录带存储的成员表）照存储的表（<see cref="StoredPlateMembers"/>）。
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<PlateMember>> PlateMembers => plateMembers ??= ComputePlateMembers();
+
+    /// <summary>配置或预设选择相对 Origin 换过（无 Origin 视为换过）。</summary>
+    public bool ConfigChanged => State.Origin is not { } o || !ReferenceEquals(State.Config, o.Config) || !ReferenceEquals(State.Presets, o.Presets);
+
+    public bool IsChanged(DocumentObject o) => !originById.TryGetValue(o.Id, out object? x) || !ReferenceEquals(x, o);
+
+    public bool IsChanged(DocumentVolume v) => !originById.TryGetValue(v.Id, out object? x) || !ReferenceEquals(x, v);
+
+    public bool IsChanged(DocumentInstance i) => !originById.TryGetValue(i.Id, out object? x) || !ReferenceEquals(x, i);
+
+    public bool IsChanged(DocumentPlate p) => !originById.TryGetValue(p.EntityId, out object? x) || !ReferenceEquals(x, p);
+
+    /// <summary>源包的条目名（中央目录序，不含目录条目）；没有源包时为空。</summary>
+    public IReadOnlyList<string> SourceEntryNames => source?.Names ?? [];
+
+    public bool TryReadSourceEntry(string name, out byte[] bytes)
+    {
+        bytes = [];
+        return source is not null && source.TryRead(name, out bytes);
+    }
+
+    /// <summary>登记一个条目（内容已在内存）。</summary>
+    public void AddEntry(string path, byte[] content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        AddEntry(path, s => s.Write(content));
+    }
+
+    public void AddEntry(string path, Action<Stream> write)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        string name = CheckPartName(path);
+        if (ThreeMfPackageWriter.IsWriterOwned(name))
+        {
+            throw new InvalidOperationException("[Content_Types].xml and .rels entries are generated by the writer: " + name);
+        }
+
+        CheckNotProduced(name);
+        entries.Add(new ProducedEntry(name, write));
+    }
+
+    /// <summary>
+    /// 登记最终条目（包封印）：写出器在其余全部条目（生成的、原样拷贝的、内容类型与关系）都写完之后调用 <paramref name="produce"/>，
+    /// 传入已写条目的（名字、未压缩字节的 SHA-256）表（按写出次序），把返回的字节写成本条目，排在包的最后。每次写出至多一个。
+    /// </summary>
+    public void SetFinalEntry(string path, Func<IReadOnlyList<(string Name, byte[] Sha256)>, byte[]> produce)
+    {
+        ArgumentNullException.ThrowIfNull(produce);
+        string name = CheckPartName(path);
+        if (ThreeMfPackageWriter.IsWriterOwned(name))
+        {
+            throw new InvalidOperationException("[Content_Types].xml and .rels entries are generated by the writer: " + name);
+        }
+
+        if (finalEntry is not null)
+        {
+            throw new InvalidOperationException("final entry registered twice: " + name);
+        }
+
+        CheckNotProduced(name);
+        finalEntry = new FinalEntry(name, produce);
+    }
+
+    private void CheckNotProduced(string name)
+    {
+        string folded = PartNames.FoldAscii(name);
+        foreach (ProducedEntry e in entries)
+        {
+            if (PartNames.FoldAscii(e.Name) == folded)
+            {
+                throw new InvalidOperationException("entry produced twice: " + name);
+            }
+        }
+
+        if (finalEntry is not null && PartNames.FoldAscii(finalEntry.Name) == folded)
+        {
+            throw new InvalidOperationException("entry produced twice: " + name);
+        }
+    }
+
+    public void AddRelationship(string? sourcePart, string target, string type, string? id = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(type);
+        relationships.Add(new PackageRelationship(sourcePart is null ? null : CheckPartName(sourcePart), "/" + CheckPartName(target), type, id, Carried: false));
+    }
+
+    /// <summary>登记按扩展名的内容类型（扩展名不带点）。</summary>
+    public void AddContentTypeDefault(string extension, string contentType)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(extension);
+        ArgumentException.ThrowIfNullOrEmpty(contentType);
+        defaults.Add(new(extension, contentType));
+    }
+
+    /// <summary>登记单个部件的内容类型。</summary>
+    public void AddContentTypeOverride(string partName, string contentType)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(contentType);
+        overrides.Add(new("/" + CheckPartName(partName), contentType));
+    }
+
+    internal List<ProducedEntry> Entries => entries;
+
+    internal FinalEntry? Final => finalEntry;
+
+    internal List<PackageRelationship> Relationships => relationships;
+
+    internal List<KeyValuePair<string, string>> Defaults => defaults;
+
+    internal List<KeyValuePair<string, string>> Overrides => overrides;
+
+    private static string CheckPartName(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        string name = path.TrimStart('/');
+        if (!PartNames.IsValidZipName(name, false))
+        {
+            throw new ArgumentException("not a valid package part name: " + path, nameof(path));
+        }
+
+        return name;
+    }
+
+    private List<IReadOnlyList<PlateMember>> ComputePlateMembers()
+    {
+        if (StoredPlateMembers() is { } stored)
+        {
+            return stored;
+        }
+
+        int count = Math.Max(1, State.Plates.Length);
+        PlateLayout? layout = PlateLayout.TryCreate(State.Config, State.Plates.Length);
+        if (layout is not null)
+        {
+            count = Math.Min(count, layout.PlateCount);
+        }
+
+        var lists = new List<PlateMember>[count];
+        for (int k = 0; k < count; k++)
+        {
+            lists[k] = [];
+        }
+
+        for (int oi = 0; oi < State.Objects.Length; oi++)
+        {
+            DocumentObject o = State.Objects[oi];
+            for (int ii = 0; ii < o.Instances.Length; ii++)
+            {
+                // 只有一块盘时全部实例记在这块盘上（含移出床外的），多盘时按位置归盘〔RC2 model_plates.inc〕。
+                int? plate = layout is null || count == 1 ? 0 : layout.PlateOf(o, o.Instances[ii]);
+                if (plate is int k && k < count)
+                {
+                    lists[k].Add(new PlateMember(oi, ii));
+                }
+            }
+        }
+
+        var result = new List<IReadOnlyList<PlateMember>>(count);
+        foreach (List<PlateMember> l in lists)
+        {
+            result.Add(l);
+        }
+
+        return result;
+    }
+
+    /// <summary>工程模式（每块盘都有存储的成员表）：盘与成员照存储的表，次序同盘记录与表内次序，不按位置重算〔RC2 project_save.inc：<c>objects_and_instances</c>
+    /// 换成应用持有的成员表再写〕。会话里找不到的成员跳过。模型模式（成员表为 null）返回 null。</summary>
+    private List<IReadOnlyList<PlateMember>>? StoredPlateMembers()
+    {
+        if (State.Plates.IsEmpty)
+        {
+            return null;
+        }
+
+        foreach (DocumentPlate p in State.Plates)
+        {
+            if (p.Members is null)
+            {
+                return null;
+            }
+        }
+
+        var index = new Dictionary<(ulong, ulong), PlateMember>();
+        for (int oi = 0; oi < State.Objects.Length; oi++)
+        {
+            DocumentObject o = State.Objects[oi];
+            for (int ii = 0; ii < o.Instances.Length; ii++)
+            {
+                index[(o.Id, o.Instances[ii].Id)] = new PlateMember(oi, ii);
+            }
+        }
+
+        var result = new List<IReadOnlyList<PlateMember>>(State.Plates.Length);
+        foreach (DocumentPlate p in State.Plates)
+        {
+            var list = new List<PlateMember>();
+            foreach ((ulong ObjectId, ulong InstanceId) m in p.Members!.Value)
+            {
+                if (index.TryGetValue(m, out PlateMember member))
+                {
+                    list.Add(member);
+                }
+            }
+
+            result.Add(list);
+        }
+
+        return result;
+    }
+}
+
+/// <summary>策略生成的一个条目。</summary>
+internal sealed record ProducedEntry(string Name, Action<Stream> Write);
+
+internal sealed record FinalEntry(string Name, Func<IReadOnlyList<(string Name, byte[] Sha256)>, byte[]> Produce);
+
+/// <summary>一条待写的关系。<see cref="Target"/> 为关系文件中的原样目标串。</summary>
+internal sealed record PackageRelationship(string? SourcePart, string Target, string Type, string? Id, bool Carried);

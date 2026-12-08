@@ -1,0 +1,12 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "volume-menus",
+  "messages": {
+    "Add part": "新增零件",
+    "Add negative part": "新增負零件",
+    "Add modifier": "新增修改器",
+    "Add support blocker": "新增支撐遮蔽",
+    "Add support enforcer": "新增支撐產生器",
+    "Change type": "更改類型"
+  }
+}

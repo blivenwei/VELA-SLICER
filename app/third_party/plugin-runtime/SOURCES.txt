@@ -1,0 +1,17 @@
+Plugin runtime (D-PLG-001 3), committed so that builds and the app work offline (owner 2026-11-20). Pins and SHA-256 sums:
+SHA256SUMS here and src\Orca.Desktop\Plugins\PythonRuntime.targets (the build checks both files against the pins).
+
+python-3.12.10-embed-amd64.zip
+  CPython 3.12.10 Windows embeddable package (amd64), unchanged.
+  Source: https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
+  Licence: PSF License Agreement, LICENSE-python.txt (the package's LICENSE.txt).
+
+uv.exe
+  uv 0.13.9 for x86_64-pc-windows-msvc, uv.exe of the release zip, unchanged.
+  Source: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-pc-windows-msvc.zip
+          (zip SHA-256 edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb)
+  Licence: MIT or Apache-2.0, LICENSE-uv-MIT.txt and LICENSE-uv-APACHE.txt (from the uv repository at tag 0.13.9).
+
+To move to another version (maintainers only; the build never downloads): run scripts\Get-PythonEmbed.ps1 -Version <v> or
+scripts\Get-Uv.ps1 -Version <v>, which download into this folder and print the new SHA-256; then update the pins in
+PythonRuntime.targets and SHA256SUMS, and this file.

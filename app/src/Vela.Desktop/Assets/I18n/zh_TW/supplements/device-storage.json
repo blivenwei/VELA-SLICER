@@ -1,0 +1,28 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "device-storage",
+  "messages": {
+    "Select": "選擇",
+    "Select All": "全選",
+    "Select None": "全不選",
+    "Download": "下載",
+    "Delete": "刪除",
+    "Stop": "停止",
+    "{0} selected": "已選 {0} 個",
+    "Choose a download folder": "選擇下載資料夾",
+    "Downloading {0} of {1}: {2} ({3}%)": "正在下載第 {0}/{1} 個：{2}（{3}%）",
+    "Downloaded {0} files to {1}.": "已下載 {0} 個檔案到 {1}。",
+    "Downloaded {0} files to {1}; {2} failed ({3}).": "已下載 {0} 個檔案到 {1}；{2} 個失敗（{3}）。",
+    "Download stopped after {0} files.": "下載已停止，完成了 {0} 個檔案。",
+    "Delete file": "刪除檔案",
+    "Delete files": "刪除檔案",
+    "Do you want to delete the file '{0}' from printer?": "確定要從印表機刪除檔案「{0}」嗎？",
+    "You are going to delete {0} files from printer. Are you sure to continue?": "將從印表機刪除 {0} 個檔案，確定繼續嗎？",
+    "Deleting files…": "正在刪除檔案…",
+    "Deleted {0} of {1} files.": "已刪除 {0}/{1} 個檔案。",
+    "{0} in use by the current print were kept.": "{0} 個正在列印的檔案未刪除。",
+    "{0} recordings without a date in the name were skipped.": "{0} 個檔名中沒有日期的錄影已略過。",
+    "Deletion stopped; refresh to see what is left.": "刪除已停止，請重新整理查看剩餘檔案。",
+    "Deleting failed:": "刪除失敗："
+  }
+}
