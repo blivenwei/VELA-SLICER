@@ -16,9 +16,9 @@
         "type": "Project",
         "dependencies": {
           "LibTessDotNet": "[1.1.15, )",
+          "System.Security.Cryptography.ProtectedData": "[8.0.0, )",
           "Vela.Contracts": "[1.0.0, )",
-          "Vela.F11": "[1.0.0, )",
-          "System.Security.Cryptography.ProtectedData": "[8.0.0, )"
+          "Vela.F11": "[1.0.0, )"
         }
       },
       "vela.contracts": {

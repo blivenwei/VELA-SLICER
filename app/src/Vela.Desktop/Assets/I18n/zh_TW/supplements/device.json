@@ -29,7 +29,6 @@
     "Cannot connect": "無法連線",
     "Cannot reach the printer. Retrying (attempt {0})…": "無法連線印表機，正在重試（第 {0} 次）…",
     "Connected": "已連線",
-    "Connected (Moonraker {0})": "已連線（Moonraker {0}）",
     "Connecting…": "正在連線…",
     "Connection lost": "連線中斷",
     "Connection to the printer was lost. Reconnecting (attempt {0})…": "與印表機的連線中斷，正在重新連線（第 {0} 次）…",

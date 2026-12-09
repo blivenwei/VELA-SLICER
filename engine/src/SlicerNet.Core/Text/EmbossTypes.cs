@@ -50,6 +50,9 @@ internal sealed class FontProp
 
     /// <summary>字号（行高）[mm]。</summary>
     public float SizeInMm { get; set; }
+
+    /// <summary>逐字段复制（Bambu 后备字体按副本改加粗）。</summary>
+    public FontProp Clone() => (FontProp)MemberwiseClone();
 }
 
 /// <summary>已载入的字体文件（原版 <c>Emboss::FontFile</c>〔Lix：Emboss.hpp〕）：文件字节与集合中每个字体的纵向度量。</summary>

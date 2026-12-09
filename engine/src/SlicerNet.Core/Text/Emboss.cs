@@ -13,7 +13,7 @@ namespace SlicerNet.Core.Text;
 /// 文本按 Unicode 码位逐个处理（合并代理对；孤立代理按 U+FFFD，同 nowide），与 macOS / Linux 版原版一致（wchar_t 32 位）；
 /// Windows 版原版 16 位拆代理的行为不复现。字形修复（heal_polygons）经 <see cref="HealPolygons"/> 挂接。
 /// </summary>
-internal static class Emboss
+internal static partial class Emboss
 {
     /// <summary>字形点坐标除以它得整数（提高定点精度，以便用折线表示曲线）。</summary>
     internal const double ShapeScale = 0.001;
@@ -96,7 +96,7 @@ internal static class Emboss
     }
 
     /// <summary>std::round：恰为一半时远离零（先截断再看小数部分，v − trunc(v) 精确）。</summary>
-    private static double RoundHalfAway(double v)
+    internal static double RoundHalfAway(double v)
     {
         double t = Math.Truncate(v);
         double frac = v - t;

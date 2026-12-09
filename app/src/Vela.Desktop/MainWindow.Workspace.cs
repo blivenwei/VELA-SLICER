@@ -389,7 +389,7 @@ public sealed partial class MainWindow
         }
         workspaceClosed.Cancel();
         plateToolbarPictures?.Dispose();
-        CloseOtherModelTools();
+        CloseOtherModelTools(); StopSnapmakerAccount();
         presentationLoads.Cancel();
         StopSidebarEdgeScroll(); RefreshSharedDevicePresentation(); StopCamera();
         viewport.ToolpathPresenter = null; webGpuLayer?.Dispose(); editor.ProjectImportChoiceProvider = null; editor.CustomizedPresetsNotice = null;

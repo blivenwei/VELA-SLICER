@@ -6,20 +6,42 @@ using Vela.Application;
 using Vela.Application.Tco.Safety;
 namespace Vela.Desktop;
 
-/// <summary>"About": product version, the four release components (release.json written by scripts/package-internal.ps1) and the
-/// identity the running engine reported. Component names and hashes stay untranslated.</summary>
+/// <summary>"About" with the AGPL §5(d) Appropriate Legal Notices (owner 12-08): product name and version, the project's copyright,
+/// the free-software / no-warranty statement, the projects this software is based on with their licences, and links to the licence
+/// and the source code. The release components (release.json written by scripts/package-internal.ps1) and the identity the running
+/// engine reported are not shown; "Copy diagnostics" puts them on the clipboard (<see cref="Summary"/>). The logo is the app's own icon
+/// (<see cref="DialogIcon.AppIconSvg"/>), never the Snapmaker logo (trademark).</summary>
 internal sealed class AboutWindow : Window
 {
     public const string ProductName = ProductBrand.DisplayName;
-    private static readonly FontFamily Mono = new("Consolas, Cascadia Mono, monospace");
+    internal const string CopyrightLine = "Copyright © 2026 Vela Slicer.NET contributors";
+    internal const string WarrantyText = "This program is free software under the GNU AGPL v3.0 and comes with ABSOLUTELY NO WARRANTY.";
+    internal const string BasedOnText = "Based on these projects:";
+    internal const string LicenseLinkText = "View license (GNU AGPL v3.0)";
+    internal const string SourceLinkText = "Get the source code";
+    internal const string CopyDiagnosticsText = "Copy diagnostics";
+    internal const string AgplUrl = "https://www.gnu.org/licenses/agpl-3.0.html";
+
+    /// <summary>The projects this software derives from, with their licences (all AGPL-3.0).</summary>
+    internal static readonly IReadOnlyList<(string Name, string License, string Url)> Credits = Array.AsReadOnly(new[]
+    {
+        ("OrcaSlicer", "AGPL-3.0", "https://github.com/OrcaSlicer/OrcaSlicer"),
+        ("Bambu Studio", "AGPL-3.0", "https://github.com/bambulab/BambuStudio"),
+        ("PrusaSlicer", "AGPL-3.0", "https://github.com/prusa3d/PrusaSlicer"),
+        ("Slic3r", "AGPL-3.0", "https://github.com/slic3r/Slic3r"),
+        ("Snapmaker Orca", "AGPL-3.0", "https://github.com/Snapmaker/OrcaSlicer"),
+    });
+
     internal string Summary { get; }
     internal TextBlock VersionText { get; }
+    /// <summary>True when the running engine's core manifest differs from the packaged record (the copy button turns red).</summary>
+    internal bool EngineMismatch { get; }
 
     public AboutWindow(ProductRelease? release, TcoDiagnosticIdentity engine, SliceCoreIdentity? sliceCore = null)
     {
-        Name = "AboutWindow"; Width = 640; SizeToContent = SizeToContent.Height; CanResize = false;
+        Name = "AboutWindow"; Width = 560; SizeToContent = SizeToContent.Height; CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FontFamily = ShellStyles.SourceFont; FontSize = 12;
+        FontFamily = ShellStyles.SourceFont; FontSize = 13;
         Title = Format(LocalText.Get("About %s"), ProductName);
         var version = release?.Version ?? "dev " + ProductRelease.AssemblyVersion;
         VersionText = new TextBlock { Name = "AboutVersion", Text = version, FontSize = 15 };
@@ -41,46 +63,88 @@ internal sealed class AboutWindow : Window
         rows.Add(("hello", "core manifest " + (engine.CoreManifestSha256 ?? "-")));
         rows.Add(("", "bridge " + (engine.BridgeSha256 ?? "-")));
         if (sliceCore is not null) rows.Add(("SliceCore", sliceCore.ToString()));
-
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowSpacing = 3, ColumnSpacing = 14 };
-        for (var i = 0; i < rows.Count; i++)
-        {
-            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var label = new TextBlock { Text = rows[i].Label, Foreground = ThemePalette.Brush("#6B6B6B") };
-            var value = new SelectableTextBlock { Text = rows[i].Value, FontFamily = Mono, FontSize = 11, TextWrapping = TextWrapping.Wrap };
-            Grid.SetRow(label, i); Grid.SetRow(value, i); Grid.SetColumn(value, 1);
-            grid.Children.Add(label); grid.Children.Add(value);
-        }
-
-        var mismatch = release is not null && engine.CoreManifestSha256 is { } running
+        EngineMismatch = release is not null && engine.CoreManifestSha256 is { } running
             && !string.Equals(running, release.CoreManifestSha256, StringComparison.OrdinalIgnoreCase);
         Summary = string.Join(Environment.NewLine, new[] { ProductName + " " + version }
             .Concat(rows.Select(r => (r.Label.Length == 0 ? "  " : r.Label + " ") + r.Value)));
 
-        var copy = new Button { Name = "AboutCopy", Content = LocalText.Get("Copy to clipboard") };
-        copy.Click += async (_, _) => { if (Clipboard is { } clipboard) await clipboard.SetTextAsync(Summary); };
-        var close = new Button { Name = "AboutClose", Content = LocalText.Get("Close") };
-        close.Click += (_, _) => Close();
-
-        var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children =
+        var muted = ShellStyles.MutedInk;
+        var logo = new Avalonia.Svg.Skia.Svg(new Uri("avares://Vela.Desktop/")) { Name = "AboutLogo", Path = DialogIcon.AppIconSvg, Width = 56, Height = 56,
+            VerticalAlignment = VerticalAlignment.Center };
+        var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Children =
         {
-            new Border { Width = 44, Height = 44, CornerRadius = new CornerRadius(8), Background = ShellStyles.Accent,
-                Child = new TextBlock { Text = "U1", Foreground = Brushes.White, FontWeight = FontWeight.Bold, FontSize = 16,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } },
-            new StackPanel { Spacing = 2, Children =
+            logo,
+            new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children =
             {
-                new TextBlock { Text = ProductName, FontSize = 20, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Name = "AboutProductName", Text = ProductName, FontSize = 22, FontWeight = FontWeight.SemiBold },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children =
                     { new TextBlock { Text = LocalText.Get("Version:"), FontSize = 15 }, VersionText } },
             } },
         } };
-        var body = new StackPanel { Margin = new Thickness(20, 18), Spacing = 14, Children = { heading, grid } };
-        // An engine that differs from the packaged record is shown, never hidden (red marker, no extra wording).
-        if (mismatch) grid.Children.OfType<SelectableTextBlock>().Where(t => t.Text!.StartsWith("core manifest", StringComparison.Ordinal))
-            .ToList().ForEach(t => t.Foreground = ThemePalette.Brush("#D93025"));
-        body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { copy, close } });
-        Content = body;
+        var legal = new StackPanel { Spacing = 4, Children =
+        {
+            new SelectableTextBlock { Name = "AboutCopyright", Text = CopyrightLine },
+            new TextBlock { Name = "AboutWarranty", Text = LocalText.Get(WarrantyText), TextWrapping = TextWrapping.Wrap },
+        } };
+        var credits = new StackPanel { Name = "AboutCredits", Spacing = 2 };
+        credits.Children.Add(new TextBlock { Text = LocalText.Get(BasedOnText), Foreground = muted, Margin = new Thickness(0, 0, 0, 2) });
+        foreach (var (name, license, url) in Credits)
+            credits.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =
+            {
+                Link("AboutCredit:" + name, name, url),
+                new TextBlock { Text = "(" + license + ")", Foreground = muted, VerticalAlignment = VerticalAlignment.Center },
+            } });
+        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children =
+        {
+            Link("AboutLicense", LocalText.Get(LicenseLinkText), LicenseTarget()),
+            Link("AboutSource", LocalText.Get(SourceLinkText), ProductBrand.SourceCodeUrl),
+        } };
+
+        var copy = new Button { Name = "AboutCopy", Content = LocalText.Get(CopyDiagnosticsText) };
+        // An engine that differs from the packaged record is never hidden: the copy button is red (no extra wording).
+        if (EngineMismatch) copy.Foreground = ThemePalette.Brush("#D93025");
+        copy.Click += async (_, _) => { if (Clipboard is { } clipboard) await clipboard.SetTextAsync(Summary); };
+        var close = new Button { Name = "AboutClose", Content = LocalText.Get("Close") };
+        close.Click += (_, _) => Close();
+
+        Content = new StackPanel { Margin = new Thickness(24, 20), Spacing = 16, Children =
+        {
+            heading, legal, credits, links,
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { copy, close } },
+        } };
+    }
+
+    /// <summary>The licence: the LICENSE file shipped beside the program (or in the folder above it), else the AGPL text online.</summary>
+    internal static string LicenseTarget()
+    {
+        var folder = AppContext.BaseDirectory;
+        foreach (var dir in new[] { folder, Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder)) })
+        {
+            if (string.IsNullOrEmpty(dir)) continue;
+            foreach (var name in new[] { "LICENSE", "LICENSE.txt" })
+                if (Path.Combine(dir, name) is var path && File.Exists(path)) return path;
+        }
+        return AgplUrl;
+    }
+
+    private static Button Link(string name, string text, string target)
+    {
+        var link = new Button
+        {
+            Name = name, Content = new TextBlock { Text = text, TextDecorations = TextDecorations.Underline, Foreground = ShellStyles.AccentText },
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), MinWidth = 0,
+            HorizontalContentAlignment = HorizontalAlignment.Left, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(link, target);
+        link.Click += (_, _) => Open(target);
+        return link;
+    }
+
+    private static void Open(string target)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        { Vela.Application.Diagnostics.AppLog.Warning("about", "open " + target + ": " + ex.Message); }
     }
 
     private static string Short(string commit) => commit.Length > 10 ? commit[..10] : commit;

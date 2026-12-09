@@ -53,6 +53,7 @@ public sealed partial class MainWindow
     {
         if (closing || editor.VolumeAddTarget is not { } target || type is < 0 or > 2) return Task.CompletedTask;
         var hit = call.Hit is { } h && h.ObjectIndex == target.Object ? h : (PaintHit?)null;
+        if (!UseOldTextTool) return OpenTextToolAsync(type, hit);
         OpenDecalTool(fresh: new(TextEffect(type), hit));
         return Task.CompletedTask;
     }

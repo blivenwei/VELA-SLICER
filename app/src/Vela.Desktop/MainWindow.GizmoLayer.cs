@@ -60,7 +60,7 @@ public sealed partial class MainWindow
 
     internal string? GizmoCursorTipText()
     {
-        if (GizmoLegacy || ActiveGizmo == GizmoKind.None || DecalHandleActive || GizmoPanel is not { IsVisible: true }) return null;
+        if (GizmoLegacy || ActiveGizmo == GizmoKind.None || DecalHandleActive || TextHandleActive || GizmoPanel is not { IsVisible: true }) return null;
         var handle = viewport.TransformGizmoActiveHandle;
         if (handle < 0) return null;
         var p = viewport.TransformGizmoPreview;

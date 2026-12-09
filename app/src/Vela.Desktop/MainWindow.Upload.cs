@@ -109,10 +109,13 @@ public sealed partial class MainWindow
         uploadWindow.View.Render(loaded.IsSuccess ? loaded.Value : null, uploadService?.Jobs ?? []);
     }
 
-    private async Task<PrinterAddress?> EditPrinterAddressAsync(Window? owner = null)
+    /// <summary>The printer address dialog; <paramref name="host"/> pre-fills the host (a printer picked from the device selector's
+    /// "Other Device").</summary>
+    private async Task<PrinterAddress?> EditPrinterAddressAsync(Window? owner = null, string? host = null)
     {
         var loaded = PrinterAddresses.Load();
         var dialog = new PrinterAddressWindow(PrinterAddresses, loaded.IsSuccess ? loaded.Value : null);
+        if (host is { Length: > 0 }) dialog.View.HostBox.Text = host;
         if (!loaded.IsSuccess) dialog.View.ShowMessage(false, string.Format(CultureInfo.CurrentCulture, LocalText.Get("The saved printer address could not be read: {0}"), loaded.Message));
         else if (loaded.Message is not null) dialog.View.ShowMessage(false, LocalText.Get("The saved API key could not be read. Enter it again."));
         DialogChrome.Apply(dialog);

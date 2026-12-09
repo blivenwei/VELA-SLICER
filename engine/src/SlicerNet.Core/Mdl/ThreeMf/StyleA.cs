@@ -373,6 +373,14 @@ internal sealed class StyleAConfig
                                     }
                                 }
                             }
+                            else if (Is(r, "text_info"))
+                            {
+                                // Bambu 文字信息〔Bambu 2.9.2.62 bbs_3mf.cpp:5486–5577〕：原文透传，文字工具（D-TXT-002）读写它；不影响切片。
+                                if (raw.Capture(r, id, pid) is { } element)
+                                {
+                                    elements.Add(element);
+                                }
+                            }
                             else if (IsSlic3r(r, "text"))
                             {
                                 if (surfaceShape is null)

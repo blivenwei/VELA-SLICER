@@ -17,7 +17,7 @@ public sealed partial class MainWindow
 
     internal Func<Task<KernelResult>>? SelectionDeleter { get; set; }
 
-    private bool DeleteBlockedByTool => PaintModeActive || decalOpen || DecalOpening || CutToolActive || SurfaceToolActive || AssemblyToolActive
+    private bool DeleteBlockedByTool => PaintModeActive || decalOpen || DecalOpening || textOpen || CutToolActive || SurfaceToolActive || AssemblyToolActive
         || layerHeightPanel?.IsVisible == true || geometryFlyout is not null;
 
     private bool TryHandleDeleteKey(KeyEventArgs e)

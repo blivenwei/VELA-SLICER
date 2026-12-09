@@ -9,8 +9,9 @@ namespace Vela.Desktop;
 
 // Panel sizes: Bambu Studio draws the Move / Rotate / Scale windows with ImGui at a font of em_unit x 1.5 = 15 px at 100 %, ImGui's
 // default FramePadding (4, 3), the toolbar style (window padding 20 x 10, rounding 3, frame rounding 2, border 1) and item spacing
-// 0 x 6. One ImGui pixel at 100 % is one DIP. ImGui's font size is the font's ascent + descent; for HarmonyOS Sans SC (hhea 928 +
-// 244 per 1000) that is 15 / 1.172 em. Colours stay the app's.
+// 0 x 6. One ImGui pixel at 100 % is one DIP. ImGui's font size is the font's ascent + descent; for Bambu's ImGui font HarmonyOS Sans SC
+// (hhea 928 + 244 per 1000) that is 15 / 1.172 em. The app's own font (Segoe UI + Noto Sans SC since 12-08) keeps that em size, so its glyphs are
+// as large as Bambu's. Colours stay the app's.
 public sealed partial class MainWindow
 {
     internal const double GizmoImGuiFont = 15;

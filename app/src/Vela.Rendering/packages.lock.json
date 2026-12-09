@@ -75,10 +75,10 @@
       "vela.rendering.webgpu": {
         "type": "Project",
         "dependencies": {
-          "Vela.Contracts": "[1.0.0, )",
           "Silk.NET.WebGPU": "[2.23.0, )",
           "Silk.NET.WebGPU.Extensions.WGPU": "[2.23.0, )",
-          "Silk.NET.WebGPU.Native.WGPU": "[2.23.0, )"
+          "Silk.NET.WebGPU.Native.WGPU": "[2.23.0, )",
+          "Vela.Contracts": "[1.0.0, )"
         }
       }
     }

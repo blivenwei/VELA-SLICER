@@ -26,7 +26,10 @@ public sealed class ShellEntryRecord
 public sealed class ShellRegistration
 {
     /// <summary>ProgID shared by every copy of this software (ASCII internal id).</summary>
-    public const string ProgId = "U1-Orca.1";
+    public const string ProgId = "Vela.Slicer.1";
+    /// <summary>ProgIDs earlier builds wrote for .3mf / .stl (owner 12-08: renamed from U1-Orca.1). A user whose files switch is on is
+    /// moved to <see cref="ProgId"/> at start-up and the old ProgID this program wrote is taken back.</summary>
+    public static readonly IReadOnlyList<string> PreviousProgIds = Array.AsReadOnly(new[] { "U1-Orca.1" });
     public static readonly IReadOnlyList<string> FileExtensions = Array.AsReadOnly(new[] { ".3mf", ".stl" });
     private const string CommandKey = @"shell\open\command";
     private readonly RegistryKey classes;
@@ -89,6 +92,37 @@ public sealed class ShellRegistration
     }
 
     public bool FilesPointToPreviousName() => IsPreviousName(ExecutableOf(ReadCommand(classes, ProgId)));
+
+    /// <summary>True when an extension in HKCU still names an earlier ProgID (<see cref="PreviousProgIds"/>) whose command opens this
+    /// program (or its name before the rename).</summary>
+    public bool FilesUsePreviousProgId()
+    {
+        foreach (var extension in FileExtensions)
+        {
+            using var key = classes.OpenSubKey(extension);
+            if (key?.GetValue(null) is string progId && PreviousProgIds.Contains(progId, StringComparer.OrdinalIgnoreCase) && OpensHere(progId)) return true;
+        }
+        return false;
+    }
+
+    private bool OpensHere(string progId) => ExecutableOf(ReadCommand(classes, progId)) is { } exe && (IsThisProgram(exe) || IsPreviousName(exe));
+
+    /// <summary>Takes back each earlier ProgID while it still opens this program: the values this program wrote (its record) go, and the key
+    /// when this program created it and it is empty. One that opens another copy is left to that copy. Its record is dropped either way.</summary>
+    public KernelResult RemovePreviousProgIds(IDictionary<string, ShellEntryRecord> records)
+    {
+        try
+        {
+            foreach (var progId in PreviousProgIds)
+            {
+                if (OpensHere(progId) && records.TryGetValue(progId, out var record)) RemoveWritten(progId, record);
+                records.Remove(progId);
+            }
+            NotifyAssociationsChanged();
+            return new(ErrorCode.Success);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException) { return new(ErrorCode.IoError, ex.Message); }
+    }
 
     public string? ProtocolHandler(string scheme) => ExecutableOf(ReadCommand(view, scheme));
 

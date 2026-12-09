@@ -1,0 +1,52 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "text-tool",
+  "messages": {
+    "This engine does not provide the text tool.": "目前的引擎不提供文字工具。",
+    "Use the old text tool (text and shapes)": "使用舊的文字工具（文字和圖形）",
+    "On: the toolbar's text button and the Text items of the right-click menus open the old text and shapes tool. Off (default): they open the text tool. Shown only in debug mode; the stored value decides also while debug mode is off.": "開：工具列的文字按鈕和右鍵選單裡的「文字」開啟舊的文字和圖形工具。關（預設）：開啟文字工具。只在除錯模式下顯示；關閉除錯模式後仍依儲存的值。"
+  },
+  "contexts": {
+    "TextTool": {
+      "Text": "文字",
+      "Font": "字型",
+      "Font size": "字型大小",
+      "Bold": "粗體",
+      "Italic": "斜體",
+      "Text Gap": "文字間距",
+      "Line Gap": "行間距",
+      "Alignment": "對齊",
+      "Align left": "左側對齊",
+      "Align center horizontally": "水平居中對齊",
+      "Align right": "右側對齊",
+      "Advanced settings": "高階設定",
+      "Boldness": "粗細",
+      "Skew": "偏斜",
+      "Thickness": "厚度",
+      "Embedded depth": "內嵌深度",
+      "Angle": "角度",
+      "Rotate the text counterclockwise.": "逆時針旋轉文字。",
+      "Mode": "模式",
+      "Not surround": "未環繞",
+      "Surround surface": "環繞表面",
+      "Surround": "環繞",
+      "Horizontal": "水平",
+      "Surround projection by character": "按字元環繞投影",
+      "Operation": "操作",
+      "Part": "零件",
+      "Cut": "負零件",
+      "Modifier": "修改器",
+      "Click to change text into object part.": "單擊可將文字更改為物件部分。",
+      "Click to change part type into negative volume.": "單擊可將零件型別更改為負零件。",
+      "Click to change part type into modifier.": "單擊以將零件型別更改為修改器",
+      "Warning: Text creation failed.": "警告：文字建立失敗。",
+      "Warning: Due to font upgrades, previous font may not necessarily be replaced successfully. Please modify the font.": "警告：由於字型升級，先前的字型不一定能成功取代。請修改字型。",
+      "Warning": "警告",
+      "Detected that text did not adhere to mesh surface. Please manually drag yellow square to mesh surface that needs to be adhered.": "檢測到文字未貼合在網格表面。請手動將黃色方塊拖動到需要貼合的網格表面。",
+      "No font is installed.": "沒有安裝可用的字型。",
+      "Drag the text object itself to move it on the bed.": "拖動文字物件本身即可在熱床上移動它。",
+      "Loading": "載入中",
+      "No symbol": "沒有符號"
+    }
+  }
+}

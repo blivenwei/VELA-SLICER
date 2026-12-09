@@ -5,16 +5,26 @@ using Avalonia.Platform;
 using Avalonia.Styling;
 namespace Vela.Desktop;
 
-/// <summary>Dialogs show no caption icon. The app has no icon of its own, so Win32 draws its generic one in every decorated title bar;
-/// a fully transparent icon draws nothing and keeps the title where it is. (Clearing the icon with the dialog frame style does not
-/// work on Avalonia windows.) An application style gives it to every window but the main one; a window that sets its own Icon keeps
-/// it.</summary>
+/// <summary>Window icons. The main windows (project window, tab host) and the start-up splash carry the app icon (owner 12-08:
+/// orange tile with a white V, tools/AppIcon/make_icon.py) in the title bar and the taskbar. Dialogs show no caption icon: a fully
+/// transparent icon draws nothing and keeps the title where it is. (Clearing the icon with the dialog frame style does not work on
+/// Avalonia windows.) A window that sets its own Icon keeps it.</summary>
 internal static class DialogIcon
 {
-    internal static Style Style() => new(x => x.Is<Window>().Not(y => y.OfType<MainWindow>()))
+    internal const string AppIconIco = "avares://Vela.Desktop/Assets/Icon/vela.ico";
+    internal const string AppIconSvg = "avares://Vela.Desktop/Assets/Icon/vela.svg";
+
+    internal static Style Style() => new(x => x.Is<Window>()) { Setters = { new Setter(Window.IconProperty, Blank()) } };
+
+    private static WindowIcon? appIcon;
+
+    /// <summary>The app icon, set as a local value by the main windows and the splash (a local value beats the blank style).</summary>
+    internal static WindowIcon AppIcon()
     {
-        Setters = { new Setter(Window.IconProperty, Blank()) },
-    };
+        if (appIcon is not null) return appIcon;
+        using var stream = AssetLoader.Open(new Uri(AppIconIco));
+        return appIcon = new WindowIcon(stream);
+    }
 
     private static WindowIcon Blank()
     {

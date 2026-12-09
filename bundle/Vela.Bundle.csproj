@@ -5,7 +5,12 @@
       slicecore\                         slicing engine (engine\src\SlicerNet.Cli output) with the printer presets in profiles\
       resources\                         printer presets, flush tables, guide pages, printer pictures (app\resources)
       contracts\                         printer calibration tables (app\contracts)
-      Vela.cmd                           launcher
+      LICENSE.txt, THIRD-PARTY-NOTICES.txt, licenses\   this program's and the bundled components' licences
+                                         (packaging\collect-licenses.ps1: NuGet package metadata, engine\third_party, plugin runtime)
+    Windows x64 only: the other platforms' native files the build puts in runtimes\ (linux, osx, win-arm64, win-x86) are left out.
+    Vela.Desktop.exe finds slicecore\, resources\ and contracts\ beside itself; user data goes to a data_dir\ folder there when
+    one exists, else to an existing user-data\ folder there, else to %APPDATA%\Vela Slicer.NET. packaging\build-packages.ps1
+    makes the release zip and installer.
     -p:VelaOut=<folder>\ puts it elsewhere.
   -->
   <PropertyGroup>
@@ -33,6 +38,8 @@
     </PropertyGroup>
     <ItemGroup>
       <_VelaDesktopFile Include="$(_VelaDesktopDir)**\*" Exclude="$(_VelaDesktopDir)**\*.pdb" />
+      <_VelaForeignRuntimeFile Include="$(_VelaDesktopDir)runtimes\**\*" Exclude="$(_VelaDesktopDir)runtimes\win-x64\**\*;$(_VelaDesktopDir)runtimes\win\**\*" />
+      <_VelaDesktopFile Remove="@(_VelaForeignRuntimeFile)" />
       <_VelaEngineFile Include="$(_VelaEngineDir)**\*" Exclude="$(_VelaEngineDir)**\*.pdb" />
       <_VelaResourceFile Include="$(VelaRoot)app\resources\**\*" />
       <_VelaProfileFile Include="$(VelaRoot)app\resources\profiles\**\*" />
@@ -45,7 +52,7 @@
     <Copy SourceFiles="@(_VelaProfileFile)" DestinationFiles="@(_VelaProfileFile->'$(VelaOut)slicecore\profiles\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_VelaResourceFile)" DestinationFiles="@(_VelaResourceFile->'$(VelaOut)resources\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_VelaContractFile)" DestinationFolder="$(VelaOut)contracts" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(MSBuildThisFileDirectory)Vela.cmd" DestinationFolder="$(VelaOut)" SkipUnchangedFiles="true" />
-    <Message Importance="high" Text="Vela Slicer.NET is ready: $(VelaOut)Vela.cmd" />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(VelaRoot)packaging\collect-licenses.ps1&quot; -Out &quot;$(VelaOut.TrimEnd('\'))&quot;" />
+    <Message Importance="high" Text="Vela Slicer.NET is ready: $(VelaOut)Vela.Desktop.exe" />
   </Target>
 </Project>

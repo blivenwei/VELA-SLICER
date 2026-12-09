@@ -299,13 +299,19 @@
         "resolved": "8.0.0",
         "contentHash": "+TUFINV2q2ifyXauQXRwy4CiBhqvDEDZeVJU7qfxya4aRYOKzVBpN+4acx25VcPB9ywUN6C0n8drWl110PhZEg=="
       },
+      "slicer-cli": {
+        "type": "Project",
+        "dependencies": {
+          "Vela.Application": "[1.0.0, )"
+        }
+      },
       "vela.application": {
         "type": "Project",
         "dependencies": {
           "LibTessDotNet": "[1.1.15, )",
+          "System.Security.Cryptography.ProtectedData": "[8.0.0, )",
           "Vela.Contracts": "[1.0.0, )",
-          "Vela.F11": "[1.0.0, )",
-          "System.Security.Cryptography.ProtectedData": "[8.0.0, )"
+          "Vela.F11": "[1.0.0, )"
         }
       },
       "vela.contracts": {
@@ -334,16 +340,10 @@
       "vela.rendering.webgpu": {
         "type": "Project",
         "dependencies": {
-          "Vela.Contracts": "[1.0.0, )",
           "Silk.NET.WebGPU": "[2.23.0, )",
           "Silk.NET.WebGPU.Extensions.WGPU": "[2.23.0, )",
-          "Silk.NET.WebGPU.Native.WGPU": "[2.23.0, )"
-        }
-      },
-      "slicer-cli": {
-        "type": "Project",
-        "dependencies": {
-          "Vela.Application": "[1.0.0, )"
+          "Silk.NET.WebGPU.Native.WGPU": "[2.23.0, )",
+          "Vela.Contracts": "[1.0.0, )"
         }
       }
     }

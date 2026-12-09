@@ -871,6 +871,7 @@ public sealed partial class MainWindow
     /// moves, release and cancel go as for that drag.</summary>
     private void OnDecalCubePointer(PaintPointerEvent e)
     {
+        if (!decalOpen && !decalDragging) return;   // the text tool's handle
         if (e.Kind == PaintPointerKind.Down)
         {
             if (!decalOpen || decalState is not { Projected: true, Placement: not null } state || decalSvg || decalLocked || decalReloadWanted || !DecalEditable())

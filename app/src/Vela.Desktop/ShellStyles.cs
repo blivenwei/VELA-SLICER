@@ -11,7 +11,12 @@ namespace Vela.Desktop;
 
 internal static class ShellStyles
 {
-    public static readonly FontFamily SourceFont = new("avares://Vela.Desktop/Assets/Fonts#HarmonyOS Sans SC");
+    /// <summary>The app font (owner 12-08): Segoe UI for Latin and digits; Chinese from the bundled Noto Sans SC and symbols from Segoe UI
+    /// Symbol through the app's font fallbacks (<see cref="SymbolFontFallback"/>). Lines keep the old font's height (<see cref="LineHeightRatio"/>).</summary>
+    public static readonly FontFamily SourceFont = new("Segoe UI");
+    /// <summary>Line height / font size of every text in the app font (TextBlock, text box): what HarmonyOS Sans SC gave (hhea 928 + 244 per
+    /// 1000), so rows sized for it keep fitting; Noto Sans SC alone would give 1.448 and Segoe UI 1.33 (<see cref="AppTextMetrics"/>).</summary>
+    public const double LineHeightRatio = 1.172;
     // 16 DIP body size (Bambu's 14 becomes 11 pt = 44/3 DIP on Windows; Avalonia FontSize uses DIP, not points); secondary text 14 DIP.
     public const double BodyFontSize = 16;
     public const double SmallFontSize = 14;
@@ -65,6 +70,7 @@ internal static class ShellStyles
             Setters = { new Setter(TemplatedControl.FontFamilyProperty, SourceFont),
                 new Setter(TemplatedControl.FontSizeProperty, BodyFontSize) }
         });
+        AppTextMetrics.AddStyles(styles);
         AddReferenceControls(styles);
         styles.Add(new Style(x => x.OfType<Button>().Class("tool"))
         {

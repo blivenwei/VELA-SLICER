@@ -1,7 +1,7 @@
 {
   "id": "makerworld.library",
   "name": "@Online Models",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": 1,
   "author": "Vela Slicer.NET",
   "license": "AGPL-3.0",
@@ -26,7 +26,7 @@
       "title": "@Online Models",
       "subtitle": "MakerWorld",
       "profile": "shared",
-      "user_agent": "OrcaSlicer/2.5.0"
+      "user_agent": "VelaSlicer/1.0"
     }
   ]
 }

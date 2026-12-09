@@ -25,7 +25,8 @@ internal static class DataRootStartup
             if (StartupDialogs.AskErrorYesNo(ProductBrand.DisplayName + " - " + StartupText.Get(StartupDialogs.NotWritableTitle), text)) OpenFolder(root);
             return false;
         }
-        if (DataRootCheck.RunsFromTemporaryFolder(AppContext.BaseDirectory))
+        // Only when the data would go with the folder (data_dir beside the program); the per-user folder outlives it.
+        if (DataRootCheck.RunsFromTemporaryFolder(AppContext.BaseDirectory) && DataRootCheck.IsBelow(root, AppContext.BaseDirectory))
         {
             var text = StartupText.Format(StartupDialogs.TemporaryText, AppContext.BaseDirectory) + "\n\n" + StartupText.Get(StartupDialogs.ContinueQuestion);
             if (!StartupDialogs.AskYesNo(ProductBrand.DisplayName + " - " + StartupText.Get(StartupDialogs.TemporaryTitle), text, warning: true)) return false;
@@ -33,8 +34,8 @@ internal static class DataRootStartup
         return true;
     }
 
-    /// <summary>Run inside the options factory (the lease is held, logs and Worker not started): only for a root from the platform
-    /// rule (not --datadir, VELA_DATA_DIR or the source tree).</summary>
+    /// <summary>Run inside the options factory (the lease is held, logs and Worker not started): only for the per-user folder (not
+    /// --datadir, VELA_DATA_DIR, a portable data_dir / user-data folder or the source tree).</summary>
     internal static void MigrateIfNeeded()
     {
         var current = DataRoot.Current;
@@ -83,7 +84,7 @@ internal static class DataRootStartup
     /// protocol a previous build wrote is taken back first.</summary>
     internal static void RegisterProtocol()
     {
-        if (!OperatingSystem.IsWindows() || DataRoot.Source != DataRootSource.Platform) return;
+        if (!OperatingSystem.IsWindows() || DataRoot.Source is not (DataRootSource.Platform or DataRootSource.Portable)) return;
         try
         {
             var settings = Shell.ShellSettings.ForCurrentUser();

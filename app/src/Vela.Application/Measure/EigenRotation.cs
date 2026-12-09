@@ -1,3 +1,25 @@
+// This file is derived from Eigen 3.3.7 (https://eigen.tuxfamily.org, as vendored in Bambu Studio 2.9.2.62 src/eigen)
+// and is therefore distributed under the Mozilla Public License, v. 2.0. Ported operation by operation from:
+//   Eigen/src/Geometry/Quaternion.h          (QuaternionBase::setFromTwoVectors, toRotationMatrix)
+//     Copyright (C) 2008-2010 Gael Guennebaud <gael.guennebaud@inria.fr>
+//     Copyright (C) 2009 Mathieu Gautier <mathieu.gautier@cea.fr>
+//   Eigen/src/SVD/JacobiSVD.h                (JacobiSVD scaling and QR preconditioner, matrixV)
+//     Copyright (C) 2009-2010 Benoit Jacob <jacob.benoit.1@gmail.com>
+//     Copyright (C) 2013-2014 Gael Guennebaud <gael.guennebaud@inria.fr>
+//   Eigen/src/QR/ColPivHouseholderQR.h       (ColPivHouseholderQR::computeInPlace)
+//     Copyright (C) 2008-2009 Gael Guennebaud <gael.guennebaud@inria.fr>
+//     Copyright (C) 2009 Benoit Jacob <jacob.benoit.1@gmail.com>
+//   Eigen/src/Householder/Householder.h      (makeHouseholder, applyHouseholderOnTheLeft)
+//     Copyright (C) 2010 Benoit Jacob <jacob.benoit.1@gmail.com>
+//     Copyright (C) 2009 Gael Guennebaud <gael.guennebaud@inria.fr>
+//   Eigen/src/Householder/HouseholderSequence.h (HouseholderSequence::evalTo)
+//     Copyright (C) 2009 Gael Guennebaud <gael.guennebaud@inria.fr>
+//     Copyright (C) 2010 Benoit Jacob <jacob.benoit.1@gmail.com>
+//
+// This Source Code Form is subject to the terms of the Mozilla
+// Public License v. 2.0. If a copy of the MPL was not distributed
+// with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
 namespace Vela.Application.Measure;
 
 /// <summary>Eigen's <c>Quaterniond().setFromTwoVectors(from, to).toRotationMatrix()</c>, which Bambu's Geometry::rotation_from_two_vectors

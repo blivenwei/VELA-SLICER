@@ -173,7 +173,7 @@ internal static class Instance
                 AppContext.BaseDirectory, DataRootResolver.CurrentPlatform, File.Exists));
             return new(ErrorCode.Success, Path.TrimEndingDirectorySeparator(resolved.Root));
         }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or InvalidOperationException)
         { return new(ErrorCode.InvalidArgument, null, "--data-dir: " + ex.Message); }
     }
 
@@ -253,15 +253,9 @@ internal static class Instance
             ["VELA_TEST_IDLE_EXIT_MINUTES"] = idleMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
             [DataRootResolver.EnvironmentVariable] = null,
         };
-        // As run-slicecore-standalone.cmd: a package without a Worker runs SliceCore alone.
-        var sliceCore = Path.Combine(AppContext.BaseDirectory, "slicecore", OperatingSystem.IsWindows() ? "slicecore.exe" : "slicecore");
-        if (Environment.GetEnvironmentVariable(DeploymentPaths.FrontWorkerEnvironment) is null && File.Exists(sliceCore)
-            && !File.Exists(Path.Combine(AppContext.BaseDirectory, "Vela.Worker.exe")))
-        {
-            environment[DeploymentPaths.StandaloneEnvironment] = "1";
-            environment[DeploymentPaths.FrontWorkerEnvironment] = sliceCore;
-            environment["VELA_DEPLOYMENT_DIR"] = AppContext.BaseDirectory;
-        }
+        // As run-slicecore-standalone.cmd: a package without a Worker runs SliceCore alone (Vela.Desktop works this out by itself too).
+        foreach (var (name, value) in DeploymentPaths.PortableDefaults(Environment.GetEnvironmentVariable, AppContext.BaseDirectory, File.Exists))
+            environment[name] = value;
         var saved = environment.Keys.ToDictionary(k => k, Environment.GetEnvironmentVariable);
         Process? started;
         try

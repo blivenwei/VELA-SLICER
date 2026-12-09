@@ -8,7 +8,7 @@ namespace Vela.Desktop;
 
 public sealed partial class MainWindow
 {
-    private enum ModelToolOwner { None, Gizmo, Arrange, LayerHeight, Surface, Geometry, Paint, Decal, Assembly, Cut, Stretch, MeshBoolean }
+    private enum ModelToolOwner { None, Gizmo, Arrange, LayerHeight, Surface, Geometry, Paint, Decal, Assembly, Cut, Stretch, MeshBoolean, Text }
 
     /// <summary>Closes every model tool but <paramref name="keep"/>. The text and shapes tool may wait to close (saving, or a
     /// read-back in progress): with <paramref name="retry"/> (a tool or page being opened) nothing else closes, the switch is kept
@@ -26,6 +26,7 @@ public sealed partial class MainWindow
             // than dropped; only a document change drops the kept switch.
             else CloseDecalTool(flush: !closing);
         }
+        if (keep != ModelToolOwner.Text) CloseTextTool();
         if (keep != ModelToolOwner.Gizmo) CloseGizmo();
         if (keep != ModelToolOwner.Arrange) arrangePopup?.Close();
         if (keep != ModelToolOwner.LayerHeight) CloseLayerHeightTool();
@@ -99,6 +100,7 @@ public sealed partial class MainWindow
         RefreshGeometryToolAvailability();
         RefreshLayerHeightAvailability();
         RefreshDecalToolAvailability();
+        RefreshTextToolAvailability();
         RefreshOrientToolAvailability();
         RefreshMeshBooleanAvailability();
         ApplyAssemblyViewLock();   // last: the assembly view greys what the refreshes above enabled
@@ -135,7 +137,9 @@ public sealed partial class MainWindow
         Add(CreateStretchButton(), "Local stretch");
         Add(CreateMeshBooleanButton(), "Mesh Boolean");
         Add((Button)CreatePaintButton(), "Color Painting");
+        // One text button is shown: the text tool, or the old text and shapes tool when the debug switch app.text_tool asks for it.
         Add(CreateDecalToolButton(scene), "Text and shapes");
+        Add(CreateTextToolButton(), "Text shape");
         Add((Button)CreateSeamPaintButton(), "Seam painting");
         Add((Button)CreateSupportPaintButton(), "Support painting");
         Add(CreateAssemblyButton(), "Assemble");

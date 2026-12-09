@@ -1,0 +1,87 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Vela.Contracts;
+
+namespace Vela.Application.Device.Cloud;
+
+/// <summary>
+/// The signed-in Snapmaker account (region, token, profile) in <c>&lt;data&gt;\snapmaker-cloud-account.bin</c>, encrypted for the current
+/// Windows user (DPAPI, as <see cref="OnlineModels.OnlineAccountStore"/>); off Windows kept for the session only. Written through a
+/// temporary file. A file that cannot be decrypted (another user, damaged) reads as signed out.
+/// </summary>
+public sealed class SnapmakerAccountStore(string filePath)
+{
+    public const string FileName = "snapmaker-cloud-account.bin";
+    private static readonly byte[] Entropy = "Vela.SnapmakerCloudAccount.v1"u8.ToArray();
+    private readonly object gate = new();
+    private SnapmakerAccount? memory;
+
+    public static SnapmakerAccountStore Default() => new(Path.Combine(DataRoot.Root, FileName));
+
+    public string FilePath { get; } = Path.GetFullPath(filePath);
+
+    private sealed class Stored
+    {
+        [JsonPropertyName("region")] public string Region { get; set; } = "";
+        [JsonPropertyName("token")] public string Token { get; set; } = "";
+        [JsonPropertyName("userid")] public string UserId { get; set; } = "";
+        [JsonPropertyName("nickname")] public string Nickname { get; set; } = "";
+        [JsonPropertyName("account")] public string Account { get; set; } = "";
+        [JsonPropertyName("icon")] public string Icon { get; set; } = "";
+    }
+
+    public SnapmakerAccount? Load()
+    {
+        lock (gate)
+        {
+            if (!OperatingSystem.IsWindows()) return memory;
+            try
+            {
+                if (!File.Exists(FilePath)) return null;
+                var plain = ProtectedData.Unprotect(File.ReadAllBytes(FilePath), Entropy, DataProtectionScope.CurrentUser);
+                var s = JsonSerializer.Deserialize<Stored>(plain);
+                return s is null || s.Token.Length == 0 ? null
+                    : new SnapmakerAccount(SnapmakerCloudEndpoints.Parse(s.Region), s.Token, s.UserId, s.Nickname, s.Account, s.Icon);
+            }
+            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException or JsonException)
+            {
+                Diagnostics.AppLog.Warning("snapmaker-account", "stored sign-in unreadable: " + ex.GetType().Name);
+                return null;
+            }
+        }
+    }
+
+    public KernelResult Save(SnapmakerAccount account)
+    {
+        lock (gate)
+        {
+            if (!OperatingSystem.IsWindows()) { memory = account; return new(ErrorCode.Success); }
+            try
+            {
+                var plain = JsonSerializer.SerializeToUtf8Bytes(new Stored
+                {
+                    Region = SnapmakerCloudEndpoints.Key(account.Region), Token = account.Token, UserId = account.UserId,
+                    Nickname = account.Nickname, Account = account.Account, Icon = account.Icon,
+                });
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllBytes(temporary, ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser));
+                File.Move(temporary, FilePath, overwrite: true);
+                return new(ErrorCode.Success);
+            }
+            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException) { return new(ErrorCode.IoError, ex.GetType().Name); }
+        }
+    }
+
+    public KernelResult Clear()
+    {
+        lock (gate)
+        {
+            memory = null;
+            try { if (File.Exists(FilePath)) File.Delete(FilePath); return new(ErrorCode.Success); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(ErrorCode.IoError, ex.GetType().Name); }
+        }
+    }
+}

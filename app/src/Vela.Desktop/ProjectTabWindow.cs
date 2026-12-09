@@ -48,7 +48,7 @@ internal sealed class ProjectTabWindow : Window
     internal ProjectTabWindow()
     {
         Title = Vela.Application.ProductBrand.DisplayName; Width = 1585; Height = 992; MinWidth = 960; MinHeight = 640;
-        FontFamily = ShellStyles.SourceFont; FontSize = ShellStyles.BodyFontSize;
+        FontFamily = ShellStyles.SourceFont; FontSize = ShellStyles.BodyFontSize; Icon = DialogIcon.AppIcon();
         Classes.Add(ShellStyles.OwnLook);
         Styles.Add(new Style(x => x.OfType<Button>().Class("project-chrome"))
         {

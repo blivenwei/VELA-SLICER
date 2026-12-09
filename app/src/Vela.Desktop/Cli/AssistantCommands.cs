@@ -71,7 +71,8 @@ internal static class AssistantCommands
 
     [CliCommand("ui", Name = "window", Description = "Test only: the app's top-level windows (name, title, screen position and size in pixels, "
         + "visible, owner, modal). --name picks one; --move X,Y moves it (screen pixels, like dragging its title bar); --size WxH resizes it; --shot saves it alone as a PNG; "
-        + "--desktop saves the main window and its visible owned windows as they stand on the screen (their union, grey elsewhere). "
+        + "--desktop saves the main window and its visible owned windows as they stand on the screen (their union, grey elsewhere); "
+        + "--close closes the named window like its close button (never the main window). "
         + "Refused on the owner's instance unless --allow-owner-instance.", Tags = ["test"])]
     [CliArg("name", "The window's Name (or title).")]
     [CliArg("move", "X,Y: new screen position of the named window.")]
@@ -79,6 +80,7 @@ internal static class AssistantCommands
         + "minimum size).")]
     [CliArg("shot", "A .png of the named window alone.")]
     [CliArg("desktop", "A .png of the main window with its owned windows where they are on screen.")]
+    [CliArg("close", "Close the named window like its close button (an owned window only).", Flag = true)]
     [CliArg("allow_owner_instance", "Allow this on an instance slicer-cli did not start.", Flag = true)]
     private static Task<CliReply> Window(CliContext c)
     {
@@ -121,6 +123,12 @@ internal static class AssistantCommands
                 reply["shot"] = Path.GetFullPath(shot);
             }
             reply["window"] = Describe(target);
+            if (c.Flag("close"))
+            {
+                if (target.Owner is null) return Task.FromResult(CliContext.Refused(ErrorCode.InvalidArgument, "main_window", "ui.window --close closes owned windows only."));
+                target.Close();
+                reply["closed"] = true;
+            }
         }
         if (c.Arg("desktop") is { } desktop)
         {

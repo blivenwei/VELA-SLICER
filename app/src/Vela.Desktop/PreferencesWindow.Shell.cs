@@ -69,7 +69,7 @@ internal sealed partial class PreferencesWindow
         var links = new StackPanel { Name = "PreferenceLinksPage", Spacing = 12, Margin = new Thickness(RowLeft, 0, RowRight, 0) };
         page.Children.Add(links);
         page = links;
-        if (DataRoot.Source != DataRootSource.Platform)
+        if (DataRoot.Source is not (DataRootSource.Platform or DataRootSource.Portable))
             page.Children.Add(new TextBlock { Name = "PreferenceLinksDevelopment", Text = LocalText.Get(LinksDevelopmentNote), TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.MutedInk });
         var protocol = Row("PreferenceProtocol", ProtocolLabel, settings.ProtocolPointsHere());
         var protocolHandler = new TextBlock { Name = "PreferenceProtocolHandler", Foreground = ShellStyles.MutedInk, Margin = new Thickness(28, 0, 0, 0), Text = ProtocolHandlerText(settings) };

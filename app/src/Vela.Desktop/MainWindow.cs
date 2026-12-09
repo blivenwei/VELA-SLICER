@@ -142,6 +142,7 @@ public sealed partial class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = ShellStyles.SourceFont;
         FontSize = ShellStyles.BodyFontSize;
+        Icon = DialogIcon.AppIcon();
         Avalonia.Controls.Documents.TextElement.SetFontSize(sidebar, ShellStyles.SidebarFontSize);
         sidebar.Styles.Add(ShellStyles.CreateSidebar());
         sliceButton = SideLabelButton("Slice plate", "SliceButton");
@@ -430,6 +431,7 @@ public sealed partial class MainWindow : Window
         scene.Children.Add(CreateWorkerRecoveryBanner());
         scene.Children.Add(CreatePaintPanel());
         scene.Children.Add(CreateDecalPanel());
+        scene.Children.Add(CreateTextToolLayer());
         scene.Children.Add(CreateDecalPreviewModeBar());
         scene.Children.Add(CreateGizmoPanel());
         scene.Children.Add(CreateCutPanel());
@@ -1249,7 +1251,7 @@ public sealed partial class MainWindow : Window
         // with the explosion ratio at 1.
         if(AssemblyViewActive&&e.KeyModifiers==KeyModifiers.None&&e.Key is >= Key.A and <= Key.Z&&!(e.Key is Key.M or Key.R or Key.U or Key.Y&&AssemblyToolsAtRest||e.Key==Key.N)
             &&FocusManager?.GetFocusedElement() is not TextBox&&e.Source is not TextBox){e.Handled=true;return;}
-        if(TryHandleSurfaceToolKey(e) || TryHandleAssemblyToolKey(e) || TryHandleGeometryToolKey(e) || TryHandleMeshBooleanKey(e) || TryHandleDecalToolKey(e) || TryHandleDecalPreviewKey(e))return;
+        if(TryHandleSurfaceToolKey(e) || TryHandleAssemblyToolKey(e) || TryHandleGeometryToolKey(e) || TryHandleMeshBooleanKey(e) || TryHandleDecalToolKey(e) || TryHandleDecalPreviewKey(e) || TryHandleTextToolKey(e))return;
         if(TryHandleLayerHeightToolKey(e.Key)){e.Handled=true;return;}
         if(TryHandleSurgeryKey(e))return;
         if(TryHandlePaintKey(e))return;

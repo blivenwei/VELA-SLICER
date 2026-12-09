@@ -6,6 +6,10 @@ public static class ProductBrand
 {
     public const string DisplayName = "Vela Slicer.NET";
 
+    /// <summary>Where the source code of this software is published (About, AGPL §13 / §5(d)). The repository is private until release
+    /// (owner 12-08); change it here only.</summary>
+    public const string SourceCodeUrl = "https://github.com/blivenwei/VELA-SLICER";
+
     /// <summary>The everyday short name.</summary>
     public const string ShortName = "VELA";
 

@@ -1,0 +1,11 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "about",
+  "messages": {
+    "This program is free software under the GNU AGPL v3.0 and comes with ABSOLUTELY NO WARRANTY.": "本程式是依據 GNU AGPL v3.0 發布的自由軟體，不提供任何擔保。",
+    "Based on these projects:": "基於以下專案：",
+    "View license (GNU AGPL v3.0)": "檢視授權條款（GNU AGPL v3.0）",
+    "Get the source code": "取得原始碼",
+    "Copy diagnostics": "複製診斷資訊"
+  }
+}

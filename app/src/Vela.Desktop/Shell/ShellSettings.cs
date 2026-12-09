@@ -10,7 +10,8 @@ namespace Vela.Desktop.Shell;
 
 /// <summary>
 /// The shell switches in preferences.json ("shell"): the protocol switch for <c>snapmaker-orca</c> and <c>Snapmaker_Orca</c>
-/// (<see cref="SlicerLinks.OwnSchemes"/>, default on), the .3mf / .stl association (default off), bambustudio / orcaslicer links
+/// (<see cref="SlicerLinks.OwnSchemes"/>, default off since 12-08; on for a user an earlier build registered it for), the .3mf / .stl
+/// association (default off), bambustudio / orcaslicer links
 /// (default off), plus the record of what this copy wrote (<see cref="ShellEntryRecord"/>). All registry work goes through
 /// <see cref="ShellRegistration"/>.
 /// </summary>
@@ -40,10 +41,11 @@ internal sealed class ShellSettings
         var read = store.Read();
         var schemes = SlicerLinks.OtherSchemes.ToDictionary(s => s, _ => false, StringComparer.Ordinal);
         var records = new Dictionary<string, ShellEntryRecord>(StringComparer.OrdinalIgnoreCase);
-        bool protocol = true, files = false;
+        bool? protocolSet = null;
+        bool files = false;
         if (read.Value?.Document is { } root && root.TryGetProperty(Section, out var shell) && shell.ValueKind == JsonValueKind.Object)
         {
-            if (shell.TryGetProperty("protocol", out var p) && p.ValueKind is JsonValueKind.True or JsonValueKind.False) protocol = p.GetBoolean();
+            if (shell.TryGetProperty("protocol", out var p) && p.ValueKind is JsonValueKind.True or JsonValueKind.False) protocolSet = p.GetBoolean();
             if (shell.TryGetProperty("files", out var f) && f.ValueKind is JsonValueKind.True or JsonValueKind.False) files = f.GetBoolean();
             if (shell.TryGetProperty("schemes", out var s) && s.ValueKind == JsonValueKind.Object)
                 foreach (var scheme in SlicerLinks.OtherSchemes)
@@ -66,8 +68,19 @@ internal sealed class ShellSettings
                     records[entry.Name] = record;
                 }
         }
-        return new(protocol, files, schemes, records);
+        return new(protocolSet ?? RegisteredByEarlierDefault(records), files, schemes, records);
     }
+
+    /// <summary>An unset protocol switch is off (owner 12-08: nothing is registered without the user's choice). Exception for users of a
+    /// build where the switch defaulted on: when this program's record shows it wrote one of the protocol's names, the switch was on
+    /// and stays on.</summary>
+    private static bool RegisteredByEarlierDefault(IReadOnlyDictionary<string, ShellEntryRecord> records) =>
+        SlicerLinks.OwnSchemes.Any(s => records.TryGetValue(s, out var r) && (r.Created || r.Values.Count > 0));
+
+    /// <summary>True when preferences.json holds an explicit protocol value (the user's or a migration's).</summary>
+    private bool ProtocolStored() =>
+        store.Read().Value?.Document is { } root && root.TryGetProperty(Section, out var shell) && shell.ValueKind == JsonValueKind.Object
+        && shell.TryGetProperty("protocol", out var p) && p.ValueKind is JsonValueKind.True or JsonValueKind.False;
 
     internal KernelResult Save(bool? protocol = null, bool? files = null, string? scheme = null, bool? schemeOn = null, IReadOnlyDictionary<string, ShellEntryRecord>? records = null, string? dropScheme = null)
     {
@@ -199,16 +212,27 @@ internal sealed class ShellSettings
     internal KernelResult RemoveRetiredProtocol()
     {
         var removed = RemoveRetiredProtocolCore();
-        return removed.IsSuccess ? MoveFilesFromPreviousName() : removed;
+        if (!removed.IsSuccess) return removed;
+        var kept = KeepProtocolOfEarlierDefault();
+        return kept.IsSuccess ? MoveFilesFromPreviousName() : kept;
     }
 
-    /// <summary>When the files switch is on and the ProgID still opens this program under its name before the rename (Orca.Desktop.exe
-    /// in this folder), it is pointed at the current executable.</summary>
+    /// <summary>Start-up migration of the default change (owner 12-08): a switch never stored whose names an earlier build registered
+    /// (<see cref="RegisteredByEarlierDefault"/>) is stored on, so it stays on whatever later happens to the record.</summary>
+    internal KernelResult KeepProtocolOfEarlierDefault() =>
+        !ProtocolStored() && Load().Protocol ? Save(protocol: true) : new(ErrorCode.Success);
+
+    /// <summary>When the files switch is on and the association still opens this program under its name before the rename
+    /// (Orca.Desktop.exe in this folder) or through an earlier ProgID (U1-Orca.1), it is pointed at the current executable and
+    /// <see cref="ShellRegistration.ProgId"/>, and the earlier ProgID this program wrote is taken back.</summary>
     internal KernelResult MoveFilesFromPreviousName()
     {
         var state = Load();
-        if (!state.Files || !registry.FilesPointToPreviousName()) return new(ErrorCode.Success);
+        if (!state.Files) return new(ErrorCode.Success);
+        var previousProgId = registry.FilesUsePreviousProgId();
+        if (!previousProgId && !registry.FilesPointToPreviousName()) return new(ErrorCode.Success);
         var result = registry.AssociateFiles(state.Records, FilesDescription);
+        if (result.IsSuccess && previousProgId) result = registry.RemovePreviousProgIds(state.Records);
         var saved = Save(records: state.Records);
         return result.IsSuccess ? saved : result;
     }

@@ -57,6 +57,11 @@ internal static class ProjectCommands
         if (discard) call.Answers.TryAdd("UnsavedChangesPrompt", "UnsavedDontSave");
         if (c.Arg("as") is { } target) call.SavePath = Path.GetFullPath(target);
         if (CliContext.Admit(window!) is { } refused) return refused;
+        // A tab does not close while one of the program window's own windows is open (for example "Output blocked" after a refused
+        // export): say which, instead of the bare Busy the close would return.
+        if (c.Host.HostWindow?.OwnedWindows.LastOrDefault(w => w.IsVisible) is { } owned)
+            return CliContext.Refused(ErrorCode.Busy, "blocked_by_window", "A window is open: " + CliContext.DialogName(owned)
+                + ". Close it first (test instances: slicer-cli ui window --name <name> --close).", new JsonObject { ["window"] = CliContext.DialogName(owned) });
         var id = window!.WorkspaceSessionId;
         var last = c.Host.Windows.Count == 1;
         var closed = await c.Host.CliCloseTabAsync(id);

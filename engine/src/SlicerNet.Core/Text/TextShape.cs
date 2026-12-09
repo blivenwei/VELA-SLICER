@@ -24,6 +24,9 @@ internal static class TextShape
         return EmbossModel.Polygons2Model(outline.Expolygons, projection);
     }
 
+    /// <summary>挂接字形修复（<see cref="Emboss.HealPolygons"/>）。</summary>
+    internal static void EnsureHeal() => Emboss.HealPolygons ??= HealGlyph;
+
     /// <summary>字体文件里的字体数（TTC 字体集；单个字体为 1）；读不出时 0。</summary>
     public static int CollectionCount(byte[] font) => Emboss.CreateFontFile(font)?.Infos.Count ?? 0;
 

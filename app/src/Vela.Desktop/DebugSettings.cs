@@ -168,6 +168,47 @@ internal static class DebugSettings
         return new(ErrorCode.Success);
     }
 
+    // app.text_tool "decal" brings back the old text tool (the text and shapes tool, D-DCL-004/005) on the toolbar and in the menus;
+    // missing, unreadable or any other value: the text tool after Bambu Studio (D-TXT-002). Debug mode only shows the preference; the
+    // stored value alone decides. Kept switchable until the new tool is verified (owner 12-08).
+    internal const string TextToolKey = "text_tool";
+    private static bool textToolLoaded, oldTextTool;
+    /// <summary>Tests: forces the switch (null: the stored value).</summary>
+    internal static bool? OldTextToolOverride { get; set; }
+    internal static bool OldTextTool
+    {
+        get
+        {
+            if (OldTextToolOverride is { } forced) return forced;
+            if (!textToolLoaded)
+            {
+                var read = Store.Read();
+                oldTextTool = read.Value?.Document is { ValueKind: JsonValueKind.Object } root && root.TryGetProperty("app", out var app) && app.ValueKind == JsonValueKind.Object
+                    && app.TryGetProperty(TextToolKey, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() == "decal";
+                textToolLoaded = true;
+            }
+            return oldTextTool;
+        }
+    }
+
+    /// <summary>Raised after the text tool switch was saved.</summary>
+    internal static event Action<bool>? OldTextToolChanged;
+
+    internal static async Task<KernelResult> SetOldTextToolAsync(bool old)
+    {
+        var saved = await Task.Run(() => Store.UpdateAsync(root =>
+        {
+            if (root["app"] is not null and not JsonObject) return new(ErrorCode.ConfigurationInvalid, "Preferences app section must be an object.");
+            root["app"] ??= new JsonObject();
+            root["app"]![TextToolKey] = old ? "decal" : "text";
+            return new(ErrorCode.Success);
+        }));
+        if (!saved.IsSuccess) return new(saved.ErrorCode, saved.Message);
+        oldTextTool = old; textToolLoaded = true;
+        OldTextToolChanged?.Invoke(old);
+        return new(ErrorCode.Success);
+    }
+
     internal static async Task<KernelResult> SetDecalCommitCloseAsync(bool close)
     {
         var saved = await Task.Run(() => Store.UpdateAsync(root =>

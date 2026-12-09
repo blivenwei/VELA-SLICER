@@ -222,6 +222,7 @@ public static class WorkerProtocol
             or "mixed-filament-describe" or "mixed-filament-preview" or "mixed-filament-edit"
             or "project-mixed-filament-describe" or "project-mixed-filament-preview" or "project-mixed-filament-edit"
             or DecalProtocol.Edit or DecalProtocol.Inspect or DecalProtocol.List or DecalProtocol.ProjectEdit or DecalProtocol.ProjectInspect or DecalProtocol.ProjectList or DecalProtocol.Outline
+            or TextToolProtocol.Edit or TextToolProtocol.ProjectEdit or TextToolProtocol.List or TextToolProtocol.ProjectList or TextToolProtocol.Model or TextToolProtocol.FontInfo
             or PaintAnnotationProtocol.Preview or PaintAnnotationProtocol.Commit
             or OrientToolsProtocol.ProjectCommand
             or ProjectWorkflowProtocol.AppendCommand or ProjectWorkflowProtocol.ArrangeCommand or ProjectWorkflowProtocol.FilamentUsageCommand

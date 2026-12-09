@@ -64,7 +64,7 @@
           Pack="true"
           PackagePath="runtimes/win-x64/native/" />
   </ItemGroup>
-  <!-- DEP-019：原生 mcut 网格布尔动态库（scripts/build-native-mcut.sh 的产物，不进 git），复制规则同上面的 snclipper。
+  <!-- DEP-019：原生 mcut 网格布尔动态库（scripts/build-native-mcut.ps1 的产物，不进 git；macOS 用同名 .sh），复制规则同上面的 snclipper。
        产物不存在时不复制，NativeMcut.Available 为 false。win-x64 的 snmcut.dll 待项目末期 Windows 工作时出库。 -->
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnmcut.dylib')">
     <None Include="$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnmcut.dylib"
@@ -82,7 +82,7 @@
           Pack="true"
           PackagePath="runtimes/win-x64/native/" />
   </ItemGroup>
-  <!-- DEP-020 / ADR-052：原生 Draco 解码动态库（scripts/build-native-draco.sh 的产物，不进 git），复制规则同上面的 snmcut。
+  <!-- DEP-020 / ADR-052：原生 Draco 解码动态库（scripts/build-native-draco.ps1 的产物，不进 git；macOS 用同名 .sh），复制规则同上面的 snmcut。
        产物不存在时不复制，NativeDraco.Available 为 false。win-x64 的 sndraco.dll 待项目末期 Windows 工作时出库。 -->
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsndraco.dylib')">
     <None Include="$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsndraco.dylib"
@@ -100,7 +100,7 @@
           Pack="true"
           PackagePath="runtimes/win-x64/native/" />
   </ItemGroup>
-  <!-- DEP-021 / ADR-053：原生 SVG 解析动态库（scripts/build-native-svg.sh 的产物，不进 git），复制规则同上面的 snmcut。
+  <!-- DEP-021 / ADR-053：原生 SVG 解析动态库（scripts/build-native-svg.ps1 的产物，不进 git；macOS 用同名 .sh），复制规则同上面的 snmcut。
        产物不存在时不复制，NativeSvg.Available 为 false。win-x64 的 snsvg.dll 待项目末期 Windows 工作时出库。 -->
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnsvg.dylib')">
     <None Include="$(MSBuildThisFileDirectory)../../native/build/osx-arm64/libsnsvg.dylib"

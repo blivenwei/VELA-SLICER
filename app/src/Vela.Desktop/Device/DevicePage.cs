@@ -23,7 +23,6 @@ public enum DeviceSection { Status, Storage, Firmware, Assistant, Agent }
 /// controller.</summary>
 internal sealed class DevicePage : UserControl
 {
-    private readonly TextBlock printerName = new() { Name = "DevicePrinterName", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = Ink, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock connection = new() { Name = "DeviceConnection", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold, FontSize = 12, TextWrapping = TextWrapping.Wrap };
     private readonly Ellipse connectionDot = new() { Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border banner;
@@ -82,6 +81,10 @@ internal sealed class DevicePage : UserControl
     /// <summary>A head's filament slot was clicked: the main window opens the material settings window.</summary>
     public event Action<int>? FilamentSlotRequested;
     public DeviceSection Section { get; private set; } = DeviceSection.Status;
+    /// <summary>The printer selector of the header (arrow + printer name; the list drops down on a click).</summary>
+    internal DeviceSelector Selector { get; } = new();
+    private string? agentHeader;
+    private string? u1HostTip;
     public bool IsFullscreen => fullscreen;
     public event Action? SectionChanged;
 
@@ -94,11 +97,12 @@ internal sealed class DevicePage : UserControl
             Spacing = 6, Margin = new Thickness(14, 14, 14, 12),
             Children =
             {
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { ShellStyles.Icon("monitor_printer", 22), printerName } },
+                Selector.Header,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { connectionDot, connection } },
                 new WrapPanel { Orientation = Orientation.Horizontal, Children = { AddressButton, ReconnectButton } },
             },
         };
+        identity.Children.Add(Selector.Popup);
         AddressButton.Margin = new Thickness(0, 2, 6, 2); ReconnectButton.Margin = new Thickness(0, 2, 0, 2);
         sidebar.Children.Add(identity);
         sidebar.Children.Add(new Border { Height = 1, Background = CardBorder, Margin = new Thickness(0, 0, 0, 6) });
@@ -250,6 +254,7 @@ internal sealed class DevicePage : UserControl
         ApplyBodyVisibility();
         foreach (var (key, button) in nav) Highlight(button, key == section);
         foreach (var (id, button) in agentNav) Highlight(button, section == DeviceSection.Agent && id == AgentSection);
+        UpdateHeader();
         SectionChanged?.Invoke();
     }
 
@@ -296,6 +301,22 @@ internal sealed class DevicePage : UserControl
 
     public IReadOnlyList<string> AgentSectionIds => agentNav.Keys.ToArray();
 
+    /// <summary>The name the header shows while a printer agent's section is open: its connected printer, or the section title.</summary>
+    public void SetAgentHeader(string? name)
+    {
+        agentHeader = name;
+        UpdateHeader();
+    }
+
+    /// <summary>The header names the printer shown: the U1 by its model (not the network host name, owner 12-08; the host name is the
+    /// tooltip), a plugin agent's section by its connected printer.</summary>
+    private void UpdateHeader()
+    {
+        if (Section == DeviceSection.Agent && AgentSection is { } id)
+            Selector.SetHeader(agentHeader is { Length: > 0 } name ? name : agentNav.TryGetValue(id, out var b) && b.Content is StackPanel { Children: [_, TextBlock t] } ? t.Text ?? "" : "", null);
+        else Selector.SetHeader("Snapmaker U1", u1HostTip);
+    }
+
     public void SetFullscreen(bool on)
     {
         fullscreen = on;
@@ -311,7 +332,8 @@ internal sealed class DevicePage : UserControl
         snapmakerConfigured = configured;
         ApplyBodyVisibility();
         AddressButton.IsVisible = configured;
-        printerName.Text = snapshot?.Info.Hostname is { Length: > 0 } host ? host : LocalText.Get("Printer");
+        u1HostTip = snapshot?.Info.Hostname is { Length: > 0 } host ? host : null;
+        UpdateHeader();
         if (printer is null) { connection.Text = LocalText.Get("Offline"); connectionDot.Fill = Muted; banner.IsVisible = false; ReconnectButton.IsVisible = false; return; }
         RenderConnection(snapshot);
         var status = snapshot?.Status;
@@ -341,7 +363,7 @@ internal sealed class DevicePage : UserControl
         switch (snapshot?.Connection)
         {
             case DeviceConnectionState.Connected:
-                connection.Text = snapshot.MoonrakerVersion is { } v ? Format(LocalText.Get("Connected (Moonraker {0})"), v) : LocalText.Get("Connected");
+                connection.Text = LocalText.Get("Connected");
                 connection.Foreground = GreenText; connectionDot.Fill = Accent;
                 banner.IsVisible = false;
                 return;

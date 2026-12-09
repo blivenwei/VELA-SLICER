@@ -99,6 +99,7 @@ public sealed partial class MainWindow
         page.SelectionChanged += () => page.ApplyGate(CheckDeviceCommand);
         devicePage = page;
         HookAgentViews(page);
+        HookDeviceSelector(page);
         deviceHost.Content = page;
         RenderDevice();
     }
@@ -148,9 +149,9 @@ public sealed partial class MainWindow
         return loaded.IsSuccess ? loaded.Value : null;
     }
 
-    private async Task EditDeviceAddressAsync()
+    private async Task EditDeviceAddressAsync(string? host = null)
     {
-        var address = await EditPrinterAddressAsync();
+        var address = await EditPrinterAddressAsync(host: host);
         if (closing) return;
         if (address is not null) RestartDeviceMonitor(address);
         else RenderDevice();
@@ -232,6 +233,7 @@ public sealed partial class MainWindow
         UpdateLiveViewEntry(monitor?.Address, monitor?.Current?.Status);
         devicePage.ApplyGate(CheckDeviceCommand);
         if (deviceController is { } controller) devicePage.RenderCommandLog(controller.Log);
+        if (devicePage.Selector.IsOpen) RefreshDeviceSelector();
         UpdateCamera();
         UpdateDeviceStorage();
     }

@@ -48,7 +48,7 @@ public sealed partial class MainWindow
 
     /// <summary>Any model tool is open.</summary>
     internal bool AnyModelToolOpen => ActiveGizmo != GizmoKind.None || CutToolActive || PaintModeActive || SurfaceToolActive || AssemblyToolActive
-        || DecalToolOpen || layerHeightPanel?.IsVisible == true || geometryFlyout is not null || simplifyOpen || arrangePopup?.IsOpen == true;
+        || DecalToolOpen || TextToolOpen || layerHeightPanel?.IsVisible == true || geometryFlyout is not null || simplifyOpen || arrangePopup?.IsOpen == true;
 
     /// <summary>A right click must not change the selection or show a menu.</summary>
     private bool ContextMenuBlocked => closing || busy || IsPreviewMode || AnyModelToolOpen;
@@ -250,13 +250,14 @@ public sealed partial class MainWindow
             // is_instance_or_object_selected for the add submenus, any selection for Change type, and the volume command can run now; Text: the
             // text tool can open on that object.
             CanAddVolume = editor.VolumeAddTarget is not null && ModelEditAvailable(),
-            CanAddText = editor.VolumeAddTarget is not null && DecalToolReason() is null,
+            CanAddText = editor.VolumeAddTarget is not null && (UseOldTextTool ? DecalToolReason() : TextToolReason()) is null,
             CanPaintText = FilamentChoices().Count > 1,
             CanChangeType = !selection.IsEmpty && ModelEditAvailable() && editor.VolumeEditServed,
             CanAddHeightRange = editor.LayerRangeTarget is not null && ModelEditAvailable(),
             CanDeletePlateObjects = !busy && !closing && editor.DeleteServed && snapshot.Geometry is not null,
-            SelectionIsText = text is { Svg: false } && editor.DecalToolServed(snapshot.ProjectAuthority is not null),
-            SelectionIsSvg = text is { Svg: true },
+            // the text tool: a text part (text-list); the old tool: its decal / old text part rows
+            SelectionIsText = UseOldTextTool ? text is { Svg: false } && editor.DecalToolServed(snapshot.ProjectAuthority is not null) : editor.SelectedTextPart() is not null,
+            SelectionIsSvg = UseOldTextTool && text is { Svg: true },
             // more than one filament, a selection, a single volume only when it is a part or a modifier
             FilamentMenuShown = filaments.Count > 2 && !selection.IsEmpty && single is 0 or 2,
             CanChangeFilament = !busy && !closing && (snapshot.ProjectAuthority is null || ParameterReadOnlyReason(snapshot) is null),
@@ -359,6 +360,8 @@ public sealed partial class MainWindow
                 if (CloseOtherModelTools(retry: () => ModelEditOperation = MirrorModelAsync(argument))) return ModelEditOperation = MirrorModelAsync(argument);
                 return Task.CompletedTask;
             case ContextMenuTables.FilamentChoice: return ObjectFilamentOperation = SetSelectionFilamentAsync(call.Selection, argument);
+            case ContextMenuTables.EditText when !UseOldTextTool:
+                return OpenTextToolAsync();
             case ContextMenuTables.EditText:
                 if (call.Text is { Part: { } part } text) return ModelEditOperation = ConvertTextPartAsync(text.Object, part);
                 if (call.Text is { Part: null }) { editor.SelectObjects([call.Text.Object]); OpenDecalTool(); }

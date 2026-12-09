@@ -164,6 +164,11 @@ internal static class SettingsControls
 
     /// <summary>Bambu's RadioBox (18 DIP): on = a 16 DIP disc in the brand colour with a white dot of radius 3, off = a 15 DIP grey
     /// ring, disabled = a light grey disc.</summary>
+    /// <summary>Bambu's read-only drop-down (thin border, arrow left of the text) for other places than the settings windows.</summary>
+    public static Style ComboStyle(Func<Selector?, Selector> selector) => new(selector)
+    { Setters = { new Setter(TemplatedControl.TemplateProperty, ComboTemplate()), new Setter(Layoutable.MinHeightProperty, ComboHeight),
+        new Setter(TemplatedControl.FontSizeProperty, ComboFontSize) } };
+
     public static Style RadioStyle(Func<Selector?, Selector> selector) => new(selector)
     { Setters = { new Setter(TemplatedControl.TemplateProperty, RadioTemplate()), new Setter(TemplatedControl.PaddingProperty, new Thickness(0)),
         new Setter(Layoutable.MinWidthProperty, 0d) } };

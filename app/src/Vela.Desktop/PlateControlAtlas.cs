@@ -93,7 +93,7 @@ internal sealed class PlateControlAtlas : IDisposable
 
     private static SKTypeface LoadTypeface(bool bold)
     {
-        using var stream = AssetLoader.Open(new Uri("avares://Vela.Desktop/Assets/Fonts/HarmonyOS_Sans_SC_" + (bold ? "Bold" : "Regular") + ".ttf"));
+        using var stream = AssetLoader.Open(new Uri("avares://Vela.Desktop/Assets/Fonts/NotoSansSC-" + (bold ? "Bold" : "Regular") + ".otf"));
         return SKTypeface.FromStream(stream) ?? SKTypeface.FromFamilyName("Microsoft YaHei", bold ? SKFontStyle.Bold : SKFontStyle.Normal);
     }
 

@@ -141,8 +141,11 @@ public sealed partial class MainWindow
 
     private void RenderAgents()
     {
-        if (devicePage is not { } page || CurrentAgentSession() is not { } session) return;
+        if (devicePage is not { } page) return;
+        if (page.Selector.IsOpen) RefreshDeviceSelector();
+        if (CurrentAgentSession() is not { } session) return;
         page.Agents.Render(session);
+        page.SetAgentHeader(session.Connection is PrinterLinkState.Connected or PrinterLinkState.Connecting && session.Connected is { } c ? c.Name : null);
     }
 
     private void TryAutoConnectAgent(PluginPrinterSession session)

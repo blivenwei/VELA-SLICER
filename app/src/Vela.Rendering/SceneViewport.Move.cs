@@ -126,6 +126,9 @@ public sealed partial class SceneViewport
         return new Point((clip.X / clip.W + 1) * .5 * frame.Width / scale, (1 - clip.Y / clip.W) * .5 * frame.Height / scale);
     }
 
+    /// <summary>The world ray under a view point (DIPs); null before the first frame.</summary>
+    public PickRay? RayAt(Point position) => PickRayAt(position);
+
     private PickRay? PickRayAt(Point position)
     {
         if (Volatile.Read(ref pickFrame) is not { } frame) return null;

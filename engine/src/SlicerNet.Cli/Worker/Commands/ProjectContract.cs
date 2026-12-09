@@ -145,6 +145,9 @@ internal sealed class ProjectContract
     /// <summary><c>ProjectVolumeEditInput</c>：<c>edit</c> 的形状由 <see cref="SlicerNet.Core.Session.VolumeEdit.Project"/> 查。</summary>
     public static readonly ProjectContract VolumeEditInput = Edit("ProjectVolumeEditInput", ("edit", E));
 
+    /// <summary><c>ProjectTextEditInput</c>（D-TXT-002）：<c>edit</c> 的形状由 <see cref="SlicerNet.Core.Session.BambuTextEdit.Project"/> 查。</summary>
+    public static readonly ProjectContract TextEditInput = Edit("ProjectTextEditInput", ("edit", E));
+
     /// <summary><c>ProjectLayerRangesEditInput</c>：<c>edit</c> 的形状由 <see cref="SlicerNet.Core.Session.LayerRangesEdit.Project"/> 查。</summary>
     public static readonly ProjectContract LayerRangesEditInput = Edit("ProjectLayerRangesEditInput", ("edit", E));
 

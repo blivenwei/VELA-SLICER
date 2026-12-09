@@ -123,6 +123,7 @@ internal sealed partial class PreferencesWindow : Window
         var topReorder = TopInfillReorderRow();
         var decalCommit = DecalCommitCloseRow();
         var filamentPanel = FilamentEditPanelRow();
+        var oldTextTool = OldTextToolRow();
         var debug = new CheckBox { Name = "PreferenceDebug", IsChecked = DebugSettings.Enabled,
             Content = new TextBlock { Text = LocalText.Get("Debug mode"), TextWrapping = Avalonia.Media.TextWrapping.Wrap } };
         const string debugTip = "Show 3MF conversion summaries and import reports. Import errors and required confirmations are always shown.";
@@ -143,9 +144,9 @@ internal sealed partial class PreferencesWindow : Window
                 else ToolTip.SetTip(debug, LocalText.Get(debugTip));
             }
             finally { debug.IsEnabled = true; debugSettingUpdating = false; topReorder.IsVisible = DebugSettings.Enabled; decalCommit.IsVisible = DebugSettings.Enabled;
-                filamentPanel.IsVisible = DebugSettings.Enabled; }
+                filamentPanel.IsVisible = DebugSettings.Enabled; oldTextTool.IsVisible = DebugSettings.Enabled; }
         };
-        other.Children.Add(new StackPanel { Name = "PreferenceDebugRows", Spacing = 8, Margin = new Thickness(RowLeft, 0, RowRight, 0), Children = { debug, topReorder, decalCommit, filamentPanel } });
+        other.Children.Add(new StackPanel { Name = "PreferenceDebugRows", Spacing = 8, Margin = new Thickness(RowLeft, 0, RowRight, 0), Children = { debug, topReorder, decalCommit, filamentPanel, oldTextTool } });
         other.Children.Add(Indented(CliDisabledRow()));
 
         var tabs = new TabControl { Name = "PreferenceTabs", Items =
@@ -270,6 +271,36 @@ internal sealed partial class PreferencesWindow : Window
                 if (!result.IsSuccess)
                 {
                     box.IsChecked = DebugSettings.DecalCommitClose;
+                    ToolTip.SetTip(box, result.ErrorCode + ": " + result.Message);
+                }
+            }
+            finally { box.IsEnabled = true; applying = false; }
+        };
+        return box;
+    }
+
+    internal const string OldTextToolLabel = "Use the old text tool (text and shapes)";
+    internal const string OldTextToolTip = "On: the toolbar's text button and the Text items of the right-click menus open the old text and shapes tool. "
+        + "Off (default): they open the text tool. Shown only in debug mode; the stored value decides also while debug mode is off.";
+
+    // app.text_tool: the old text tool stays switchable until the new one is verified.
+    private CheckBox OldTextToolRow()
+    {
+        var box = new CheckBox { Name = "PreferenceOldTextTool", IsChecked = DebugSettings.OldTextTool, IsVisible = DebugSettings.Enabled,
+            Margin = new Thickness(24, 0, 0, 0),
+            Content = new TextBlock { Text = LocalText.Get(OldTextToolLabel), TextWrapping = Avalonia.Media.TextWrapping.Wrap } };
+        ToolTip.SetTip(box, new TextBlock { Text = LocalText.Get(OldTextToolTip), TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 420 });
+        var applying = false;
+        box.IsCheckedChanged += async (_, _) =>
+        {
+            if (applying) return;
+            applying = true; box.IsEnabled = false;
+            try
+            {
+                var result = await DebugSettings.SetOldTextToolAsync(box.IsChecked == true);
+                if (!result.IsSuccess)
+                {
+                    box.IsChecked = DebugSettings.OldTextTool;
                     ToolTip.SetTip(box, result.ErrorCode + ": " + result.Message);
                 }
             }

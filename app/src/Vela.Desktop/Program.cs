@@ -10,6 +10,7 @@ internal static class Program
     public static int Main(string[] args)
     {
         LegacyEnvironment.Apply(); // old ORCA_* names still count
+        DeploymentPaths.ApplyPortableDefaults(); // portable layout: the engine in slicecore\ beside this program, no start script
         if(args.Length is 2 or 3&&args[0]==SelfCheck.Argument&&(args.Length==2||args[2]==SelfCheck.SliceSmokeArgument))
         {
             try{return SelfCheck.Run(args[1],sliceSmoke:args.Length==3);}

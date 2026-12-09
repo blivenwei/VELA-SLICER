@@ -1,0 +1,17 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "device-selector",
+  "messages": {
+    "Add by printer address": "通过打印机地址添加",
+    "Bambu Lab printers on this network: connect with the access code the printer screen shows": "本网络上的 Bambu Lab 打印机：用打印机屏幕上显示的访问码连接",
+    "Bambu Lab: printer connection troubleshooting": "Bambu Lab：打印机连接问题排查",
+    "Bind with PIN code": "通过PIN码绑定",
+    "Bind with access code": "通过访问码绑定",
+    "Can't find my devices?": "无法找到我的设备？",
+    "Check that the printer is switched on and on the same network as this computer (not a guest network).\n\nSnapmaker U1: the list shows the printers that answer on the network. If yours is missing, use Add by printer address with the IP address the printer screen shows.\n\nBambu Lab: turn on LAN mode or note the access code on the printer screen, then use Bind with access code.": "请确认打印机已开机，并且和本电脑在同一个网络里（不要用访客网络）。\n\nSnapmaker U1：列表里是在网络上有回应的打印机。找不到时，用“通过打印机地址添加”，填打印机屏幕上显示的 IP 地址。\n\nBambu Lab：在打印机屏幕上打开局域网模式或查看访问码，再用“通过访问码绑定”。",
+    "Choose the printer": "选择打印机",
+    "Looking for printers on the network…": "正在查找网络上的打印机…",
+    "Needs the Bambu LAN plugin. Turn it on in the plugin manager.": "需要 Bambu 局域网插件，请在插件管理里启用。",
+    "Snapmaker U1: enter the address the printer screen shows": "Snapmaker U1：填打印机屏幕上显示的地址"
+  }
+}

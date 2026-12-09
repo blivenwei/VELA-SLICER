@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         return facts with
         {
             CanAddPrimitive = free && editor.PrimitiveModelServed && PrimitiveSide() > 0,
-            CanAddStandaloneText = editor.Selection.IsEmpty && DecalToolReason() is null,
+            CanAddStandaloneText = editor.Selection.IsEmpty && (UseOldTextTool ? DecalToolReason() : TextToolReason()) is null,
             CanSetPrintable = free && editor.PrintableServed && targets.Count > 0,
             PrintableChecked = kind is ContextMenuKind.MultiObjects
                 ? targets.All(t => EditorSession.InstancePrintable(scene, t.Object, Math.Max(0, t.Instance)))
@@ -173,6 +173,7 @@ public sealed partial class MainWindow
     private Task AddStandaloneText()
     {
         if (closing || !editor.Selection.IsEmpty) return Task.CompletedTask;
+        if (!UseOldTextTool) return OpenTextToolAsync();
         OpenDecalTool();
         return Task.CompletedTask;
     }

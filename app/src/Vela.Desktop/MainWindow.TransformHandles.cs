@@ -14,7 +14,7 @@ public sealed partial class MainWindow
     {
         if(transformHandlesAttached)return;transformHandlesAttached=true;
         Deactivated += (_, _) => viewport.ResetTransformKeys();
-        viewport.TransformGizmoFinished += delta => {if(closing)return;if(CutHandleActive){OnCutRingFinished(delta);return;}if(!DecalHandleActive)ModelEditOperation=CommitTransformHandleAsync(delta);};
+        viewport.TransformGizmoFinished += delta => {if(closing)return;if(CutHandleActive){OnCutRingFinished(delta);return;}if(!DecalHandleActive && !TextHandleActive)ModelEditOperation=CommitTransformHandleAsync(delta);};
         viewport.TransformGizmoFeedbackChanged += feedback =>
         {
             // the rings turn the cut plane; after the move handler, which sets the drag matrix after reporting the values
@@ -32,7 +32,7 @@ public sealed partial class MainWindow
     internal void RefreshTransformHandles()
     {
         if(!transformHandlesAttached && uniformScale is not null)AttachTransformHandles();
-        if (DecalHandleActive) return; // the text and shapes tool owns the handle
+        if (DecalHandleActive || TextHandleActive) return; // the text tools own the handle
         if (CutHandleActive) return;   // the cut tool turns its plane with the rings
         if (busy) return; // Keep the frozen preview until the authoritative native readback replaces it.
         if (viewport.TransformGizmoDragging) return; // a confirmed commit does not interrupt a handle drag

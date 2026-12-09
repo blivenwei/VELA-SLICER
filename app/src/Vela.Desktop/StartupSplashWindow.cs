@@ -32,7 +32,7 @@ internal sealed class StartupSplashWindow : Window
     internal StartupSplashWindow(ProductRelease? release)
     {
         var (versionText, stageText) = Labels(release);
-        Name = "StartupSplash"; Title = ProductBrand.DisplayName;
+        Name = "StartupSplash"; Title = ProductBrand.DisplayName; Icon = DialogIcon.AppIcon();
         Classes.Add(ShellStyles.OwnLook);   // Orca's splash, not a dialog
         Width = Size; Height = Size; CanResize = false;
         SystemDecorations = SystemDecorations.None;
@@ -41,7 +41,7 @@ internal sealed class StartupSplashWindow : Window
         ShowActivated = Environment.GetEnvironmentVariable(DesktopUiHost.NoActivateVariable) != "1";
         var canvas = new Canvas { Width = Size, Height = Size };
         var icon = new Avalonia.Svg.Skia.Svg(new Uri("avares://Vela.Desktop/"))
-        { Path = "avares://Vela.Desktop/Assets/Images/splash_app_icon.svg", Width = 140, Height = 140 };
+        { Path = DialogIcon.AppIconSvg, Width = 140, Height = 140 };
         Canvas.SetLeft(icon, 170); Canvas.SetTop(icon, 80);
         canvas.Children.Add(icon);
         // Brand and version tag centred as a group.

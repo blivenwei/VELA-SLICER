@@ -35,7 +35,7 @@ public sealed partial class WorkerClient
           LayerRangesProtocol.Command, LayerRangesProtocol.ProjectCommand,
           ModelFileProtocol.ExportStlCommand, ModelFileProtocol.ProjectExportStlCommand, ModelFileProtocol.ReloadVolumesCommand, ModelFileProtocol.ProjectReloadVolumesCommand,
           ModelRepairProtocol.Command, ModelRepairProtocol.ProjectCommand,
-          DecalProtocol.Edit, DecalProtocol.ProjectEdit, PaintAnnotationProtocol.Preview, PaintAnnotationProtocol.Commit };
+          DecalProtocol.Edit, DecalProtocol.ProjectEdit, TextToolProtocol.Edit, TextToolProtocol.ProjectEdit, TextToolProtocol.Model, PaintAnnotationProtocol.Preview, PaintAnnotationProtocol.Commit };
     private readonly ConcurrentDictionary<Guid, long> cancelDelivered = new();
     private WorkerLivenessTimings livenessTimings = WorkerLivenessTimings.Default;
     private readonly object livenessGate = new();

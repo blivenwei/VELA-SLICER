@@ -29,4 +29,13 @@ public static class DataRootCheck
     /// <summary>True when the program runs from the system temporary folder (an exe started inside a zip is unpacked there): it can
     /// write, but the folder goes away.</summary>
     public static bool RunsFromTemporaryFolder(string programDirectory) => AppTemp.IsBelowSystemTemp(programDirectory);
+
+    /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or below it (case-insensitive full paths).</summary>
+    public static bool IsBelow(string path, string folder)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        return full.Equals(parent, StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
 }

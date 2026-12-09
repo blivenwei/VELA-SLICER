@@ -1,5 +1,5 @@
 Plugin runtime (D-PLG-001 3), committed so that builds and the app work offline (owner 2026-11-20). Pins and SHA-256 sums:
-SHA256SUMS here and src\Orca.Desktop\Plugins\PythonRuntime.targets (the build checks both files against the pins).
+SHA256SUMS here and src\Vela.Desktop\Plugins\PythonRuntime.targets (the build checks both files against the pins).
 
 python-3.12.10-embed-amd64.zip
   CPython 3.12.10 Windows embeddable package (amd64), unchanged.

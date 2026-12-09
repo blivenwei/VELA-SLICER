@@ -121,16 +121,17 @@ public sealed partial class EditorSession
     }
 
     private async Task<KernelResult> VolumeEditAsync(int objectIndex, Func<int, JsonElement, object> modelEdit, Func<ulong, JsonElement, object> projectEdit,
-        CancellationToken ct)
+        CancellationToken ct, string modelCommand = VolumeEditProtocol.Command, string projectCommand = VolumeEditProtocol.ProjectCommand,
+        string sourceName = VolumeEditSourceName)
     {
         if (ct.IsCancellationRequested) return new(ErrorCode.Cancelled);
-        if (Document.Snapshot().ProjectAuthority is null) return await VolumeEditModelAsync(objectIndex, modelEdit, ct);
+        if (Document.Snapshot().ProjectAuthority is null) return await VolumeEditModelAsync(objectIndex, modelEdit, ct, modelCommand, sourceName);
         return await ChangeWithRestorePointsAsync((scene, authority) =>
         {
             var objects = authority.Summary.GetProperty("objects");
             if (objectIndex < 0 || objectIndex >= objects.GetArrayLength()) return (null, null, new(ErrorCode.InvalidArgument, "Volume edit target outside model"));
             var edit = projectEdit(objects[objectIndex].GetProperty("id").GetUInt64(), authority.Summary);
-            return (VolumeEditProtocol.ProjectCommand, new ProjectVolumeEditInput(SessionId, authority.AuthorityId, authority.NativeRevision,
+            return (projectCommand, new ProjectVolumeEditInput(SessionId, authority.AuthorityId, authority.NativeRevision,
                 scene.Revision, checked(scene.Revision + 1), JsonSerializer.SerializeToElement(edit)), null);
         }, rebaseline: false, ct, reprojectGeometry: true);
     }
@@ -138,7 +139,8 @@ public sealed partial class EditorSession
     // Model mode, as DeleteModelAsync: native edits its live model and writes it into the session's owned assets; the readback is
     // published with that file as one step. The engine runs the command in the background; cancelling before it publishes leaves
     // everything as it was.
-    private async Task<KernelResult> VolumeEditModelAsync(int objectIndex, Func<int, JsonElement, object> edit, CancellationToken ct)
+    private async Task<KernelResult> VolumeEditModelAsync(int objectIndex, Func<int, JsonElement, object> edit, CancellationToken ct,
+        string command = VolumeEditProtocol.Command, string sourceName = VolumeEditSourceName)
     {
         TaskCompletionSource operation;
         lock (disposeGate)
@@ -159,11 +161,11 @@ public sealed partial class EditorSession
             if (PaintNeedsReference && previous.Paint is { IsEmpty: false }) return new(ErrorCode.Unsupported, PaintedTopologyUnsupported);
             var synced = await ResyncNativeModelAsync(linked.Token);
             if (!synced.IsSuccess) return synced;
-            owned = assets.ReserveInput(VolumeEditSourceName);
+            owned = assets.ReserveInput(sourceName);
             var payload = JsonSerializer.SerializeToNode(edit(objectIndex, previous.Geometry.Json))!.AsObject();
             payload["ownedPath"] = owned;
             sent = true;
-            var response = await worker.RequestNativeAsync(VolumeEditProtocol.Command, payload, Guid.NewGuid(), linked.Token);
+            var response = await worker.RequestNativeAsync(command, payload, Guid.NewGuid(), linked.Token);
             // Native is atomic: on an error reply (or a cancel before it published) the live model is unchanged and no file is left.
             if (response.ErrorCode != ErrorCode.Success) { sent = false; return new(response.ErrorCode, response.Message); }
             if (response.Data is { ValueKind: JsonValueKind.Object } data && data.TryGetProperty("changed", out var changed) && changed.ValueKind == JsonValueKind.False)

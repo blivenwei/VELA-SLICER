@@ -11,6 +11,42 @@ public static class DeploymentPaths
     /// binding. Resources: <c>VELA_RESOURCES_PATH</c> when set, else the deployment's <c>resources</c> directory.</summary>
     public const string StandaloneEnvironment = "VELA_SLICECORE_STANDALONE";
 
+    /// <summary>The deployment directory override (also read by the contracts locator, the release file and the preview renderer).</summary>
+    public const string DeploymentEnvironment = "VELA_DEPLOYMENT_DIR";
+
+    /// <summary>The portable layout: <c>slicecore\slicecore.exe</c> beside the program and no <c>Vela.Worker.exe</c>. Null otherwise.
+    /// The program then runs SliceCore alone, as run-slicecore-standalone.cmd sets it up.</summary>
+    public static string? SliceCoreBeside(string baseDirectory, Func<string, bool> fileExists)
+    {
+        ArgumentNullException.ThrowIfNull(baseDirectory);
+        ArgumentNullException.ThrowIfNull(fileExists);
+        var root = Path.GetFullPath(baseDirectory);
+        var sliceCore = Path.Combine(root, "slicecore", OperatingSystem.IsWindows() ? "slicecore.exe" : "slicecore");
+        return fileExists(sliceCore) && !fileExists(Path.Combine(root, "Vela.Worker.exe")) ? sliceCore : null;
+    }
+
+    /// <summary>The variables a portable program sets for itself when nothing chose an engine: both <see cref="StandaloneEnvironment"/>
+    /// and <see cref="FrontWorkerEnvironment"/> unset and <see cref="SliceCoreBeside"/> found. A set variable always wins, so the
+    /// start scripts and test hosts keep their choice; <see cref="DeploymentEnvironment"/> is only filled in when unset.</summary>
+    public static IReadOnlyList<(string Name, string Value)> PortableDefaults(Func<string, string?> environment, string baseDirectory, Func<string, bool> fileExists)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        if (environment(StandaloneEnvironment) is { Length: > 0 } || environment(FrontWorkerEnvironment) is { Length: > 0 }) return [];
+        if (SliceCoreBeside(baseDirectory, fileExists) is not { } sliceCore) return [];
+        var defaults = new List<(string, string)> { (StandaloneEnvironment, "1"), (FrontWorkerEnvironment, sliceCore) };
+        if (environment(DeploymentEnvironment) is not { Length: > 0 }) defaults.Add((DeploymentEnvironment, Path.GetFullPath(baseDirectory)));
+        return defaults;
+    }
+
+    /// <summary>Sets <see cref="PortableDefaults"/> in this process (and so in the engine it starts): Vela.Desktop.exe double-clicked
+    /// in the portable layout finds slicecore\, resources\ and contracts\ beside it with no start script. Call after
+    /// <see cref="Vela.Contracts.LegacyEnvironment.Apply"/> so the old ORCA_* names count as set.</summary>
+    public static void ApplyPortableDefaults()
+    {
+        foreach (var (name, value) in PortableDefaults(Environment.GetEnvironmentVariable, AppContext.BaseDirectory, File.Exists))
+            Environment.SetEnvironmentVariable(name, value);
+    }
+
     public static WorkerLaunchOptions Resolve()
     {
         if (Environment.GetEnvironmentVariable(StandaloneEnvironment) == "1")
@@ -18,12 +54,12 @@ public static class DeploymentPaths
             if (Environment.GetEnvironmentVariable(FrontWorkerEnvironment) is not {Length:>0} sliceCore)
                 throw new InvalidDataException(StandaloneEnvironment + "=1 needs the SliceCore executable in " + FrontWorkerEnvironment + ".");
             var executable = Path.GetFullPath(sliceCore);
-            var basePath = Environment.GetEnvironmentVariable("VELA_DEPLOYMENT_DIR") is {Length:>0} deployment ? Path.GetFullPath(deployment) : AppContext.BaseDirectory;
+            var basePath = Environment.GetEnvironmentVariable(DeploymentEnvironment) is {Length:>0} deployment ? Path.GetFullPath(deployment) : AppContext.BaseDirectory;
             var resources = Environment.GetEnvironmentVariable("VELA_RESOURCES_PATH") is {Length:>0} configuredResources ? Path.GetFullPath(configuredResources)
                 : Directory.Exists(Path.Combine(basePath, "resources")) ? Path.Combine(basePath, "resources") : null;
             return new(executable, ResourcesPath: resources, FrontWorker: new(executable, DataRoot.Logs, Standalone: true));
         }
-        var options = Resolve(Environment.GetEnvironmentVariable("VELA_DEPLOYMENT_DIR") is {Length:>0} configured ? Path.GetFullPath(configured) : AppContext.BaseDirectory);
+        var options = Resolve(Environment.GetEnvironmentVariable(DeploymentEnvironment) is {Length:>0} configured ? Path.GetFullPath(configured) : AppContext.BaseDirectory);
         return Environment.GetEnvironmentVariable(FrontWorkerEnvironment) is {Length:>0} front
             ? options with { FrontWorker = new(Path.GetFullPath(front), DataRoot.Logs) }
             : options;

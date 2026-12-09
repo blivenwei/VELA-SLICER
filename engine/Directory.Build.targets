@@ -45,5 +45,12 @@
     <PropertyGroup Condition="'$(_SlicerNetGitExit)' == '0' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_SlicerNetGitHead.Trim())', '^[0-9a-f]{40}$'))">
       <SourceRevisionId>$(_SlicerNetGitHead.Trim())</SourceRevisionId>
     </PropertyGroup>
+    <!-- 开源快照（tools/github-sync）没有提交、或从压缩包解出没有 .git 时，git 取不到提交号：改读快照写在引擎根目录的
+         SOURCE_REVISION（导出时引擎源码的 40 位提交号）。缺了提交号，切片应答的 producer 不完整，应用会把 SliceCore 的切片当成
+         libslic3r 的、导出被拦（负责人 2026-12-08）。开发仓库没有这个文件，行为不变。 -->
+    <PropertyGroup Condition="'$(SourceRevisionId)' == '' and Exists('$(MSBuildThisFileDirectory)SOURCE_REVISION')">
+      <_SlicerNetFileRevision>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)SOURCE_REVISION').Trim())</_SlicerNetFileRevision>
+      <SourceRevisionId Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_SlicerNetFileRevision)', '^[0-9a-f]{40}$'))">$(_SlicerNetFileRevision)</SourceRevisionId>
+    </PropertyGroup>
   </Target>
 </Project>

@@ -671,11 +671,23 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
         host.ViewReleased(Instance.Entry.Id);
     }
 
-    private static void OpenExternal(Uri uri)
+    /// <summary>Only http and https go to the system browser. Anything else a page can ask for (file:, ms-*:, other registered
+    /// handlers) would be run by the shell, so it is refused.</summary>
+    internal static bool IsWebAddress(Uri uri) =>
+        uri.IsAbsoluteUri && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && !string.IsNullOrEmpty(uri.Host);
+
+    /// <summary>Hands a web address to the system browser; false when the address is not http(s) and was refused.</summary>
+    internal static bool OpenExternal(Uri uri)
     {
+        if (!IsWebAddress(uri))
+        {
+            Vela.Application.Diagnostics.AppLog.Warning("home", "refused to open a non-web address outside the app: " + uri.Scheme + ":");
+            return false;
+        }
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         { Vela.Application.Diagnostics.AppLog.Warning("home", "open in browser failed: " + ex.Message); }
+        return true;
     }
 
     private static Button ToolButton(string tip, string glyph)

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>WinExe</OutputType><!-- Product name in the file details and the taskbar (owner 2026-12-07: "Vela Slicer.NET", D-REN-001); the executable is Vela.Desktop.exe (was Orca.Desktop.exe). --><Product>Vela Slicer.NET</Product><AssemblyTitle>Vela Slicer.NET</AssemblyTitle><ApplicationManifest>app.manifest</ApplicationManifest><AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault></PropertyGroup>
+  <PropertyGroup><OutputType>WinExe</OutputType><!-- Product name in the file details and the taskbar (owner 2026-12-07: "Vela Slicer.NET", D-REN-001); the executable is Vela.Desktop.exe (was Orca.Desktop.exe). --><Product>Vela Slicer.NET</Product><AssemblyTitle>Vela Slicer.NET</AssemblyTitle><ApplicationManifest>app.manifest</ApplicationManifest><!-- App icon (owner 12-08), made by tools/AppIcon/make_icon.py. --><ApplicationIcon>Assets/Icon/vela.ico</ApplicationIcon><AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
