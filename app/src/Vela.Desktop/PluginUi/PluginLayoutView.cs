@@ -162,6 +162,7 @@ internal sealed class UiPageHost
         }
         finally { dialogs.Remove(dialog); }
         result ??= dialog.Result;
+        if (!call.Token.IsCancellationRequested) call.DialogClosed?.Invoke(result);
         // close(Download(...)): downloaded and opened as "Download and Open"; the card it came from rests meanwhile.
         if (!Retired && PluginDownloadRequest.From(Parse(result)) is { } request)
         {
@@ -233,6 +234,8 @@ internal sealed class PluginLayoutView : Grid, IUiControlHost, IUiSessionHost, I
     internal UiPageHost Page { get; }
     internal UiSession Session { get; }
     internal UiBuilder? Builder { get; private set; }
+    /// <summary>The Page's on_favourite: how the favourites page opens a model this source saved (D-HOME-003); null without one.</summary>
+    internal string? FavouriteHandler => root?["on_favourite"] is { Length: > 0 } handler ? handler : null;
     public bool Retiring => retiring is not null;
     internal bool Shown => shown;
 

@@ -31,6 +31,7 @@
       <xs:element ref="WebView" />
       <xs:element ref="WebToolbar" />
       <xs:element ref="Markdown" />
+      <xs:element ref="Favourite" />
     </xs:choice>
   </xs:group>
   <xs:element name="Page">
@@ -39,6 +40,7 @@
       <xs:choice minOccurs="0" maxOccurs="unbounded"><xs:group ref="control" /><xs:element ref="Template" /></xs:choice>
       <xs:attribute name="on_show" type="xs:string"><xs:annotation><xs:documentation>Handler when the page is shown.</xs:documentation></xs:annotation></xs:attribute>
       <xs:attribute name="on_hide" type="xs:string"><xs:annotation><xs:documentation>Handler when the page is hidden.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="on_favourite" type="xs:string"><xs:annotation><xs:documentation>Handler when the favourites page opens a model this source saved (item: the saved model; profile: the print profile to show again after Download and Open).</xs:documentation></xs:annotation></xs:attribute>
       <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
       <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
       <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
@@ -1037,6 +1039,36 @@
     <xs:annotation><xs:documentation>A text: plain, or simple Markdown (# headings, - lists, **bold**).</xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:attribute name="text" type="xs:string"><xs:annotation><xs:documentation>The text.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="enabled" type="xs:string"><xs:annotation><xs:documentation>Usable or greyed.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="width" type="xs:string"><xs:annotation><xs:documentation>Width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="height" type="xs:string"><xs:annotation><xs:documentation>Height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_width" type="xs:string"><xs:annotation><xs:documentation>Smallest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="min_height" type="xs:string"><xs:annotation><xs:documentation>Smallest height in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="max_width" type="xs:string"><xs:annotation><xs:documentation>Largest width in pixels.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="margin" type="xs:string"><xs:annotation><xs:documentation>Space around: 8, 16,8 or 16,8,16,0.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="dock" type="xs:string"><xs:annotation><xs:documentation>Side in a Row (left or right; top / bottom stack in a Row too). Values: left, right, top, bottom.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="fill" type="xs:string"><xs:annotation><xs:documentation>Takes the rest of a Row.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="col" type="xs:string"><xs:annotation><xs:documentation>Grid column (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="row" type="xs:string"><xs:annotation><xs:documentation>Grid row (from 0).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="span" type="xs:string"><xs:annotation><xs:documentation>Grid columns taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="rowspan" type="xs:string"><xs:annotation><xs:documentation>Grid rows taken.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="align" type="xs:string"><xs:annotation><xs:documentation>Horizontal alignment in the parent. Values: left, center, right, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="valign" type="xs:string"><xs:annotation><xs:documentation>Vertical alignment in the parent. Values: top, center, bottom, stretch.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="tooltip" type="xs:string"><xs:annotation><xs:documentation>Tooltip text (@key or {path}).</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="run" type="xs:string"><xs:annotation><xs:documentation>When the same event fires again before its handler ended: latest (cancel the older one), drop (ignore the new one) or queue. Values: latest, drop, queue.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="debounce" type="xs:string"><xs:annotation><xs:documentation>on_change waits this many milliseconds of no typing.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:anyAttribute processContents="skip" />
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Favourite">
+    <xs:annotation><xs:documentation>The bookmark that saves a model of this source in the app's local favourites (the app handles the click; filled when saved). The favourites page opens a saved model through the Page's on_favourite.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="item" type="xs:string"><xs:annotation><xs:documentation>The model: {path} to an object with id and optionally title, cover, creator, downloads, likes, url.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="hover" type="xs:string"><xs:annotation><xs:documentation>Shown only while this is true (e.g. {cell.lifted}) or the model is saved.</xs:documentation></xs:annotation></xs:attribute>
+      <xs:attribute name="style" type="xs:string"><xs:annotation><xs:documentation>icon (default: a round button) or button (with its text). Values: icon, button.</xs:documentation></xs:annotation></xs:attribute>
       <xs:attribute name="id" type="xs:string"><xs:annotation><xs:documentation>Name of the control (WebView ids for WebToolbar and ctx.ui.post).</xs:documentation></xs:annotation></xs:attribute>
       <xs:attribute name="visible" type="xs:string"><xs:annotation><xs:documentation>Shown or not, e.g. {signed_in} or {!signed_in}.</xs:documentation></xs:annotation></xs:attribute>
       <xs:attribute name="invisible" type="xs:string"><xs:annotation><xs:documentation>Not drawn but keeps its place (two texts that swap without moving the rest).</xs:documentation></xs:annotation></xs:attribute>

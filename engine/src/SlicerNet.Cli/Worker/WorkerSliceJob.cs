@@ -525,11 +525,18 @@ internal static class WorkerSliceJob
     /// 来源、级别（1 = CRITICAL）、<c>messageId</c>（SlicingNotificationType）、步骤号（PrintStep / PrintObjectStep；validate 为 null）、optKey。
     /// 其余警告（配置诊断、本引擎自有的告警）原版不显示，只在 warnings.json 中。路径冲突原版只出横幅（<c>conflict</c>），不进此列表。
     /// </summary>
+    /// <summary>该警告在切片应答 <c>warnings[]</c> 中的级别（1 = CRITICAL）；不在表中为 0。热床即时检查（<see cref="SessionBedTypeCheck"/>）用同一级别。</summary>
+    internal static int OriginalWarningLevel(string code) => OriginalWarnings.TryGetValue(code, out var e) ? e.Level : 0;
+
     private static readonly Dictionary<string, (string Source, int Level, int MessageId, int? Step, string? OptKey)> OriginalWarnings = new(StringComparer.Ordinal)
     {
         ["W-SUP-001.object"] = ("validate", 0, 0, null, null),        // Print.cpp（每物体，无 optKey）
         ["W-SUP-001.global"] = ("validate", 0, 0, null, null),        // 同上；原版逐物体发，本引擎全局一条
         ["W-TC-023"] = ("validate", 0, 0, null, null),                // Print.cpp（官方 2.4.1：layered_print_cleareance_valid 的塔句，无 optKey）
+        // 本库自有（原版此处拒切）："无稀疏层"时为免机头碰撞模型挪塔 / 挪不开 / 改打整塔，转发给应用出黄卡（负责人 2026-12-09，D-TCO-005 0.4）。
+        ["W-TC-025"] = ("validate", 0, 0, null, "wipe_tower_no_sparse_layers"),
+        ["W-TC-026"] = ("validate", 0, 0, null, "wipe_tower_no_sparse_layers"),
+        ["W-TC-027"] = ("validate", 0, 0, null, "wipe_tower_no_sparse_layers"),
         ["W-SUP-003"] = ("validate", 0, 0, null, "support_nozzle_diameter"), // Print.cpp
         ["W-SLC-EMPTY-LAYERS"] = ("print", 1, 3, 2, null),            // GCode.cpp：psGCodeExport，SlicingEmptyGcodeLayers
         ["W-SLC-XY-COMP-PAINTED"] = ("object", 1, 0, 0, null),        // PrintObjectSlice.cpp：posSlice
@@ -554,6 +561,11 @@ internal static class WorkerSliceJob
         ["W-RLH-007"] = ("validate", 0, 0, null, "extruder_layer_height"),
         ["W-RLH-008"] = ("validate", 0, 0, null, "extruder_layer_height"),
         ["W-RLH-009"] = ("validate", 0, 0, null, "extruder_layer_height"),
+        // 热床与耗材提示（官方 2.4.1 Plater.cpp 13388–13430 通知；低温冷打钢板 TPU 为严重警告 22936–22941，D-BED-001）。
+        ["W-BED-001"] = ("validate", 0, 0, null, "curr_bed_type"),
+        ["W-BED-002"] = ("validate", 0, 0, null, "curr_bed_type"),
+        ["W-BED-003"] = ("validate", 0, 0, null, "curr_bed_type"),
+        ["W-BED-004"] = ("validate", 1, 0, null, "curr_bed_type"),
     };
 
     /// <summary>
@@ -1135,23 +1147,29 @@ internal static class WorkerSliceJob
         bytes = null;
         try
         {
-            using (var zip = System.IO.Compression.ZipFile.Open(model, System.IO.Compression.ZipArchiveMode.Update))
-            {
-                foreach (System.IO.Compression.ZipArchiveEntry e in zip.Entries.ToArray())
-                {
-                    if (string.Equals(e.FullName, "Metadata/project_settings.config", StringComparison.OrdinalIgnoreCase))
-                    {
-                        e.Delete();
-                    }
-                }
-            }
-
+            DropProjectSettings(model);
             bytes = File.ReadAllBytes(model);
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return new SliceVerdict(SliceClass.R3, null, [new WorkerReason("internal", "IoError", "paintPath", e.Message)], e.Message) { ReplyCode = "IoError" };
+        }
+    }
+
+    /// <summary>
+    /// 去掉会话写出的暂存模型里的工程配置条目（<c>Metadata/project_settings.config</c>，写出器从源包照拷）：模型模式的会话文件只作几何，
+    /// 完整配置由 <c>--config</c> 给出，管线不比床（不做命令行读工程时的换床平移）。切片（上面重新导入的一支）与切片前检查共用。
+    /// </summary>
+    internal static void DropProjectSettings(string model)
+    {
+        using var zip = System.IO.Compression.ZipFile.Open(model, System.IO.Compression.ZipArchiveMode.Update);
+        foreach (System.IO.Compression.ZipArchiveEntry e in zip.Entries.ToArray())
+        {
+            if (string.Equals(e.FullName, "Metadata/project_settings.config", StringComparison.OrdinalIgnoreCase))
+            {
+                e.Delete();
+            }
         }
     }
 

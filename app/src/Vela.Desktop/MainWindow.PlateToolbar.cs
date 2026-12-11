@@ -158,7 +158,8 @@ public sealed partial class MainWindow
         view.State == PlateSliceState.Empty ? PlateItemState.Empty
         : busy && slicingPlate == view.Plate.Index ? PlateItemState.Slicing
         : view.State == PlateSliceState.Sliced ? PlateItemState.Sliced
-        : failedPlates.Contains(view.Plate.Index) ? PlateItemState.Failed : PlateItemState.Unsliced;
+        // A refused plate shows as failed before slicing (official GLCanvas3D.cpp 9231 is_plate_sliceable).
+        : failedPlates.Contains(view.Plate.Index) || PlateBlocked(view.Plate.Index) ? PlateItemState.Failed : PlateItemState.Unsliced;
 
     private Button PlateItem(PlateResultView view, bool selected)
     {
@@ -326,6 +327,8 @@ public sealed partial class MainWindow
     private void OnActivePlateChanged()
     {
         if (!IsPresentationActive) { workspaceSceneDirty = true; return; }
+        NoteBedTypePlateSwitched();
+        NoteSliceCheckPlateSwitched();
         RefreshScene();
         QueueTcoContextRefresh();
         if (IsPreviewMode && !busy)

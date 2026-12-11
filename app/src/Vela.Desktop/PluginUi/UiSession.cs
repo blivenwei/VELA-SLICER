@@ -36,6 +36,8 @@ internal sealed class PluginUiCall
     internal CancellationTokenSource Cancel { get; }
     internal CancellationToken Token { get; }
     internal Control? From { get; init; }
+    /// <summary>Told the result of a dialog this call opened once it closed (not when the call was cancelled meanwhile).</summary>
+    internal Action<string?>? DialogClosed { get; init; }
 }
 
 internal interface IUiSessionHost
@@ -80,7 +82,11 @@ internal sealed class UiSession : IPluginUiServices
         State.Set(UiState.AppKey, AppJson());
     }
 
-    internal static JsonObject AppJson() => new() { ["small_cards"] = Web.HomeCardSettings.Small, ["card_scale"] = Web.HomeCardSettings.Small ? 0.5 : 1.0 };
+    internal static JsonObject AppJson() => new() { ["small_cards"] = SmallCards, ["card_scale"] = SmallCards ? 0.5 : 1.0 };
+    /// <summary>Large cards always (owner 12-09: the size buttons are hidden); the stored choice is kept but only applied when tests turn
+    /// <see cref="CardSizeChoice"/> on.</summary>
+    internal static bool SmallCards => CardSizeChoice && Web.HomeCardSettings.Small;
+    internal static bool CardSizeChoice { get; set; }
 
     private void OnAppChanged() { if (!closed) State.Set(UiState.AppKey, AppJson()); }
 
@@ -133,7 +139,8 @@ internal sealed class UiSession : IPluginUiServices
     /// A user event (UI thread): numbered in order of occurrence, then the handler runs on a background thread under its run rule.
     /// False when the event was dropped: the page is closed, or run="drop" and a call of the handler still runs.
     /// </summary>
-    internal bool Raise(string handler, string run, JsonNode? value = null, bool hasValue = false, JsonNode? item = null, Control? from = null)
+    internal bool Raise(string handler, string run, JsonNode? value = null, bool hasValue = false, JsonNode? item = null, Control? from = null,
+        Action<string?>? dialogClosed = null)
     {
         if (closed || string.IsNullOrEmpty(handler) || Instance.Retired) return false;
         var seq = ++sequence;
@@ -145,23 +152,23 @@ internal sealed class UiSession : IPluginUiServices
                 return false;
             case "queue" when mine.Length > 0 || queued.GetValueOrDefault(handler)?.Count > 0:
                 if (!queued.TryGetValue(handler, out var q)) queued[handler] = q = new Queue<Action>();
-                q.Enqueue(() => Start(handler, seq, value, hasValue, item, from));
+                q.Enqueue(() => Start(handler, seq, value, hasValue, item, from, dialogClosed));
                 return true;
             case "latest":
                 foreach (var c in mine) c.Stop();
                 break;
         }
-        Start(handler, seq, value, hasValue, item, from);
+        Start(handler, seq, value, hasValue, item, from, dialogClosed);
         return true;
     }
 
-    private void Start(string handler, long seq, JsonNode? value, bool hasValue, JsonNode? item, Control? from)
+    private void Start(string handler, long seq, JsonNode? value, bool hasValue, JsonNode? item, Control? from, Action<string?>? dialogClosed)
     {
         if (closed || Instance.Retired) return;
         CancellationTokenSource cancel;
         try { cancel = CancellationTokenSource.CreateLinkedTokenSource(life.Token, Instance.Life.Token); }
         catch (ObjectDisposedException) { return; }
-        var call = new PluginUiCall(Interlocked.Increment(ref callSerial), seq, generation, handler, cancel) { From = from };
+        var call = new PluginUiCall(Interlocked.Increment(ref callSerial), seq, generation, handler, cancel) { From = from, DialogClosed = dialogClosed };
         running.Add(call);
         var info = new Dictionary<string, object?>
         {

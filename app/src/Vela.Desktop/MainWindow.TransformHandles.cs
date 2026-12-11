@@ -14,11 +14,12 @@ public sealed partial class MainWindow
     {
         if(transformHandlesAttached)return;transformHandlesAttached=true;
         Deactivated += (_, _) => viewport.ResetTransformKeys();
-        viewport.TransformGizmoFinished += delta => {if(closing)return;if(CutHandleActive){OnCutRingFinished(delta);return;}if(!DecalHandleActive && !TextHandleActive)ModelEditOperation=CommitTransformHandleAsync(delta);};
+        viewport.TransformGizmoFinished += delta => {if(closing)return;if(CutHandleActive){OnCutRingFinished(delta);return;}if(StretchHandleActive){OnStretchRingFinished(delta);return;}if(!DecalHandleActive && !TextHandleActive)ModelEditOperation=CommitTransformHandleAsync(delta);};
         viewport.TransformGizmoFeedbackChanged += feedback =>
         {
             // the rings turn the cut plane; after the move handler, which sets the drag matrix after reporting the values
             if (CutHandleActive) { Avalonia.Threading.Dispatcher.UIThread.Post(CutRingFeedback); return; }
+            if (StretchHandleActive) { Avalonia.Threading.Dispatcher.UIThread.Post(StretchRingFeedback); return; }   // the rings turn the stretch section
             // the values show in the tooltip at the pointer; the legacy panel shows them in its own line
             RefreshGizmoCursorTip();
             gizmoDragFeedback.IsVisible = GizmoLegacy && feedback is not null && ActiveGizmo != GizmoKind.None;
@@ -33,7 +34,7 @@ public sealed partial class MainWindow
     {
         if(!transformHandlesAttached && uniformScale is not null)AttachTransformHandles();
         if (DecalHandleActive || TextHandleActive) return; // the text tools own the handle
-        if (CutHandleActive) return;   // the cut tool turns its plane with the rings
+        if (CutHandleActive || StretchHandleActive) return;   // the cut and stretch tools turn their planes with the rings
         if (busy) return; // Keep the frozen preview until the authoritative native readback replaces it.
         if (viewport.TransformGizmoDragging) return; // a confirmed commit does not interrupt a handle drag
         viewport.TransformLegacy = GizmoLegacy;

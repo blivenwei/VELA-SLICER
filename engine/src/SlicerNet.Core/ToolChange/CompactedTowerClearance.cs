@@ -15,6 +15,8 @@ internal sealed record CompactedTowerClearanceSettings(
 /// 喷嘴落到压缩塔上时，已打印的物体高出塔顶的量不得超过允许值——离塔近于喷嘴锥（4 mm 档）时为 0，近于头部半径时为 min(远处上限, nozzle_height)，
 /// 否则为远处上限（与塔在 Y 向重叠时为到横杆的高度，否则为到盖的高度）。
 /// 本库的距离按精确凸多边形求（原版为 Clipper 圆角外扩的内接近似，偏松），边界相等算近（原版要求正面积重叠），均只会多判。
+/// 0.4 起（负责人 2026-12-09，D-TCO-005 第 7 节）：近头部档按 U1 真实机头外形判（<see cref="Validation.Collision.ToolheadBox.U1"/>），不再用头部半径；
+/// 命中不拒切——P2 挪塔或提示、P7t 改打整塔（<see cref="TcCodes.WTc025"/>–<see cref="TcCodes.WTc027"/>）。
 /// </summary>
 internal static class CompactedTowerClearance
 {
@@ -29,9 +31,15 @@ internal static class CompactedTowerClearance
 
     /// <summary>
     /// 判一次。<paramref name="footprint"/> 为塔占地（任务坐标，凸）；<paramref name="riseOf"/> 给出实例的高出量（nm），null 表示高度未知（按不满足判）。
-    /// 每个物体至多记一条。
+    /// 每个物体至多记一条。近处机身档按 U1 真实机头外形判（<see cref="Validation.Collision.ToolheadBox.U1"/>，与 S4 的切片前决定同一判法），
+    /// 不用 <c>extruder_clearance_radius</c> 的圆（负责人 2026-12-09，D-TCO-005 0.4）。
     /// </summary>
-    internal static void Check(ReadOnlySpan<Point2> footprint, ObjectTable objects, CompactedTowerClearanceSettings c, Func<ObjectInstanceInfo, long?> riseOf, List<TcIssue> issues)
+    /// <param name="nearOnly">
+    /// 切片前预查：只判近处档（喷嘴锥、机身覆盖），远处（横杆 / 盖）留给切片后按实际塔高判〔OrcaSlicer 2.5.2 Print.cpp
+    /// compacted_wipe_tower_clearance_valid，上游 aadcff35〕；物体高从盘面量，偏严。
+    /// </param>
+    internal static void Check(ReadOnlySpan<Point2> footprint, ObjectTable objects, CompactedTowerClearanceSettings c, Func<ObjectInstanceInfo, long?> riseOf, List<TcIssue> issues,
+        bool nearOnly = false)
     {
         if (footprint.Length == 0)
         {
@@ -49,9 +57,14 @@ internal static class CompactedTowerClearance
                 }
 
                 long? rise = riseOf(inst);
-                if (Tiers(tower, inst, c, rise) is not { } t)
+                if (Tiers(tower, inst, c, rise, Validation.Collision.ToolheadBox.U1) is not { } t)
                 {
                     continue;
+                }
+
+                if (nearOnly && t.Allowed >= t.Far - EpsilonNm)
+                {
+                    continue;   // 远处档：切片后按实际塔高判
                 }
 
                 if (rise is not long r || r > t.Allowed + EpsilonNm)

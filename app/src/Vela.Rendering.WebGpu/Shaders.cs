@@ -254,12 +254,22 @@ internal static class Shaders
           let d = (vec2<f32>(b.x / b.w, -b.y / b.w) - vec2<f32>(a.x / a.w, -a.y / a.w)) * 0.5 * size;
           return vec3<f32>(d, length(d));
         }
-        // libvgcode direct_lighting (eye space): top diffuse + front diffuse + top specular.
-        fn direct_lighting(eyeP: vec3<f32>, eyeN: vec3<f32>) -> f32 {
-          let topDiffuse = 0.48 * max(dot(eyeN, LTOP), 0.0);
-          let frontDiffuse = 0.18 * max(dot(eyeN, LFRONT), 0.0);
-          let spec = 0.15 * pow(max(dot(-normalize(eyeP), reflect(-LTOP, eyeN)), 0.0), 20.0);
-          return topDiffuse + frontDiffuse + spec;
+        // Toolpath lighting of Bambu Studio 2.9.2.62's G-code preview (resources/shaders/140/gcode.fs:3-15, 156-177),
+        // eye space, lights following the camera: ambient 0.3, top diffuse 0.8 x 0.6, front diffuse 0.3 x 0.6, a white top
+        // specular 0.125 x 0.6 (shininess 20) added over the colour, no emission (its advanced renderer never sets
+        // emission_factor). The brightest lit point stays near 0.84 x colour + 0.075, so a saturated or white filament keeps
+        // its shading instead of clipping flat (owner 12-10: a red sled's tub read as one flat red). Until 12-10 this was
+        // libvgcode's ambient 0.3 + emission 0.15 with a colour-tinted specular 0.15, peaking above 1.
+        const AMBIENT = 0.3;
+        fn diffuse_lighting(eyeN: vec3<f32>) -> f32 {
+          return 0.48 * max(dot(eyeN, LTOP), 0.0) + 0.18 * max(dot(eyeN, LFRONT), 0.0);
+        }
+        fn specular_lighting(eyeP: vec3<f32>, eyeN: vec3<f32>) -> f32 {
+          return 0.075 * pow(max(dot(-normalize(eyeP), reflect(-LTOP, eyeN)), 0.0), 20.0);
+        }
+        // the light a shadow can take away: the colour's diffuse share plus the white highlight
+        fn direct_light(base: vec3<f32>, eyeP: vec3<f32>, eyeN: vec3<f32>) -> vec3<f32> {
+          return base * diffuse_lighting(eyeN) + vec3<f32>(specular_lighting(eyeP, eyeN));
         }
         // Fraction of the key light reaching this point: shadow map from the key light's direction, 3 x 3 hardware-filtered
         // comparison taps (smooth edges), normal offset and a slope-scaled offset toward the light (Orca's realistic view
@@ -294,8 +304,8 @@ internal static class Shaders
           }
           return mix(1.0, lit / 9.0, fr.shadowParams.x * facing);
         }
-        // libvgcode segment colour: base * (ambient 0.3 + emission 0.15) + base * direct, here per pixel. Shadows take away
-        // direct light only (as Orca's realistic view), grooves (occlusion) both; ambient occlusion is a pass of its own.
+        // Segment colour: base * ambient + direct light, here per pixel. Shadows take away direct light only (as Orca's
+        // realistic view), grooves (occlusion) both; ambient occlusion is a pass of its own.
         fn shade_lit(world: vec3<f32>, n: vec3<f32>, base: vec3<f32>, occlusion: f32, tangent: vec3<f32>, tool: u32) -> vec3<f32> {
           return shade_lit_at(world, world, n, base, occlusion, tangent, tool);
         }
@@ -303,8 +313,8 @@ internal static class Shaders
           let eyeN = normalize((fr.view * vec4<f32>(n, 0.0)).xyz);
           let eyeP = (fr.view * vec4<f32>(world, 1.0)).xyz;
           let lit = key_light(shadowAt, n);
-          let direct = direct_lighting(eyeP, eyeN) * lit;
-          return finish(base * ((0.45 + direct) * occlusion), world, n, tangent, base, tool, lit * occlusion);
+          let direct = direct_light(base, eyeP, eyeN) * lit;
+          return finish((base * AMBIENT + direct) * occlusion, world, n, tangent, base, tool, lit * occlusion);
         }
         // Tone: a small exposure lift with a soft shoulder on the brightest channel (the hue of the filament colour is kept,
         // unlike a per-channel filmic curve that turns orange into gold), then a little saturation - Orca's realistic view
@@ -319,7 +329,9 @@ internal static class Shaders
         }
         // Materials (flag 6): a highlight stretched along the filament (Kajiya-Kay, the strand's tangent instead of the
         // normal) - faint for plain plastic, strong and colour-tinted for silk filaments; a soft rim glow in the
-        // filament colour for its translucency; filmic tone. Off: the libvgcode colour, clamped.
+        // filament colour for its translucency. No exposure lift or tone curve here: the base lighting is the same at
+        // every quality (until 12-10 ultra lifted it 1.1x into a soft shoulder, pressing the lit faces of a saturated or
+        // white part into one flat colour, owner 12-10). Clamped.
         fn finish(c0: vec3<f32>, world: vec3<f32>, n: vec3<f32>, tangent: vec3<f32>, base: vec3<f32>, tool: u32, lit: f32) -> vec3<f32> {
           var c = c0;
           if ((fr.flags & 64u) != 0u) {
@@ -337,7 +349,6 @@ internal static class Shaders
             c += tint * strength * pow(along, sharpness) * lit * smoothstep(0.0, 0.25, dot(eyeN, LTOP));
             let rim = pow(1.0 - max(dot(eyeN, v), 0.0), 3.0);
             c += base * rim * 0.18;
-            c = tone(c);
           }
           return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
         }
@@ -364,7 +375,9 @@ internal static class Shaders
         fn shade(world: vec3<f32>, n: vec3<f32>, base: vec3<f32>, occlusion: f32) -> vec3<f32> {
           let eyeN = normalize((fr.view * vec4<f32>(n, 0.0)).xyz);
           let eyeP = (fr.view * vec4<f32>(world, 1.0)).xyz;
-          return clamp(base * ((0.45 + direct_lighting(eyeP, eyeN)) * occlusion), vec3<f32>(0.0), vec3<f32>(1.0));
+          // the renderer's own bed (not a toolpath) keeps its earlier light: ambient 0.45, diffuse, specular 0.15
+          let direct = diffuse_lighting(eyeN) + 2.0 * specular_lighting(eyeP, eyeN);
+          return clamp(base * ((0.45 + direct) * occlusion), vec3<f32>(0.0), vec3<f32>(1.0));
         }
         """;
 
@@ -527,8 +540,8 @@ internal static class Shaders
           vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(-1.0, 0.0), vec2<f32>(0.0, 0.0));
         struct SOut {
           @builtin(position) @invariant pos: vec4<f32>,   // same depth in the depth-only and shading pipelines
-          @location(0) color: vec3<f32>,      // base * (ambient + emission)
-          @location(1) direct: vec3<f32>,     // base * direct lighting
+          @location(0) color: vec3<f32>,      // base * ambient
+          @location(1) direct: vec3<f32>,     // base * diffuse + white specular
           @location(2) world: vec3<f32>,
           @location(3) normal: vec3<f32>,
           @location(4) tangent: vec3<f32>,
@@ -613,8 +626,8 @@ internal static class Shaders
           let base = unpack4x8unorm(colors[id]).xyz;
           var out: SOut;
           out.pos = to_clip(pos);
-          out.color = base * 0.45;
-          out.direct = base * direct_lighting(eyeP, eyeN);
+          out.color = base * AMBIENT;
+          out.direct = direct_light(base, eyeP, eyeN);
           out.world = pos;
           out.shadowAt = shadowAt;
           out.normal = worldN;
@@ -625,11 +638,11 @@ internal static class Shaders
         }
         @fragment
         fn fs(in: SOut) -> FOut {
-          if (fr.style != 0u) { return out_with(styled(in.color / 0.45), in.sid); }
+          if (fr.style != 0u) { return out_with(styled(in.color / AMBIENT), in.sid); }
           let n = normalize(in.normal);
           let lit = key_light(in.shadowAt, n);
           let c = in.color + in.direct * lit;
-          return out_with(vec4<f32>(finish(c, in.world, n, in.tangent, in.color / 0.45, in.tool, lit), 1.0), in.sid);
+          return out_with(vec4<f32>(finish(c, in.world, n, in.tangent, in.color / AMBIENT, in.tool, lit), 1.0), in.sid);
         }
         """;
 

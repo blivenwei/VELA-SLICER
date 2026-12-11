@@ -103,7 +103,7 @@ internal sealed record JobReportContext(
             soluble,
             switches,
             AdaptiveMesh: Flag(GCode.AdaptiveMesh.SwitchKey),
-            NoSparseLayers: Flag("wipe_tower_no_sparse_layers"),
+            NoSparseLayers: Flag("wipe_tower_no_sparse_layers") && !(plan?.CompactedFallback ?? false),   // 改打整塔时按整塔报
             S4Requested: plan?.S4Requested ?? false,
             S4: s4,
             Tower: tower,

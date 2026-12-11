@@ -123,7 +123,7 @@ public sealed partial class MainWindow
     private void RefreshGizmoCursorTip()
     {
         if (gizmoCursorTip is not { } tip || gizmoCursorTipText is not { } text || gizmoLayer is not { } layer) return;
-        var content = gizmoPointer is null ? null : CutPanelActive ? CutCursorTipText() : GizmoCursorTipText();
+        var content = gizmoPointer is null ? null : CutPanelActive ? CutCursorTipText() : StretchToolActive ? StretchCursorTipText() : GizmoCursorTipText();
         if (content is null || viewport.TranslatePoint(gizmoPointer!.Value, layer) is not { } at)
         { tip.IsVisible = false; gizmoCursorTipSince = default; gizmoCursorTipTimer?.Stop(); return; }
         text.Text = content;

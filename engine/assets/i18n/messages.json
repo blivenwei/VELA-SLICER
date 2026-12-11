@@ -20,25 +20,17 @@
    "channel": "support_reason",
    "severity": "unsupported",
    "syntax": "named",
-   "template": "Plate {plate}: {bed} does not support filament {filament}",
+   "template": "The Cool Steel Plate is not recommended for {filaments}. To continue printing, set the bed temperature above 0°C for this filament.",
    "params": [
     {
-     "name": "plate",
-     "type": "text"
-    },
-    {
-     "name": "bed",
-     "type": "text"
-    },
-    {
-     "name": "filament",
+     "name": "filaments",
      "type": "text"
     }
    ],
    "origin": {
     "kind": "libslic3r",
-    "msgid": "Plate %d: %s does not support filament %s",
-    "source": "Print.cpp 3611"
+    "msgid": "The Cool Steel Plate is not recommended for %1%. To continue printing, set the bed temperature above 0°C for this filament.",
+    "source": "官方 2.4.1 ../slic3r/GUI/Plater.cpp 404"
    },
    "spec": "S-SLC-001 9.4",
    "blocks_print": false
@@ -7796,6 +7788,21 @@
    "blocks_print": false,
    "origin": {
     "kind": "slicernet"
+   }
+  },
+  {
+   "code": "E-SLC-OBJECT-CLASHED",
+   "channel": "error",
+   "severity": "error",
+   "syntax": "named",
+   "template": "An object is laid over the plate boundaries or exceeds the height limit.\nPlease solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume.",
+   "params": [],
+   "spec": "D-VAL-003",
+   "blocks_print": false,
+   "origin": {
+    "kind": "libslic3r",
+    "msgid": "An object is laid over the plate boundaries or exceeds the height limit.\nPlease solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume.",
+    "source": "官方 2.4.1 ../slic3r/GUI/GLCanvas3D.cpp 11147"
    }
   },
   {
@@ -17350,6 +17357,71 @@
    }
   },
   {
+   "code": "W-BED-001",
+   "channel": "warning",
+   "severity": "warning",
+   "syntax": "named",
+   "template": "Note: Low adhesion to the graphic effect plate may cause failure. Use a different filament instead.",
+   "params": [],
+   "spec": "S-SLC-001 3.9; D-BED-001",
+   "blocks_print": false,
+   "origin": {
+    "kind": "libslic3r",
+    "msgid": "Note: Low adhesion to the graphic effect plate may cause failure. Use a different filament instead.",
+    "source": "官方 2.4.1 ../slic3r/GUI/Plater.cpp 13417"
+   }
+  },
+  {
+   "code": "W-BED-002",
+   "channel": "warning",
+   "severity": "warning",
+   "syntax": "named",
+   "template": "Note: Filament may not adhere well to the smooth PEI plate on the first layer. Apply glue before printing.",
+   "params": [],
+   "spec": "S-SLC-001 3.9; D-BED-001",
+   "blocks_print": false,
+   "origin": {
+    "kind": "libslic3r",
+    "msgid": "Note: Filament may not adhere well to the smooth PEI plate on the first layer. Apply glue before printing.",
+    "source": "官方 2.4.1 ../slic3r/GUI/Plater.cpp 13415"
+   }
+  },
+  {
+   "code": "W-BED-003",
+   "channel": "warning",
+   "severity": "warning",
+   "syntax": "named",
+   "template": "Note: Filament may stick too strongly to the smooth PEI plate. Apply glue to protect the plate and ease part removal.",
+   "params": [],
+   "spec": "S-SLC-001 3.9; D-BED-001",
+   "blocks_print": false,
+   "origin": {
+    "kind": "libslic3r",
+    "msgid": "Note: Filament may stick too strongly to the smooth PEI plate. Apply glue to protect the plate and ease part removal.",
+    "source": "官方 2.4.1 ../slic3r/GUI/Plater.cpp 13416"
+   }
+  },
+  {
+   "code": "W-BED-004",
+   "channel": "warning",
+   "severity": "warning",
+   "syntax": "named",
+   "template": "The Cool Steel Plate is not recommended for {filaments}. It may be hard to remove. Use a textured PEI plate or heat the bed.",
+   "params": [
+    {
+     "name": "filaments",
+     "type": "text"
+    }
+   ],
+   "spec": "S-SLC-001 3.9; D-BED-001",
+   "blocks_print": false,
+   "origin": {
+    "kind": "libslic3r",
+    "msgid": "The Cool Steel Plate is not recommended for %1%. It may be hard to remove. Use a textured PEI plate or heat the bed.",
+    "source": "官方 2.4.1 ../slic3r/GUI/Plater.cpp 414"
+   }
+  },
+  {
    "code": "W-BRIM-CLIPPED",
    "channel": "warning",
    "severity": "warning",
@@ -20980,6 +21052,62 @@
     }
    ],
    "spec": "S-MACRO-001 3.6.2(6)",
+   "blocks_print": false,
+   "origin": {
+    "kind": "slicernet"
+   }
+  },
+  {
+   "code": "W-TC-025",
+   "channel": "warning",
+   "severity": "warning",
+   "syntax": "named",
+   "template": "the wipe tower is printed at ({to_x}, {to_y}) instead of ({from_x}, {from_y}) so the toolhead does not hit the model on the lowered tower (\"No sparse layers\")",
+   "params": [
+    {
+     "name": "from_x",
+     "type": "length_mm"
+    },
+    {
+     "name": "from_y",
+     "type": "length_mm"
+    },
+    {
+     "name": "to_x",
+     "type": "length_mm"
+    },
+    {
+     "name": "to_y",
+     "type": "length_mm"
+    }
+   ],
+   "spec": "D-TCO-005 0.4",
+   "blocks_print": false,
+   "origin": {
+    "kind": "slicernet"
+   }
+  },
+  {
+   "code": "W-TC-026",
+   "channel": "warning",
+   "severity": "warning",
+   "syntax": "named",
+   "template": "With \"No sparse layers\" the toolhead would hit the model on the lowered prime tower and the tower could not be moved clear, so this slice prints the full prime tower.",
+   "params": [],
+   "spec": "D-TCO-005 0.4",
+   "blocks_print": false,
+   "origin": {
+    "kind": "slicernet"
+   }
+  },
+  {
+   "code": "W-TC-027",
+   "channel": "warning",
+   "severity": "warning",
+   "syntax": "named",
+   "template": "With \"No sparse layers\" the toolhead may hit the model on the lowered prime tower and no clear spot was found for the tower; if slicing confirms it, the full prime tower is printed instead.",
+   "params": [],
+   "spec": "D-TCO-005 0.4",
    "blocks_print": false,
    "origin": {
     "kind": "slicernet"

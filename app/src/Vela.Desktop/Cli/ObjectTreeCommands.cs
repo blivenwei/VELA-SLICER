@@ -11,11 +11,12 @@ namespace Vela.Desktop.Cli;
 internal static class ObjectTreeCommands
 {
     [CliCommand("ui", Name = "tree_click", Description = "Test only: a left click like the user's on a row of the process card's object list "
-        + "(ObjectRow_1, ObjectRow_0_1, ProcessPlate_0, LayerRow_0_0, InstanceRow_0_1, ...) or a named control in it (ObjectName_1); --ctrl holds Ctrl, "
+        + "(ObjectRow_1, ObjectRow_0_1, ProcessPlate_0, LayerRow_0_0, InstanceRow_0_1, ...) or a named control in it (ObjectName_1); --ctrl holds Ctrl, --shift holds Shift, "
         + "--double makes it a double-click (on a name: rename in place). Replies with the selection. Refused on the owner's instance unless "
         + "--allow-owner-instance.", Tags = ["test"])]
     [CliArg("target", "The row's or control's Name.", Positional = true, Required = true)]
     [CliArg("ctrl", "Hold Ctrl.", Flag = true)]
+    [CliArg("shift", "Hold Shift.", Flag = true)]
     [CliArg("double", "A double-click.", Flag = true)]
     [CliArg("allow_owner_instance", "Allow this on an instance slicer-cli did not start.", Flag = true)]
     private static async Task<CliReply> TreeClick(CliContext c)
@@ -31,8 +32,8 @@ internal static class ObjectTreeCommands
         if (target is null || TopLevel.GetTopLevel(target) is not { } top) return CliContext.Failed(ErrorCode.InvalidArgument, "not_found", "No visible control " + name + ".");
         target.BringIntoView();
         await ContextMenuCommands.Settle();
-        var keys = c.Flag("ctrl") ? KeyModifiers.Control : KeyModifiers.None;
-        var raw = c.Flag("ctrl") ? RawInputModifiers.Control : RawInputModifiers.None;
+        var keys = (c.Flag("ctrl") ? KeyModifiers.Control : KeyModifiers.None) | (c.Flag("shift") ? KeyModifiers.Shift : KeyModifiers.None);
+        var raw = (c.Flag("ctrl") ? RawInputModifiers.Control : RawInputModifiers.None) | (c.Flag("shift") ? RawInputModifiers.Shift : RawInputModifiers.None);
         var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
         var centre = new Point(target.Bounds.Width / 2, target.Bounds.Height / 2);
         var root = target.TranslatePoint(centre, top) ?? centre;
@@ -46,9 +47,16 @@ internal static class ObjectTreeCommands
                 new(raw, PointerUpdateKind.LeftButtonReleased), keys)));
             await ContextMenuCommands.Settle();
         }
+        if (w.SelectionConflictOperation is { IsCompleted: false })
+        {
+            // Bambu's "Selection conflicts" information: answered with OK, reported in the reply.
+            foreach (var dialog in w.OwnedWindows.Where(x => x.Name == "ModelFileMessage").ToArray()) dialog.Close();
+            await ContextMenuCommands.Settle();
+        }
         return CliContext.Ok(new JsonObject
         {
             ["clicked"] = name,
+            ["conflict"] = w.TakeSelectionConflict(),
             ["selection"] = new JsonArray(w.CliEditor.Selection.Items.Select(x => (JsonNode?)new JsonObject
                 { ["object"] = x.ObjectIndex, ["instance"] = x.InstanceIndex, ["part"] = x.VolumeIndex }).ToArray()),
         });

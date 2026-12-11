@@ -367,6 +367,20 @@ public sealed partial class ToolchangePlanStage : StageBody
             result = ToolchangePlanner.Plan(layers, output, objects, settings);
         }
 
+        // 跳过稀疏层的压缩塔净空终判不过（E-TC-007：落到压缩塔上时机头会碰物体，真实机头外形、实际塔高）：不拒切，本次改打整塔、
+        // 发 W-TC-026（负责人 2026-12-09，D-TCO-005 0.4；原版在此抛 SlicingError〔OrcaSlicer 2.5.2 Print.cpp validate_compacted_wipe_tower_clearance〕）。
+        // 整塔每层都打，塔顶随物体升高，不再有压缩塔的落差；撞头仿真照常终判。
+        bool compactedFallback = false;
+        if (!type1 && sequence is null && settings.SparseLayersSkipped && !settings.S4Requested && settings.CompactedClearance is not null
+            && HasIssue(result.Issues, TcCodes.ETc007))
+        {
+            settings = settings with { SparseLayersSkipped = false, CompactedClearance = null };
+            result = ToolchangePlanner.Plan(layers, output, objects, settings);   // 逐件扁平序列只在无塔时用，这里不会是它
+
+            run.StageWarnings.Warn(TcWarnings.WTc026, default, Messages.MessageTable.Text("W-TC-026"));
+            compactedFallback = true;
+        }
+
         if (result.Plan is ToolchangePlan planned)
         {
             // 换刀涉及的耗材（换出 / 换入，含只在塔段挤出的）同样须是判过的耗材（dev-3：serves 与 tp.Used）。
@@ -426,6 +440,7 @@ public sealed partial class ToolchangePlanStage : StageBody
             PlanTowerWait(run, planned, settings, objects, layers);
             planned.S4Requested = settings.S4Requested;
             planned.SparseLayersSkipped = settings.SparseLayersSkipped;
+            planned.CompactedFallback = compactedFallback;
             planned.S4Prepared = settings.S4;
             planned.PreheatSteps = settings.PreheatSteps;
             if (planned.Towers.Length > 0 && result.TowerActual is TowerActual actual)
@@ -459,6 +474,20 @@ public sealed partial class ToolchangePlanStage : StageBody
 
         Report(result, run.StageWarnings);
         run.Publish(result.Plan ?? throw new InvalidOperationException("tool change plan missing without errors"));
+    }
+
+    /// <summary>规划结果里有这一码的问题。</summary>
+    private static bool HasIssue(ReadOnlySpan<TcIssue> issues, string code)
+    {
+        foreach (TcIssue i in issues)
+        {
+            if (i.Code == code)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -40,7 +40,10 @@ def viewport_button(component):
     """Registers the class whose methods handle a viewport-button@1 component's events: on_click(ctx) (a button without a
     popup), on_workspace(ctx, session_id) (another project tab came to the front), on_workspace_closed(ctx, session_id) and
     on_page(ctx, page) ("prepare", "preview", or another page without the 3D view) and on_language(ctx, language) (the UI
-    language changed: texts the plugin built itself, e.g. in a web page, should be sent again). All are optional."""
+    language changed: texts the plugin built itself, e.g. in a web page, should be sent again) and on_scene(ctx, value) (the
+    tab's objects or selection changed, and again when the tab comes to the front: value is JSON text {"objects": [{"index",
+    "name", "plate" (0-based or null), "parts", "size" ([X, Y, Z] mm as shown now)}], "selected": [object index]}). All are
+    optional."""
     def register(cls):
         _runtime.register_viewport(cls, component)
         return cls

@@ -441,17 +441,29 @@ public sealed class SupportAndPreSliceStage : StageBody
 
             // 擦拭塔自动避让：配置的塔位会被拒（E-TC-001 / 002、支撑估计命中）且没有别的错误时选新塔位，
             // 记进运行结果并以场景错误结束本次运行，调用方以塔位覆盖重准备。逐件打印与分道塔不做。
-            if (_inputs.TowerAvoidSearch && avoid is { Rejected: true } && errorsBeforeTower == 0 && reasons.Count == 0
-                && avoid.Settings.Lane is null && avoid.Settings.WipeTowerXMm is double fromX && avoid.Settings.WipeTowerYMm is double fromY
+            // 跳过稀疏层时机头会碰物体（近处档净空预查不过，D-TCO-005 0.4，负责人 2026-12-09）：与避让物体同一选位，另要求新塔位净空也过；
+            // 不看避让物体的开关。挪不开时不拒切：发 W-TC-027，P7t 按实际塔终判，不过则改打整塔（W-TC-026）。
+            bool objectsAvoid = _inputs.TowerAvoidSearch && avoid is { Rejected: true };
+            bool headAvoid = _inputs.TowerHeadAvoidSearch && avoid is { HeadConflict: true };
+            bool relocated = false;
+            if ((objectsAvoid || headAvoid) && errorsBeforeTower == 0 && reasons.Count == 0
+                && avoid!.Settings.Lane is null && avoid.Settings.WipeTowerXMm is double fromX && avoid.Settings.WipeTowerYMm is double fromY
                 && !(_view.GetText("print_sequence") is { IsOk: true } seq && seq.Value.Trim().Trim('"') == "by object")
-                && TowerPreCheck.FindClearPosition(avoid, objects, fromX, fromY) is (int toX, int toY))
+                && TowerPreCheck.FindClearPosition(avoid, objects, fromX, fromY, headClearance: avoid.HeadConflict) is (int toX, int toY))
             {
-                run.TowerRelocation = new ToolChange.TowerRelocation(_view.Plate.Index, fromX, fromY, toX, toY);
+                run.TowerRelocation = new ToolChange.TowerRelocation(_view.Plate.Index, fromX, fromY, toX, toY,
+                    objectsAvoid ? ToolChange.TowerRelocationReason.Objects : ToolChange.TowerRelocationReason.Head);
+                relocated = true;
                 if (errors.Count == errorsBeforeTower)
                 {
-                    // 支撑估计命中时 P2 本身不报错误：补一条，使本次运行照常以场景错误结束（不会出件；调用方重准备）。
+                    // 支撑估计命中或只有机头净空不过时 P2 本身不报错误：补一条，使本次运行照常以场景错误结束（不会出件；调用方重准备）。
                     errors.Add(new SceneIssue(-1, ToolChange.TcCodes.RuleOrderETc001, run.TowerRelocation.Message(), "wipe_tower_x", null));
                 }
+            }
+
+            if (avoid is { HeadConflict: true } && !relocated && errorsBeforeTower == errors.Count)
+            {
+                run.StageWarnings.Warn(ToolChange.TcWarnings.WTc027, default, Messages.MessageTable.Text("W-TC-027"));
             }
         }
 
@@ -538,10 +550,10 @@ public sealed class SupportAndPreSliceStage : StageBody
             // 塔位已自动挪开；或实际塔出可打印区，已移进可打印区。挪过两次时先报避让物体那次。
             if (relocation.Previous is { } previous)
             {
-                run.StageWarnings.Warn(previous.Reason == ToolChange.TowerRelocationReason.Bed ? ToolChange.TcWarnings.WTc022 : ToolChange.TcWarnings.WTc021, default, previous.Message());
+                run.StageWarnings.Warn(previous.Warning, default, previous.Message());
             }
 
-            run.StageWarnings.Warn(relocation.Reason == ToolChange.TowerRelocationReason.Bed ? ToolChange.TcWarnings.WTc022 : ToolChange.TcWarnings.WTc021, default, relocation.Message());
+            run.StageWarnings.Warn(relocation.Warning, default, relocation.Message());
         }
 
         // wipe_tower_filament < 0 或 > 头数时照原版归零（不指定），发 W-TC-017。

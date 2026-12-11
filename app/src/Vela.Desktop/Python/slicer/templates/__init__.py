@@ -21,6 +21,11 @@ LibrarySource. A model site needs only the five data functions and sign_in:
         def sign_in(self, ctx):            # returns the token, or None when the user gave up
             return ctx.ui.sign_in_web(title="@Sign in", start="https://example.com/login", judge=...)
 
+Sorting search results (D-HOME-003): set sorts = [(key, label), ...] (the first is the default) and, when the site has one, periods
+= [(key, label), ...] (a time range); search is then called as search(ctx, keyword, page, sort=key, period=key) (only the
+declared ones). A source without them keeps search(ctx, keyword, page). model_link ("https://example.com/models/{id}") is the
+model's web address kept with a favourite.
+
 Failures: raise Failure(ErrorCode.IoError, "[503] ...") for what may pass on a later try (network, time-out, 5xx / 408 /
 429: tried again silently three times, ten seconds apart), Failure(ErrorCode.InvalidArgument, "[404] ...") for refusals,
 and slicer.home.sign_in_required() when the token is missing or expired. The user sees at most the code in [...].
@@ -34,7 +39,7 @@ chips, plates) are prepared here (_item) as the old Online Models wrote them.
 import threading
 
 from .. import ErrorCode, Failure
-from ..home import Download, is_sign_in_required
+from ..home import Download, _plain, is_sign_in_required
 
 LIBRARY = "template:library"
 LIBRARY_DETAIL = "template:library-detail"
@@ -45,10 +50,19 @@ def _mark_load_more(s):
     s["load_more_shown"] = bool(s.get("more", False)) and s.get("status") == "none" and bool(s.get("models"))
 
 
-def _card(summary):
+def _card(summary, link=""):
     return {"id": str(summary.id), "title": summary.title, "creator": summary.creator, "avatar": summary.avatar,
             "cover": summary.cover, "downloads": int(summary.downloads), "likes": int(summary.likes),
-            "collects": int(summary.collects)}
+            "collects": int(summary.collects), "url": link}
+
+
+def _options(pairs):
+    return [{"key": str(key), "label": label} for key, label in pairs]
+
+
+def _mark_sort_row(s):
+    """sort_shown, the "Sort by" row of library.xml: a search is shown and the source has sorts or periods (D-HOME-003)."""
+    s["sort_shown"] = bool(s.get("keyword")) and bool(s.get("sorts") or s.get("periods"))
 
 
 def _filament(f):
@@ -129,6 +143,9 @@ class LibrarySource:
     with its countdown, "Sign in again to search." after an expired sign-in, the account box, and the model window."""
 
     lists = []                       # [(key, label)]: label is an @key of the plugin's strings or of the app
+    sorts = []                       # [(key, label)]: orders of search results, the first is the default (D-HOME-003)
+    periods = []                     # [(key, label)]: time ranges of search results, the first is the default
+    model_link = ""                  # the model's web address, "{id}" is the model id (kept with a favourite)
     search_needs_sign_in = False
     detail_layout = LIBRARY_DETAIL
     silent_retries = 3               # OnlineLibraryView.SilentRetries
@@ -162,36 +179,68 @@ class LibrarySource:
     # ------------------------------------------------------------ the list page (library.xml)
 
     def refresh(self, ctx):
-        """on_show: the first time the first page; after a hide that cut a page off, that page again."""
+        """on_show: the first time the first page; after a hide that cut a page off, that page again. Otherwise the page stays
+        as it was (owner 12-09: list tab, keyword, loaded pages and scroll kept like a browser tab; nothing reloads on its own,
+        only a list tab, a search, Retry or the next page load). A model window left by "Download and Open" opens again."""
         s = ctx.state
         if "lists" not in s:
             s["lists"] = [{"key": key, "label": label} for key, label in self.lists]
             first = self.lists[0][0] if self.lists else ""
             s.update(list=first, tab=first, keyword="",
                      search_hint="@Search models (sign-in required)" if self.search_needs_sign_in else "@Search models")
+        if "sorts" not in s:
+            s.update(sorts=_options(self.sorts), sort=str(self.sorts[0][0]) if self.sorts else "",
+                     periods=_options(self.periods), period=str(self.periods[0][0]) if self.periods else "")
+            _mark_sort_row(s)
         if "models" not in s:
             self.load_more(ctx, reset=True)
         elif s.get("status") == "loading":
             self.load_more(ctx, resume=True)
         self._check_account(ctx)
+        shown = s.get("detail")
+        if isinstance(shown, dict) and shown.get("id"):
+            self._show_detail(ctx, shown, from_item=False)
 
     def pause(self, ctx):
         """on_hide: the app has cancelled the running loads already; nothing else to do."""
 
     def switch_list(self, ctx, value):
+        ctx.state.pop("detail", None)
         ctx.state.update(list=value, tab=value, keyword="")
+        _mark_sort_row(ctx.state)
         self.load_more(ctx, reset=True)
+
+    def sort_select(self, ctx, value):
+        """A sort of the "Sort by" row: the search again from its first page with that order (D-HOME-003)."""
+        self._search_again(ctx, "sort", value, [k for k, _ in self.sorts])
+
+    def period_select(self, ctx, value):
+        """A time range of the "Sort by" row: the search again from its first page."""
+        self._search_again(ctx, "period", value, [k for k, _ in self.periods])
+
+    def _search_again(self, ctx, key, value, known):
+        s = ctx.state
+        value = str(value or "")
+        if value not in [str(k) for k in known]:
+            return
+        s.pop("detail", None)
+        s[key] = value
+        if s.get("keyword"):
+            self.load_more(ctx, reset=True)
 
     def search_submit(self, ctx, value):
         s = ctx.state
+        s.pop("detail", None)
         text = (value or "").strip()
         if not text:
             s.update(keyword="", tab=s.get("list", ""))
+            _mark_sort_row(s)
             self.load_more(ctx, reset=True)
             return
         if self.search_needs_sign_in and not ctx.token and not self._sign_in(ctx):
             return
         s.update(keyword=text, tab="")
+        _mark_sort_row(s)
         self.load_more(ctx, reset=True)
 
     def retry(self, ctx):
@@ -244,7 +293,7 @@ class LibrarySource:
         while True:
             attempt += 1
             try:
-                got = self.search(ctx, keyword, page) if keyword else self.list(ctx, s.get("list", ""), page)
+                got = self._search(ctx, keyword, page) if keyword else self.list(ctx, s.get("list", ""), page)
                 break
             except Failure as failure:
                 if failure.code == ErrorCode.Cancelled:
@@ -265,6 +314,7 @@ class LibrarySource:
                         continue
                     # Signed out while searching: the plain list from its first page, with the hint.
                     s.update(keyword="", tab=s.get("list", ""))
+                    _mark_sort_row(s)
                     with self._guard:   # handlers of the page run on several threads
                         if self._loading.get(ctx.page_id) == ctx.generation:
                             self._loading.pop(ctx.page_id, None)
@@ -278,13 +328,28 @@ class LibrarySource:
                     s.update(status="error", error=failure.detail)
                     return
                 ctx.sleep(self.retry_delay)
-        cards = [_card(m) for m in got.models if str(m.id)]
+        cards = [_card(m, self._link(m.id)) for m in got.models if str(m.id)]
         s.append("models", cards)
         count = len(s.get("models") or [])
         more = bool(got.has_more)
         s.update(page=page, more=more, status="none" if more else ("end" if count else "empty"))
         if notice:
             s["notice"] = notice
+
+    def _search(self, ctx, keyword, page):
+        """search with the chosen sort and time range of the sources that declare them (D-HOME-003)."""
+        s = ctx.state
+        wanted = {}
+        if self.sorts:
+            sort = str(s.get("sort") or "")
+            wanted["sort"] = sort if sort in [str(k) for k, _ in self.sorts] else str(self.sorts[0][0])
+        if self.periods:
+            period = str(s.get("period") or "")
+            wanted["period"] = period if period in [str(k) for k, _ in self.periods] else str(self.periods[0][0])
+        return self.search(ctx, keyword, page, **wanted)
+
+    def _link(self, model_id):
+        return self.model_link.replace("{id}", str(model_id)) if self.model_link and str(model_id) else ""
 
     def _check_account(self, ctx):
         """The stored sign-in's name and picture, once; an expired sign-in is forgotten (OnlineModelSession.RefreshAccountAsync)."""
@@ -342,8 +407,41 @@ class LibrarySource:
         ctx.account.clear()           # the user's own sign-out: whatever is saved
 
     def open_detail(self, ctx, item):
-        ctx.ui.open(self.detail_layout, state={"id": item.get("id", ""), "title": item.get("title", ""), "creator": item.get("creator", ""),
-                                               "cover": item.get("cover", ""), "picture": item.get("cover", "")}, from_item=True)
+        self._show_detail(ctx, self._shown(item), from_item=True)
+
+    def open_favourite(self, ctx, item):
+        """<Page on_favourite>: the favourites page opens one of this source's saved models (D-HOME-003). The model window
+        fetches it live; it is not kept in this page's state (the favourites page reopens it after "Download and Open")."""
+        shown = self._shown(item)
+        if item.get("profile"):
+            shown["profile"] = str(item.get("profile"))
+        self._open_window(ctx, shown, from_item=not item.get("profile"))
+
+    def _shown(self, item):
+        model_id = str(item.get("id", ""))
+        return {"id": model_id, "title": item.get("title", ""), "creator": item.get("creator", ""),
+                "cover": item.get("cover", ""), "picture": item.get("cover", ""),
+                "downloads": item.get("downloads", 0), "likes": item.get("likes", 0), "url": item.get("url") or self._link(model_id)}
+
+    def _show_detail(self, ctx, shown, from_item):
+        """The model window. Kept in the page's state ("detail") while it is open and after "Download and Open" (with the profile
+        chosen), so coming back to Home shows it again, as a web page stays on the model (owner 12-09); closing it forgets it."""
+        s = ctx.state
+        s["detail"] = shown
+        ctx.flush()                    # before the window: leaving Home ends this call, the window must be on record by then
+        result = self._open_window(ctx, shown, from_item)
+        if isinstance(result, dict) and isinstance(result.get("$download"), dict):
+            s["detail"] = dict(shown, profile=str(result.get("profile") or ""))
+        else:
+            s.pop("detail", None)
+
+    def _open_window(self, ctx, shown, from_item):
+        opened = {k: v for k, v in shown.items() if k != "profile"}
+        if shown.get("profile"):
+            opened["wanted"] = shown["profile"]
+        # What the bookmark of the model window saves (<Favourite item="{favourite}">).
+        opened["favourite"] = {k: shown.get(k, "") for k in ("id", "title", "creator", "cover", "downloads", "likes", "url")}
+        return ctx.ui.open(self.detail_layout, state=opened, from_item=from_item)
 
     # ------------------------------------------------------------ the model window (library-detail.xml)
 
@@ -366,10 +464,17 @@ class LibrarySource:
                 gallery.append(url)
         items = [_item(ctx, i) for i in d.items]
         s.update(status="none", description=d.description, images=images[:12], gallery=gallery, profiles=items, no_profiles=not items)
+        saved = dict(s.get("favourite") or {})
+        model_id = str(s.get("id") or d.id)     # the id it was opened with, as the card that saved it
+        saved.update(id=model_id, title=d.title or saved.get("title", ""), creator=d.creator or saved.get("creator", ""),
+                     cover=saved.get("cover") or (images[0] if images else ""), downloads=int(d.downloads), likes=int(d.likes),
+                     url=saved.get("url") or self._link(model_id))
+        s["favourite"] = saved
         if images:
             s["picture"] = images[0]
         if items:
-            self.pick(ctx, items[0]["id"])
+            wanted = s.get("wanted")   # the profile chosen before "Download and Open", when the window opens again
+            self.pick(ctx, wanted if any(i["id"] == wanted for i in items) else items[0]["id"])
 
     def pick(self, ctx, value):
         s = ctx.state
@@ -412,7 +517,8 @@ class LibrarySource:
             if not link.name:
                 link.name = profile.get("file_name") or s.get("title", "") or "model"
             link.kind = profile.get("kind") or "profile"
-            ctx.ui.close(link)
+            # The profile goes along to the page (_show_detail): back on Home the model window opens on it again.
+            ctx.ui.close({"$download": _plain(link), "profile": profile["id"]})
         except Failure as failure:
             if failure.code == ErrorCode.Cancelled:
                 raise

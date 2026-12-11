@@ -24,7 +24,9 @@ internal readonly record struct P2TowerBound(TowerSizeBound Size, RectNm Edge, l
 /// P2 塔预查留给擦拭塔自动避让的依据：上界、设置、支撑占地估计（支撑不生效时为空），以及配置的塔位会不会被拒——
 /// 预查报 E-TC-001 / 002，或支撑占地估计命中（W-TC-015 同一判定）。上界比实际塔大，上界出可放区不算（P2 照原版不按上界判出床）。
 /// </summary>
-internal sealed record TowerAvoidContext(P2TowerBound Bound, ToolChangeSettings Settings, SupportFootprint[] SupportEstimate, bool Rejected);
+/// <para><see cref="HeadConflict"/>：跳过稀疏层时近处档净空预查（E-TC-007，真实机头外形）不过——落到压缩塔上时机头会碰物体。
+/// 不拒切：P2 尝试挪塔（原因 <see cref="TowerRelocationReason.Head"/>），挪不开时由 P7t 按实际塔终判、不过则改打整塔（D-TCO-005 0.4）。</para>
+internal sealed record TowerAvoidContext(P2TowerBound Bound, ToolChangeSettings Settings, SupportFootprint[] SupportEstimate, bool Rejected, bool HeadConflict = false);
 
 /// <summary>
 /// P2 擦拭塔上界预查：只在 |U| ≥ 2 且有塔时，用 P7t 同一份 <see cref="ToolChangeSettings"/> 求上界尺寸并查 E-TC-001/002/003。
@@ -135,12 +137,19 @@ internal sealed class TowerPreCheck
         }
 
         bool rejected = (supportHints?.Count ?? 0) > hintsBefore;
+        bool headConflict = false;
         // 分道塔（u1tco_lane_tower = 1）照旧在 P2 拒切：分道塔从不避让，塔位由分道规划在配置塔位附近定，
         // P7t 不对分道塔外缘做经典塔的 E-TC-001 终检，保留 P2 这一道使分道作业与开关无关。
         bool refuseOverlap = estimateOverlapRefuses
             || (_view.GetText(ToolchangePlanStage.LaneSwitchKey) is { IsOk: true } lane && lane.Value.Trim() == "1"); // 与 ToolchangePlanStage.LaneSettingsOf 同一判法
         foreach (TcIssue i in issues)
         {
+            if (i.Code == TcCodes.ETc007)
+            {
+                headConflict = true;   // 不拒切：挪塔或整塔（负责人 2026-12-09）
+                continue;
+            }
+
             if (i.Level == TcIssueLevel.Error && (refuseOverlap || i.Code != TcCodes.ETc001))
             {
                 errors.Add(new SceneIssue(i.ObjectOrder, i.RuleOrder, i.Message!, i.OptKey, i.ObjectName));
@@ -153,7 +162,7 @@ internal sealed class TowerPreCheck
             return null;
         }
 
-        return new TowerAvoidContext(edge, settings, estimate, rejected);
+        return new TowerAvoidContext(edge, settings, estimate, rejected, headConflict);
     }
 
     /// <summary>
@@ -208,7 +217,8 @@ internal sealed class TowerPreCheck
     /// 擦拭塔自动避让的选位：塔位按 1 mm 整数格由近到远试（同距时外缘上沿不过 <see cref="ToolChangeSettings.YIdleNm"/> 的优先，再取 y 小、x 小），
     /// 取第一个可选位置：上界外缘平移过去后全在塔可放区内，外扩 2 mm 交 <see cref="TowerChecks.Run"/>（PreSlice，与 P2 同一判定）不报错误。没有可选位置时为 null。
     /// </summary>
-    internal static (int X, int Y)? FindClearPosition(TowerAvoidContext ctx, ObjectTable objects, double fromXmm, double fromYmm)
+    /// <param name="headClearance">另要求近处档净空预查（E-TC-007，与 <see cref="EvaluateBound"/> 同一判定）通过：机头避让时为真。</param>
+    internal static (int X, int Y)? FindClearPosition(TowerAvoidContext ctx, ObjectTable objects, double fromXmm, double fromYmm, bool headClearance = false)
     {
         ArgumentNullException.ThrowIfNull(ctx);
         ArgumentNullException.ThrowIfNull(objects);
@@ -232,6 +242,11 @@ internal sealed class TowerPreCheck
             var moved = new RectNm(edge.MinX + dx, edge.MinY + dy, edge.MaxX + dx, edge.MaxY + dy);
             issues.Clear();
             TowerChecks.Run(moved.Expand(TowerChecks.TowerClearanceNm), objects, ctx.Settings, TowerCheckTiming.PreSlice, issues, default, ctx.SupportEstimate);
+            if (headClearance && ctx.Settings.CompactedClearance is { } c && !ctx.Settings.S4Requested)
+            {
+                CompactedPreCheck(moved, objects, c, issues);
+            }
+
             if (!issues.Exists(static i => i.Level == TcIssueLevel.Error))
             {
                 return ((int)x, (int)y);
@@ -321,7 +336,8 @@ internal sealed class TowerPreCheck
                     settings with { WipeTowerXMm = (float)xMm, WipeTowerYMm = (float)yMm }, objects, boundIssues);
                 foreach (TcIssue i in boundIssues)
                 {
-                    if (boundOverlapRefuses || i.Code != TcCodes.ETc001)
+                    // E-TC-007 不挡：它不拒切，P7t 按实际塔终判，不过时改打整塔（D-TCO-005 0.4）。
+                    if ((boundOverlapRefuses || i.Code != TcCodes.ETc001) && i.Code != TcCodes.ETc007)
                     {
                         issues.Add(i);
                     }
@@ -396,10 +412,18 @@ internal sealed class TowerPreCheck
         if (settings.CompactedClearance is { } c && !settings.S4Requested)
         {
             // S4 自行在切片前决定、终判失败时退回整塔，不报 E-TC-007〔Core Print.cpp〕。
-            // 压缩塔净空预查（E-TC-007）〔Lix Print.cpp〕：占地 = P2 上界外缘（含 brim）每边再扩 2·nozzle_diameter[0]，高出量按物体全高（塔底按 0 计，偏严）。
-            RectNm e = b.Edge.Expand(2 * c.Nozzle0Nm);
-            CompactedTowerClearance.Check([new(e.MinX, e.MinY), new(e.MaxX, e.MinY), new(e.MaxX, e.MaxY), new(e.MinX, e.MaxY)], objects, c, i => i.PlanHeightNm, issues);
+            CompactedPreCheck(b.Edge, objects, c, issues);
         }
+    }
+
+    /// <summary>
+    /// 压缩塔净空预查（E-TC-007）〔OrcaSlicer 2.5.2 Print.cpp compacted_wipe_tower_clearance_valid〕：占地 = P2 上界外缘（含 brim）每边再扩
+    /// 2·nozzle_diameter[0]，高出量按物体全高（塔底按 0 计，偏严）；只判近处档（真实机头外形），远处档留给 P7t 按实际塔高判（上游 aadcff35）。
+    /// </summary>
+    internal static void CompactedPreCheck(RectNm edge, ObjectTable objects, CompactedTowerClearanceSettings c, List<TcIssue> issues)
+    {
+        RectNm e = edge.Expand(2 * c.Nozzle0Nm);
+        CompactedTowerClearance.Check([new(e.MinX, e.MinY), new(e.MaxX, e.MinY), new(e.MaxX, e.MaxY), new(e.MinX, e.MaxY)], objects, c, i => i.PlanHeightNm, issues, nearOnly: true);
     }
 
     /// <summary>P2 上界与外缘（含肋与塔 brim 上界）；上界不存在时 null（已记 E-TC-003）。</summary>

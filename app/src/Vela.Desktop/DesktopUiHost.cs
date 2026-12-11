@@ -14,6 +14,7 @@ internal sealed class DesktopUiHost : IAsyncDisposable
     private sealed class Entry(MainWindow window, Control root, Control tools){public MainWindow Window {get;}=window;public Control Root {get;}=root;public Control Tools {get;}=tools;}
     private readonly UiHostRuntime runtime;
     private readonly Func<ProjectSessionManager,ProjectSession,MainWindow> createWindow;
+    private readonly MainWindow.HomePageShare homeShare=new();
     private readonly PreviewActivationCoordinator previews=new();
     private readonly Dictionary<Guid,Entry> windows=[];
     private readonly HashSet<Guid> scheduledActivations=[];
@@ -260,6 +261,7 @@ internal sealed class DesktopUiHost : IAsyncDisposable
             if(!registered.IsSuccess)return registered;
             windows.Add(session.SessionId,entry);
             window.SetWorkspaceTabActions(OpenProjectTabAsync,CreateProjectTabAsync);
+            window.ShareHomePage(homeShare);   // one Home page for all tabs: the online pages keep their state (owner 12-09)
             window.ActiveWorkspaceWindow=()=>ActiveWorkspace;   // a drop opened in a new tab adds its other files there
             window.SetCalibrationSessionActions(CreateCalibrationSessionAsync,()=>runtime.Sessions.Select(x=>x.Editor).ToArray());
             window.WorkspaceStateChanged+=RefreshTabs;

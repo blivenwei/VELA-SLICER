@@ -70,7 +70,10 @@ public sealed partial class EditorSession
         try
         {
             if (IsSlicing) return new(ErrorCode.Busy, null);
-            var response = await worker.RequestAsync("option-schema", keys is null ? new { } : new { keys }, linked.Token);
+            // The bed type list depends on the printer (D-BED-001): pass the shown configuration's printer keys, since a complete project's
+            // configuration is not the Worker's document session. Older engines ignore the member.
+            object payload = keys is null ? new { } : keys.Contains("curr_bed_type") ? new { keys, configuration = BedTypeSchemaInput(Document.Snapshot()) } : new { keys };
+            var response = await worker.RequestAsync("option-schema", payload, linked.Token);
             if (response.ErrorCode != ErrorCode.Success) return new(response.ErrorCode, null, response.Message);
             if (response.Data is not { ValueKind: JsonValueKind.Array } data) return new(ErrorCode.ProtocolMismatch, null, "Missing native option schema.");
             return new(ErrorCode.Success, data.EnumerateArray().Select(OptionDefinition.Parse).ToArray());
@@ -79,6 +82,25 @@ public sealed partial class EditorSession
         catch (Exception ex) when (ex is JsonException or IOException or InvalidOperationException)
         { return new(ErrorCode.ProtocolMismatch, null, ex.Message); }
         finally { sceneGate.Release(); }
+    }
+
+    private static readonly string[] BedTypeSchemaKeys = ["printer_model", "support_multi_bed_types", "curr_bed_type"];
+
+    /// <summary>The keys the native plate list of curr_bed_type reads, from the global plate configuration shown in the sidebar. A U1 always
+    /// lists all 7 plates (support_multi_bed_types read as on; it follows the chosen plates, D-BED-001 0.3).</summary>
+    internal static Dictionary<string, string> BedTypeSchemaInput(SceneSnapshot snapshot)
+    {
+        var input = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            using var json = JsonDocument.Parse(GlobalPlateConfiguration(snapshot));
+            if (json.RootElement.ValueKind != JsonValueKind.Object) return input;
+            foreach (var key in BedTypeSchemaKeys)
+                if (json.RootElement.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String) input[key] = value.GetString()!;
+            input[MultiBedTypesKey] = "1";
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or KeyNotFoundException or InvalidOperationException) { input.Clear(); }
+        return input;
     }
 
     /// <summary>Merges <paramref name="edits"/> (native serialized strings) into the document configuration and submits it through the Worker
@@ -125,6 +147,8 @@ public sealed partial class EditorSession
                 if (!guard.IsSuccess) return guard;
             }
             if (edits is null) return new(ErrorCode.InvalidArgument, "No parameter edits.");
+            // A bed type edit carries the support_multi_bed_types value its plates need (D-BED-001 0.3).
+            edits = WithMultiBedTypes(edits, previous);
             // Complete project: the edit becomes the project's global layer (every plate); per-plate keys stay read-only.
             if (previous.ProjectAuthority is { } authority)
             {

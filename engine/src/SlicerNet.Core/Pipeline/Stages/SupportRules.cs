@@ -126,6 +126,12 @@ public sealed record SupportInputs
     /// <summary>P1：本次运行允许 P2 选新塔位（调用方会以塔位覆盖重准备）。只有切片入口置真，且要开关 <see cref="TowerObjectAvoid"/> 开着。</summary>
     internal bool TowerAvoidSearch { get; init; }
 
+    /// <summary>
+    /// P1：本次运行允许 P2 为避免机头碰物体（跳过稀疏层的近处档净空，D-TCO-005 0.4）选新塔位：只有切片入口第一次运行置真，不看
+    /// <see cref="TowerObjectAvoid"/>（负责人 2026-12-09：能安全修正就替用户修正）。
+    /// </summary>
+    internal bool TowerHeadAvoidSearch { get; init; }
+
     /// <summary>P1：宿主开关 <c>u1tco_tower_object_avoid</c> 为 1：P2 上界压物体照旧作为 E-TC-001 错误、可自动避让。缺省 false 照官方 2.4.1：不拒切、不避让，P7t 按实际塔终判 E-TC-001。</summary>
     internal bool TowerObjectAvoid { get; init; }
 

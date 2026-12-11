@@ -170,7 +170,7 @@ internal sealed class ProjectSliceCommand : IWorkerCommand
         string dir = Path.Combine(stage, "project");
         Directory.CreateDirectory(dir);
         string model = Path.Combine(dir, "plate.3mf");
-        ThreeMfPackageWriter.Write(view, DocumentSessionHost.StagingGenerator, model, PartPolicyTable.Geometry().Add(new StagedPlateParts()), null, true, false, System.IO.Compression.CompressionLevel.Optimal, System.Threading.CancellationToken.None);
+        ThreeMfPackageWriter.Write(view, DocumentSessionHost.StagingGenerator, model, PartPolicyTable.Geometry().Add(StagedPlatePolicy), null, true, false, System.IO.Compression.CompressionLevel.Optimal, System.Threading.CancellationToken.None);
         byte[] bytes = File.ReadAllBytes(model);
         string configuration = Encoding.UTF8.GetString(derived.Config.ToJson());
 
@@ -249,6 +249,9 @@ internal sealed class ProjectSliceCommand : IWorkerCommand
     /// 暂存一盘 3MF 的收尾策略（排在 <see cref="PartPolicyTable.Geometry"/> 之后）：认领其余全部源包条目，只照原文写 Prusa 的 <c>custom_gcode_per_print_z.xml</c>（不分盘）。
     /// 该盘的逐层自定义 G-code 由几何层的 <see cref="CustomGcodeParts"/> 从会话的盘记录写（盘号 1）；工程配置等其余条目不拷贝（切片配置由 <c>configurationJson</c> 给出）。
     /// </summary>
+    /// <summary>暂存一盘 3MF 的收尾策略（热床即时检查同用，<see cref="SessionBedTypeCheck"/>）。</summary>
+    internal static IPartPolicy StagedPlatePolicy { get; } = new StagedPlateParts();
+
     private sealed class StagedPlateParts : IPartPolicy
     {
         private const string PrusaPerZ = "Metadata/prusa_slicer_custom_gcode_per_print_z.xml";

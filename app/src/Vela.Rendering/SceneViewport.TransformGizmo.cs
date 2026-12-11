@@ -181,6 +181,8 @@ public sealed partial class SceneViewport
         return ProjectToViewport(Bambu ? RotateGrabber(axis) : RingPoint(axis,angle));
     }
     public int TransformHitAt(Point p) => transformMode == TransformGizmoMode.None ? -1 : HitTransform(p);
+    /// <summary>The handle shown (None: no handle).</summary>
+    public TransformGizmoMode TransformGizmoModeShown => transformMode;
     public Point? TransformPivotOnScreen => ProjectToViewport(transformPivot);
     private Vector3 RingPoint(int axis,float angle)
     {var a=TransformAxis((axis+1)%3);var b=TransformAxis((axis+2)%3);return transformPivot+RingRadius*(MathF.Cos(angle)*a+MathF.Sin(angle)*b);}

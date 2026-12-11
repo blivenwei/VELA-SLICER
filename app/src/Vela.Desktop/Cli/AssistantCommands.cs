@@ -35,6 +35,26 @@ internal static class AssistantCommands
         }));
     }
 
+    [CliCommand("selection", Name = "set", Description = "Select an object (or one of its parts) in the project tab like a click on its row in the object list; "
+        + "the 3D view shows it selected. Prepare page only. Replies with the selection as selection.get does.", Tags = ["mutating"])]
+    [CliArg("object", "Object index (object.list).", Required = true)]
+    [CliArg("part", "Part index within the object: select only this part.")]
+    private static async Task<CliReply> SelectionSet(CliContext c)
+    {
+        var (window, error) = c.Workspace();
+        if (error is not null) return error;
+        var w = window!;
+        var o = c.Int("object"); var p = c.Int("part");
+        if (!o.IsSuccess || o.Value is not { } obj) return CliContext.Usage(o.Message ?? "--object is required.");
+        if (!p.IsSuccess) return CliContext.Usage(p.Message!);
+        if (w.CliTab != "prepare") return CliContext.Refused(ErrorCode.Unsupported, "not_in_prepare", "Objects are selected in the Prepare view (view tab prepare).");
+        if (CliContext.Admit(w) is { } refused) return refused;
+        var target = w.CliCheckTarget(obj, p.Value);
+        if (!target.IsSuccess && target.ErrorCode == ErrorCode.InvalidArgument) return CliContext.Failed(target.ErrorCode, "not_found", target.Message!);
+        if (await ObjectTransformCommands.Select(w, obj, p.Value) is { } notSelected) return notSelected;
+        return await SelectionGet(c);
+    }
+
     [CliCommand("filament", Name = "colors", Description = "The filaments of the project tab: number (as object.paint_set uses it), colour (#RRGGBB), type "
         + "and kind: physical (a loaded spool) or mixed (a mixed filament the printer makes by alternating physical ones). nozzles: how many "
         + "nozzles the printer has (on a tool changer each physical filament has a nozzle of its own).", Tags = ["read"])]

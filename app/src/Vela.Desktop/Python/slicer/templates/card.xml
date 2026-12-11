@@ -3,13 +3,17 @@
      made of generic controls only. Included by library.xml and detail.xml; copy all three into your plugin's ui folder to change them. -->
 <Templates xmlns="https://snapmaker-orca.local/slicer-ui/1">
 
-  <!-- One model card (the old OnlineLibraryView.Card): cover 228 x 171, title, creator and counts. A small card (ItemGrid scale
+  <!-- One model card (the old OnlineLibraryView.Card): cover 228 x 171 with the bookmark, title, creator and counts. A small card (ItemGrid scale
        0.5) shows only the counts at double size until the pointer lifts it ({cell.compact}). Text sizes as Bambu Studio 2.9.2.62's
        home model card (homepage3/css/online.css): title and creator the page's 14 px, counts 12 px (.HotModel_click_info). -->
   <Template name="model-card">
     <Border width="230" background="white" border="outline" radius="8">
       <Stack>
-        <Image src="{item.cover}" width="228" height="171" fit="cover" radius="8,8,0,0" background="canvas" />
+        <Grid>
+          <Image src="{item.cover}" width="228" height="171" fit="cover" radius="8,8,0,0" background="canvas" />
+          <!-- The bookmark (D-HOME-003): shown while the pointer is on the card, and always once the model is saved. -->
+          <Favourite item="{item}" hover="{cell.lifted}" align="right" valign="top" margin="0,8,8,0" />
+        </Grid>
         <Grid>
           <Stack margin="10,8" spacing="4" invisible="{cell.compact}">
             <Text text="{item.title}" weight="semibold" max_lines="1" />

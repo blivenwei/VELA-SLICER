@@ -1,3 +1,6 @@
 {
-  "description": "瀏覽、搜尋和下載 Snapmaker Space 的模型；搜尋和下載需要登入 Snapmaker ID。"
+  "description": "瀏覽、搜尋和下載 Snapmaker Space 的模型；搜尋和下載需要登入 Snapmaker ID。",
+  "sort.newest": "最新",
+  "sort.downloads": "下載量",
+  "sort.likes": "按讚數"
 }

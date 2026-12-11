@@ -29,7 +29,8 @@ public sealed partial class MainWindow
     private ComboBox? cutModeChoice;
     private readonly TextBox[] cutRotationBoxes = new TextBox[3];
     private TextBox? cutMovementBox, cutHeightBox;
-    private TextBlock? cutRotationLabel, cutMovementLabel, cutHeightLabel, cutAfterLabel, cutValidation;
+    private TextBlock? cutAfterLabel, cutValidation;
+    private PlaneRows? cutRows;
     private CheckBox? keepCutUpper, keepCutLower, cutToPartsBox;
     private readonly CheckBox[] cutKeepOrientation = new CheckBox[2], cutPlaceOnCut = new CheckBox[2], cutFlip = new CheckBox[2];
     private readonly TextBlock[] cutHalfLabels = new TextBlock[2];
@@ -111,18 +112,64 @@ public sealed partial class MainWindow
 
     // ---- panel ----
 
+    private static TextBlock PlaneCaption() => new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+
+    private static TextBox PlaneBox(string name)
+    {
+        var box = new TextBox { Name = name, MinHeight = 0, Height = GizmoFrameHeight + 4, MinWidth = 64, Padding = new Thickness(4, 0),
+            VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(2, 0) };
+        box.SetValue(TemplatedControl.FontSizeProperty, GizmoFontSize);
+        return box;
+    }
+
+    /// <summary>The plane rows of a plane tool's panel (Bambu GLGizmoAdvancedCut): an X / Y / Z header, Rotation with three boxes,
+    /// Movement and Height. Each box commits on Enter, when it loses focus, and at once when set from outside
+    /// (<paramref name="setFromOutside"/>). Shared by the cut and the local stretch tools; their labels take the cut's texts.</summary>
+    private sealed record PlaneRows(Grid Grid, TextBox[] Rotation, TextBox Movement, TextBox Height, TextBlock RotationLabel, TextBlock MovementLabel, TextBlock HeightLabel)
+    {
+        public void ShowTexts()
+        {
+            RotationLabel.Text = CutText("Rotation"); MovementLabel.Text = CutText("Movement"); HeightLabel.Text = CutText("Height");
+        }
+    }
+
+    private PlaneRows CreatePlaneRows(string rotationName, string movementName, string heightName, Action commitRotation, Action commitMovement,
+        Action commitHeight, Func<TextBox, bool> setFromOutside)
+    {
+        void Commits(TextBox box, Action commit)
+        {
+            box.LostFocus += (_, _) => commit();
+            box.TextChanged += (_, _) => { if (setFromOutside(box)) commit(); };   // set from outside (automation): taken at once
+            box.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; commit(); } }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        }
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto") };
+        foreach (var (axis, colour, column) in new[] { ("X", "#E70000", 1), ("Y", "#00A000", 2), ("Z", "#0040E0", 3) })
+            AddAt(grid, new TextBlock { Text = axis, Foreground = Brush.Parse(colour), HorizontalAlignment = HorizontalAlignment.Center }, column: column);
+        var rotationLabel = PlaneCaption(); AddAt(grid, rotationLabel, row: 1);
+        var rotation = new TextBox[3];
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var box = rotation[axis] = PlaneBox(rotationName + "XYZ"[axis]);
+            Commits(box, commitRotation);
+            AddAt(grid, box, row: 1, column: axis + 1);
+        }
+        var movementLabel = PlaneCaption(); AddAt(grid, movementLabel, row: 2);
+        var movement = PlaneBox(movementName);
+        Commits(movement, commitMovement);
+        AddAt(grid, movement, row: 2, column: 1); Grid.SetColumnSpan(movement, 3);
+        var heightLabel = PlaneCaption(); AddAt(grid, heightLabel, row: 3);
+        var height = PlaneBox(heightName);
+        Commits(height, commitHeight);
+        AddAt(grid, height, row: 3, column: 1); Grid.SetColumnSpan(height, 3);
+        foreach (var control in grid.Children.Where(c => Grid.GetRow(c) > 0)) control.Margin = new Thickness(control.Margin.Left, GizmoRowSpacing / 2, control.Margin.Right, GizmoRowSpacing / 2);
+        return new(grid, rotation, movement, height, rotationLabel, movementLabel, heightLabel);
+    }
+
     private Control CreateCutPanel()
     {
         var body = new StackPanel { Spacing = GizmoRowSpacing, MinWidth = 300 };
         Border Separator() => new() { Height = 1, Background = CutSeparator, Margin = new Thickness(0, 2) };
-        TextBlock Caption() => new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-        TextBox Box(string name)
-        {
-            var box = new TextBox { Name = name, MinHeight = 0, Height = GizmoFrameHeight + 4, MinWidth = 64, Padding = new Thickness(4, 0),
-                VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(2, 0) };
-            box.SetValue(TemplatedControl.FontSizeProperty, GizmoFontSize);
-            return box;
-        }
+        TextBlock Caption() => PlaneCaption();
         CheckBox Check(string name)
         {
             var box = new CheckBox { Name = name, MinHeight = 0, Height = GizmoFrameHeight + 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
@@ -141,32 +188,10 @@ public sealed partial class MainWindow
         body.Children.Add(modeRow);
         body.Children.Add(Separator());
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto") };
-        foreach (var (axis, colour, column) in new[] { ("X", "#E70000", 1), ("Y", "#00A000", 2), ("Z", "#0040E0", 3) })
-            AddAt(grid, new TextBlock { Text = axis, Foreground = Brush.Parse(colour), HorizontalAlignment = HorizontalAlignment.Center }, column: column);
-        cutRotationLabel = Caption(); AddAt(grid, cutRotationLabel, row: 1);
-        for (var axis = 0; axis < 3; axis++)
-        {
-            var box = cutRotationBoxes[axis] = Box("CutRotation" + "XYZ"[axis]);
-            box.LostFocus += (_, _) => CommitCutRotation();
-            box.TextChanged += (_, _) => { if (CutBoxSetFromOutside(box)) CommitCutRotation(); };   // set from outside (automation): taken at once
-            box.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; CommitCutRotation(); } }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-            AddAt(grid, box, row: 1, column: axis + 1);
-        }
-        cutMovementLabel = Caption(); AddAt(grid, cutMovementLabel, row: 2);
-        cutMovementBox = Box("CutMovement");
-        cutMovementBox.LostFocus += (_, _) => CommitCutMovement();
-        cutMovementBox.TextChanged += (_, _) => { if (CutBoxSetFromOutside(cutMovementBox)) CommitCutMovement(); };
-        cutMovementBox.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; CommitCutMovement(); } }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        AddAt(grid, cutMovementBox, row: 2, column: 1); Grid.SetColumnSpan(cutMovementBox, 3);
-        cutHeightLabel = Caption(); AddAt(grid, cutHeightLabel, row: 3);
-        cutHeightBox = Box("CutHeightInput");
-        cutHeightBox.LostFocus += (_, _) => CommitCutHeight();
-        cutHeightBox.TextChanged += (_, _) => { if (CutBoxSetFromOutside(cutHeightBox)) CommitCutHeight(); };
-        cutHeightBox.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; CommitCutHeight(); } }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        AddAt(grid, cutHeightBox, row: 3, column: 1); Grid.SetColumnSpan(cutHeightBox, 3);
-        foreach (var control in grid.Children.Where(c => Grid.GetRow(c) > 0)) control.Margin = new Thickness(control.Margin.Left, GizmoRowSpacing / 2, control.Margin.Right, GizmoRowSpacing / 2);
-        body.Children.Add(grid);
+        var rows = cutRows = CreatePlaneRows("CutRotation", "CutMovement", "CutHeightInput", CommitCutRotation, CommitCutMovement, CommitCutHeight, CutBoxSetFromOutside);
+        for (var axis = 0; axis < 3; axis++) cutRotationBoxes[axis] = rows.Rotation[axis];
+        cutMovementBox = rows.Movement; cutHeightBox = rows.Height;
+        body.Children.Add(rows.Grid);
         body.Children.Add(Separator());
 
         // Add connectors: the button keeps its place, greyed (connectors are not implemented).
@@ -262,9 +287,7 @@ public sealed partial class MainWindow
         }
         foreach (var label in ((StackPanel)cutPanel.Child!).Children.OfType<Grid>().SelectMany(g => g.Children.OfType<TextBlock>()).Where(t => t.Tag is "Mode"))
             label.Text = CutText("Mode");
-        if (cutRotationLabel is not null) cutRotationLabel.Text = CutText("Rotation");
-        if (cutMovementLabel is not null) cutMovementLabel.Text = CutText("Movement");
-        if (cutHeightLabel is not null) cutHeightLabel.Text = CutText("Height");
+        cutRows?.ShowTexts();
         if (cutConnectorsButton is not null) { cutConnectorsButton.Content = CutText("Add connectors"); ToolTip.SetTip(cutConnectorsButton, CutText("Available later")); }
         if (cutAfterLabel is not null) cutAfterLabel.Text = CutText("After cut") + ":";
         for (var half = 0; half < 2; half++)
@@ -422,17 +445,34 @@ public sealed partial class MainWindow
     private void CutRingFeedback()
     {
         if (!CutHandleActive || cutPlane is null) return;
-        if (viewport.TransformGizmoDragging)
-        {
-            // System.Numerics is row-vector: the column-vector linear part is the transpose
-            var m = viewport.TransformGizmoPreview;
-            cutRotationPreview = Multiply3([m.M11, m.M21, m.M31, m.M12, m.M22, m.M32, m.M13, m.M23, m.M33], cutPlane.Rotation);
-            if (viewport.TransformGizmoCurrentFeedback is { } f && f.Handle is >= 0 and <= 2) cutRingDegrees = f.Handle == 0 ? f.X : f.Handle == 1 ? f.Y : f.Z;
-        }
-        else cutRotationPreview = null;
+        cutRotationPreview = RingTurnPreview(cutPlane.Rotation, ref cutRingDegrees);
         RefreshCutPanel();
         RefreshGizmoCursorTip();
     }
+
+    /// <summary>A plane frame (row-major 3 x 3) turned by the ring drag held now, null when no ring is held; the held ring's angle
+    /// goes to <paramref name="degrees"/>. Shared by the cut plane and the local stretch section.</summary>
+    private double[]? RingTurnPreview(double[] rotation, ref double degrees)
+    {
+        if (!viewport.TransformGizmoDragging) return null;
+        // System.Numerics is row-vector: the column-vector linear part is the transpose
+        var m = viewport.TransformGizmoPreview;
+        if (viewport.TransformGizmoCurrentFeedback is { } f && f.Handle is >= 0 and <= 2) degrees = f.Handle == 0 ? f.X : f.Handle == 1 ? f.Y : f.Z;
+        return Multiply3([m.M11, m.M21, m.M31, m.M12, m.M22, m.M32, m.M13, m.M23, m.M33], rotation);
+    }
+
+    /// <summary>The rotate rings in a plane's frame (rotation row-major 3 x 3, centre world), not while a ring is held.</summary>
+    private void ShowPlaneRings(Vector3 centre, IReadOnlyList<double> r, Vector3 size)
+    {
+        if (viewport.TransformGizmoDragging) return;
+        var basis = new Matrix4x4((float)r[0], (float)r[3], (float)r[6], 0, (float)r[1], (float)r[4], (float)r[7], 0, (float)r[2], (float)r[5], (float)r[8], 0, 0, 0, 0, 1);
+        viewport.TransformInstances = null; viewport.TransformCrossMark = null;
+        viewport.SetTransformGizmo(TransformGizmoMode.Rotate, centre, editor.Document.Revision, basis, size, previewSelection: false, cutRings: true);
+    }
+
+    /// <summary>The tip of a hovered or held ring: its axis and the last drag's angle.</summary>
+    private static string? RingTip(int ring, double degrees) =>
+        ring is >= 0 and <= 2 ? "XYZ"[ring] + ": " + ((degrees % 360 + 360) % 360).ToString("0.0", CultureInfo.InvariantCulture) + "°" : null;
 
     private void OnCutRingFinished(TransformGizmoDelta delta)
     {
@@ -463,13 +503,7 @@ public sealed partial class MainWindow
         {
             viewport.SetCutGizmo(new CutGizmoView(c, x, y, n, half, valid));
             viewport.CutColorPlane = new Vector4(n, Vector3.Dot(n, c));
-            if (!viewport.TransformGizmoDragging)
-            {
-                var basis = new Matrix4x4((float)r[0], (float)r[3], (float)r[6], 0, (float)r[1], (float)r[4], (float)r[7], 0, (float)r[2], (float)r[5], (float)r[8], 0, 0, 0, 0, 1);
-                var size = new Vector3((float)(plane.BoxMax.X - plane.BoxMin.X), (float)(plane.BoxMax.Y - plane.BoxMin.Y), (float)(plane.BoxMax.Z - plane.BoxMin.Z));
-                viewport.TransformInstances = null; viewport.TransformCrossMark = null;
-                viewport.SetTransformGizmo(TransformGizmoMode.Rotate, c, editor.Document.Revision, basis, size, previewSelection: false, cutRings: true);
-            }
+            ShowPlaneRings(c, r, new Vector3((float)(plane.BoxMax.X - plane.BoxMin.X), (float)(plane.BoxMax.Y - plane.BoxMin.Y), (float)(plane.BoxMax.Z - plane.BoxMin.Z)));
         }
         catch (ArgumentException) { viewport.SetCutGizmo(null); }
     }
@@ -530,12 +564,8 @@ public sealed partial class MainWindow
     internal string? CutCursorTipText()
     {
         if (!CutPanelActive || cutPlane is null) return null;
-        var ring = viewport.TransformGizmoActiveHandle;
-        if (ring is >= 0 and <= 2)
-        {
-            var degrees = cutRingDegrees;   // the last drag's, also while only hovering
-            return "XYZ"[ring] + ": " + ((degrees % 360 + 360) % 360).ToString("0.0", CultureInfo.InvariantCulture) + "°";
-        }
+        // the last drag's angle, also while only hovering
+        if (RingTip(viewport.TransformGizmoActiveHandle, cutRingDegrees) is { } tip) return tip;
         var handle = viewport.CutGizmoActive;
         if (handle < 0) return null;
         if (cutDragFrom is null) return handle == 0 ? CutText("Drag to move the cut plane") : null;

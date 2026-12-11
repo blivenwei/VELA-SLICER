@@ -82,6 +82,12 @@ public sealed class WebGpuToolpathLayer : Avalonia.Controls.Control, IToolpathPr
     {
         "low" => PreviewQuality.Low, "medium" => PreviewQuality.Medium, "high" => PreviewQuality.High, "ultra" => PreviewQuality.Ultra, _ => null
     };
+    /// <summary>Whether a frame casts shadows (on the toolpaths and the bed): from medium quality, and only in the surface
+    /// styles (smooth, matte, clay, realistic and user styles). The layers style is read by its line-type colours and draws
+    /// no cast shadows, as Bambu Studio 2.9.2.62 and OrcaSlicer 2.5 (realistic view off by default) draw their G-code preview:
+    /// a shadow made part of a top surface dark red beside the light red of the rest (owner 12-09: a sled's seat split along
+    /// the backrest's outline, and a large shadow across the bed).</summary>
+    public static bool CastsShadows(PreviewStyle style, PreviewQuality effects) => style != PreviewStyle.Layers && effects >= PreviewQuality.Medium;
     private bool occlusionCulling = true;   // VELA_PREVIEW_WEBGPU_OCCLUSION=0 turns it off
     private bool refinePending;
     private long reducedFrames;
@@ -417,7 +423,7 @@ public sealed class WebGpuToolpathLayer : Avalonia.Controls.Control, IToolpathPr
                 renderer.Render(target.Width, target.Height, target.Camera.View, target.Camera.Projection,
                     target.Bed?.Minimum ?? Vector3.Zero, target.Bed?.Maximum ?? Vector3.Zero,
                     new PreviewRenderSettings(geometry, true, FlatTops, 4, false, true, BedDepthOnly: target.Bed is not null,
-                        Shadows: effects >= PreviewQuality.Medium, AmbientOcclusion: effects >= PreviewQuality.High,
+                        Shadows: CastsShadows(scene.Style, effects), AmbientOcclusion: effects >= PreviewQuality.High,
                         Materials: effects >= PreviewQuality.Ultra, SilkMask: scene.SilkMask, Style: scene.Style, Look: scene.Look,
                         Occlusion: occlusionCulling && geometry == PreviewGeometry.Tubes), pixels);   // libvgcode mode stays the plain GLES pipeline
                 renderedSequence = sequence; renderedScene = version;

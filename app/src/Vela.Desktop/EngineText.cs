@@ -119,6 +119,25 @@ internal static class EngineText
         return message;
     }
 
+    /// <summary>What a failed slice tells the user, in the UI language: for a scene check failure (E-SCENE-VALIDATION) only the
+    /// failed checks' own sentences, one per line, without the engine's frame (pipeline stage name, option key, "and N more");
+    /// otherwise <see cref="SliceFailure"/>. The engine's full English text stays for the log and the dialog's details.</summary>
+    public static string? SliceFailureReason(Vela.Application.SliceFailureReply? reply, string? message)
+    {
+        if (message is not null && reply is not null && reply.Message == message && reply.Data is { ValueKind: JsonValueKind.Object } data
+            && Item(data, "error") is { } error && Text(error, "message_id") == SceneValidationId && Text(error, "message") == message
+            && Item(data, "validation") is { } validation && Item(validation, "errors") is { ValueKind: JsonValueKind.Array } errors)
+        {
+            var issues = errors.EnumerateArray()
+                .Select(e => Text(e, "message") is { } issue ? Render(Text(e, "message_id"), Params(e), issue) : null)
+                .OfType<string>().Where(s => s.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+            if (issues.Length > 0) return string.Join('\n', issues);
+        }
+        return SliceFailure(reply, message);
+    }
+
+    private const string SceneValidationId = "E-SCENE-VALIDATION";
+
     private static string? Reference(JsonElement data, string reference)
     {
         if (Indexed(reference, "validation.errors[", out int at, out var rest))

@@ -1655,6 +1655,7 @@ public static class M4Inputs
                 TowerRelocation = towerRelocation,
                 // 避让物体缺省不做（照官方 2.4.1）：只在宿主开关 u1tco_tower_object_avoid = 1 时避让。
                 TowerAvoidSearch = avoidTower && towerRelocation is null && towerObjectAvoid,
+                TowerHeadAvoidSearch = avoidTower && towerRelocation is null,
                 TowerObjectAvoid = towerObjectAvoid,
                 // P7t 按实际塔移进可打印区：缺省随 avoidTower；P2 避让过物体的那次仍可再移一次。
                 TowerFitSearch = (fitTower ?? avoidTower) && (towerRelocation is null || towerRelocation.AllowsFitFollowUp),

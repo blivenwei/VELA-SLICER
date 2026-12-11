@@ -61,5 +61,14 @@ public static class TcWarnings
     /// <summary>预挤挤出与前两层的打印范围或塔重叠（只告警）〔Lix 3bd21e04：GCode.cpp，非 Marlin 时只告警〕。</summary>
     public static readonly WarningCode WTc020 = new(TcCodes.WTc020, StageIds.ToolChange, "S-TC-001 3.7.10(11)");
 
-    public static readonly WarningCode[] All = [WTc003, WTc004, WTc005, WTc007, WTc008, WTc009, WTc012, WTc014, WTc015, WTc016, WTc017, WTc018, WTc019, WTc020, WTc021, WTc022, WTc023, WTc024];
+    /// <summary>跳过稀疏层时机头会碰物体，擦拭塔已挪开：重准备后的 P2 发出，消息为原坐标与新坐标。</summary>
+    public static readonly WarningCode WTc025 = new(TcCodes.WTc025, StageIds.SupportAndPreSliceChecks, "D-TCO-005 0.4");
+
+    /// <summary>跳过稀疏层时机头会碰物体且挪不开：P7t 按实际塔终判不过，本次改打整塔。</summary>
+    public static readonly WarningCode WTc026 = new(TcCodes.WTc026, StageIds.ToolChange, "D-TCO-005 0.4");
+
+    /// <summary>P2：跳过稀疏层时机头可能碰物体、擦拭塔挪不开；切片时由 P7t 终判（实时检查与切片同一提示）。</summary>
+    public static readonly WarningCode WTc027 = new(TcCodes.WTc027, StageIds.SupportAndPreSliceChecks, "D-TCO-005 0.4");
+
+    public static readonly WarningCode[] All = [WTc003, WTc004, WTc005, WTc007, WTc008, WTc009, WTc012, WTc014, WTc015, WTc016, WTc017, WTc018, WTc019, WTc020, WTc021, WTc022, WTc023, WTc024, WTc025, WTc026, WTc027];
 }

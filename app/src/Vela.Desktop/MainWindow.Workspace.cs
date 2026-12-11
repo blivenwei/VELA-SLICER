@@ -182,7 +182,7 @@ public sealed partial class MainWindow
         workspaceTcoRefreshNeeded |= TcoRefreshOperation is { IsCompleted: false };
         tcoPresentationLifetime?.Cancel();
         StopSidebarEdgeScroll(); SideMenu?.Close(); arrangePopup?.Close();
-        CloseOtherModelTools();
+        CloseOtherModelTools(); SuspendHomePage();
         if (NotificationStack is not null) NotificationStack.PresentationActive = false;
         StopCamera();
         RefreshSharedDevicePresentation();
@@ -207,6 +207,7 @@ public sealed partial class MainWindow
         tcoPresentationLifetime?.Dispose(); tcoPresentationLifetime = new();
         // Another tab may have taken this tab's file over while it was in the background.
         RefreshProjectTitle();
+        ResumeHomePage();
         return result;
     }
 
@@ -380,7 +381,7 @@ public sealed partial class MainWindow
     private void BeginWorkspaceCleanup()
     {
         closing = true; presentationActive = false; NotifyWorkspaceState();
-        ClosePluginViewportBar();
+        ClosePluginViewportBar(); homeShare?.Leave(this);
         CloseFilamentSettingsWindow();
         if (presentationOwner is { } host)
         {

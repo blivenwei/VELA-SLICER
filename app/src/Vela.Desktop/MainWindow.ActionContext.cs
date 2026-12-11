@@ -34,8 +34,9 @@ public sealed partial class MainWindow
             : CutToolActive ? LocalText.Get("Apply or cancel the cut before continuing.") : null;
         var sliceReason = common ?? (editor.Meshes.Count == 0 ? LocalText.Get("Add a model to slice.")
             : !HasComposedConfiguration ? LocalText.Get("Select a printer and print settings first.")
+            : (SliceSelection == SliceAction.SliceAll ? AllPlatesBlocked : ActivePlateBlocked) ? BlockedReasonText ?? LocalText.Get(BedRefusedFallback)
             : !SliceEnabled ? LocalText.Get("This plate already has a current slice.") : LocalText.Get("Ready to slice."));
-        var outputReason = common ?? CurrentResultExplanation();
+        var outputReason = common ?? (ActivePlateBlocked && editor.CurrentSlice is not null ? BlockedReasonText ?? LocalText.Get(BedRefusedFallback) : CurrentResultExplanation());
         var sliceTip = WorkspaceTabTitle + " · " + scope + "\n" + sliceReason;
         var outputTip = WorkspaceTabTitle + " · " + plate + "\n" + outputReason
             + (PrintEnabled && PrintSelection == PrintAction.PrintPlate ? "\n" + LocalText.Get(UploadTip) : "");

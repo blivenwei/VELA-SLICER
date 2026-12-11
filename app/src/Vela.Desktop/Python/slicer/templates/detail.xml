@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- template:library-detail, the model window (D-PLG-002 5.3, 6; 0.2: generic controls only): pictures, author, print
+<!-- template:library-detail, the model window (D-PLG-002 5.3, 6; 0.2: generic controls only): pictures, author, bookmark, print
      profiles, description and "Download and Open". Handlers: slicer.templates.LibrarySource (detail_open, pick, download_open). -->
 <Dialog xmlns="https://snapmaker-orca.local/slicer-ui/1" title="{title}" width="1100" height="700" min_width="800" min_height="520" on_open="detail_open">
   <Include src="card.xml" />
   <Grid columns="9*,11*">
     <Grid rows="Auto,*" margin="20">
-      <Text text="{creator}" style="muted" margin="0,0,0,12" />
+      <Row margin="0,0,0,12">
+        <!-- Saves the model in the local favourites (D-HOME-003). -->
+        <Favourite dock="right" item="{favourite}" style="button" />
+        <Text fill="true" text="{creator}" style="muted" valign="center" />
+      </Row>
       <ImageGallery row="1" images="{images}" pictures="{gallery}" current="{picture}" />
     </Grid>
     <Grid col="1" rows="*,Auto" margin="0,20,20,20">

@@ -42,5 +42,17 @@ public static class SlicingWarnings
         new("W-RLH-009", SlicingStages.SliceStageId, "D-RLH-001 2c"),
     ];
 
-    public static readonly WarningCode[] All = [PartOverlap, MultiHeadYield, XyCompensationPainted, ShrinkMismatch, JerkLow, JerkCapped, .. RegionRun];
+    /// <summary>官方 2.4.1 热床与耗材提示（照切）〔FilamentHotBedNozzleRules.cpp、Plater.cpp 13388–13430 与 22820–22945，D-BED-001〕。由 P2 发出。</summary>
+    public static readonly WarningCode BedGraphicEffect = new("W-BED-001", Pipeline.StageIds.SupportAndPreSliceChecks, "S-SLC-001 3.9");
+
+    /// <summary>光面 PEI 热床上用了非 PLA 耗材（无 TPU 时）。</summary>
+    public static readonly WarningCode BedSmoothPeiNotPla = new("W-BED-002", Pipeline.StageIds.SupportAndPreSliceChecks, "S-SLC-001 3.9");
+
+    /// <summary>光面 PEI 热床上用了 TPU。</summary>
+    public static readonly WarningCode BedSmoothPeiTpu = new("W-BED-003", Pipeline.StageIds.SupportAndPreSliceChecks, "S-SLC-001 3.9");
+
+    /// <summary>低温冷打钢板上用了 TPU（未拦切时；官方为严重警告）。</summary>
+    public static readonly WarningCode BedCoolSteelTpu = new("W-BED-004", Pipeline.StageIds.SupportAndPreSliceChecks, "S-SLC-001 3.9");
+
+    public static readonly WarningCode[] All = [PartOverlap, MultiHeadYield, XyCompensationPainted, ShrinkMismatch, JerkLow, JerkCapped, .. RegionRun, BedGraphicEffect, BedSmoothPeiNotPla, BedSmoothPeiTpu, BedCoolSteelTpu];
 }

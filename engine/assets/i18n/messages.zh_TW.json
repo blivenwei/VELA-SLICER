@@ -8,8 +8,8 @@
    "text": "熱床輪廓少於 3 個點，或凸包面積為零（原版切片軟體會當機或找不到其中的物件）"
   },
   "BED_TYPE_FILAMENT_REFUSED": {
-   "en": "Plate {plate}: {bed} does not support filament {filament}",
-   "text": "第 {plate} 盤：{bed} 不支援耗材 {filament}"
+   "en": "The Cool Steel Plate is not recommended for {filaments}. To continue printing, set the bed temperature above 0°C for this filament.",
+   "text": "低溫冷打鋼板不建議用於 {filaments}。如需繼續列印，請將該線材的熱床溫度設定為大於 0°C。"
   },
   "BRIDGE_LINE_WIDTH_REFUSED": {
    "en": "the reference engine refuses bridge line width {value}: it, the nozzle diameter, layer_height or a thick bridge option cannot be read",
@@ -1276,6 +1276,10 @@
   "E-SLC-PARTLY-OUTSIDE-BED": {
    "en": "Some objects are located over the boundary of the heated bed.",
    "text": "有物件超出了熱床邊界。"
+  },
+  "E-SLC-OBJECT-CLASHED": {
+   "en": "An object is laid over the plate boundaries or exceeds the height limit.\nPlease solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume.",
+   "text": "物件被放置在列印板的邊界上或超過高度限制。\n請將其完全移動到列印板內或列印板外，並確認高度在列印空間範圍以內來解決問題。"
   },
   "E-SLC-PRINTER-TECHNOLOGY": {
    "en": "Unsupported printer technology (not FDM).",
@@ -4354,6 +4358,34 @@
   "W-CFG-ASSUMED.parent_fallback": {
    "en": "key {key}; scope {scope}[[[{slot}]]]; parent preset '{parent}' not found; '{fallback}' is used instead[; value: {value}]",
    "text": "設定 {key}；範圍 {scope}[[[{slot}]]]；找不到父預設「{parent}」，改用「{fallback}」[；值：{value}]"
+  },
+  "W-BED-001": {
+   "en": "Note: Low adhesion to the graphic effect plate may cause failure. Use a different filament instead.",
+   "text": "提示：目前線材與特效紋理熱床的附著力較低，列印失敗風險較高，建議更換其他線材。"
+  },
+  "W-BED-002": {
+   "en": "Note: Filament may not adhere well to the smooth PEI plate on the first layer. Apply glue before printing.",
+   "text": "提示：目前線材在光面PEI熱床上首層附著力可能不足，建議列印前塗抹膠水。"
+  },
+  "W-BED-003": {
+   "en": "Note: Filament may stick too strongly to the smooth PEI plate. Apply glue to protect the plate and ease part removal.",
+   "text": "提示：目前線材在光面PEI熱床上有過黏風險，建議列印前塗抹膠水，以保護熱床表面並便於取件。"
+  },
+  "W-BED-004": {
+   "en": "The Cool Steel Plate is not recommended for {filaments}. It may be hard to remove. Use a textured PEI plate or heat the bed.",
+   "text": "低溫冷打鋼板不建議用於 {filaments}，可能不易取下。請使用紋理PEI熱床或開啟熱床。"
+  },
+  "W-TC-025": {
+   "en": "the wipe tower is printed at ({to_x}, {to_y}) instead of ({from_x}, {from_y}) so the toolhead does not hit the model on the lowered tower (\"No sparse layers\")",
+   "text": "擦拭塔改放在 ({to_x}, {to_y})（原為 ({from_x}, {from_y})），避免機頭碰撞模型（「無稀疏層」時塔頂較低）"
+  },
+  "W-TC-026": {
+   "en": "With \"No sparse layers\" the toolhead would hit the model on the lowered prime tower and the tower could not be moved clear, so this slice prints the full prime tower.",
+   "text": "開著「無稀疏層」時機頭會碰到模型，擦拭塔又挪不開，本次改為打完整的擦拭塔。"
+  },
+  "W-TC-027": {
+   "en": "With \"No sparse layers\" the toolhead may hit the model on the lowered prime tower and no clear spot was found for the tower; if slicing confirms it, the full prime tower is printed instead.",
+   "text": "開著「無稀疏層」時機頭可能碰到模型，擦拭塔又找不到不碰的位置；切片時如確實會碰到，會改為打完整的擦拭塔。"
   }
  }
 }

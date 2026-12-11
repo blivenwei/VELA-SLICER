@@ -42,7 +42,9 @@ public sealed partial class EditorSession
 
     public event Action<SliceAllProgress>? SliceAllProgressed;
 
-    public async Task<SliceAllOutcome> SliceAllAsync(CancellationToken ct = default)
+    /// <param name="refused">Plates the Cool Steel Plate refuses (live plate type check): skipped like empty plates (official
+    /// find_next_sliceable_plate_for_slice_all).</param>
+    public async Task<SliceAllOutcome> SliceAllAsync(CancellationToken ct = default, IReadOnlySet<int>? refused = null)
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
         if (Interlocked.CompareExchange(ref sliceAllCancel, cancel, null) is not null)
@@ -51,7 +53,7 @@ public sealed partial class EditorSession
         {
             var plates = Plates;
             return await SliceAll.RunAsync(plates.Count,
-                i => plates[i].Members.Count > 0 || (plates.Count == 1 && Meshes.Count > 0),
+                i => (plates[i].Members.Count > 0 || (plates.Count == 1 && Meshes.Count > 0)) && refused?.Contains(i) != true,
                 i => PlateResults is var views && i < views.Count && views[i].State == PlateSliceState.Sliced,
                 (i, token) => SelectPlateAsync(i, token),
                 async token => { var sliced = await SliceForPreviewAsync(token); return new KernelResult(sliced.ErrorCode, sliced.Message); },

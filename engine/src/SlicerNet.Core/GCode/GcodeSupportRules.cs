@@ -190,7 +190,7 @@ internal sealed class GcodeSupportRules : ISupportRules, ISupportWarnings
 
     public IReadOnlyList<string> TypedKeys { get; } =
         ["nozzle_temperature", "nozzle_temperature_initial_layer", "nozzle_temperature_range_high", RangeLowKey, .. CoolingNumberKeys.Select(k => k.Key), .. CoolingIntegerKeys,
-        .. ShrinkKeys, .. BedTemperatureKeys];
+        .. ShrinkKeys, .. BedTemperatureKeys, "supertack_plate_temp_initial_layer"];
 
     internal static readonly string[] BedTemperatureKeys = [.. Macro.BedTypeTable.SupportedBedTypes.Select(b => Macro.BedTypeTable.TryGetKeys(b, out string k, out _) ? k : throw new InvalidOperationException(b))];
 
@@ -216,6 +216,8 @@ internal sealed class GcodeSupportRules : ISupportRules, ISupportWarnings
         {
             return w;
         }
+
+        w.AddRange(BedTypeNotes(context.View, map, context.Inputs.UsedFilamentsAll));
 
         // P1 已求出判定时用它（带尺寸校准表时整板收缩率由 P1 决定；不带表时是同一函数在同一输入上的结果），否则另求。
         ShrinkCompensation.Decision d = context.Inputs.ShrinkDecided ?? ShrinkCompensation.Decide(context.View, map, context.Inputs.UsedFilamentsAll, context.Inputs.FilamentHeads.Count);
@@ -311,36 +313,138 @@ internal sealed class GcodeSupportRules : ISupportRules, ISupportWarnings
     }
 
     /// <summary>
-    /// 床型不支持所用耗材时原版拒切（<c>BED_TYPE_FILAMENT_REFUSED</c>）：<c>curr_bed_type</c> 为 Graphic Effect Plate 或 <c>support_multi_bed_types</c> 开启时，
-    /// 按升序取 U_all 中第一个当前床型床温键为 0 的耗材（值取该耗材所在头变体的槽位），只报这一个。床型不在床型表时不判；床温读不出时不判（由温度键的判定给出）。
+    /// 低温冷打钢板（<c>curr_bed_type</c> = Supertack Plate）拦切（<c>BED_TYPE_FILAMENT_REFUSED</c>）〔官方 2.4.1 Plater.cpp 22820–22903
+    /// <c>get_cold_plate_compat_state</c> / <c>is_plate_blocked_by_cold_plate</c>，D-BED-001〕：U_all 中凡 <c>supertack_plate_temp</c> 或
+    /// <c>supertack_plate_temp_initial_layer</c> ≤ 0 的耗材（值取该耗材所在头变体的槽位）按升序全部列出，报一条。读不出的值不判。
+    /// 其他床型床温为 0 时官方 U1（非 Bambu 机）不拦、照切（官方 Print.cpp 1985 只对 Bambu 机拦）。
     /// </summary>
     private static void JudgeBedTypeFilaments(ConfigView view, FilamentMap map, IReadOnlyList<int> usedAll, List<SupportReason> r)
     {
         ConfigRead<string> bed = view.GetText("curr_bed_type");
-        ConfigRead<string> multi = view.GetText("support_multi_bed_types");
-        if (!bed.IsOk || !Macro.BedTypeTable.TryGetKeys(bed.Value, out string key, out _))
+        if (!bed.IsOk || !string.Equals(bed.Value, CoolSteelBedType, StringComparison.Ordinal))
         {
             return;
         }
 
-        bool multiBed = multi.IsOk && multi.Value.Trim() is "1" or "true";
-        if (!multiBed && !string.Equals(bed.Value, "Graphic Effect Plate", StringComparison.Ordinal))
+        if (CoolSteelRefusedLabels(view, map, usedAll) is { } labels)
         {
-            return;
+            // 官方句 "The Cool Steel Plate is not recommended for %1%. ..."，%1% 为 "[槽号] 耗材预设名" 以 ", " 相连（Plater.cpp 270–298）。
+            r.Add(SupportRuleEval.Config("curr_bed_type", bed.Value, "BED_TYPE_FILAMENT_REFUSED", ("filaments", labels)));
+        }
+    }
+
+    /// <summary>低温冷打钢板时 U_all 中冷打钢板床温 ≤ 0 的耗材名单（官方 <c>format_filament_slot_list</c>）；不是冷打钢板或没有这类耗材时 null。</summary>
+    private static string? CoolSteelRefusedLabels(ConfigView view, FilamentMap map, IReadOnlyList<int> usedAll)
+    {
+        ConfigRead<string> bed = view.GetText("curr_bed_type");
+        if (!bed.IsOk || !string.Equals(bed.Value, CoolSteelBedType, StringComparison.Ordinal))
+        {
+            return null;
         }
 
+        int[] bad = [.. usedAll.Where(f => SupertackZero(view, map, f))];
+        return bad.Length > 0 ? FilamentLabels(view, map, bad) : null;
+    }
+
+    /// <summary>
+    /// 热床与耗材的切片前判定（D-BED-001）：低温冷打钢板拦切（<c>BED_TYPE_FILAMENT_REFUSED</c>）与四条提示（<c>W-BED-001</c>–<c>004</c>），与 P2 的
+    /// <see cref="Judge"/> / <see cref="Warnings"/> 同一函数、同一输入，供应用在改设置时即时显示（官方 2.4.1 <c>sync_cold_plate_notification</c> 与
+    /// <c>notify_filament_compatibility_after_apply</c>，Plater.cpp 22905–22970、13388–13430）。没有生效耗材映射时两者皆空。
+    /// </summary>
+    internal static (Messages.MessageText? Refusal, IReadOnlyList<(Pipeline.Warnings.WarningCode Code, Messages.MessageText Message)> Notes) BedTypeCheck(ConfigView view, SupportInputs inputs)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        ArgumentNullException.ThrowIfNull(inputs);
+        if (inputs.EffectiveFilamentMap is not { } map)
+        {
+            return (null, []);
+        }
+
+        Messages.MessageText? refusal = CoolSteelRefusedLabels(view, map, inputs.UsedFilamentsAll) is { } labels
+            ? Messages.MessageTable.Text("BED_TYPE_FILAMENT_REFUSED", ("filaments", labels))
+            : null;
+        return (refusal, [.. BedTypeNotes(view, map, inputs.UsedFilamentsAll)]);
+    }
+
+    /// <summary>Cool Steel Plate（U1 上的叫法；通用机叫 Cool Plate (SuperTack)）的 <c>curr_bed_type</c> 值。</summary>
+    internal const string CoolSteelBedType = "Supertack Plate";
+
+    /// <summary>官方 <c>format_filament_slot_list</c>：每个耗材写 "[槽号] 预设名"（槽号从 1 起），以 ", " 相连；预设名读不出时写 unknown。</summary>
+    private static string FilamentLabels(ConfigView view, FilamentMap map, IEnumerable<int> filaments) =>
+        string.Join(", ", filaments.Select(f =>
+        {
+            ConfigRead<string> name = view.GetFilamentElementText("filament_settings_id", f, HeadOf(map, f));
+            string shown = name.IsOk ? Unquote(name.Value) : string.Empty;
+            return "[" + (f + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + "] " + (shown.Length == 0 ? "unknown" : shown);
+        }));
+
+    private static string Unquote(string text) => text.Length >= 2 && text[0] == '"' && text[^1] == '"' ? text[1..^1] : text;
+
+    /// <summary>该耗材的冷打钢板床温（非首层或首层）有一个读得出且 ≤ 0（官方 <c>t_first &lt;= 0 || t_other &lt;= 0</c>）。</summary>
+    private static bool SupertackZero(ConfigView view, FilamentMap map, int f) =>
+        ((string[])["supertack_plate_temp", "supertack_plate_temp_initial_layer"]).Any(key =>
+            view.GetFilamentNumber(key, f, HeadOf(map, f)) is { IsOk: true } t && !t.Value.IsPercent && t.Value.Value <= 0);
+
+    /// <summary>
+    /// 官方 2.4.1 的热床与耗材提示（照切，只提示）〔<c>FilamentHotBedNozzleRules.cpp</c> 553–626 与随包规则
+    /// <c>resources/profiles/Snapmaker/filament/filament_hot_bed_nozzles.json</c>（btPEI：support PLA、warning TPU；btGESP：support PLA、TPU）；
+    /// 提示句与先后 <c>Plater.cpp</c> 13388–13430；冷打钢板的 TPU 句 Plater.cpp 22876–22945〕。材料类型按子串、不分大小写比较
+    /// （冷打钢板的 TPU 照官方比整串）；U_all 中读不出类型的耗材跳过。
+    /// </summary>
+    internal static IEnumerable<(Pipeline.Warnings.WarningCode Code, Messages.MessageText Message)> BedTypeNotes(ConfigView view, FilamentMap map, IReadOnlyList<int> usedAll)
+    {
+        ConfigRead<string> bed = view.GetText("curr_bed_type");
+        var notes = new List<(Pipeline.Warnings.WarningCode, Messages.MessageText)>();
+        if (!bed.IsOk || usedAll.Count == 0)
+        {
+            return notes;
+        }
+
+        var types = new List<(int Filament, string Type)>();
         foreach (int f in usedAll)
         {
-            ConfigRead<ConfigNumberValue> t = view.GetFilamentNumber(key, f, HeadOf(map, f));
-            if (t.IsOk && !t.Value.IsPercent && t.Value.Value == 0)
+            ConfigRead<string> t = view.GetFilamentElementText("filament_type", f, HeadOf(map, f));
+            string type = t.IsOk ? Unquote(t.Value) : string.Empty;
+            if (type.Length != 0)
             {
-                // 原版句 "Plate %d: %s does not support filament %s"（盘号从 1 起）。
-                r.Add(SupportRuleEval.Config("curr_bed_type", bed.Value, "BED_TYPE_FILAMENT_REFUSED",
-                    ("plate", view.Plate.PlateId.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("bed", bed.Value),
-                    ("filament", (f + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))));
-                return;
+                types.Add((f, type));
             }
         }
+
+        static bool Has(string type, string token) => type.Contains(token, StringComparison.OrdinalIgnoreCase);
+        switch (bed.Value)
+        {
+            case "Graphic Effect Plate":
+                if (types.Exists(x => !Has(x.Type, "PLA") && !Has(x.Type, "TPU")))
+                {
+                    notes.Add((SlicingWarnings.BedGraphicEffect, Messages.MessageTable.Text("W-BED-001")));
+                }
+
+                break;
+            case "High Temp Plate":
+                bool tpu = types.Exists(x => Has(x.Type, "TPU"));
+                if (!tpu && types.Exists(x => !Has(x.Type, "PLA")))
+                {
+                    notes.Add((SlicingWarnings.BedSmoothPeiNotPla, Messages.MessageTable.Text("W-BED-002")));
+                }
+
+                if (tpu)
+                {
+                    notes.Add((SlicingWarnings.BedSmoothPeiTpu, Messages.MessageTable.Text("W-BED-003")));
+                }
+
+                break;
+            case CoolSteelBedType:
+                int[] tpuSlots = [.. types.Where(x => x.Type == "TPU").Select(x => x.Filament)];
+                if (tpuSlots.Length > 0 && !usedAll.Any(f => SupertackZero(view, map, f)))
+                {
+                    notes.Add((SlicingWarnings.BedCoolSteelTpu, Messages.MessageTable.Text("W-BED-004", ("filaments", FilamentLabels(view, map, tpuSlots)))));
+                }
+
+                break;
+        }
+
+        return notes;
     }
 
     internal static readonly (string Key, double Min, bool Open, double Max, string Range)[] CoolingNumberKeys =
@@ -1110,7 +1214,7 @@ internal sealed class GcodeSupportRules : ISupportRules, ISupportWarnings
 
         foreach (string k in (string[])[.. PercentReadKeys, "overhang_fan_threshold", "fan_speedup_overhangs", .. SpecialFanKeys, "part_cooling_fan_min_pwm",
             "wipe_on_loops", "wipe_before_external_loop", "fan_speedup_time", "fan_kickstart", .. JerkKeys, "machine_max_jerk_x", "machine_max_jerk_y", "travel_slope", "resolution",
-            .. WriterPendingKeys.Select(w => w.Key), .. SafetyPendingKeys.Select(w => w.Key), .. OtherPendingKeys.Select(w => w.Key), CrossingWallKey, CrossingDetourKey, .. PendingGates.Keys, .. LiftKeys.Select(x => x.Key), "curr_bed_type", "support_multi_bed_types"])
+            .. WriterPendingKeys.Select(w => w.Key), .. SafetyPendingKeys.Select(w => w.Key), .. OtherPendingKeys.Select(w => w.Key), CrossingWallKey, CrossingDetourKey, .. PendingGates.Keys, .. LiftKeys.Select(x => x.Key), "curr_bed_type", "support_multi_bed_types", "filament_type", "filament_settings_id"])
         {
             if (seen.Add(k))
             {

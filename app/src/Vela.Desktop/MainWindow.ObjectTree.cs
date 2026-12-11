@@ -625,7 +625,7 @@ public sealed partial class MainWindow
         grid.PointerPressed += (_, e) =>
         {
             if (IsPreviewMode || !e.GetCurrentPoint(null).Properties.IsLeftButtonPressed || e.Source is Visual source && (source.FindAncestorOfType<Button>(true) is not null || source.FindAncestorOfType<TextBox>(true) is not null)) return;
-            QueueProcessObjectSelection(async () => { await SelectPlate(index); editor.ClearSelection(); RefreshProcessObjectDetails(); });
+            QueueProcessObjectSelection(async () => { await SelectPlate(index); editor.ClearSelection(); objectListAnchor = new(ListRowKind.Plate, index); RefreshProcessObjectDetails(); });
         };
         text.DoubleTapped += (_, e) =>
         {

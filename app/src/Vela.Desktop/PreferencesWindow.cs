@@ -216,9 +216,9 @@ internal sealed partial class PreferencesWindow : Window
         return box;
     }
 
-    internal const string TopInfillReorderLabel = "Reorder top surface lines (official 2.4.2 trial)";
-    internal const string TopInfillReorderTip = "Prints the top surface lines, and the solid infill right below a top surface, in the order "
-        + "Snapmaker Orca 2.4.2 uses (trial, not yet verified by prints). Only the order of the lines changes. Shown only in debug mode; "
+    internal const string TopInfillReorderLabel = "Reorder top surface lines (trial)";
+    internal const string TopInfillReorderTip = "Prints the top surface lines, and the solid infill right below a top surface, in a "
+        + "new order (trial, not yet verified by prints). Only the order of the lines changes. Shown only in debug mode; "
         + "once turned on it stays on for every slice, also after debug mode is turned off, until it is turned off here.";
 
     // Shown under "Debug mode" only while debug mode is on; the stored value alone decides whether slices reorder, so hiding the row

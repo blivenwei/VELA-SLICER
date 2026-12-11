@@ -22,8 +22,9 @@ public sealed partial class MainWindow
     internal int SceneValidationRuns { get; private set; }
     internal TimeSpan LastSceneValidationTime { get; private set; }
     internal Func<long, CancellationToken, Task<KernelResult<JsonElement?>>>? SceneValidator { get; set; }
+    // With the pre-slice check (SliceCore that declares slice-check) that check is the live validation (MainWindow.SliceCheck.cs).
     private Func<long, CancellationToken, Task<KernelResult<JsonElement?>>>? ActiveSceneValidator =>
-        SceneValidator ?? (editor.EngineIdentity is not null ? editor.ValidateSceneAsync : null);
+        SceneValidator ?? (editor.EngineIdentity is not null && !SliceCheckActive ? editor.ValidateSceneAsync : null);
 
     private void AttachSceneValidation()
     {
@@ -36,6 +37,8 @@ public sealed partial class MainWindow
     {
         sceneValidationTimer?.Stop();
         sceneValidationCancel?.Cancel();
+        StopBedTypeCheck();
+        StopSliceCheck();
     }
 
     private void NoteSceneValidated(long revision) { validatedRevision = revision; observedRevision = revision; }
@@ -49,9 +52,13 @@ public sealed partial class MainWindow
         {
             observedRevision = revision; revisionChangedAt = now;
             sceneValidationCancel?.Cancel();
+            StopBedTypeCheck();
+            StopSliceCheck();
             // The slicing warnings describe the slice: greyed while the scene differs from it.
             ActualizeSlicingWarnings();
         }
+        SliceCheckTick(revision, now);
+        BedTypeCheckTick(revision, now);
         // Moves not synchronised yet: the engine's model is behind what is shown; the check runs after the synchronisation.
         if (revision == validatedRevision || SceneValidationOperation is { IsCompleted: false } || busy || editor.IsSlicing || editor.TransformsPending || TowerMovesPending
             || now - revisionChangedAt < SceneValidationDebounce || ActiveSceneValidator is not { } validator) return;

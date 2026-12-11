@@ -569,10 +569,11 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         DiagnoseOnce("input-pressed", () => "first pointer press in the viewport: " + e.GetCurrentPoint(this).Properties.PointerUpdateKind
             + " at " + e.GetPosition(this) + ", paint mode " + paintMode);
         // the viewport takes the keyboard focus on every press it handles, a gizmo drag too (the view shortcuts need it)
-        if (StretchPressed(e)) { Focus(); base.OnPointerPressed(e); return; }   // the local stretch planes
+        if (StretchPressed(e, stroke: false)) { Focus(); base.OnPointerPressed(e); return; }   // the local stretch handles and arrows
         if (AssembleRingPressed(e)) { Focus(); base.OnPointerPressed(e); return; }   // the assemble tool's turn ring
         if (CutPressed(e, grabberOnly: true)) { Focus(); base.OnPointerPressed(e); return; }   // the normal grabber over the rings
         if (TransformGizmoPressed(e)) { Focus(); base.OnPointerPressed(e); return; }
+        if (StretchPressed(e, stroke: true)) { Focus(); base.OnPointerPressed(e); return; }   // a local stretch stroke on the model, after its rings
         if (CutPressed(e)) { Focus(); base.OnPointerPressed(e); return; }   // the cut plane and its grabber
         if (PlateControlPressed(e)) { base.OnPointerPressed(e); return; }
         if (SurfacePressed(e)) { base.OnPointerPressed(e); return; }

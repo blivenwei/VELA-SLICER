@@ -762,6 +762,9 @@ public sealed class PipelineRun
 
     internal List<Slicing.MultiHead.RegionRunWarning>? RegionValidateWarnings { get; init; }
 
+    /// <summary>运行结束后至此收到的全部警告（预载与各阶段，带物体名）：失败的结果不带警告，切片前检查（<see cref="SliceRunner.PreSliceCheck"/>）照原版在报错时也给出警告时取用。</summary>
+    internal IReadOnlyList<WarningRecord> CollectedWarnings => WithObjectNames(_warnings, _objects);
+
     private RunResult ExecuteCore(IReadOnlyDictionary<int, StageBody> bodies, int lastStage)
     {
         ArgumentNullException.ThrowIfNull(bodies);

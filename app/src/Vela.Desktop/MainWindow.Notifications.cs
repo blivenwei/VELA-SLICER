@@ -137,6 +137,9 @@ public sealed partial class MainWindow
     /// <summary>The slice's warnings (bridge "warnings", including the Print::validate warnings, which replace the validation cards)
     /// and its non-blocking TCO safety-check warnings.</summary>
     internal const string TowerRelocatedTemplate = "The wipe tower overlapped the objects and was moved from ({0}, {1}) to ({2}, {3}).";
+    /// <summary>"No sparse layers": the toolhead would have hit the model while printing on the lowered tower (D-TCO-005 0.4).</summary>
+    internal const string TowerMovedForToolheadMessageId = "W-TC-025";
+    internal const string TowerMovedForToolheadTemplate = "The wipe tower was moved from ({0}, {1}) to ({2}, {3}) so the toolhead does not hit the model.";
     /// <summary>SliceCore moved the tower back inside the printable area: the generated tower with its brim went past the bed edge.</summary>
     internal const string TowerMovedIntoBedTemplate = "The wipe tower went outside the printable area and was moved from ({0}, {1}) to ({2}, {3}).";
     /// <summary>The lane tower option was on but the print file has the normal prime tower.</summary>
@@ -144,6 +147,13 @@ public sealed partial class MainWindow
     internal const string TowerNearObjectsTemplate = "Tower only on filament-change layers is not used: a part within {0} mm of the prime tower is taller than the toolhead can clear, so the whole tower is printed on every layer. Move the part or the prime tower further apart and slice again.";
     internal const string TowerNearObjectsText = "Tower only on filament-change layers is not used: a part close to the prime tower is taller than the toolhead can clear, so the whole tower is printed on every layer. Move the part or the prime tower further apart and slice again.";
     private static string Mm(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The card text for a tower SliceCore moved, in the UI language: why (off the objects, into the printable area, away from the
+    /// model the toolhead would hit) and from where to where.</summary>
+    internal static string TowerRelocationText(TowerRelocation moved) =>
+        string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            LocalText.Get(moved.ForToolhead ? TowerMovedForToolheadTemplate : moved.OutOfBed ? TowerMovedIntoBedTemplate : TowerRelocatedTemplate, "slicecore"),
+            Mm(moved.FromX), Mm(moved.FromY), Mm(moved.X), Mm(moved.Y));
     private static string ObjectDisplayName(System.Text.Json.JsonElement? scene, int index) =>
         scene is { ValueKind: System.Text.Json.JsonValueKind.Object } json && json.TryGetProperty("objects", out var objects) && index >= 0 && index < objects.GetArrayLength()
             && objects[index].TryGetProperty("name", out var name) && name.ValueKind == System.Text.Json.JsonValueKind.String ? name.GetString()! : "#" + (index + 1);
@@ -151,7 +161,10 @@ public sealed partial class MainWindow
     internal void PublishSliceNotifications()
     {
         var preview = editor.CurrentPreview;
-        var (slicing, validation) = NotificationSources.SliceWarnings(preview?.Warnings,
+        // The engine's "tower placed elsewhere for the toolhead" line (W-TC-025) is what the live check shows before slicing; after the
+        // slice the tower-relocation card below says it with the written-back position.
+        var sliceWarnings = WithoutBedTypeWarnings(preview?.Warnings)?.Where(w => w.EngineMessageId != TowerMovedForToolheadMessageId).ToArray();
+        var (slicing, validation) = NotificationSources.SliceWarnings(sliceWarnings,
             NotificationSources.Objects(editor.Document.Snapshot().Geometry?.Json), JumpToObject,
             preview is null ? null : NotificationSources.LayerLookup(viewport.PreviewSummary));
         foreach (var card in slicing) Notifications.Push(card);
@@ -166,8 +179,7 @@ public sealed partial class MainWindow
             Notifications.Push(new Notification
             {
                 Kind = NotificationKind.SlicingWarning, Level = NotificationLevel.Warning, Key = "tower-relocation",
-                Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, LocalText.Get(moved.OutOfBed ? TowerMovedIntoBedTemplate : TowerRelocatedTemplate, "slicecore"),
-                    Mm(moved.FromX), Mm(moved.FromY), Mm(moved.X), Mm(moved.Y))
+                Text = TowerRelocationText(moved)
             });
         // "Tower only on filament-change layers" fell back because a part is near the tower.
         if (PrintSummaryView.NearTowerFallback(preview?.TcoJob?.PrintSummary))
@@ -217,9 +229,14 @@ public sealed partial class MainWindow
         var snapshot = editor.Document.Snapshot();
         var objects = NotificationSources.Objects(snapshot.Geometry?.Json);
         var current = ImportValidationIsCurrent(report, snapshot.Revision);
-        PublishValidation(validationCards && current ? report.SceneValidation : null, objects);
-        if (current && report.SceneValidation is { ValueKind: System.Text.Json.JsonValueKind.Object })
-            NoteSceneValidated(snapshot.Revision);
+        // The pre-slice check, when the engine has it, is the live validation: the import's own scene check is not shown and does not
+        // stand for the check of this revision.
+        if (!SliceCheckActive)
+        {
+            PublishValidation(validationCards && current ? report.SceneValidation : null, objects);
+            if (current && report.SceneValidation is { ValueKind: System.Text.Json.JsonValueKind.Object })
+                NoteSceneValidated(snapshot.Revision);
+        }
         foreach (var (obj, triangles) in NotificationSources.LargeMeshes(objects, snapshot.Geometry?.Meshes ?? []))
             Notifications.Push(NotificationSources.SimplifySuggestion(obj, triangles));
     }
@@ -237,8 +254,11 @@ public sealed partial class MainWindow
     /// passes), and an error hides the slicing progress card.</summary>
     private System.Text.Json.JsonElement? publishedValidation;
 
-    private void RepublishValidation() =>
+    private void RepublishValidation()
+    {
+        if (SliceCheckActive) { RepublishSliceCheck(); return; }
         PublishValidation(publishedValidation, NotificationSources.Objects(editor.Document.Snapshot().Geometry?.Json));
+    }
 
     private void PublishValidation(System.Text.Json.JsonElement? validation, IReadOnlyList<NotificationSources.SceneObject> objects)
     {

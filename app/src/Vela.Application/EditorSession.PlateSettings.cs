@@ -57,17 +57,25 @@ public sealed partial class EditorSession
         if (snapshot.ProjectAuthority is null)
         {
             var result = await PlateOpAsync(PlateOp.Settings, index, name: edit.Name, config: patch, expectedRevision: expectedRevision, ct: ct);
-            return new(result.ErrorCode, result.Message);
+            return await FollowPlateBedTypesAsync(new(result.ErrorCode, result.Message), ct);
         }
         var settings = JsonSerializer.SerializeToElement(new { name = edit.Name, config = patch });
         var plateId = before.Value.EntityId;
-        return await ChangeWithRestorePointsAsync((scene, authority) =>
+        return await FollowPlateBedTypesAsync(await ChangeWithRestorePointsAsync((scene, authority) =>
         {
             if (scene.Revision != expectedRevision || !ReadPlates(scene).Any(p => p.EntityId == plateId))
                 return (null, null, new(ErrorCode.Cancelled, "Scene changed while editing plate settings."));
             return (PlateSettingsProtocol.ProjectCommand, new ProjectPlateConfigurationInput(SessionId, authority.AuthorityId, authority.NativeRevision,
                 scene.Revision, checked(scene.Revision + 1), plateId, settings), null);
-        }, rebaseline: false, ct);
+        }, rebaseline: false, ct), ct);
+    }
+
+    /// <summary>After a plate's own bed type changed: support_multi_bed_types follows the plates in use (D-BED-001 0.3), as its own step.</summary>
+    private async Task<KernelResult> FollowPlateBedTypesAsync(KernelResult result, CancellationToken ct)
+    {
+        if (!result.IsSuccess || MultiBedTypesAfterPlateEdit(Document.Snapshot()) is not { } value) return result;
+        var follow = await SetParametersAsync(new Dictionary<string, string> { [MultiBedTypesKey] = value }, ct);
+        return follow.IsSuccess ? result : follow;
     }
 
     // A plate settings step (including the vase-related object options) restores its native snapshot as one undo step.

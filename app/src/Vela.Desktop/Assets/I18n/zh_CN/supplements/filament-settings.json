@@ -9,6 +9,7 @@
     "Saved as {0}. The project keeps its previous preset: it cannot take this preset here.": "已存为 {0}。工程仍用原来的预设：这里不能给工程换上此预设。",
     "Cool Steel Plate": "低温冷打钢板",
     "Smooth PEI Plate": "光面PEI热床",
+    "Graphic Effect Plate": "特效纹理热床",
     "Open filament settings in the sidebar (old way)": "耗材设置在侧栏展开（旧做法）",
     "On: Edit in a filament's menu opens its settings below the filament list, as before. Off (default): they open in their own window. Shown only in debug mode; the stored value decides also while debug mode is off.": "打开：耗材菜单里的“编辑”照旧在耗材列表下方展开设置。关闭（默认）：在独立窗口里打开。只在调试模式下显示；关掉调试模式也按保存的值生效。"
   }

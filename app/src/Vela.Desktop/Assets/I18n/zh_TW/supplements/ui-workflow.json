@@ -16,6 +16,7 @@
     "Multi-color settings or other inputs changed. Slice again before output.": "多色設定或其他輸入已變更，請重新切片後輸出。",
     "Model or settings changed. Slice again before output.": "模型或設定已變更，請重新切片後輸出。",
     "No complete slice is available for this plate.": "此盤沒有可用的完整切片結果。",
+    "The Cool Steel Plate is not recommended for a filament on this plate. To continue printing, set the bed temperature above 0°C for this filament.": "低溫冷打鋼板不建議用於此盤上的某個線材。如需繼續列印，請將該線材的熱床溫度設定為大於 0°C。",
     "This project is closing.": "此專案正在關閉。",
     "Wait for the current operation to finish.": "請等待目前操作完成。",
     "Add a model to slice.": "新增模型後即可切片。",

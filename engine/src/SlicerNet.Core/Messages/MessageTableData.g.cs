@@ -8,12 +8,12 @@ namespace SlicerNet.Core.Messages;
 internal static class MessageTableData
 {
     /// <summary>SHA-256 of S-MSG-001 section 4 this table was generated from.</summary>
-    public const string SourceSha256 = "8506660d3f04174dfc192fd428edcb137e61f7bd5cd4ad73a66cc3f8d33939d2";
+    public const string SourceSha256 = "5c6299c268d5b1d885cab6bb3cd5591d977861cf0867bb529301895ff37ee7ef";
 
     public static MessageEntry[] Create() =>
     [
         new("BED_SHAPE", MessageSyntax.Named, "bed polygon has fewer than 3 points or a zero-area convex hull (the original crashes or finds no object inside)", [], null, null),
-        new("BED_TYPE_FILAMENT_REFUSED", MessageSyntax.Named, "Plate {plate}: {bed} does not support filament {filament}", ["plate", "bed", "filament"], null, null),
+        new("BED_TYPE_FILAMENT_REFUSED", MessageSyntax.Named, "The Cool Steel Plate is not recommended for {filaments}. To continue printing, set the bed temperature above 0°C for this filament.", ["filaments"], null, null),
         new("BRIDGE_LINE_WIDTH_REFUSED", MessageSyntax.Named, "the reference engine refuses bridge line width {value}: it, the nozzle diameter, layer_height or a thick bridge option cannot be read", ["value"], null, null),
         new("BRIDGE_LINE_WIDTH_REFUSED.too_small", MessageSyntax.Named, "Line width too small on extruder {extruder}", ["extruder"], null, null),
         new("BRIDGE_LINE_WIDTH_REFUSED.too_wide", MessageSyntax.Named, "Bridge line width must not exceed the nozzle diameter of extruder {extruder}", ["extruder"], null, null),
@@ -222,6 +222,7 @@ internal static class MessageTableData
         new("E-SLC-NO-LAYERS", MessageSyntax.Named, "No layers were detected. You might want to repair your STL file(s) or check their size or thickness and retry.", [], null, null),
         new("E-SLC-NO-PRINTABLE-OBJECT", MessageSyntax.Named, "One of the plate is empty or has no object fully inside it. Please check that the 3mf contains no empty plate in Snapmaker Orca before uploading.", [], null, null),
         new("E-SLC-NO-PRINTABLE.instance", MessageSyntax.Named, "{label}: instance has no printable part", ["label"], null, null),
+        new("E-SLC-OBJECT-CLASHED", MessageSyntax.Named, "An object is laid over the plate boundaries or exceeds the height limit.\nPlease solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume.", [], null, null),
         new("E-SLC-OFFSET-UNAVAILABLE.offset", MessageSyntax.Named, "polygon offset is not available until the GEO offset pipeline is merged", [], null, null),
         new("E-SLC-PARTLY-OUTSIDE-BED", MessageSyntax.Named, "Some objects are located over the boundary of the heated bed.", [], null, null),
         new("E-SLC-PRINTER-TECHNOLOGY", MessageSyntax.Named, "Unsupported printer technology (not FDM).", [], null, null),
@@ -618,6 +619,10 @@ internal static class MessageTableData
         new("W-3MF-PAINT-MALFORMED", MessageSyntax.Named, "a multi-colour paint string could not be decoded; the triangle is treated as unpainted", [], null, null),
         new("W-AMF-DANGLING", MessageSyntax.Named, "an AMF constellation instance refers to an object that does not exist; skipped", [], null, null),
         new("W-AMF-IGNORED", MessageSyntax.Named, "AMF material, colour, texture or normal data was ignored", [], null, null),
+        new("W-BED-001", MessageSyntax.Named, "Note: Low adhesion to the graphic effect plate may cause failure. Use a different filament instead.", [], null, null),
+        new("W-BED-002", MessageSyntax.Named, "Note: Filament may not adhere well to the smooth PEI plate on the first layer. Apply glue before printing.", [], null, null),
+        new("W-BED-003", MessageSyntax.Named, "Note: Filament may stick too strongly to the smooth PEI plate. Apply glue to protect the plate and ease part removal.", [], null, null),
+        new("W-BED-004", MessageSyntax.Named, "The Cool Steel Plate is not recommended for {filaments}. It may be hard to remove. Use a textured PEI plate or heat the bed.", ["filaments"], null, null),
         new("W-BRIM-CLIPPED", MessageSyntax.Named, "object brim of {object} (instance {instance}) clipped by the printable area", ["object", "instance"], null, null),
         new("W-CFG-ASSUMED.condition_not_evaluated", MessageSyntax.Named, "key {key}; scope {scope}[[[{slot}]]]; {option} could not be evaluated for '{preset}'; judged compatible as the original does[; value: {value}]", ["key", "scope", "slot", "option", "preset", "value"], null, "{option} could not be evaluated for '{preset}'; judged compatible as the original does"),
         new("W-CFG-ASSUMED.convention_value", MessageSyntax.Named, "key {key}; scope {scope}[[[{slot}]]]; key is not set; the support-range convention value is taken[; value: {value}]", ["key", "scope", "slot", "value"], null, "key is not set; the support-range convention value is taken"),
@@ -759,6 +764,9 @@ internal static class MessageTableData
         new("W-TC-022", MessageSyntax.Named, "wipe tower moved from ({from_x}, {from_y}) to ({to_x}, {to_y}) to fit the printable area", ["from_x", "from_y", "to_x", "to_y"], null, null),
         new("W-TC-023", MessageSyntax.Named, "", [], null, null, [new("Prime Tower", [], null, 0, ""), new(" is too close to others, and collisions may be caused.", [], null, 0, "")]),
         new("W-TC-024", MessageSyntax.Named, "the filament change template has no tool change line; T{tool} was added after it (first at tool change #{count})", ["tool", "count"], null, null),
+        new("W-TC-025", MessageSyntax.Named, "the wipe tower is printed at ({to_x}, {to_y}) instead of ({from_x}, {from_y}) so the toolhead does not hit the model on the lowered tower (\"No sparse layers\")", ["from_x", "from_y", "to_x", "to_y"], null, null),
+        new("W-TC-026", MessageSyntax.Named, "With \"No sparse layers\" the toolhead would hit the model on the lowered prime tower and the tower could not be moved clear, so this slice prints the full prime tower.", [], null, null),
+        new("W-TC-027", MessageSyntax.Named, "With \"No sparse layers\" the toolhead may hit the model on the lowered prime tower and no clear spot was found for the tower; if slicing confirms it, the full prime tower is printed instead.", [], null, null),
         new("W-ZIP-NAME-UTF8", MessageSyntax.Named, "an archive part name is UTF-8 without the UTF-8 flag; read as UTF-8", [], null, null),
         new("WAIT_FOR_TEMP_ON_WIPE_TOWER", MessageSyntax.Named, "{value}", ["value"], null, null),
         new("WALL_DIRECTION.wal", MessageSyntax.Named, "{problem}", ["problem"], null, null),

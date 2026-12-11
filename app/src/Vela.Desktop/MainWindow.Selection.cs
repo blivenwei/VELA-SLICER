@@ -9,7 +9,7 @@ using Vela.Application;
 namespace Vela.Desktop;
 
 // Object selection in the Prepare view (state: EditorSession.Selection). The viewport picks and draws, the object list
-// mirrors it and sends row clicks to it. Esc clears, Ctrl+A selects every object.
+// mirrors it and sends row clicks to it. Esc clears, Ctrl+A selects every object (in the list: the selected row's siblings).
 public sealed partial class MainWindow
 {
     private static readonly IBrush SelectedRowBrush = ShellStyles.AccentSoft;
@@ -91,19 +91,17 @@ public sealed partial class MainWindow
         return int.TryParse(parts[1], out var v) && selection.Items.Any(x => x.ObjectIndex == o && x.VolumeIndex == v);
     }
 
-    /// <summary>A click on an object / part row (not on its filament combo or expand button). Ctrl adds or removes object rows.</summary>
+    /// <summary>A click on an object / part row (not on its filament combo or expand button). Ctrl adds or removes the row, Shift
+    /// selects the rows from the anchor to it (MainWindow.ListMultiSelect.cs).</summary>
     private void ObjectRowPressed(ObjectListRow row, PointerPressedEventArgs e)
     {
         if (IsPreviewMode || e.Source is Visual source && (source.FindAncestorOfType<ComboBox>(true) is not null || source.FindAncestorOfType<Button>(true) is not null
             || source.FindAncestorOfType<TextBox>(true) is not null)) return;
         if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed) return;
-        var additive = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-        QueueProcessObjectSelection(() =>
+        var clicked = row.VolumeIndex >= 0 ? new ListRow(ListRowKind.Part, row.ObjectIndex, row.VolumeIndex) : new ListRow(ListRowKind.Object, row.ObjectIndex);
+        ListRowPressed(clicked, e.KeyModifiers, () =>
         {
-            layerRangeSelection = null;   // the object or part row itself, not its "Layers" rows
             if (row.VolumeIndex >= 0) editor.SelectPart(row.ObjectIndex, row.VolumeIndex);
-            // Ctrl: the object toggles; instance rows selected meanwhile stay (a list multi-selection of object and instance rows).
-            else if (additive) editor.ToggleObjectRow(row.ObjectIndex);
             else editor.SelectObjects([row.ObjectIndex]);
         });
     }
@@ -112,7 +110,13 @@ public sealed partial class MainWindow
     {
         if (IsPreviewMode || e.Source is TextBox || DialogOwner.FocusManager?.GetFocusedElement() is TextBox) return false;
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) { QueueProcessObjectSelection(editor.ClearSelection); e.Handled = true; return true; }
-        if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control) { QueueProcessObjectSelection(editor.SelectAll); e.Handled = true; return true; }
+        // Ctrl+A in the list selects the siblings of the one selected row (Bambu select_item_all_children), in the 3D view every object.
+        if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control)
+        {
+            var inList = processObjectTree?.IsKeyboardFocusWithin == true;
+            QueueProcessObjectSelection(() => { if (inList) { layerRangeSelection = null; editor.SelectAllListSiblings(ListedParts); } else editor.SelectAll(); });
+            e.Handled = true; return true;
+        }
         return false;
     }
 }

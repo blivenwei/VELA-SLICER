@@ -77,10 +77,13 @@ public sealed record TowerRelocation(int PlateIndex, double FromX, double FromY,
     public double OriginY => Previous?.OriginY ?? FromY;
 
     /// <summary>P7t 是否还可以按实际塔出可打印区再移一次：只有 P2 避让物体的那一次（实际塔可比 P2 上界大，例如 Local-Z 子层换刀）。</summary>
-    public bool AllowsFitFollowUp => Reason == TowerRelocationReason.Objects && Previous is null;
+    public bool AllowsFitFollowUp => Reason is TowerRelocationReason.Objects or TowerRelocationReason.Head && Previous is null;
 
-    /// <summary>挪塔原因对应的警告码：避让物体 W-TC-021，移回可打印区 W-TC-022。</summary>
-    internal string Code => Reason == TowerRelocationReason.Bed ? TcCodes.WTc022 : TcCodes.WTc021;
+    /// <summary>挪塔原因对应的警告码：避让物体 W-TC-021，移回可打印区 W-TC-022，避免机头碰撞物体 W-TC-025。</summary>
+    internal string Code => Reason switch { TowerRelocationReason.Bed => TcCodes.WTc022, TowerRelocationReason.Head => TcCodes.WTc025, _ => TcCodes.WTc021 };
+
+    /// <summary>挪塔原因对应的警告（P2 发出）。</summary>
+    internal Pipeline.Warnings.WarningCode Warning => Reason switch { TowerRelocationReason.Bed => TcWarnings.WTc022, TowerRelocationReason.Head => TcWarnings.WTc025, _ => TcWarnings.WTc021 };
 
     /// <summary>W-TC-021 / W-TC-022 的消息。</summary>
     internal Messages.MessageText Message() => Messages.MessageTable.Text(
@@ -98,6 +101,9 @@ public enum TowerRelocationReason
 
     /// <summary>P7t 按实际塔（含 brim）判出可打印区。</summary>
     Bed = 1,
+
+    /// <summary>跳过稀疏层时 P2 按真实机头外形判：落到压缩塔上时机头会碰物体（D-TCO-005 0.4）。</summary>
+    Head = 2,
 }
 
 /// <summary>塔位夹取的规划：照原版命令行在切片前把所选盘的塔位夹回可打印区〔Lix Snapmaker_Orca.cpp〕。塔不启用、逐对象打印且多于一个可打印实例、原始坐标写坏、估算为空时返回 null（不写回）。</summary>

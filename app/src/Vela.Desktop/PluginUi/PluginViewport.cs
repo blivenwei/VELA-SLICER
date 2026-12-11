@@ -24,14 +24,15 @@ internal sealed record PluginViewportButton(PluginInstance Instance, ViewportBut
 internal sealed class PluginViewportBar : StackPanel
 {
     private static readonly List<PluginViewportBar> Bars = [];
-    private readonly Grid scene;
+    private readonly Grid sceneGrid;
     private readonly Func<Guid> workspace;
     private readonly Func<bool> active;
     private readonly Func<string?> page;
+    private readonly Func<string?> scene;
     private readonly IPluginHomeServices services;
     private readonly List<Item> items = [];
     private readonly DispatcherTimer watch;
-    private string? lastPage;
+    private string? lastPage, lastScene;
     private bool lastActive, closed;
 
     private sealed class Item
@@ -46,9 +47,11 @@ internal sealed class PluginViewportBar : StackPanel
         internal bool Open;
     }
 
-    internal PluginViewportBar(Grid scene, Func<Guid> workspace, Func<bool> active, Func<string?> page, IPluginHomeServices services)
+    internal PluginViewportBar(Grid scene, Func<Guid> workspace, Func<bool> active, Func<string?> page, IPluginHomeServices services,
+        Func<string?>? sceneState = null)
     {
-        this.scene = scene; this.workspace = workspace; this.active = active; this.page = page; this.services = services;
+        this.sceneGrid = scene; this.workspace = workspace; this.active = active; this.page = page; this.services = services;
+        this.scene = sceneState ?? (() => null);
         Name = "PluginViewportButtons";
         Orientation = Orientation.Horizontal;
         Spacing = 8;
@@ -81,6 +84,7 @@ internal sealed class PluginViewportBar : StackPanel
     {
         if (closed) return;
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(Refresh); return; }
+        lastScene = null;                             // plugins loaded, reloaded or turned on: they get the scene again
         var wanted = PluginHost.Current?.ViewportButtons ?? [];
         foreach (var gone in items.Where(i => !wanted.Any(w => ReferenceEquals(w.Instance, i.Button.Instance) && w.Spec == i.Button.Spec)).ToArray())
         {
@@ -232,6 +236,12 @@ internal sealed class PluginViewportBar : StackPanel
             foreach (var b in items.Select(i => i.Button).DistinctBy(b => b.Instance)) Raise(b, "on_workspace", workspace().ToString());
         if (a && p != lastPage)
             foreach (var b in items.Select(i => i.Button).DistinctBy(b => b.Instance)) Raise(b, "on_page", p ?? "");
+        if (!a) lastScene = null;                     // back in front: the objects and selection are sent again
+        else if (items.Count > 0 && scene() is { } s && s != lastScene)
+        {
+            lastScene = s;
+            foreach (var b in items.Select(i => i.Button).DistinctBy(b => b.Instance)) Raise(b, "on_scene", s);
+        }
         lastActive = a; lastPage = p;
     }
 

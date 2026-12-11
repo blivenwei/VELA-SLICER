@@ -231,6 +231,10 @@ class SnapmakerSpace(LibrarySource):
     """Snapmaker Space (D-HOME-001 10.1). The plain list is not ordered by date (checked 2026-11-13), so it is "All models"."""
 
     lists = [("featured", "@Featured"), ("all", "@All models"), ("hot", "@Hot")]
+    # Search orders (D-HOME-003, checked 2026-12-09): the reference's sort= values; no sort is newest first (the same as "latest" and
+    # the site's "relevance"); "hot" is ignored with a keyword. No time range.
+    sorts = [("latest", "@sort.newest"), ("downloads", "@sort.downloads"), ("like", "@sort.likes")]
+    model_link = "https://space.snapmaker.com/model/{id}"
     # Search is /model/list?keyword= since the server dropped /model/search (HTTP 404, 2026-11-24); no sign-in needed.
     search_needs_sign_in = False
 
@@ -238,8 +242,9 @@ class SnapmakerSpace(LibrarySource):
         path = {"featured": "/model/featured?", "hot": "/model/list?sort=hot&"}.get(key, "/model/list?")
         return _page(ctx, path + _query(page), page, auth=False)
 
-    def search(self, ctx, keyword, page):
-        return _page(ctx, "/model/list?keyword=" + _escape((keyword or "").strip()) + "&" + _query(page), page, auth=False)
+    def search(self, ctx, keyword, page, sort="latest"):
+        order = "&sort=" + _escape(sort) if sort and sort != "latest" else ""
+        return _page(ctx, "/model/list?keyword=" + _escape((keyword or "").strip()) + order + "&" + _query(page), page, auth=False)
 
     def detail(self, ctx, model_id):
         d = _get(ctx, MODELS_BASE + "/model/detail/" + _escape(model_id), auth=False)

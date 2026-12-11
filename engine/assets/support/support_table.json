@@ -20000,7 +20000,7 @@
    "code": "BED_TYPE_FILAMENT_REFUSED",
    "emit": "dynamic",
    "hint_key": "",
-   "message_en": "Plate {plate}: {bed} does not support filament {filament}",
+   "message_en": "The Cool Steel Plate is not recommended for {filaments}. To continue printing, set the bed temperature above 0°C for this filament.",
    "predicate": "runtime(BED_TYPE_FILAMENT_REFUSED)",
    "predicate_ast": {
     "code": "BED_TYPE_FILAMENT_REFUSED",
@@ -24271,7 +24271,7 @@
   {
    "path": "Book/10-规格/S-SLC-001 切片流水线与层.md",
    "section": "9.4",
-   "sha256": "529e097cc25815a01173442deae929147afd5634e915f18796ef786bacb50273"
+   "sha256": "776c3f8336e43f31da20a333a93106ccd3da97b78716d4d1bf667b0446e02d59"
   },
   {
    "path": "Book/10-规格/S-TC-001 换刀序列与擦拭塔.md",

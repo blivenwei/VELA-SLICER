@@ -31,8 +31,7 @@ public sealed partial class MainWindow
             yield return InstanceListRow(InstanceRowName(objectIndex, i), label, 3, objectIndex, i, (_, e) =>
             {
                 if (!Pressed(e)) return;
-                var additive = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-                QueueProcessObjectSelection(() => { layerRangeSelection = null; editor.SelectInstanceRow(objectIndex, instance, additive); });
+                ListRowPressed(new(ListRowKind.Instance, objectIndex, Instance: instance), e.KeyModifiers, () => editor.SelectInstanceRow(objectIndex, instance, false));
             });
         }
 

@@ -5,6 +5,7 @@
     "slicecore": {
       "Tower only on filament-change layers is not used: a part within {0} mm of the prime tower is taller than the toolhead can clear, so the whole tower is printed on every layer. Move the part or the prime tower further apart and slice again.": "擦料塔只在换料层打印没有生效：擦料塔周围 {0} mm 内有零件，比喷头能让开的高度更高，所以整座塔每层都打。把零件或擦料塔挪远一些，重新切片即可生效。",
       "Tower only on filament-change layers is not used: a part close to the prime tower is taller than the toolhead can clear, so the whole tower is printed on every layer. Move the part or the prime tower further apart and slice again.": "擦料塔只在换料层打印没有生效：擦料塔附近有零件，比喷头能让开的高度更高，所以整座塔每层都打。把零件或擦料塔挪远一些，重新切片即可生效。",
+      "The wipe tower was moved from ({0}, {1}) to ({2}, {3}) so the toolhead does not hit the model.": "已挪动擦拭塔：从 ({0}, {1}) 移到 ({2}, {3})，避免机头碰撞模型。",
       "The wipe tower overlapped the objects and was moved from ({0}, {1}) to ({2}, {3}).": "擦料塔与物体重叠，已从 ({0}, {1}) 自动移到 ({2}, {3})。",
       "The wipe tower went outside the printable area and was moved from ({0}, {1}) to ({2}, {3}).": "擦料塔超出可打印区，已从 ({0}, {1}) 移到 ({2}, {3})。",
       "The lane tower is not used: {0}. The print file has the normal prime tower.": "分道塔没有生效：{0}。打印文件里是普通擦拭塔。",

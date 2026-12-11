@@ -26,22 +26,8 @@ public sealed partial class EditorSession
             else
             {
                 if (snapshot.KernelInputPath is null) return new(ErrorCode.Success, null);
-                // Undo/redo change only the Document: native follows (model, filaments, paint), then its configuration.
-                var resynced = await ResyncNativeModelAsync(ct);
-                if (!resynced.IsSuccess) return new(resynced.ErrorCode, null, resynced.Message);
-                if (snapshot.ConfigurationJson != "{}")
-                {
-                    var current = await worker.RequestAsync("configuration", new { }, ct);
-                    if (current.ErrorCode != ErrorCode.Success) return new(current.ErrorCode, null, current.Message);
-                    if (current.Data is not { ValueKind: JsonValueKind.Object } held || !SameJson(held, snapshot.ConfigurationJson))
-                    {
-                        if (!Document.IsCurrent(expectedRevision)) return new(ErrorCode.Cancelled, null);
-                        using var config = JsonDocument.Parse(snapshot.ConfigurationJson);
-                        // Not cancellable once sent, like every configure: the reply alone says what native holds.
-                        var configured = await worker.RequestAsync("configure", new { configuration = config.RootElement }, lifetime.Token);
-                        if (configured.ErrorCode != ErrorCode.Success) return new(configured.ErrorCode, null, configured.Message);
-                    }
-                }
+                var synced = await SyncNativeModelForCheckAsync(snapshot, expectedRevision, ct);
+                if (!synced.IsSuccess) return new(synced.ErrorCode, null, synced.Message);
                 validated = await worker.RequestAsync("scene-validation", new { }, ct);
             }
             if (validated.ErrorCode != ErrorCode.Success) return new(validated.ErrorCode, null, validated.Message);
@@ -51,6 +37,23 @@ public sealed partial class EditorSession
         catch (OperationCanceledException) { return new(ErrorCode.Cancelled, null); }
         catch (JsonException ex) { return new(ErrorCode.ProtocolMismatch, null, ex.Message); }
         finally { sceneGate.Release(); }
+    }
+
+    /// <summary>Model mode, under sceneGate: native follows the Document (undo/redo change only the Document: model, filaments,
+    /// paint), then its configuration. Cancelled when the Document moved on.</summary>
+    private async Task<KernelResult> SyncNativeModelForCheckAsync(SceneSnapshot snapshot, long expectedRevision, CancellationToken ct)
+    {
+        var resynced = await ResyncNativeModelAsync(ct);
+        if (!resynced.IsSuccess) return resynced;
+        if (snapshot.ConfigurationJson == "{}") return new(ErrorCode.Success);
+        var current = await worker.RequestAsync("configuration", new { }, ct);
+        if (current.ErrorCode != ErrorCode.Success) return new(current.ErrorCode, current.Message);
+        if (current.Data is { ValueKind: JsonValueKind.Object } held && SameJson(held, snapshot.ConfigurationJson)) return new(ErrorCode.Success);
+        if (!Document.IsCurrent(expectedRevision)) return new(ErrorCode.Cancelled);
+        using var config = JsonDocument.Parse(snapshot.ConfigurationJson);
+        // Not cancellable once sent, like every configure: the reply alone says what native holds.
+        var configured = await worker.RequestAsync("configure", new { configuration = config.RootElement }, lifetime.Token);
+        return new(configured.ErrorCode, configured.Message);
     }
 
     private static bool SameJson(JsonElement held, string documentJson)

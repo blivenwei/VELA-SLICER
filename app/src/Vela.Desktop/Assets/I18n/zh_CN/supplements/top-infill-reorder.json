@@ -2,7 +2,7 @@
   "schema": "orca.ui_supplement/1",
   "feature": "top-infill-reorder",
   "messages": {
-    "Reorder top surface lines (official 2.4.2 trial)": "顶面线重排（官方 2.4.2 试验）",
-    "Prints the top surface lines, and the solid infill right below a top surface, in the order Snapmaker Orca 2.4.2 uses (trial, not yet verified by prints). Only the order of the lines changes. Shown only in debug mode; once turned on it stays on for every slice, also after debug mode is turned off, until it is turned off here.": "按 Snapmaker Orca 2.4.2 的次序打印顶面线和紧贴顶面下方的实心填充线（试验功能，尚未经实打验证），只改线的先后次序。只在调试模式下显示；打开后每次切片都生效，关掉调试模式也照样生效，要停用须在这里关掉。"
+    "Reorder top surface lines (trial)": "顶面线重排（试验）",
+    "Prints the top surface lines, and the solid infill right below a top surface, in a new order (trial, not yet verified by prints). Only the order of the lines changes. Shown only in debug mode; once turned on it stays on for every slice, also after debug mode is turned off, until it is turned off here.": "按新的次序打印顶面线和紧贴顶面下方的实心填充线（试验功能，尚未经实打验证），只改线的先后次序。只在调试模式下显示；打开后每次切片都生效，关掉调试模式也照样生效，要停用须在这里关掉。"
   }
 }

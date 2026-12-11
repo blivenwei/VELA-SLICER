@@ -15,7 +15,7 @@ namespace Vela.Desktop;
 /// 1.448), so rows sized for the old font keep their height.
 /// <para>Avalonia keeps the baseline at the font's ascent below the line top when LineHeight is smaller than the font's own line, so all
 /// of the cut comes off the bottom (descenders and the lower part of Chinese characters would hang out of the line and be clipped by
-/// a trimming or clipping parent). The text is therefore drawn moved up (a render offset, layout unchanged) so its baseline lands at
+/// the TextBlock itself or a clipping parent). The text is therefore drawn moved up (TextBlock: padding, TextBox: render offset; layout unchanged) so its baseline lands at
 /// <see cref="TargetBaseline"/> em below the line top: Chinese characters (ink 0.88 em above to 0.12 em below the baseline) then sit
 /// centred in the line and Latin descenders stay inside it.</para>
 /// Text in another font (Consolas, a decal font, ...) keeps its own line height; text that sets its own LineHeight is not moved.
@@ -24,8 +24,9 @@ internal static class AppTextMetrics
 {
     /// <summary>Ascent of the line's tallest font (em): Segoe UI 2210 / 2048, Noto Sans SC 1160 / 1000 (hhea).</summary>
     internal const double SegoeAscent = 2210 / 2048.0, NotoAscent = 1.16;
-    /// <summary>Where the baseline is drawn, em below the line top.</summary>
-    internal const double TargetBaseline = 0.95;
+    /// <summary>Where the baseline is drawn, em below the line top: 0.95 centres Chinese characters; a line with Latin text uses 0.915, because
+    /// Segoe UI's descenders (g, p, y: 0.22 em) under a 0.95 baseline ended exactly at the line bottom and were clipped (owner 12-10, "Sign out").</summary>
+    internal const double TargetBaseline = 0.95, LatinBaseline = 0.915;
 
     // The instance, not the name: a view that names "Segoe UI" itself (the first-run guide, an Orca copy) keeps its own lines.
     internal static bool IsAppFont(object? family) => ReferenceEquals(family, ShellStyles.SourceFont);
@@ -39,15 +40,28 @@ internal static class AppTextMetrics
         return false;
     }
 
+    /// <summary>True when the text has a Latin letter (or is not known yet), whose descenders need room under the baseline.</summary>
+    internal static bool HasLatin(string? text)
+    {
+        if (text is null) return true;
+        foreach (var c in text)
+            if (char.IsAsciiLetter(c) || (c >= (char)0x00C0 && c <= (char)0x024F)) return true;
+        return false;
+    }
+
     /// <summary>How far the text is drawn up (DIP) for a line of <paramref name="size"/> holding <paramref name="text"/>.</summary>
-    internal static double Lift(string? text, double size) => size * ((UsesNoto(text) ? NotoAscent : SegoeAscent) - TargetBaseline);
+    internal static double Lift(string? text, double size) =>
+        size * ((UsesNoto(text) ? NotoAscent : SegoeAscent) - (HasLatin(text) ? LatinBaseline : TargetBaseline));
 
     internal static void AddStyles(Styles styles)
     {
         static Binding Self(string path) => new(path) { RelativeSource = new RelativeSource(RelativeSourceMode.Self) };
         MultiBinding Height() => new() { Bindings = { Self("FontSize"), Self("FontFamily") }, Converter = HeightConverter.Instance };
         MultiBinding Offset() => new() { Bindings = { Self("Text"), Self("FontSize"), Self("FontFamily"), Self("LineHeight") }, Converter = OffsetConverter.Instance };
-        styles.Add(new Style(x => x.Is<TextBlock>()) { Setters = { new Setter(TextBlock.LineHeightProperty, Height()), new Setter(Visual.RenderTransformProperty, Offset()) } });
+        // A TextBlock clips its glyphs to its own box, and a render offset moves that clip with the text, so a TextBlock is moved with
+        // padding instead (top -lift, bottom +lift: same height, text drawn higher inside the box). Owner 12-10: "Sign out" lost its g.
+        MultiBinding Pad() => new() { Bindings = { Self("Text"), Self("FontSize"), Self("FontFamily"), Self("LineHeight") }, Converter = PaddingConverter.Instance };
+        styles.Add(new Style(x => x.Is<TextBlock>()) { Setters = { new Setter(TextBlock.LineHeightProperty, Height()), new Setter(TextBlock.PaddingProperty, Pad()) } });
         styles.Add(new Style(x => x.Is<TextBox>()) { Setters = { new Setter(TextBox.LineHeightProperty, Height()) } });
         styles.Add(new Style(x => x.Is<TextPresenter>()) { Setters = { new Setter(Visual.RenderTransformProperty, Offset()) } });
     }
@@ -59,12 +73,22 @@ internal static class AppTextMetrics
             values.Count == 2 && values[0] is double size && size > 0 && IsAppFont(values[1]) ? Math.Round(size * ShellStyles.LineHeightRatio, 3) : double.NaN;
     }
 
+    /// <summary>The lift (DIP) for an app-font line of the old height, or null for text in another font or with its own line height.</summary>
+    private static double? LiftOf(IList<object?> values) =>
+        values.Count == 4 && values[1] is double size && size > 0 && IsAppFont(values[2]) && values[3] is double line
+            && Math.Abs(line - Math.Round(size * ShellStyles.LineHeightRatio, 3)) < 0.01 ? Math.Round(Lift(values[0] as string, size), 2) : null;
+
+    private sealed class PaddingConverter : IMultiValueConverter
+    {
+        internal static readonly PaddingConverter Instance = new();
+        public object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture) =>
+            LiftOf(values) is { } lift ? new Thickness(0, -lift, 0, lift) : default(Thickness);
+    }
+
     private sealed class OffsetConverter : IMultiValueConverter
     {
         internal static readonly OffsetConverter Instance = new();
         public object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture) =>
-            values.Count == 4 && values[1] is double size && size > 0 && IsAppFont(values[2]) && values[3] is double line
-                && Math.Abs(line - Math.Round(size * ShellStyles.LineHeightRatio, 3)) < 0.01
-                ? new TranslateTransform(0, -Math.Round(Lift(values[0] as string, size), 2)) : null;
+            LiftOf(values) is { } lift ? new TranslateTransform(0, -lift) : null;
     }
 }

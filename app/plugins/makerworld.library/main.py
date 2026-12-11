@@ -157,6 +157,12 @@ class MakerWorld(LibrarySource):
     """MakerWorld through the endpoints its web page uses."""
 
     lists = [("staffpick", "@Featured"), ("hotScore", "@Hot"), ("downloadCount", "@Most downloads"), ("likeCount", "@Most likes")]
+    # The orders and time ranges of the site's search results (D-HOME-003, checked 2026-12-09): searchConfig.orderBy.designSearch of
+    # the search page, in the site's order; the time range is designCreateSince (days, 0 = all time).
+    sorts = [("score", "@sort.relevance"), ("downloadCount", "@sort.downloads"), ("hotScore", "@sort.popular"),
+             ("likeCount", "@sort.likes"), ("newUploads", "@sort.newest"), ("boosts", "@sort.boosts")]
+    periods = [("0", "@period.all"), ("1", "@period.day"), ("7", "@period.week"), ("30", "@period.month"), ("365", "@period.year")]
+    model_link = SITE + "/models/{id}"
     search_needs_sign_in = False
 
     def list(self, ctx, key, page):
@@ -165,9 +171,10 @@ class MakerWorld(LibrarySource):
         return _page(ctx, SITE + "/api/v1/search-service/select/design2?keyword=&orderBy=" + _escape(key) + "&" + _range(page), page,
                      staff_picks=False)
 
-    def search(self, ctx, keyword, page):
-        return _page(ctx, SITE + "/api/v1/search-service/select/design2?keyword=" + _escape((keyword or "").strip()) + "&orderBy=score&"
-                     + _range(page), page, staff_picks=False)
+    def search(self, ctx, keyword, page, sort="score", period="0"):
+        since = "&designCreateSince=" + _escape(period) if period and period != "0" else ""
+        return _page(ctx, SITE + "/api/v1/search-service/select/design2?keyword=" + _escape((keyword or "").strip()) + "&orderBy="
+                     + _escape(sort or "score") + since + "&" + _range(page), page, staff_picks=False)
 
     def detail(self, ctx, model_id):
         d = _get(ctx, SITE + "/api/v1/design-service/design/" + _escape(model_id), auth=False)

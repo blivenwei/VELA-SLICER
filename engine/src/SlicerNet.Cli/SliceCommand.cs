@@ -1136,7 +1136,7 @@ internal static class RunReport
             json.Key("tower_relocation").BeginObject()
                 .Key("from_x_nm").Integer(Nm(moved.OriginX)).Key("from_y_nm").Integer(Nm(moved.OriginY))
                 .Key("plate_index").Integer(moved.PlateIndex)
-                .Key("reason").String(moved.Reason == SlicerNet.Core.ToolChange.TowerRelocationReason.Bed ? "bed" : "objects")
+                .Key("reason").String(moved.Reason == SlicerNet.Core.ToolChange.TowerRelocationReason.Head || moved.Previous?.Reason == SlicerNet.Core.ToolChange.TowerRelocationReason.Head ? "head" : moved.Reason == SlicerNet.Core.ToolChange.TowerRelocationReason.Bed ? "bed" : "objects") // 机头避让优先告知（D-TCO-005 0.4）
                 .Key("x_nm").Integer(Nm(moved.ToX)).Key("y_nm").Integer(Nm(moved.ToY)).EndObject();
         }
 

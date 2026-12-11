@@ -27,10 +27,12 @@
     "Local stretch needs one whole object with a single instance.": "局部拉伸需要一个只有一个实例的完整对象。",
     "The stretch would leave a broken model, so the model was kept unchanged.": "拉伸会产生破损的模型，所以模型保持不变。",
     "Move the planes a little or repair the model, then try again.": "把平面稍微移动一下或先修复模型，然后再试一次。",
-    "Drag across the model to select the section. Drag the box's end faces to move them; drag the blue arrow, or Shift-drag an end face, to stretch. The rest keeps its shape. The original stays unchanged until you apply.": "在模型上拖一笔选出要拉伸的一段。拖动选框的端面可移动它；拖动蓝色箭头，或按住 Shift 拖动端面，即可拉伸。其余部分形状不变。点应用之前原模型不变。",
+    "Drag across the model to select the section, or turn it with the rings. Drag the box's end faces to move them; drag an arrow, or Shift-drag an end face, to stretch towards that side. The rest keeps its shape. The original stays unchanged until you apply.": "在模型上拖一笔选出要拉伸的一段，或用旋转环把它转到任意方向。拖动选框的端面可移动它；拖动箭头，或按住 Shift 拖动端面，即可朝那一侧拉伸。其余部分形状不变。点应用之前原模型不变。",
     "Direction: vertical (planes parallel to the bed)": "方向：竖直（切面平行于盘面）",
     "Direction: {0}° on the bed (planes upright)": "方向：盘面内 {0}°（切面垂直于盘面）",
     "Length along the direction: {0} mm": "沿方向全长：{0} mm",
-    "Fine-tune (optional)": "精调（可选）"
+    "Fine-tune (optional)": "精调（可选）",
+    "Direction: {0}° on the bed, {1}° up (planes tilted)": "方向：盘面内 {0}°，向上 {1}°（切面倾斜）",
+    "Stretch: {0} mm ({1} %)": "拉伸：{0} mm（{1} %）"
   }
 }

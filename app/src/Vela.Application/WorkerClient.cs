@@ -192,6 +192,14 @@ public sealed partial class WorkerClient : IAsyncDisposable
 
     public Task<WorkerResponse> RequestAsync(string command,object payload,CancellationToken cancellationToken=default,Guid? requestId=null)
         =>RequestCoreAsync(command,payload,cancellationToken,requestId,null);
+
+    /// <summary>A request whose frame being written is observable: <c>Sent</c> completes true once the frame is on the connection (false
+    /// when it never was). The pre-slice check lets go of the scene gate then and waits for the answer outside it.</summary>
+    internal (Task<WorkerResponse> Reply, Task<bool> Sent) RequestObservingSend(string command,object payload,CancellationToken cancellationToken=default)
+    {
+        var sent=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        return (RequestCoreAsync(command,payload,cancellationToken,null,sent),sent.Task);
+    }
     private async Task<WorkerResponse> RequestCoreAsync(string command, object payload, CancellationToken cancellationToken, Guid? requestId,
         TaskCompletionSource<bool>? frameWritten)
     {

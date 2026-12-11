@@ -11,12 +11,14 @@ using Vela.Contracts;
 using Vela.Desktop.PrepareParity;
 namespace Vela.Desktop;
 
-// Sidebar bed type. The plate set is the native one of the configured printer (re-read whenever printer model, multi-bed support
-// or plate change); a plate outside it is shown as is and flagged, never rewritten here. Without a native schema the row stays read-only.
+// Sidebar bed type. The plate set is the native one of the configured printer (re-read whenever printer model or plate change); a U1
+// always lists all 7 official plates and support_multi_bed_types follows the chosen plates (EditorSession.WithMultiBedTypes, D-BED-001
+// 0.3). A plate outside the set is shown as is and flagged, never rewritten here. Without a native schema the row stays read-only.
 public sealed partial class MainWindow
 {
  internal const string BedTypeKey = "curr_bed_type";
  internal const string UnsupportedBedTypeText = "This printer does not support the current bed type. Please select another one.";
+ internal const string MultiBedTypesKey = EditorSession.MultiBedTypesKey;
  private TextBox? globalBedTypeValue;
  private OptionDefinition? bedTypeDefinition;
  private string? bedTypeContext;
@@ -24,7 +26,7 @@ public sealed partial class MainWindow
  internal Task? BedTypeSchemaLoad => bedTypeLoad;
 
  private ComboBox? bedTypeCombo;
- private string BedTypePrinterContext() => Config("printer_model") + "\n" + Config("support_multi_bed_types") + "\n";
+ private string BedTypePrinterContext() => Config("printer_model") + "\n";
  private string BedTypeContext() => BedTypePrinterContext() + Config(BedTypeKey);
 
  private void EnsureBedTypeSchema()

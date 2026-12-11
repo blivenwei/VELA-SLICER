@@ -11,8 +11,28 @@ namespace Vela.Desktop;
 public partial class MainWindow
 {
     private ContentControl? homeHost;
-    private HomePage? homePage;
     private Button? homeTab;
+    private HomePageShare? homeShare;
+
+    /// <summary>The Home page of every project tab of one tab window (owner 12-09): one page whose online sources keep their state (tab,
+    /// keyword, loaded pages, scroll, the open model window) like a browser tab, moved into the tab that shows Home. A window without
+    /// tabs has its own.</summary>
+    private HomePageShare HomeShare => homeShare ??= JoinShare(new HomePageShare());
+
+    private HomePageShare JoinShare(HomePageShare share) { share.Join(this); return share; }
+
+    /// <summary>The tab host's page for all its tabs; set before the tab shows Home for the first time.</summary>
+    internal void ShareHomePage(HomePageShare share)
+    {
+        if (ReferenceEquals(homeShare, share)) return;
+        homeShare?.Leave(this);
+        homeShare = JoinShare(share);
+    }
+
+    /// <summary>The page while this window holds it, else null.</summary>
+    private HomePage? homePage => homeShare is { } share && ReferenceEquals(share.Holder, this) ? share.Page : null;
+
+    internal HomePage? HomePageView => homePage;
 
     /// <summary>Downloaded models land here: user-data\downloads or the folder chosen in the settings.</summary>
     internal static string HomeDownloadFolder() => DownloadFolderSetting.Current;
@@ -54,27 +74,120 @@ public partial class MainWindow
         button.Name = "HomeTab";
         button.IsEnabled = true;
         button.Click += (_, _) => ShowHomePage();
-        // The page's texts and the sites' language follow the UI language: rebuild it when the language changes.
-        LocalText.Current.Changed += RebuildHomePage;
-        Closed += (_, _) => { LocalText.Current.Changed -= RebuildHomePage; homePage?.ReleasePlugins(); };
+        // The page is released with the last window of its share; a language change rebuilds it (HomePageShare).
+        Closed += (_, _) => homeShare?.Leave(this);
     }
 
-    private void RebuildHomePage()
+    /// <summary>Moves the shared page into this window's Home host (out of the tab that held it, where it is hidden first), creating it
+    /// the first time or after a language change.</summary>
+    private HomePage ClaimHomePage()
     {
-        if (homePage is null || homeHost is null || closing) return;
-        homePage.ReleasePlugins();
-        homePage = null;
-        homeHost.Content = null;
-        CreateHomePageContent();
+        var share = HomeShare;
+        if (!ReferenceEquals(share.Holder, this)) share.Detach();
+        share.Page ??= new HomePage(Path.Combine(Vela.Application.DataRoot.Root, "WebView2"),
+            Vela.Desktop.Plugins.PluginHost.Current, Vela.Desktop.Plugins.PluginHost.Current is null ? null : share.Services);
+        if (!ReferenceEquals(homeHost!.Content, share.Page)) homeHost.Content = share.Page;
+        share.Holder = this;
+        share.Page.SetCovered(ShownBusyTask is not null || ImageViewerOverlay.AnyOpen);
+        return share.Page;
     }
 
-    private void CreateHomePageContent()
+    /// <summary>The tab leaves the front (another tab is shown): its Home, if shown, hides like leaving Home.</summary>
+    private void SuspendHomePage() => homePage?.SetShown(false);
+
+    /// <summary>The tab comes back to the front on Home: the page comes back here (if another tab took it) and is shown again.</summary>
+    private void ResumeHomePage()
     {
-        homePage = new HomePage(Path.Combine(Vela.Application.DataRoot.Root, "WebView2"),
-            Vela.Desktop.Plugins.PluginHost.Current, Vela.Desktop.Plugins.PluginHost.Current is null ? null : PluginHomeServices);
-        homeHost!.Content = homePage;
-        homePage.SetShown(homeHost.IsVisible);
-        homePage.SetCovered(ShownBusyTask is not null || ImageViewerOverlay.AnyOpen);
+        if (closing || homeHost is not { IsVisible: true } || homeShare is null) return;
+        ClaimHomePage().SetShown(true);
+    }
+
+    /// <summary>
+    /// One Home page for the tabs of a tab window (owner 12-09: the online pages keep their state like a browser tab): the window
+    /// showing Home holds it (its Home host is the page's parent); another tab takes it with <see cref="ClaimHomePage"/>. Plugin
+    /// services go to the holder, else to the last open window. A language change rebuilds the page; the last window leaving
+    /// releases it (downloads cancelled and awaited, browsers closed).
+    /// </summary>
+    internal sealed class HomePageShare
+    {
+        private readonly List<MainWindow> members = [];
+
+        internal HomePageShare() => Services = new RoutedHomeServices(this);
+
+        internal HomePage? Page { get; set; }
+        internal MainWindow? Holder { get; set; }
+        internal Vela.Desktop.Plugins.IPluginHomeServices Services { get; }
+        internal int Members => members.Count;
+
+        private MainWindow? Target => Holder is { closing: false } holder ? holder : members.LastOrDefault(m => !m.closing) ?? Holder ?? members.LastOrDefault();
+
+        internal void Join(MainWindow window)
+        {
+            if (members.Contains(window)) return;
+            members.Add(window);
+            if (members.Count == 1) LocalText.Current.Changed += Rebuild;
+        }
+
+        internal void Leave(MainWindow window)
+        {
+            if (!members.Remove(window)) return;
+            if (ReferenceEquals(Holder, window)) Detach();
+            if (members.Count > 0) return;
+            LocalText.Current.Changed -= Rebuild;
+            Page?.ReleasePlugins();
+            Page = null;
+        }
+
+        /// <summary>Takes the page out of its holder's Home host; it is hidden (running handlers stop, the state stays).</summary>
+        internal void Detach()
+        {
+            if (Holder is not { } holder) return;
+            Holder = null;
+            Page?.SetShown(false);
+            var top = Page is { } page ? TopLevel.GetTopLevel(page) : null;
+            if (holder.homeHost is { } host && ReferenceEquals(host.Content, Page)) host.Content = null;
+            // Layout still queued for the page in its old window would run there after the move (another top level).
+            top?.UpdateLayout();
+        }
+
+        /// <summary>The page's texts and the sites' language follow the UI language: a new page, in the holder if there is one.</summary>
+        private void Rebuild()
+        {
+            if (Page is null) return;
+            var holder = Holder;
+            Detach();
+            Page.ReleasePlugins();
+            Page = null;
+            if (holder is { closing: false, homeHost: not null }) holder.ClaimHomePage().SetShown(holder.homeHost.IsVisible && holder.IsPresentationActive);
+        }
+
+        private sealed class RoutedHomeServices(HomePageShare share) : Vela.Desktop.Plugins.IPluginHomeServices
+        {
+            private Vela.Desktop.Plugins.IPluginHomeServices? To => share.Target?.PluginHomeServices;
+            public Vela.Desktop.Plugins.IPluginProgress BeginProgress(string title, string detail, Action cancel) =>
+                To?.BeginProgress(title, detail, cancel) ?? NoProgress.Instance;
+            public Task<Vela.Desktop.Plugins.PluginOpenOutcome> OpenAsync(IReadOnlyList<string> paths) =>
+                To?.OpenAsync(paths) ?? Task.FromResult(Vela.Desktop.Plugins.PluginOpenOutcome.NotNow);
+            public string DownloadFolder() => HomeDownloadFolder();
+            public void Notify(string text) => To?.Notify(text);
+            public Task<IReadOnlyList<string>?> ChooseAsync(IReadOnlyList<string> items, string title, CancellationToken ct) =>
+                To?.ChooseAsync(items, title, ct) ?? Task.FromResult<IReadOnlyList<string>?>(null);
+            public Task OpenModelAsync(ModelFileDownload download)
+            {
+                if (To is { } to) return to.OpenModelAsync(download);
+                download.Discard();
+                return Task.CompletedTask;
+            }
+            public bool ModelDownloadBusy => To?.ModelDownloadBusy ?? true;
+        }
+
+        private sealed class NoProgress : Vela.Desktop.Plugins.IPluginProgress
+        {
+            internal static readonly NoProgress Instance = new();
+            public void Report(double value) { }
+            public void End() { }
+            public void Fail(string text) { }
+        }
     }
 
     private bool modelDownloadRunning;
@@ -108,8 +221,7 @@ public partial class MainWindow
         HideProjectInfoPage();
         HideCalibrationPage();
         homeHost.IsVisible = true;
-        if (homePage is null) CreateHomePageContent();
-        homePage!.SetShown(true);
+        ClaimHomePage().SetShown(true);
         if (slicePrintActions is not null) slicePrintActions.IsVisible = false;
         SideMenu?.Close();
         foreach (var (tab, _) in notebookTabs) tab.Classes.Remove("selected");

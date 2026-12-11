@@ -356,7 +356,9 @@ public sealed partial class MainWindow : Window
             if (name is "Prepare" or "Preview") button.Click += (_, _) =>
             {
                 SelectMode(name == "Preview");
-                if (name == "Preview" && !busy && editor.CurrentPreview is { } shown && loadedPreviewJob is not null && loadedPreviewJob != shown.JobId)
+                // The active plate's kept result is drawn unless it already is: another plate's toolpaths may still be loaded, or none at all
+                // (a plate without a result shown in Prepare cleared them; owner 12-09: sliced plate 1 came back as an empty plate).
+                if (name == "Preview" && IsPreviewMode && !busy && editor.CurrentPreview is { } shown && loadedPreviewJob != shown.JobId)
                     _ = ShowActivePlatePreviewAsync();
             };
             if (name == "Device") InitializeDeviceTab(button);
@@ -849,7 +851,7 @@ public sealed partial class MainWindow : Window
                 if (SliceRunner is { } runAll) result = await runAll(true, cancel.Token);
                 else
                 {
-                    var outcome = await editor.SliceAllAsync(cancel.Token);
+                    var outcome = await editor.SliceAllAsync(cancel.Token, BlockedPlates);
                     result = outcome.Result; LastSliceAllOutcome = outcome;
                     Vela.Application.Diagnostics.AppLog.Info("slice", "slice all: sliced " + string.Join(",", outcome.Sliced.Select(p => p + 1))
                         + ", already sliced " + string.Join(",", outcome.AlreadySliced.Select(p => p + 1)) + (outcome.StoppedAt is { } stop ? ", stopped at plate " + (stop + 1) : ""));
@@ -872,13 +874,15 @@ public sealed partial class MainWindow : Window
             if (!result.IsSuccess)
             {
                 SelectMode(false);
-                // A SliceCore failure is shown in the UI language; the result and logs keep the English.
-                var failureText = EngineText.SliceFailure(editor.LastSliceFailure, result.Message);
+                // A SliceCore failure is shown in the UI language and in plain words (no error code, stage name or option key);
+                // the result, the log and the dialog's details keep the engine's English.
+                var failureText = EngineText.SliceFailureReason(editor.LastSliceFailure, result.Message);
+                var shownText = failureText;
                 if (EngineText.AutoGradientsHintFor(result.Message) is { } autoGradientsHint && EngineText.AutoGradientsHintFor(failureText) is null)
-                    failureText += "\n" + autoGradientsHint;
-                status.Text = result.ErrorCode == ErrorCode.Cancelled ? LocalText.Get("Cancel") : result.ErrorCode + ": " + failureText;
+                    shownText += "\n" + autoGradientsHint;
+                status.Text = result.ErrorCode == ErrorCode.Cancelled ? LocalText.Get("Cancel") : SliceFailureLine(result.ErrorCode, shownText);
                 if (result.ErrorCode != ErrorCode.Cancelled)
-                { firstFailure = new(result.ErrorCode, failureText); await ShowError(result.ErrorCode, failureText); }
+                { firstFailure = new(result.ErrorCode, shownText); await ShowError(result.ErrorCode, result.Message, reason: failureText == result.Message ? null : failureText); }
                 return;
             }
             QueueTcoContextRefresh();
@@ -903,7 +907,7 @@ public sealed partial class MainWindow : Window
             else
             {
                 SelectMode(false);
-                status.Text = presentation.ErrorCode == ErrorCode.Cancelled ? LocalText.Get("Cancel") : presentation.ErrorCode + ": " + presentation.Message;
+                status.Text = presentation.ErrorCode == ErrorCode.Cancelled ? LocalText.Get("Cancel") : SliceFailureLine(presentation.ErrorCode, EngineText.Message(presentation.Message));
             }
         }
         catch (OperationCanceledException)
@@ -925,7 +929,7 @@ public sealed partial class MainWindow : Window
                 LastSliceResult ??= new(code, message);
                 NoteBackgroundSlice(new(code, message));
                 NoteSlicingFinished(code); NotePlateSliceFinished(code);
-                if (IsPresentationActive) { SelectMode(false); status.Text = code + ": " + message; }
+                if (IsPresentationActive) { SelectMode(false); status.Text = SliceFailureLine(code, message); }
                 if (firstFailure is null) await ShowError(code, message);
             }
         }
@@ -976,9 +980,13 @@ public sealed partial class MainWindow : Window
         WatchShownPreviewResult();
     }
 
+    /// <summary>Tests: runs when the active plate's preview starts loading (after the presentation check).</summary>
+    internal Action? PreviewLoadStarted { get; set; }
+
     private async Task<KernelResult> LoadCurrentPreviewAsync(bool force = false)
     {
         if (!IsPresentationActive) { pendingWorkspacePreview = true; return new(ErrorCode.Cancelled); }
+        PreviewLoadStarted?.Invoke();
         var generation = presentationGeneration;
         KernelResult Failure(ErrorCode code, string? message)
         {
@@ -989,7 +997,7 @@ public sealed partial class MainWindow : Window
             if (!closing)
             {
                 SelectMode(false);
-                status.Text = code == ErrorCode.Cancelled ? LocalText.Get("Cancel") : code + ": " + message;
+                status.Text = code == ErrorCode.Cancelled ? LocalText.Get("Cancel") : SliceFailureLine(code, EngineText.Message(message));
             }
             return new(code, message);
         }
@@ -1190,19 +1198,28 @@ public sealed partial class MainWindow : Window
         UpdatePreviewOutdatedPrompt();
     }
 
+    /// <summary>A failed slice on the status line: what did not finish and the plain reason, no error code.</summary>
+    private static string SliceFailureLine(ErrorCode code, string? reason)
+    {
+        var title = OperationFailureText.Explain(SceneOperation.None, code, null).Title;
+        return string.IsNullOrWhiteSpace(reason) ? title : string.Format(System.Globalization.CultureInfo.CurrentCulture, LocalText.Get("{0}: {1}"), title, reason);
+    }
+
     /// <summary>The failure dialog: what did not finish and what to try in plain words; the code and <paramref name="message"/> go to
     /// the log and the dialog's collapsed details.</summary>
-    private async Task ShowError(ErrorCode code, string? message, CancellationToken ct=default, SceneOperation operation=SceneOperation.None)
+    /// <param name="reason">The plain reason to show instead of the one derived from <paramref name="message"/> (which then only goes
+    /// to the log and the collapsed details).</param>
+    private async Task ShowError(ErrorCode code, string? message, CancellationToken ct=default, SceneOperation operation=SceneOperation.None, string? reason=null)
     {
         Vela.Application.Diagnostics.AppLog.Warning("ui-error", (operation == SceneOperation.None ? "" : operation + " failed: ") + code
             + (string.IsNullOrWhiteSpace(message) ? "" : ": " + message));
         if (!IsPresentationActive)
         {
-            WorkspaceTaskFailed = true; workspaceTaskStatus = OperationFailureText.Line(operation, code, message); NotifyWorkspaceState(); return;
+            WorkspaceTaskFailed = true; workspaceTaskStatus = reason is null ? OperationFailureText.Line(operation, code, message) : string.Format(System.Globalization.CultureInfo.CurrentCulture, LocalText.Get("{0}: {1}"), OperationFailureText.Explain(operation, code, null).Title, reason); NotifyWorkspaceState(); return;
         }
         if (closing || ct.IsCancellationRequested) return;
         if (code == ErrorCode.Cancelled && message == EditorSession.U1ConversionCancelled) return;
-        var dialog = new ErrorRecoveryDialog(code, message, operation: operation);
+        var dialog = new ErrorRecoveryDialog(code, message, reason: reason, operation: operation);
         using var registration=ct.Register(()=>Dispatcher.UIThread.Post(()=>dialog.Close()));
         await ShowWorkspaceDialogAsync(dialog);
     }

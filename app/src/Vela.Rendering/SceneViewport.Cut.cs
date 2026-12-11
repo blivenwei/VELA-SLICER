@@ -191,13 +191,19 @@ public sealed partial class SceneViewport
         gl.EnableVertexAttribArray(0); gl.EnableVertexAttribArray(1);
         gl.UseProgram(flatProgram); gl.UniformMatrix4fv(flatMatrixLocation, 1, false, &matrix);
         gl.Disable(0x0B71); gl.DrawArrays(0x0001, 0, 2); gl.Enable(0x0B71);
-        if (!EnsureMeasureSolidProgram(gl)) return;
         var solids = new List<float>();
         var size = (float)TransformGrabberDip * CutWorldPerDip(grabber);
         AddCube(solids, grabber, g.AxisX, g.AxisY, g.Normal, size, hot ? CutGrabberHoverColor : CutGrabberColor);
-        var solid = solids.ToArray();
-        if (cutSolidArray == 0) { cutSolidArray = gl.GenVertexArray(); cutSolidBuffer = gl.GenBuffer(); }
-        gl.BindVertexArray(cutSolidArray); gl.BindBuffer(0x8892, cutSolidBuffer);
+        DrawLitSolids(gl, matrix, view, [.. solids], ref cutSolidArray, ref cutSolidBuffer);
+    }
+
+    /// <summary>Lit solids (position, normal, colour per vertex) over the scene without a depth test, lit like the transform
+    /// grabbers (the cut grabber, the stretch arrows).</summary>
+    private unsafe void DrawLitSolids(GlInterface gl, Matrix4x4 matrix, Matrix4x4 view, float[] solid, ref int array, ref int buffer)
+    {
+        if (solid.Length == 0 || !EnsureMeasureSolidProgram(gl)) return;
+        if (array == 0) { array = gl.GenVertexArray(); buffer = gl.GenBuffer(); }
+        gl.BindVertexArray(array); gl.BindBuffer(0x8892, buffer);
         fixed (float* pointer = solid) gl.BufferData(0x8892, solid.Length * sizeof(float), (nint)pointer, 0x88E8);
         gl.VertexAttribPointer(0, 3, 0x1406, 0, 36, 0); gl.VertexAttribPointer(1, 3, 0x1406, 0, 36, 12); gl.VertexAttribPointer(2, 3, 0x1406, 0, 36, 24);
         gl.EnableVertexAttribArray(0); gl.EnableVertexAttribArray(1); gl.EnableVertexAttribArray(2);

@@ -245,6 +245,29 @@ public static class SceneValidation
         return SceneClearance.Layered(s, objects).Error;
     }
 
+    /// <summary>模型模式的多盘：盘 <paramref name="plate"/>（0 起）上有没有可打印实例（盘布局同 <see cref="BoundsErrors"/>）。布局读不出时按有。切片前检查（D-VAL-003）照官方空盘不判用。</summary>
+    public static bool PlateHasPrintable(DocumentState s, int plate)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        if (PlateLayout.TryCreate(s.Config, Math.Max(1, s.Plates.Length)) is not { } layout)
+        {
+            return true;
+        }
+
+        foreach (DocumentObject o in s.Objects)
+        {
+            foreach (DocumentInstance i in o.Instances)
+            {
+                if (i.Printable && layout.PlateOf(o, i) == plate)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static (SceneCheckItem? Error, int ObjectIndex) Kernel(DocumentState s, List<SceneCheckItem> warnings)
     {
         SessionConfig cfg = s.Config;

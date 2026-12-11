@@ -1,7 +1,7 @@
 {
   "id": "snapmaker.space",
-  "name": "@Model Library",
-  "version": "1.0.4",
+  "name": "@Online Models",
+  "version": "1.0.6",
   "api": 1,
   "author": "Vela Slicer.NET",
   "license": "AGPL-3.0",
@@ -22,7 +22,7 @@
       "type": "home-source@1",
       "id": "snapmaker-space",
       "layout": "template:library",
-      "title": "@Model Library",
+      "title": "@Online Models",
       "subtitle": "Snapmaker Space",
       "profile": "shared",
       "user_agent": "VelaSlicer/1.0"

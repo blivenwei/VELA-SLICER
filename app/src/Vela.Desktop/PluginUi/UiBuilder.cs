@@ -188,6 +188,7 @@ internal sealed class UiBuilder
             "StatusLine" => new StatusLine(this, node, scope),
             "ImageGallery" => new ImageGallery(this, node, scope),
             "Markdown" => MarkdownText.Create(this, node, scope),
+            "Favourite" => new FavouriteButton(this, node, scope),
             _ => new TextBlock { Text = "<" + node.Name + ">" },
         };
         ApplyCommon(control, node, scope);
@@ -484,6 +485,7 @@ internal sealed class UiBuilder
             foreach (var (k, label) in Options(list))
             {
                 var b = new Button { Content = label, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(14, 6), Tag = k, VerticalAlignment = VerticalAlignment.Center, Name = "ui-tab:" + k };
+                Avalonia.Automation.AutomationProperties.SetName(b, label);
                 b.Click += (_, _) =>
                 {
                     value = k;

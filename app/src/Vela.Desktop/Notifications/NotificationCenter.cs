@@ -24,6 +24,9 @@ public enum NotificationKind
     /// <summary>The preview page's plate result went stale: "slice again" with a Slice plate link; closed once the plate is current,
     /// sliced, switched or the page left.</summary>
     SliceOutdated,
+    /// <summary>Plate type vs filament (official sync_cold_plate_notification / notify_filament_compatibility_after_apply): the Cool Steel
+    /// Plate refusal, its TPU serious warning and the plate notes; replaced by every live check, shown in Prepare and Preview.</summary>
+    PlateFilament,
 }
 
 /// <summary>One card. Action: the hyperlink callback; true closes the card. ObjectKey ties an object notification to its object, so
@@ -57,7 +60,7 @@ public sealed class NotificationCenter
 {
     public static readonly TimeSpan FadingOut = TimeSpan.FromSeconds(2);
     // Several at once, compared by text.
-    private static readonly HashSet<NotificationKind> MultipleKinds = [NotificationKind.Custom, NotificationKind.ValidateWarning, NotificationKind.ValidateError, NotificationKind.SimplifySuggestion];
+    private static readonly HashSet<NotificationKind> MultipleKinds = [NotificationKind.Custom, NotificationKind.ValidateWarning, NotificationKind.ValidateError, NotificationKind.SimplifySuggestion, NotificationKind.PlateFilament];
     private readonly List<Notification> items = [];
     private readonly Func<DateTime> clock;
     private long nextId;

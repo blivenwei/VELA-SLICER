@@ -1437,6 +1437,9 @@ public sealed class ToolchangePlan : ICanonicalWritable
     /// </summary>
     internal bool SparseLayersSkipped { get; set; }
 
+    /// <summary>跳过稀疏层的压缩塔净空终判不过，本次改打整塔（W-TC-026，D-TCO-005 0.4）。</summary>
+    internal bool CompactedFallback { get; set; }
+
     /// <summary>S4 的切片前决定（没有请求时 null）。作业报告在没有塔规划结局时取它。不进规范写出。</summary>
     internal S4Settings? S4Prepared { get; set; }
 
@@ -1681,6 +1684,15 @@ public static class TcCodes
 
     /// <summary>实际塔与物体凸包相交：照原版只警告、照常出件（官方 2.4.1 Print.cpp）。</summary>
     public const string WTc023 = "W-TC-023";
+
+    /// <summary>跳过稀疏层时机头会碰物体，擦拭塔已挪开（D-TCO-005 0.4）。</summary>
+    public const string WTc025 = "W-TC-025";
+
+    /// <summary>跳过稀疏层时机头会碰物体且挪不开，本次改打整塔（D-TCO-005 0.4）。</summary>
+    public const string WTc026 = "W-TC-026";
+
+    /// <summary>切片前：跳过稀疏层时机头可能碰物体、擦拭塔又挪不开，切片时如仍会碰到将改打整塔（D-TCO-005 0.4）。</summary>
+    public const string WTc027 = "W-TC-027";
 
     /// <summary>`wipe_tower_filament` 越界，按 0 处理。</summary>
     public const string WTc017 = "W-TC-017";

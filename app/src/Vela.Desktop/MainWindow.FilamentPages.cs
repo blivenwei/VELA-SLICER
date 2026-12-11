@@ -456,11 +456,11 @@ public sealed partial class MainWindow
         }
         if (PlatePrefix(key) is { } plate)
         {
-            // U1 without support_multi_bed_types shows the smooth PEI, textured PEI and graphic effect plates; with it every plate (graphic
-            // effect only on the U1); other printers the current plate only.
+            // A U1 lists all 7 plates (D-BED-001 0.3), so its page shows every plate like the original with support_multi_bed_types on;
+            // other printers with it on every plate but graphic effect, otherwise the current plate only.
             var u1 = IsU1();
-            if (Config("support_multi_bed_types") == "1") return plate != "graphic_effect_plate" || u1;
-            if (u1) return plate is "hot_plate" or "textured_plate" or "graphic_effect_plate";
+            if (u1) return true;
+            if (Config("support_multi_bed_types") == "1") return plate != "graphic_effect_plate";
             return ParameterValues.BedTemperatureKeys(Config("curr_bed_type")) is { } current && current.Temperature == plate + "_temp";
         }
         return true;

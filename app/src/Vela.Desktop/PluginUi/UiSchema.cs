@@ -51,7 +51,8 @@ internal static class UiSchema
     internal static readonly UiElement[] Elements =
     [
         new("Page", "Root of a home source layout. on_show / on_hide when the source is shown or hidden (hiding cancels its running handlers). Named <Template>s and <Include>s may stand beside its one control.",
-            [H("on_show", "Handler when the page is shown."), H("on_hide", "Handler when the page is hidden.")], UiChildren.Many),
+            [H("on_show", "Handler when the page is shown."), H("on_hide", "Handler when the page is hidden."),
+             H("on_favourite", "Handler when the favourites page opens a model this source saved (item: the saved model; profile: the print profile to show again after Download and Open).")], UiChildren.Many),
         new("Dialog", "Root of a dialog layout (ctx.ui.open): width / height (numbers, no {binding}) are the size of its card, title the title bar.",
             [A("title", UiAttributeKind.Text, "Title bar text."), H("on_open", "Handler when the dialog has opened.")], UiChildren.Many),
         new("Popup", "Root of the popup of a viewport-button@1 component (a panel over the 3D view, not a window): its size, title and position come from plugin.json; on_open / on_close when it is shown or hidden (hiding does not stop the plugin's work).",
@@ -146,6 +147,10 @@ internal static class UiSchema
              H("on_message", "Handler for slicer.post(data) of an html page (value: data).")], UiChildren.None),
         new("WebToolbar", "Back, refresh, open in browser, download progress and cancel of a WebView.", [A("for", UiAttributeKind.Text, "id of the WebView.", false)], UiChildren.None),
         new("Markdown", "A text: plain, or simple Markdown (# headings, - lists, **bold**).", [A("text", UiAttributeKind.Text, "The text.")], UiChildren.None),
+        new("Favourite", "The bookmark that saves a model of this source in the app's local favourites (the app handles the click; filled when saved). The favourites page opens a saved model through the Page's on_favourite.",
+            [A("item", UiAttributeKind.Text, "The model: {path} to an object with id and optionally title, cover, creator, downloads, likes, url."),
+             A("hover", UiAttributeKind.Bool, "Shown only while this is true (e.g. {cell.lifted}) or the model is saved."),
+             E("style", "icon (default: a round button) or button (with its text).", false, "icon", "button")], UiChildren.None),
     ];
 
     private static readonly Dictionary<string, UiElement> ByName = Elements.ToDictionary(e => e.Name, StringComparer.Ordinal);

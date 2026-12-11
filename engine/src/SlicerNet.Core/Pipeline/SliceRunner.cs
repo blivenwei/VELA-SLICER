@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using SlicerNet.Core.Geo;
 using SlicerNet.Core.Pipeline.Warnings;
@@ -123,6 +124,47 @@ public static class SliceRunner
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 切片前检查（D-VAL-003，照官方 2.4.1 每次改动后的 <c>BackgroundSlicingProcess::validate</c>，Plater.cpp 13594–13640）：与切片同一份输入、同一张阶段表，只执行到 P2（含）——
+    /// P0 / P1 已由调用方准备好（与切片同一函数），P2 的场景校验错误、R1 / R2 原因与警告即切片时的同一批判定；不切片、不出件。
+    /// 警告取运行结束时收到的全部（失败的运行也带，同官方报错时仍给出 validate 的警告），按切片的 warnings.json 写法聚合（物体序号按 <see cref="SliceRequest.ProjectObjects"/>）。
+    /// </summary>
+    public static PreSliceCheckResult PreSliceCheck(SliceRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var run = new PipelineRun(StageRegistry.M4, new RunOptions(request.MaxDegreeOfParallelism, request.Schedule, cancellation, null))
+        {
+            Objects = request.Objects,
+            FailClosedOnRecordedR1 = M4StageBodies.Instance.FailClosedOnRecordedR1,
+        };
+        run.InjectWarnings(request.PreloadWarnings);
+        run.Provide(StageIds.Load, request.LoadOutput);
+        run.Provide(StageIds.ConfigCompose, request.ConfigOutput);
+        IReadOnlyDictionary<int, StageBody> stageBodies = M4StageBodies.Instance.Create(request);
+        RunResult result = run.Execute(stageBodies, StageIds.SupportAndPreSliceChecks);
+        IReadOnlyList<WarningRecord> warnings = result.Warnings ?? run.CollectedWarnings;
+        WarningReport report = WarningAggregator.Build(warnings, null);
+        using var ms = new System.IO.MemoryStream();
+        WarningReportWriter.Write(ms, report, request.ProjectObjects);
+        return new PreSliceCheckResult(result, ms.ToArray());
+    }
+
+    /// <summary>
+    /// 热床与耗材的切片前判定（D-BED-001），不执行任何阶段：在 P1 产出上用 P2 的同一声明、同一函数（<c>GcodeSupportRules.BedTypeCheck</c>）求出低温冷打钢板拦切
+    /// （<c>BED_TYPE_FILAMENT_REFUSED</c>）与四条提示（<c>W-BED-001</c>–<c>004</c>）。应用改设置时即时显示、灰掉切片按钮用（官方 2.4.1 Plater.cpp 22905–22970、13388–13430）；
+    /// 切片时 P2 照样判，拦切仍以切片失败兜底。
+    /// </summary>
+    public static BedTypeCheckResult BedTypeCheck(SliceRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        M4ConfigOutput c = request.ConfigOutput as M4ConfigOutput
+            ?? throw new InvalidOperationException("P1 output must be an M4ConfigOutput");
+        var view = new Config.ConfigView(c.Config, Stages.SupportAndPreSliceStage.CreateDeclaration(Stages.SupportRuleModules.M4), new Config.TaskInputs(c.Task.RunMode),
+            request.Objects.Translation.OffsetZNm, c.Plate);
+        (Messages.MessageText? refusal, IReadOnlyList<(Warnings.WarningCode Code, Messages.MessageText Message)> notes) = GCode.GcodeSupportRules.BedTypeCheck(view, c.Support);
+        return new BedTypeCheckResult(refusal, [.. notes.Select(n => n.Message)]);
     }
 
     /// <summary>测试用：注入阶段体工厂。</summary>
@@ -396,3 +438,9 @@ public sealed class SliceRunResult
     /// <summary>挪塔续切点：<see cref="SliceRequest.KeepResumePoint"/> 打开且本次以挪塔结束时非空，否则 null。</summary>
     public SliceResumePoint? ResumePoint { get; init; }
 }
+
+/// <summary><see cref="SliceRunner.PreSliceCheck"/> 的结果：执行到 P2 的运行结局（状态、失败、场景校验、支持判定、挪塔），与切片的 warnings.json 同形的警告字节。</summary>
+public sealed record PreSliceCheckResult(RunResult Result, byte[] WarningsJson);
+
+/// <summary><see cref="SliceRunner.BedTypeCheck"/> 的结果：拦切消息（无则 null）与照切提示（按 P2 发出的次序）。</summary>
+public sealed record BedTypeCheckResult(Messages.MessageText? Refusal, IReadOnlyList<Messages.MessageText> Notes);

@@ -20,10 +20,10 @@ internal sealed class StartupSplashWindow : Window
 
     public StartupSplashWindow() : this(ProductRelease.Current) { }
 
-    /// <summary>Version and stage lines: from release.json, else "Development build" and no stage. A release version has no stage line.</summary>
+    /// <summary>Version and stage lines: from release.json; a development build (no release.json) shows neither. A release version has no stage line.</summary>
     internal static (string Version, string? Stage) Labels(ProductRelease? release)
     {
-        if (release is null) return (LocalText.Get("Development build"), null);
+        if (release is null) return ("", null);   // owner 12-10: no "Development build" tag on the splash
         var stage = release.Version.Contains("-alpha.", StringComparison.Ordinal) ? LocalText.Get("Alpha version")
             : release.Version.Contains("-beta.", StringComparison.Ordinal) ? LocalText.Get("Beta version") : null;
         return ("V" + release.Version, stage);
@@ -47,7 +47,7 @@ internal sealed class StartupSplashWindow : Window
         // Brand and version tag centred as a group.
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
         brand.Children.Add(new TextBlock { Text = ProductBrand.DisplayName, FontSize = 32, Foreground = new SolidColorBrush(Color.FromRgb(23, 23, 23)) });
-        brand.Children.Add(new TextBlock { Name = "StartupSplashVersion", Text = versionText, FontSize = 21, Margin = new Thickness(0, 10, 0, 0),
+        brand.Children.Add(new TextBlock { Name = "StartupSplashVersion", Text = versionText, IsVisible = versionText.Length > 0, FontSize = 21, Margin = new Thickness(0, 10, 0, 0),
             MaxWidth = 170, TextTrimming = TextTrimming.CharacterEllipsis,   // a long development version stays inside the 480 width
             Foreground = new SolidColorBrush(Color.FromRgb(143, 143, 143)) });
         var group = new Panel { Width = Size, Children = { brand } };

@@ -922,14 +922,14 @@ def _run_ui(package, info, args, bridge):
 
 
 def _run_viewport(package, component, info, args, bridge):
-    """An event of a viewport-button@1 component: on_click, on_workspace, on_workspace_closed, on_page."""
+    """An event of a viewport-button@1 component: on_click, on_workspace, on_workspace_closed, on_page, on_language, on_scene."""
     with _lock:
         cls = _registry.get(package, {}).get(component, {}).get("viewport")
     if cls is None:
         return None
     obj = _object(package, cls)
     name = str(args.get("event", ""))
-    if name not in ("on_click", "on_workspace", "on_workspace_closed", "on_page", "on_language"):
+    if name not in ("on_click", "on_workspace", "on_workspace_closed", "on_page", "on_language", "on_scene"):
         raise Failure(ErrorCode.InvalidArgument, "unknown viewport event %r" % name)
     fn = getattr(obj, name, None)
     if fn is None or not callable(fn):

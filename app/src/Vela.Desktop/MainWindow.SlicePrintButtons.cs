@@ -148,11 +148,14 @@ public sealed partial class MainWindow
     private bool SliceEnabled => !busy && !closing && !CutToolActive && !SurfaceToolActive && !AssemblyToolActive
         && editor.Meshes.Count > 0 && configuration.ValueKind == System.Text.Json.JsonValueKind.Object
         && configuration.EnumerateObject().Any() && HasComposedConfiguration
-        && (SliceSelection == SliceAction.SliceAll || editor.CurrentSlice is null);
+        && (SliceSelection == SliceAction.SliceAll || editor.CurrentSlice is null)
+        // The plate failed its pre-slice check or the Cool Steel Plate refuses a filament of the plate (official MainFrame.cpp 2028-2045);
+        // Slice all skips such plates.
+        && (SliceSelection == SliceAction.SliceAll ? !AllPlatesBlocked : !ActivePlateBlocked);
 
     /// <summary>Both actions need the current owned slice: an edit moves the scene revision and the slice stops being current, so
     /// the button goes grey again.</summary>
-    private bool PrintEnabled => !busy && !closing && editor.CurrentSlice is not null;
+    private bool PrintEnabled => !busy && !closing && editor.CurrentSlice is not null && !ActivePlateBlocked;
 
     private Task RunSliceSelection() => Slice();
 

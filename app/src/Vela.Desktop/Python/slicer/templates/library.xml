@@ -2,13 +2,12 @@
 <!-- template:library, the list page (D-PLG-002 5.1, 6; 0.2: generic controls only): the app's Online Models. Handlers:
      slicer.templates.LibrarySource. Copy library.xml, detail.xml and card.xml into your plugin's ui folder to change the layout,
      point the component's "layout" at your library.xml and LibrarySource.detail_layout at your detail.xml. -->
-<Page xmlns="https://snapmaker-orca.local/slicer-ui/1" on_show="refresh" on_hide="pause">
+<Page xmlns="https://snapmaker-orca.local/slicer-ui/1" on_show="refresh" on_hide="pause" on_favourite="open_favourite">
   <Include src="card.xml" />
-  <Grid rows="52,*">
+  <Grid rows="52,Auto,*">
     <Row margin="16,8">
       <Tabs items="{lists}" value="{tab}" on_select="switch_list" />
-      <Button variant="tab" text="@Large cards" selected="{!app.small_cards}" on_click="cards_large" margin="12,0,4,0" />
-      <Button variant="tab" text="@Small cards" selected="{app.small_cards}" on_click="cards_small" margin="0,0,6,0" />
+      <!-- Large / Small card buttons hidden (owner 12-09): the list always uses large cards. -->
       <!-- The account box at the right end (the old OnlineLibraryView.RefreshAccount): picture, name and Sign out, or Sign in. -->
       <Stack dock="right" orientation="horizontal" spacing="8" valign="center" visible="{account.signed_in}">
         <Image src="{account.avatar}" width="28" height="28" circle="true" fit="cover" background="canvas" />
@@ -19,7 +18,13 @@
       <Button dock="right" text="@Sign in" visible="{!account.signed_in}" on_click="sign_in_clicked" />
       <TextBox dock="right" width="260" margin="0,0,12,0" value="{keyword}" placeholder="{search_hint}" on_submit="search_submit" />
     </Row>
-    <Scroll row="1">
+    <!-- After a search (D-HOME-003): "Sort by" and the time range, as the site's search results; a click searches again with it. -->
+    <Row id="sort_row" row="1" margin="16,0,16,6" visible="{sort_shown}">
+      <Text text="@Sort results by:" style="muted" valign="center" margin="0,0,10,0" />
+      <Tabs id="sorts" items="{sorts}" value="{sort}" on_select="sort_select" visible="{sorts}" />
+      <Select id="periods" dock="right" items="{periods}" value="{period}" on_select="period_select" visible="{periods}" />
+    </Row>
+    <Scroll row="2">
       <Stack>
         <ItemGrid items="{models}" template="model-card" scale="{app.card_scale}" margin="16,8" on_item_click="open_detail" on_reach_end="load_more" />
         <StatusLine margin="16,12" state="{status}" error="{error}" text="{notice}" retry="retry"

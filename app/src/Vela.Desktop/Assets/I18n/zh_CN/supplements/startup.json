@@ -3,7 +3,6 @@
   "feature": "startup",
   "messages": {
     "Starting the slicing engine": "正在启动切片引擎",
-    "Development build": "开发版",
     "Alpha version": "Alpha 版"
   }
 }

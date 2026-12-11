@@ -50,6 +50,17 @@
     "Search models": "搜尋模型",
     "View full size": "檢視大圖",
     "Large cards": "大圖",
-    "Small cards": "小圖"
+    "Small cards": "小圖",
+    "Sort results by:": "排序方式：",
+    "Favourites": "收藏夾",
+    "Local · {0}": "本機 · {0} 個",
+    "{0} models": "{0} 個模型",
+    "All sources": "全部來源",
+    "No saved models yet. Click the bookmark on a model card or in a model window to save it.": "還沒有收藏的模型。在模型卡片或模型視窗裡點書籤即可收藏。",
+    "The source of this model is not available now (its plugin is off or removed).": "這個模型的來源現在無法使用（外掛已關閉或刪除）。",
+    "In favourites": "已收藏",
+    "Save to favourites": "收藏",
+    "Remove from favourites": "取消收藏",
+    "The favourites are full ({0} models). Remove some first.": "收藏夾已滿（最多 {0} 個），請先移除一些。"
   }
 }

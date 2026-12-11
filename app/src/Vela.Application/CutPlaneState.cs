@@ -107,7 +107,13 @@ public sealed class CutPlaneState
         return (D(x), D(y), D(z));
     }
 
-    public void Turn(IReadOnlyList<double> world) => rotation = Orthonormal(Multiply(world, rotation));
+    public void Turn(IReadOnlyList<double> world) => rotation = Turned(world, rotation);
+
+    /// <summary>A frame (row-major 3 x 3) turned by a world rotation, re-orthonormalised; shared with the local stretch section.</summary>
+    public static double[] Turned(IReadOnlyList<double> world, IReadOnlyList<double> rotation) => Orthonormal(Multiply(world, rotation));
+
+    /// <summary>The frame of Euler angles in degrees (the panel's Rotation boxes; shared with the local stretch section).</summary>
+    public static double[] EulerFrame(double x, double y, double z) => Euler(x * Math.PI / 180, y * Math.PI / 180, z * Math.PI / 180);
 
     public void Flip() => rotation = Orthonormal(Multiply(rotation, [1, 0, 0, 0, -1, 0, 0, 0, -1]));
 

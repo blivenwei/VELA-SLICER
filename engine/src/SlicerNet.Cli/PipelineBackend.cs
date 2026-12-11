@@ -268,6 +268,52 @@ internal sealed class PipelineBackend : ISliceBackend
 
     internal static bool CanRelocate(Core.ToolChange.TowerRelocation? relocation) => relocation is null || relocation.AllowsFitFollowUp;
 
+    /// <summary>
+    /// 切片前检查（D-VAL-003）：Worker 对会话自写输入切片（<see cref="SessionOwned"/> / <see cref="ProjectStaged"/>，配置文件来源、不带覆盖与 TCO 表）时 <see cref="RunCore"/> 的同一次
+    /// P0 / P1 准备（同一组参数：不夹塔位、P2 可避让塔位）与同一条挪塔重准备，只执行到 P2（<see cref="SliceRunner.PreSliceCheck"/>）。P1 失败时 <c>Check</c> 为 null；
+    /// <c>Request</c> 为最后一次准备成功的切片输入（热床判定在其上求）。
+    /// </summary>
+    internal static (M4InputsResult Prepared, SliceRequest? Request, PreSliceCheckResult? Check) PreSliceCheck(byte[] model, string modelFileName, byte[] config, int plate, int? restrictPlate,
+        bool importSpaceIndices, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(config);
+        string full = EngineInfo.Version;
+        int plus = full.IndexOf('+', StringComparison.Ordinal);
+        var task = new GcodeTaskInputs(DateTime.UnixEpoch, EngineInfo.Name, plus < 0 ? full : full[..plus], plus < 0 ? string.Empty : full[(plus + 1)..], RunMode.Cli);
+#pragma warning disable RS0030 // 线程数只影响调度，不进入任何输出（同 RunCore）。
+        int threads = Environment.ProcessorCount;
+#pragma warning restore RS0030
+        var runOptions = new RunOptions(threads, ScheduleMode.Identity, cancellationToken);
+        Core.ToolChange.TowerRelocation? relocation = null;
+        while (true)
+        {
+            M4InputsResult prepared = M4Inputs.Prepare(
+                model, modelFileName, M4ConfigBase.ConfigFile, config, [], plate, task, runOptions, ConfirmedDimensions.Production,
+                restrictPlate: restrictPlate, sessionOwnedInput: true, clampTower: false, avoidTower: relocation is null, towerRelocation: relocation,
+                importSpaceIndices: importSpaceIndices, fitTower: CanRelocate(relocation));
+            if (!prepared.IsOk)
+            {
+                return (prepared, null, null);
+            }
+
+            var request = new SliceRequest(prepared.Scene!, prepared.Config!, prepared.Scene!.Objects, Preload([], prepared.Warnings), threads, ScheduleMode.Identity, wantEstimate: false, wantPreview: false)
+            {
+                ProjectObjects = prepared.ProjectObjects,
+            };
+            PreSliceCheckResult check = SliceRunner.PreSliceCheck(request, cancellationToken);
+
+            // 切片时 P2 避让塔位后以新塔位重准备再切（RunCore 同一循环）；检查只到 P2，P7t 的移进可打印区不会出现。
+            if (relocation is null && check.Result.Status == RunStatus.PreconditionFailed && check.Result.TowerRelocation is { } moved)
+            {
+                relocation = moved;
+                continue;
+            }
+
+            return (prepared, request, check);
+        }
+    }
+
     /// <summary>尺寸校准的结论：兜底重切的这次按兜底写回报；带表时取 P1 的回报与能否证明表没改变作业；没带表为 null。</summary>
     private static BackendDimCal? DimCalOf(SliceOptions options, M4InputsResult prepared)
     {

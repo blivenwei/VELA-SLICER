@@ -7,7 +7,7 @@ using SlicerNet.Core.Session;
 namespace SlicerNet.Cli.Worker.Commands;
 
 /// <summary>
-/// <c>option-schema</c>：data 为裸数组，每个键一项（<see cref="OptionSchema"/>）。只读。热床类型的板型表与全量模式的键集取决于会话配置，所以只在文档会话下自处理；会话关时转发。
+/// <c>option-schema</c>：data 为裸数组，每个键一项（<see cref="OptionSchema"/>）。只读。可带 <c>configuration</c>（扁平配置）盖在会话配置上。热床类型的板型表与全量模式的键集取决于会话配置，所以只在文档会话下自处理；会话关时转发。
 /// </summary>
 internal sealed class OptionSchemaCommand : IWorkerCommand
 {
@@ -65,6 +65,25 @@ internal sealed class OptionSchemaCommand : IWorkerCommand
         foreach (KeyValuePair<string, string> kv in DocumentSessionHost.Session.Current.Config.Entries)
         {
             input[kv.Key] = kv.Value;
+        }
+
+        // 可选的 configuration（扁平 {键: 原版序列化文本}）盖在会话配置上：整工程（项目权威）的配置不在文档会话里，
+        // 应用传入它所显示的配置，热床类型才按该机的板型表列出（D-BED-001）。
+        if (request.Payload.TryGetProperty("configuration", out JsonElement given) && given.ValueKind != JsonValueKind.Null)
+        {
+            if (given.ValueKind != JsonValueKind.Object)
+            {
+                DocumentSessionHost.Reply(request, context, "InvalidArgument", "configuration must be an object of option values.");
+                return true;
+            }
+
+            foreach (JsonProperty p in given.EnumerateObject())
+            {
+                if (p.Value.ValueKind == JsonValueKind.String)
+                {
+                    input[p.Name] = p.Value.GetString()!;
+                }
+            }
         }
 
         if (requested is not null)

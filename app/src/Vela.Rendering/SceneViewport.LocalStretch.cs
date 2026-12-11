@@ -2,6 +2,7 @@ using System.Numerics;
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.OpenGL;
+using Vela.Contracts;
 using Vector = Avalonia.Vector;
 
 namespace Vela.Rendering;
@@ -13,19 +14,22 @@ public sealed record StretchPlane(Vector3 A, Vector3 B, Vector3 C, Vector3 D, Ve
 
 /// <summary>
 /// The local stretch overlay: the selection box (its two end faces <see cref="Start"/> and <see cref="End"/>, each with a handle,
-/// and its <see cref="Sides"/>), the new end of the section (<see cref="NewEnd"/>), the centre arrow handle at <see cref="Arrow"/>,
-/// and the world direction (unit) everything is dragged along.
+/// and its <see cref="Sides"/>), the new end of the section (<see cref="NewEnd"/>), the two stretch arrows (their base points
+/// <see cref="ArrowPlus"/>, pointing along <see cref="Axis"/>, and <see cref="ArrowMinus"/>, pointing against it; null: not
+/// offered), and the world direction (unit) everything is dragged along.
 /// </summary>
-public sealed record StretchPlanes(StretchPlane Start, StretchPlane End, StretchPlane? NewEnd, IReadOnlyList<StretchPlane> Sides, Vector3 Arrow, Vector3 Axis)
+public sealed record StretchPlanes(StretchPlane Start, StretchPlane End, StretchPlane? NewEnd, IReadOnlyList<StretchPlane> Sides, Vector3? ArrowPlus,
+    Vector3? ArrowMinus, Vector3 Axis)
 {
-    /// <summary>The draggable parts by handle number: 0 start face, 1 end face, 2 the arrow, 3 the new end.</summary>
+    /// <summary>The draggable planes: the start face (handle 0), the end face (1) and the new end (3).</summary>
     public IEnumerable<StretchPlane> Planes => NewEnd is null ? [Start, End] : [Start, End, NewEnd];
 }
 
 public enum StretchDragKind { Move, End, Cancel }
 
-/// <summary>Handle <paramref name="Handle"/> (0 start face, 1 end face, 2 arrow, 3 new end) dragged <paramref name="Delta"/> world
-/// mm along the axis since the press; <paramref name="Shift"/>: on an end face, stretch instead of moving the face.</summary>
+/// <summary>Handle <paramref name="Handle"/> (0 start face, 1 end face, 2 the + arrow, 3 new end, 4 the - arrow) dragged
+/// <paramref name="Delta"/> world mm along the axis since the press; <paramref name="Shift"/>: on an end face, stretch instead of
+/// moving the face.</summary>
 public readonly record struct StretchPlaneDrag(int Handle, StretchDragKind Kind, float Delta, bool Shift);
 
 /// <summary>A selection stroke over the model: from the surface point under the press to the surface point (or bed point) under
@@ -35,12 +39,17 @@ public readonly record struct StretchPlaneDrag(int Handle, StretchDragKind Kind,
 public readonly record struct StretchStroke(StretchDragKind Kind, Vector3 Start, Vector3 End, int PreviewTriangle = -1, float U = 0, float V = 0);
 
 // With the tool open, a left drag that starts on a model draws a stroke (ends picked on the surface, else on the bed plane) that
-// chooses the section; the box's end faces, the centre arrow and the blue new end are taken within 12 DIP of their handle (6 DIP
-// of an end face's outline) and dragged along the axis like a single-axis move handle (the drag plane contains the axis and faces
-// the camera, axis × (ray × axis)). Drawing reuses the cut plane's translucent quads.
+// chooses the section; the two stretch arrows (lit shaft and cone past the object along the axis, a constant size on screen, drawn
+// over the model) are taken within 14 DIP, the box's end faces and the blue new end within 12 DIP of their handle (6 DIP of an end
+// face's outline), and dragged along the axis like a single-axis move handle (the drag plane contains the axis and faces the
+// camera, axis x (ray x axis)). The press on the handles comes before the rings (the transform gizmo's, in the section's frame),
+// the stroke after them. Drawing reuses the cut plane's translucent quads and its lit solids.
 public sealed partial class SceneViewport
 {
-    private static readonly Vector3 StretchHighlight = new(1, .85f, .1f), StretchArrowColor = new(.2f, .45f, 1);
+    private static readonly Vector3 StretchHighlight = new(1, .85f, .1f), StretchArrowColor = new(.7f, .2f, 1);
+    // the arrows in DIP (outside the rings when they are shown): gap from the object, shaft length and radius, cone length and base radius (larger than the move cones)
+    private const float StretchArrowGap = 10, StretchArrowShaft = 56, StretchArrowShaftRadius = 5, StretchArrowCone = 40, StretchArrowConeRadius = 18;
+    private int stretchSolidArray, stretchSolidBuffer;
     private StretchPlanes? stretchPlanes;
     private bool stretchDirty, stretchEngaged;
     private int stretchVertexArray, stretchVertexBuffer, stretchQuads;
@@ -65,12 +74,13 @@ public sealed partial class SceneViewport
 
     public void SetStretchPlanes(StretchPlanes? planes)
     {
-        if (planes is not null && (!Finite(planes.Axis) || !Finite(planes.Arrow) || planes.Planes.Concat(planes.Sides).Any(p => !Finite(p.A) || !Finite(p.B) || !Finite(p.C) || !Finite(p.D))))
+        if (planes is not null && (!Finite(planes.Axis) || planes.ArrowPlus is { } ap && !Finite(ap) || planes.ArrowMinus is { } am && !Finite(am) || planes.Planes.Concat(planes.Sides).Any(p => !Finite(p.A) || !Finite(p.B) || !Finite(p.C) || !Finite(p.D))))
             throw new ArgumentOutOfRangeException(nameof(planes), "Stretch planes must be finite.");
         if (planes is null) CancelStretchDrag();
-        else if (planes is not null && stretchHeld == 3 && planes.NewEnd is null) CancelStretchDrag();
+        else if (Gone(stretchHeld)) CancelStretchDrag();
         stretchPlanes = planes; stretchDirty = true;
-        if (planes is null || stretchHover == 3 && planes.NewEnd is null) stretchHover = -1;
+        if (planes is null || Gone(stretchHover)) stretchHover = -1;
+        bool Gone(int handle) => handle == 3 && planes!.NewEnd is null || handle == 2 && planes!.ArrowPlus is null || handle == 4 && planes!.ArrowMinus is null;
         if (!presentationSuspended) RequestNextFrameRendering();
         static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
     }
@@ -88,8 +98,30 @@ public sealed partial class SceneViewport
 
     private Vector3 HandlePoint(StretchPlanes planes, int handle) => handle switch
     {
-        0 => planes.Start.Center, 1 => planes.End.Center, 2 => planes.Arrow, _ => NewEndHandle(planes.NewEnd!),
+        0 => planes.Start.Center, 1 => planes.End.Center, 2 => planes.ArrowPlus!.Value, 4 => planes.ArrowMinus!.Value, _ => NewEndHandle(planes.NewEnd!),
     };
+
+    /// <summary>An arrow's shaft start, cone base and tip (world) and its world size of one DIP at its base; null when not offered.</summary>
+    private (Vector3 From, Vector3 ConeBase, Vector3 Tip, Vector3 Direction, float Dip)? StretchArrowShape(StretchPlanes planes, int handle)
+    {
+        if ((handle == 2 ? planes.ArrowPlus : handle == 4 ? planes.ArrowMinus : null) is not { } at) return null;
+        var direction = handle == 2 ? planes.Axis : -planes.Axis;
+        var dip = CutWorldPerDip(at);
+        var from = at + direction * (StretchArrowGap * dip);
+        // past the section's rotate rings too: the arrow must not sit on a ring's grabber
+        if (transformMode == TransformGizmoMode.Rotate && transformCutRings)
+        {
+            var clear = RotateRingRadius + 2 * StretchArrowGap * dip - Vector3.Dot(from - transformPivot, direction);
+            if (clear > 0) from += direction * clear;
+        }
+        var coneBase = from + direction * (StretchArrowShaft * dip);
+        return (from, coneBase, coneBase + direction * (StretchArrowCone * dip), direction, dip);
+    }
+
+    /// <summary>The arrows' screen ends (shaft start, tip) for tests and automation; null when not offered or off screen.</summary>
+    public (Point From, Point Tip)? StretchArrowOnScreen(bool plus) =>
+        stretchPlanes is { } planes && StretchArrowShape(planes, plus ? 2 : 4) is { } a && ProjectToViewport(a.From) is { } f && ProjectToViewport(a.Tip) is { } t
+            ? (f, t) : null;
 
     /// <summary>The new end's handle: halfway from its centre to a corner, so at 100 % (new end on the end face) it does not sit on the
     /// end face's handle.</summary>
@@ -99,7 +131,14 @@ public sealed partial class SceneViewport
     {
         if (stretchPlanes is not { } planes) return -1;
         var best = double.MaxValue; var hit = -1;
-        for (var i = 0; i < (planes.NewEnd is null ? 3 : 4); i++)
+        foreach (var arrow in new[] { 2, 4 })
+            if (StretchArrowShape(planes, arrow) is { } a && ProjectToViewport(a.From) is { } f && ProjectToViewport(a.Tip) is { } t)
+            {
+                var d = SegmentDistance(p, f, t);
+                if (d <= 14 && d < best) { best = d; hit = arrow; }
+            }
+        if (hit >= 0) return hit;
+        foreach (var i in planes.NewEnd is null ? new[] { 0, 1 } : [0, 1, 3])
             if (ProjectToViewport(HandlePoint(planes, i)) is { } c)
             {
                 var d = ((Vector)(p - c)).Length;
@@ -173,12 +212,14 @@ public sealed partial class SceneViewport
         return s > 0 ? ray.Origin + ray.Direction * s : null;
     }
 
-    private bool StretchPressed(PointerPressedEventArgs e)
+    /// <param name="stroke">False: only the handles (taken before the rings); true: only a stroke on the model (after the rings).</param>
+    private bool StretchPressed(PointerPressedEventArgs e, bool stroke)
     {
         var point = e.GetCurrentPoint(this);
         if (!stretchEngaged || showToolpaths || !point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed
             || point.Properties.IsMiddleButtonPressed || e.KeyModifiers.HasFlag(KeyModifiers.Control)) return false;
-        var hit = HitStretch(point.Position);
+        var hit = stroke ? -1 : HitStretch(point.Position);
+        if (hit < 0 && !stroke) return false;
         if (hit < 0)
         {
             if (StrokeSurfaceHit(point.Position) is not { } surface) return false;
@@ -281,19 +322,37 @@ public sealed partial class SceneViewport
                 quads.Add((p.A, p.B, p.C, p.D, color));
                 Handle(handle == 3 ? NewEndHandle(p) : p.Center, p.B - p.A, p.D - p.A, color);
             }
-            var arrowColor = active == 2 ? StretchHighlight : StretchArrowColor;
-            var across = planes.Start.B - planes.Start.A;
-            Handle(planes.Arrow, across, planes.Axis, arrowColor);
-            if (across.LengthSquared() > 1e-12f)
-            {
-                var half = Vector3.Normalize(across) * size * .25f; var reach = planes.Axis * size * 3;
-                quads.Add((planes.Arrow - half, planes.Arrow + half, planes.Arrow + half + reach, planes.Arrow - half + reach, arrowColor));
-            }
             var vertices = TranslucentQuadVertices(quads);
             fixed (float* pointer = vertices) gl.BufferData(0x8892, vertices.Length * sizeof(float), (nint)pointer, 0x88E8);
             stretchQuads = quads.Count; stretchDirty = false;
         }
         DrawTranslucentQuads(gl, matrix, view, stretchQuads);
+        // the arrows: rebuilt every frame (their size follows the camera), over the model
+        var solids = new List<float>();
+        foreach (var arrow in new[] { 2, 4 })
+        {
+            if (StretchArrowShape(planes, arrow) is not { } a) continue;
+            var color = StretchPlaneActive == arrow ? StretchHighlight : StretchArrowColor;
+            AddCylinder(solids, a.From, a.ConeBase, StretchArrowShaftRadius * a.Dip, color);
+            AddCone(solids, a.ConeBase, a.Direction, StretchArrowConeRadius * a.Dip, StretchArrowCone * a.Dip, color);
+        }
+        if (solids.Count > 0) DrawLitSolids(gl, matrix, view, [.. solids], ref stretchSolidArray, ref stretchSolidBuffer);
+    }
+
+    private static void AddCylinder(List<float> o, Vector3 from, Vector3 to, float radius, Vector3 color)
+    {
+        var axis = Vector3.Normalize(to - from);
+        var side = Vector3.Normalize(Vector3.Cross(axis, Math.Abs(axis.Z) < .9f ? Vector3.UnitZ : Vector3.UnitX));
+        var up = Vector3.Cross(axis, side);
+        var inside = (from + to) / 2;
+        for (var i = 0; i < 24; i++)
+        {
+            float a0 = i * MathF.Tau / 24, a1 = (i + 1) * MathF.Tau / 24;
+            Vector3 r0 = (MathF.Cos(a0) * side + MathF.Sin(a0) * up) * radius, r1 = (MathF.Cos(a1) * side + MathF.Sin(a1) * up) * radius;
+            Tri(o, inside, from + r0, to + r0, to + r1, color);
+            Tri(o, inside, from + r0, to + r1, from + r1, color);
+            Tri(o, inside, from, from + r1, from + r0, color);
+        }
     }
 
     private void ReleaseStretchPlanes(GlInterface? gl)
@@ -302,7 +361,9 @@ public sealed partial class SceneViewport
         {
             if (stretchVertexBuffer != 0) gl.DeleteBuffer(stretchVertexBuffer);
             if (stretchVertexArray != 0) gl.DeleteVertexArray(stretchVertexArray);
+            if (stretchSolidBuffer != 0) gl.DeleteBuffer(stretchSolidBuffer);
+            if (stretchSolidArray != 0) gl.DeleteVertexArray(stretchSolidArray);
         }
-        stretchVertexArray = stretchVertexBuffer = stretchQuads = 0; stretchDirty = true;
+        stretchVertexArray = stretchVertexBuffer = stretchQuads = stretchSolidArray = stretchSolidBuffer = 0; stretchDirty = true;
     }
 }

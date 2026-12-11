@@ -10,7 +10,8 @@ namespace Vela.Desktop.Web;
 /// <summary>
 /// The Home tab: the left sidebar lists the home sources of the loaded plugins; the source in front fills the rest. Without a
 /// loaded source the page says the online sources come from plugins. A slicer link from outside the app goes to the first web
-/// source whose rules take it (<see cref="OpenLinkAsync"/>), once the plugins have loaded.
+/// source whose rules take it (<see cref="OpenLinkAsync"/>), once the plugins have loaded. Below the sources the sidebar has the local
+/// favourites (D-HOME-003), shown once a source is loaded: the saved models of every source on one page.
 /// </summary>
 internal sealed class HomePage : Grid
 {
@@ -26,6 +27,12 @@ internal sealed class HomePage : Grid
         Text = LocalText.Get("Online sources are provided by plugins; no plugin is loaded now."),
     };
     private readonly Dictionary<string, (Button Button, Control View)> pluginViews = new(StringComparer.Ordinal);
+    /// <summary>The key of the favourites page in <see cref="ShowPluginSource"/> (no plugin source has a "$").</summary>
+    internal const string FavouritesKey = "$favourites";
+    private readonly HomeFavourites? favourites;
+    private readonly Button? favouritesButton;
+    private readonly TextBlock? favouritesCount;
+    private readonly HomeFavouritesView? favouritesView;
     private string? shownPlugin;
     private bool shown = true, covered, released;
 
@@ -50,6 +57,17 @@ internal sealed class HomePage : Grid
         Children.Add(noSources);
         if (plugins is not null && pluginServices is not null)
         {
+            favourites = HomeFavourites.For(plugins.UserData);
+            favouritesButton = Source(LocalText.Get("Favourites"), "");
+            favouritesButton.Name = "HomeFavouritesButton";
+            favouritesCount = ((StackPanel)favouritesButton.Content!).Children.OfType<TextBlock>().Last();
+            favouritesButton.Click += (_, _) => ShowPluginSource(FavouritesKey);
+            favouritesView = new HomeFavouritesView(favourites, LayoutSource, text => pluginServices.Notify(text)) { IsVisible = false };
+            SetColumn(favouritesView, 2); SetRowSpan(favouritesView, 2);
+            Children.Add(favouritesView);
+            CountFavourites();
+            AttachedToVisualTree += (_, _) => { if (released) return; favourites.Changed -= CountFavourites; favourites.Changed += CountFavourites; CountFavourites(); };
+            DetachedFromVisualTree += (_, _) => favourites.Changed -= CountFavourites;
             AttachedToVisualTree += (_, _) => { if (released) return; plugins.Changed -= SyncPlugins; plugins.Changed += SyncPlugins; SyncPlugins(); };
             DetachedFromVisualTree += (_, _) => plugins.Changed -= SyncPlugins;
         }
@@ -58,14 +76,36 @@ internal sealed class HomePage : Grid
 
     internal void ShowPluginSource(string key)
     {
-        if (!pluginViews.TryGetValue(key, out var shownView) || ((Vela.Desktop.Plugins.IPluginSourceView)shownView.View).Retiring) return;
+        if (key == FavouritesKey)
+        {
+            if (favouritesView is null || pluginViews.Count == 0) return;
+        }
+        else if (!pluginViews.TryGetValue(key, out var shownView) || ((Vela.Desktop.Plugins.IPluginSourceView)shownView.View).Retiring) return;
         shownPlugin = key;
         foreach (var (k, (button, view)) in pluginViews)
         {
             button.Background = k == key ? ShellStyles.AccentSoft : Brushes.Transparent;
             view.IsVisible = k == key;
         }
+        if (favouritesButton is not null) favouritesButton.Background = key == FavouritesKey ? ShellStyles.AccentSoft : Brushes.Transparent;
+        if (favouritesView is not null) favouritesView.IsVisible = key == FavouritesKey;
         SetShown(shown);
+    }
+
+    internal HomeFavouritesView? FavouritesView => favouritesView;
+    internal Button? FavouritesButton => favouritesButton;
+
+    /// <summary>The layout source of a saved model (by plugin and component), when it is loaded.</summary>
+    private Vela.Desktop.PluginUi.PluginLayoutView? LayoutSource(string plugin, string component) =>
+        pluginViews.Values.Select(p => p.View).OfType<Vela.Desktop.PluginUi.PluginLayoutView>()
+            .FirstOrDefault(v => !v.Retiring && v.Source.Instance.Entry.Id == plugin && v.Source.Spec.Id == component);
+
+    private void CountFavourites()
+    {
+        if (favouritesCount is null || favourites is null) return;
+        favouritesCount.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture, LocalText.Get("Local · {0}"), favourites.Count);
+        if (favouritesButton is not null)
+            Avalonia.Automation.AutomationProperties.SetName(favouritesButton, LocalText.Get("Favourites") + " " + favouritesCount.Text);
     }
 
     /// <summary>The page is replaced or its window closes: stops following the plugin host and retires every plugin view
@@ -74,6 +114,7 @@ internal sealed class HomePage : Grid
     {
         if (plugins is null) return;
         plugins.Changed -= SyncPlugins;
+        if (favourites is not null) favourites.Changed -= CountFavourites;
         released = true;
         foreach (var (_, view) in pluginViews.Values) _ = ((Vela.Desktop.Plugins.IPluginSourceView)view).RetireAsync();
     }
@@ -119,6 +160,14 @@ internal sealed class HomePage : Grid
             foreach (var (_, view) in pluginViews.Values) if (view is Vela.Desktop.PluginUi.PluginLayoutView layout) layout.RedrawIfChanged();
             pluginSources.Children.Clear();
             foreach (var source in wanted) if (pluginViews.TryGetValue(source.Key, out var pair)) pluginSources.Children.Add(pair.Button);
+            // The favourites below the sources, while there is a source to open them with.
+            if (favouritesButton is not null && pluginViews.Count > 0) pluginSources.Children.Add(favouritesButton);
+            if (shownPlugin == FavouritesKey && pluginViews.Count == 0)
+            {
+                shownPlugin = null;
+                favouritesView?.SetShown(false);
+                if (favouritesView is not null) favouritesView.IsVisible = false;
+            }
             foreach (var notice in plugins.TakeNotices()) AddNotice(notice);
             if (shownPlugin is null && wanted.FirstOrDefault(w => pluginViews.ContainsKey(w.Key)) is { } first) ShowPluginSource(first.Key);
         }
@@ -142,6 +191,7 @@ internal sealed class HomePage : Grid
         shown = value;
         foreach (var (k, (_, view)) in pluginViews)
             ((Vela.Desktop.Plugins.IPluginSourceView)view).SetShown(value && k == shownPlugin);
+        favouritesView?.SetShown(value && shownPlugin == FavouritesKey);
     }
 
     internal static (string Url, string Name)? SlicerLink(string? link) =>
