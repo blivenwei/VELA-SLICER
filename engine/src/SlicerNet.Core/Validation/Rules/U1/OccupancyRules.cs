@@ -411,6 +411,10 @@ public sealed class OwnerOverlapRule : ValidationRule
 /// <para>X-AIR.2 逐点悬空（同原版 X-AIR check_air，先判后记）：与 X-AIR.0 并行，任一命中即拦截。自第 2 个 <c>;LAYER_CHANGE</c> 起的塔挤出沿 XY 每 ½ 格边取样、Z 插值；
 /// 每个取样点取格心距 ≤ <c>air_search_mm</c> + 0.7072 × 格边内的最大已打印顶高 s，Z − s &gt; 1.5 × H_eff + <c>air_mm</c> → 拦截（原版用 ;HEIGHT: 原值，H_eff ≤ 原值，偏严）。
 /// 可确定的圆弧沿弧折成弦长 ≤ ¼ mm 的短弦，逐弦按直线判、按直线记入格网（同原版沿弧取样）；XY 或 Z 未知的圆弧仍按包围盒内每格判、不记作支撑（偏严）。层高未知即拦截。</para>
+/// <para>X-AIR.2 塔稀疏区放宽（同 X-AIR.0 的塔稀疏区阈值，负责人 12-11）：直线塔挤出连续无支撑的取样点（可跨运动）组成一段，段内的点先挂起；
+/// 段落到有支撑的取样点上结束、全部点都在上一层同一个 <c>; CP EMPTY GRID</c> 区段包围盒内、且段长 + 2 × 取支撑半径（<c>air_search_mm</c> + 半格对角线）
+/// ≤ min(<c>wipe_tower_bridging</c>, <c>machine.tower_bridging_max_mm</c>) 时，是搭在稀疏格子线之间的桥（原版照写，Orca / Bambu 同），不报；
+/// 否则挂起的点照报。圆弧折出的弦不放宽，段到层末仍未落到支撑上照报，配置缺该键时不放宽。</para>
 /// <para>子层塔行（照原版；<see cref="JobLimits.MixedSublayer"/> 或 <see cref="JobLimits.LocalZSublayer"/>）：原版子层换刀在子层 Z 进塔，该层塔行低于本层 <c>;Z:</c>，下一层塔行压在其上。
 /// 上一层塔挤出低于其 <c>;Z:</c> 的最大深度 d（只计 d &lt; 该层 H_eff 的）记下，本层 X-AIR.0 的支撑下限放宽为 喷嘴 Z − 层高 − <c>air_mm</c> − d；不开子层时 d 为 0。</para>
 /// <para>type1 塔稀疏层（<see cref="JobLimits.Type1Tower"/>）：原版 type1 稀疏层只打塔外墙，其上的换刀擦料线跨在塔墙之间、下方隔几层没有料〔Lix WipeTower.cpp only_generate_out_wall〕。
@@ -456,6 +460,17 @@ public sealed class TowerAirRule : ValidationRule
         RecordOnly,
     }
     private readonly List<int> runGrids = [];   // 仍包含该段全部无支撑取样点的上一层稀疏区段
+
+    // X-AIR.2 塔稀疏区放宽（见类说明）：逐点悬空的连续无支撑段。段内的点先挂起，段以有支撑的点结束、全程在上一层同一稀疏区段内且
+    // 估算跨度（段长 + 两端各一个取支撑半径）不超过塔稀疏区阈值时丢弃（搭在稀疏格子线之间的桥）；否则照常记黄色。
+    private bool pRunOn;                        // 正在一段逐点无支撑段中
+    private bool pRunConfirmed;                 // 本段已确定要报（出了稀疏区段、超了阈值，或是圆弧）
+    private bool pRunGridOk;                    // 本段至今的点都在上一层同一稀疏区段内
+    private long pRunLen;                       // 本段已走过的长度（相邻无支撑取样点的距离之和）
+    private long pRunLastX, pRunLastY;
+    private readonly List<int> pRunGrids = [];
+    private bool pRunGridsSet;
+    private readonly List<(long Line, long X, long Y, long Z, long S, long Allowed)> pPending = [];
     private bool runGridsSet;                   // 候选区段是否已由该段第一个无支撑点定下
     private bool inGrid;
     private List<(long X0, long Y0, long X1, long Y1)> prevGrids = [];
@@ -493,6 +508,7 @@ public sealed class TowerAirRule : ValidationRule
         switch (Markers.Classify(line, out _))
         {
             case MarkerKind.LayerChange:
+                EndPointRun(context, supportedEnd: false);   // 段到层末仍没落到支撑上：挂起的点照报
                 FlushLayerHits(context);
                 (prevGrids, curGrids) = (curGrids, prevGrids);
                 curGrids.Clear();
@@ -691,7 +707,52 @@ public sealed class TowerAirRule : ValidationRule
             }
 
             long s = pointGrid.Highest(x, y);
-            if (z - s > allowed && hits++ == 0)
+            if (z - s <= allowed)
+            {
+                EndPointRun(context, supportedEnd: true);
+                continue;
+            }
+
+            if (!pRunOn)
+            {
+                pRunOn = true;
+                pRunConfirmed = inArc || sparseRunMax is null;   // 圆弧不放宽（同 X-AIR.0）；没有塔稀疏区阈值时不放宽
+                pRunGridOk = !pRunConfirmed;
+                pRunGridsSet = false;
+                pRunLen = 0;
+                pPending.Clear();
+            }
+            else
+            {
+                pRunLen += GridMath.Length(x - pRunLastX, y - pRunLastY);
+            }
+
+            (pRunLastX, pRunLastY) = (x, y);
+            if (!pRunConfirmed)
+            {
+                pRunGridOk = pRunGridOk && !inArc && InPrevGrid(x, y, pRunGrids, ref pRunGridsSet);   // 段延续到圆弧折弦上即不放宽
+                if (!pRunGridOk || pRunLen + (2 * pointGrid.Reach) > sparseRunMax!.Value)
+                {
+                    // 不再可能是稀疏区的桥：挂起的点照报（本条运动的并入本条的命中，其余按各自的行报）。
+                    pRunConfirmed = true;
+                    foreach (var p in pPending)
+                    {
+                        if (p.Line == move.Line && hits++ == 0)
+                        {
+                            first = (p.X, p.Y, p.Z, p.S);
+                        }
+                    }
+
+                    ReportPending(context, move.Line);
+                }
+                else
+                {
+                    pPending.Add((move.Line, x, y, z, s, allowed));
+                    continue;
+                }
+            }
+
+            if (hits++ == 0)
             {
                 first = (x, y, z, s);
             }
@@ -701,6 +762,50 @@ public sealed class TowerAirRule : ValidationRule
         {
             PointReport(context, move.Line, first.Z, first.X, first.Y, first.S, allowed, "X-AIR.2.air", hits);
         }
+    }
+
+    /// <summary>
+    /// 结束当前逐点无支撑段：<paramref name="supportedEnd"/> 为真（落到有支撑的取样点上）且本段未确定要报时，挂起的点是稀疏区的桥，丢弃；
+    /// 段到层末或作业末仍没落到支撑上时，挂起的点照报（偏严）。
+    /// </summary>
+    private void EndPointRun(RuleContext context, bool supportedEnd)
+    {
+        if (!pRunOn)
+        {
+            return;
+        }
+
+        if (!supportedEnd && !pRunConfirmed)
+        {
+            ReportPending(context, null);
+        }
+
+        pPending.Clear();
+        pRunOn = false;
+        pRunConfirmed = false;
+    }
+
+    /// <summary>挂起的点按运动行分组照报（每行取第一个点、带该行的点数）；<paramref name="skipLine"/> 的点由调用方并入本条运动。报完清空。</summary>
+    private void ReportPending(RuleContext context, long? skipLine)
+    {
+        for (int i = 0; i < pPending.Count;)
+        {
+            var p = pPending[i];
+            int j = i;
+            while (j < pPending.Count && pPending[j].Line == p.Line)
+            {
+                j++;
+            }
+
+            if (p.Line != skipLine)
+            {
+                PointReport(context, p.Line, p.Z, p.X, p.Y, p.S, p.Allowed, "X-AIR.2.air", j - i);
+            }
+
+            i = j;
+        }
+
+        pPending.Clear();
     }
 
     /// <summary>塔挤出逐点悬空：黄色警告，不拦打印（原版照写这类塔挤出）。不置 <see cref="pointReported"/>，后面的运动照常检查；同一运动行（圆弧折出的各弦）只报一次。</summary>
@@ -758,6 +863,7 @@ public sealed class TowerAirRule : ValidationRule
 
     public override void OnEnd(RuleContext context)
     {
+        EndPointRun(context, supportedEnd: false);
         FlushLayerHits(context);
         if (!reported && (context.Structure.TowerSections.Count > 0 || sawTowerExtrusion) && context.State.Layer == 0)
         {
@@ -965,7 +1071,9 @@ public sealed class TowerAirRule : ValidationRule
         type1 && !inArc && x >= t1Prev.X0 && x <= t1Prev.X1 && y >= t1Prev.Y0 && y <= t1Prev.Y1;
 
     /// <summary>取样点是否与本段此前的无支撑点同在某个上一层稀疏区段包围盒内：段的第一个无支撑点定下候选区段（全部包含它的），之后逐点剔除不含该点的区段，候选为空即不放宽。</summary>
-    private bool InPrevGrid(long x, long y)
+    private bool InPrevGrid(long x, long y) => InPrevGrid(x, y, runGrids, ref runGridsSet);
+
+    private bool InPrevGrid(long x, long y, List<int> runGrids, ref bool runGridsSet)
     {
         static bool In((long X0, long Y0, long X1, long Y1) b, long x, long y) => x >= b.X0 && x <= b.X1 && y >= b.Y0 && y <= b.Y1;
         if (!runGridsSet)

@@ -50,7 +50,7 @@ public sealed partial class MainWindow
 
     internal IReadOnlyList<FilamentChoice> FilamentChoices()
     {
-        var colors = Config("filament_colour").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var colors = FilamentSlots.SplitColours(Config("filament_colour"));
         var types = Config("filament_type").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var choices = colors.Select((text, i) => new FilamentChoice(i + 1, Color.TryParse(text, out var color) ? color : Colors.Gray,
             i < types.Length ? types[i] : "")).ToList();

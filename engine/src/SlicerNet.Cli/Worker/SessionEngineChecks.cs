@@ -44,7 +44,7 @@ internal static class SessionEngineChecks
             for (int plate = 1; plate <= Math.Max(1, state.Plates.Length); plate++)
             {
                 M4InputsResult prepared = M4Inputs.Prepare(bytes, "model.3mf", M4ConfigBase.ConfigFile, state.Config.ToJson(), [], plate, task, options, ConfirmedDimensions.Production,
-                    sessionOwnedInput: true);
+                    sessionOwnedInput: true, appSlice: true);
                 if (!prepared.IsOk)
                 {
                     continue;

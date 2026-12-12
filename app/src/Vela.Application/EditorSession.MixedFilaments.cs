@@ -115,6 +115,8 @@ public sealed partial class EditorSession
         if (data is not { ValueKind: JsonValueKind.Object } value || Encoding.UTF8.GetByteCount(value.GetRawText()) > MaximumEditedConfigurationBytes)
             throw new JsonException("Missing or oversized mixed filament state.");
         var state = value.Deserialize<MixedFilamentState>(WorkerProtocol.JsonOptions) ?? throw new JsonException("Missing mixed filament state.");
+        // The engine hands the project's colours back as written; an 8-digit #RRGGBBAA (Snapmaker Space, Bambu) is read as #RRGGBB.
+        if (state.PhysicalColors is { } physical) state = state with { PhysicalColors = physical.Select(x => FilamentSlots.Rgb(x) ?? x).ToArray() };
         if (state.PhysicalCount != 4 || state.PhysicalColors is not { Length: 4 } || state.Recipes is null
             || state.Recipes.Length > MixedFilamentProtocol.MaximumRecipes || state.Definitions is null || state.UsedVirtualIds is null
             || Encoding.UTF8.GetByteCount(state.Definitions) > MixedFilamentProtocol.MaximumBytes

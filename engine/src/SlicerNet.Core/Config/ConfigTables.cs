@@ -47,6 +47,8 @@ public static class ConfigTables
         // 附录 A 中原版 handle_legacy 只改名、不改值的旧键〔Lix：PrintConfig.cpp〕。
         ["chamber_temperatures"] = "chamber_temperature",
         ["extruder_clearance_max_radius"] = "extruder_clearance_radius",
+        ["first_layer_travel_acceleration"] = "initial_layer_travel_acceleration", // Snapmaker Orca 2.4 的名字（R15，D-CFG-014）
+        ["first_layer_travel_jerk"] = "initial_layer_travel_jerk",
         ["initial_layer_flow_ratio"] = "bottom_solid_infill_flow_ratio",
         ["ironing_direction"] = "ironing_angle",
         ["machine_switch_extruder_time"] = "machine_tool_change_time",

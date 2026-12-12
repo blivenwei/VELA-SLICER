@@ -122,6 +122,7 @@ internal static class ConfirmedDimensionRows
         new("hole_to_polyhole_twisted", KeyDimension.Boolean, ConfirmedExpansion.Scalar, null, Slicing),
         new("hole_to_polyhole_max_edges", KeyDimension.WholeNumber, ConfirmedExpansion.Scalar, null, Slicing),
         new("zaa_enabled", KeyDimension.Boolean, ConfirmedExpansion.Scalar, null, Slicing),
+        new("enable_overlap_area_carving", KeyDimension.Boolean, ConfirmedExpansion.Scalar, null, Slicing), // D-CFG-015 2.4（2.4.2 开发者开关）
         new("zaa_min_z", KeyDimension.ZLength, ConfirmedExpansion.Scalar, null, Slicing),
         new("gap_infill_speed", KeyDimension.NonLength, ConfirmedExpansion.PerHead, null, Slicing),                    // mm/s；外墙耗材的头 > 0 时补缝开（layer_color_stat）
         new("extruder", KeyDimension.WholeNumber, ConfirmedExpansion.PerPart, null, Slicing), // per-part logical filament number
@@ -305,6 +306,7 @@ internal static class ConfirmedDimensionRows
         new("skirt_start_angle", KeyDimension.NonLength, ConfirmedExpansion.Scalar, null, Writer),
         new("wipe_tower_cone_angle", KeyDimension.NonLength, ConfirmedExpansion.Scalar, null, Writer),
         new("overhang_fan_threshold", KeyDimension.Enumeration, ConfirmedExpansion.PerFilament, null, Writer),
+        new("overhang_threshold_participating_cooling", KeyDimension.Enumeration, ConfirmedExpansion.PerFilament, null, Writer), // D-CFG-015 2.2
         new("internal_bridge_fan_speed", KeyDimension.WholeNumber, ConfirmedExpansion.PerFilament, null, Writer),
         new("reduce_fan_stop_start_freq", KeyDimension.Boolean, ConfirmedExpansion.PerFilament, null, Writer),
         new("initial_layer_fan_speed", KeyDimension.WholeNumber, ConfirmedExpansion.PerFilament, null, Writer),

@@ -82,7 +82,23 @@ internal static class AppTextMetrics
     {
         internal static readonly PaddingConverter Instance = new();
         public object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture) =>
-            LiftOf(values) is { } lift ? new Thickness(0, -lift, 0, lift) : default(Thickness);
+            (LiftOf(values) ?? OwnLineLift(values)) is { } lift ? new Thickness(0, -lift, 0, lift) : default(Thickness);
+    }
+
+    /// <summary>Descent (em) the ink needs under the baseline: Segoe UI g / p / y about 0.22, Chinese about 0.12; a little margin added.</summary>
+    internal const double LatinDescent = 0.235, CjkDescent = 0.13;
+
+    /// <summary>A TextBlock in the app font with its own line height shorter than the font's line (e.g. the preview legend's 16 at 13.3):
+    /// Avalonia still puts the baseline at the ascent, so descenders fall below the box and the TextBlock clips them (owner 12-12,
+    /// "34.14 g"). The text is moved up just enough for the descent to fit; never down.</summary>
+    internal static double? OwnLineLift(IList<object?> values)
+    {
+        if (values.Count != 4 || values[1] is not double size || size <= 0 || !IsAppFont(values[2]) || values[3] is not double line || !(line > 0)) return null;
+        var text = values[0] as string;
+        var ascent = UsesNoto(text) ? NotoAscent : SegoeAscent;
+        var descent = HasLatin(text) ? LatinDescent : CjkDescent;
+        var lift = Math.Round(size * (ascent + descent) - line, 2);
+        return lift > 0 ? lift : null;
     }
 
     private sealed class OffsetConverter : IMultiValueConverter

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using SlicerNet.Core;
 using SlicerNet.Core.Config;
@@ -143,14 +144,19 @@ internal sealed class PipelineBackend : ISliceBackend
         // 实际塔出可打印区：第一次运行与 P2 避让后的那次允许 P7t 选新塔位；一次运行至多挪两次。
         Core.ToolChange.TowerRelocation? relocation = null;
         SliceResumePoint? resumePoint = null; // 挪塔续切点：第一次运行以挪塔结束时交回
+        // 为避免机头碰撞挪了塔、切片终判仍改打整塔（W-TC-026）时挪塔没用：回到用户原塔位、不再挪塔重切一次（D-TCO-005 0.5，负责人 2026-12-11）。
+        // 原塔位切不出（例如整塔压到物体 brim，挪过去的塔位正好避开了）时仍用挪塔那次的结果。
+        bool headMoveReverted = false;
+        SliceRunResult? movedRun = null;
+        Core.ToolChange.TowerRelocation? movedRelocation = null;
         while (true)
         {
         M4InputsResult prepared = M4Inputs.Prepare(
             model, Path.GetFileName(options.Input), configBase, config, options.Overrides, options.Plate, task, runOptions, ConfirmedDimensions.Production,
             options.MachineCalibration is null ? null : machineCalibration ?? throw new ArgumentException("--machine-calibration bytes are required when the option is given", nameof(machineCalibration)),
             presets, projectSystemPresets, options.RestrictPlate, options.ObjectConfigs, sessionOwnedInput, options.Arrange, clampTower: !workerSlice,
-            avoidTower: relocation is null, towerRelocation: relocation, dimensionCalibration: options.DimensionCalibration, importSpaceIndices: importSpaceIndices,
-            fitTower: CanRelocate(relocation));
+            avoidTower: relocation is null && !headMoveReverted, towerRelocation: relocation, dimensionCalibration: options.DimensionCalibration, importSpaceIndices: importSpaceIndices,
+            fitTower: CanRelocate(relocation), appSlice: workerSlice);   // 软件发起的切片不做换床居中（S-WRK-001 9.4.2-10 第 7 条）
         BackendImport? import = ImportOf(prepared);
         BackendDimCal? dimCal = DimCalOf(options, prepared);
 
@@ -201,6 +207,23 @@ internal sealed class PipelineBackend : ISliceBackend
             resumePoint = r.ResumePoint;
             continue;
         }
+
+        if (r.Status == RunStatus.Ok && !headMoveReverted && relocation is not null && FirstReason(relocation) == Core.ToolChange.TowerRelocationReason.Head
+            && r.Result.Warnings is { } finished && finished.Any(w => w.Code.Code == Core.ToolChange.TcCodes.WTc026))
+        {
+            headMoveReverted = true;
+            (movedRun, movedRelocation) = (r, relocation);
+            relocation = null;
+            resumePoint = null;
+            continue;
+        }
+
+        if (movedRun is not null && r.Status is not (RunStatus.Ok or RunStatus.Cancelled))
+        {
+            (r, relocation) = (movedRun, movedRelocation);
+        }
+
+        movedRun = null;
 
         if (r.Status == RunStatus.Ok)
         {
@@ -268,6 +291,10 @@ internal sealed class PipelineBackend : ISliceBackend
 
     internal static bool CanRelocate(Core.ToolChange.TowerRelocation? relocation) => relocation is null || relocation.AllowsFitFollowUp;
 
+    /// <summary>一次运行里第一次挪塔的原因（P2 避让后又移进可打印区时取 P2 那一次）。</summary>
+    private static Core.ToolChange.TowerRelocationReason FirstReason(Core.ToolChange.TowerRelocation relocation) =>
+        relocation.Previous is { } previous ? FirstReason(previous) : relocation.Reason;
+
     /// <summary>
     /// 切片前检查（D-VAL-003）：Worker 对会话自写输入切片（<see cref="SessionOwned"/> / <see cref="ProjectStaged"/>，配置文件来源、不带覆盖与 TCO 表）时 <see cref="RunCore"/> 的同一次
     /// P0 / P1 准备（同一组参数：不夹塔位、P2 可避让塔位）与同一条挪塔重准备，只执行到 P2（<see cref="SliceRunner.PreSliceCheck"/>）。P1 失败时 <c>Check</c> 为 null；
@@ -291,7 +318,7 @@ internal sealed class PipelineBackend : ISliceBackend
             M4InputsResult prepared = M4Inputs.Prepare(
                 model, modelFileName, M4ConfigBase.ConfigFile, config, [], plate, task, runOptions, ConfirmedDimensions.Production,
                 restrictPlate: restrictPlate, sessionOwnedInput: true, clampTower: false, avoidTower: relocation is null, towerRelocation: relocation,
-                importSpaceIndices: importSpaceIndices, fitTower: CanRelocate(relocation));
+                importSpaceIndices: importSpaceIndices, fitTower: CanRelocate(relocation), appSlice: true);
             if (!prepared.IsOk)
             {
                 return (prepared, null, null);

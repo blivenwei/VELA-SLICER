@@ -222,6 +222,8 @@ public sealed class TcoSwitchService
 
 public static class TcoSliceRequestBuilder
 {
+    private const string PausedLaneTowerKey = "u1tco_lane_tower";
+
     public static TcoSliceRequest? Build(TcoSwitchSnapshot snapshot, Guid sessionId)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -233,9 +235,11 @@ public static class TcoSliceRequestBuilder
             sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(new System.Text.UTF8Encoding(false).GetBytes(text)));
         }
         using var document = JsonDocument.Parse(text);
-        // No switch list: every switch stays at its native default, except that shelved switches are still sent off outside debug mode
-        // and the U1-specific switches are sent off for a printer known not to be a U1 (all of them are bools).
+        // No switch list: every switch stays at its native default, except that shelved switches are still sent off outside debug mode,
+        // the paused lane tower is always sent off (a project may still store it on, owner 2026-12-11) and the U1-specific switches are
+        // sent off for a printer known not to be a U1 (all of them are bools).
         var forcedOff = (snapshot.DebugMode ? [] : TcoSwitchMatrix.ShelvedSwitches)
+            .Union([PausedLaneTowerKey])
             .Union(snapshot.Machine.IsU1 == false ? TcoSwitchMatrix.U1SpecificSwitches : []);
         string? overrides = snapshot.Matrix?.ToConfigurationOverridesJson()
             ?? (forcedOff.IsEmpty ? null : JsonSerializer.Serialize(forcedOff.Order(StringComparer.Ordinal)

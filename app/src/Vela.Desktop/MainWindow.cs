@@ -1011,7 +1011,7 @@ public sealed partial class MainWindow : Window
             using var config = JsonDocument.Parse(snapshot.ConfigurationJson);
             if (!config.RootElement.TryGetProperty("filament_colour", out var colorValue) || colorValue.ValueKind != JsonValueKind.String)
                 return Failure(ErrorCode.ConfigurationInvalid, "Missing filament colours.");
-            var colors = colorValue.GetString()!.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var colors = FilamentSlots.SplitColours(colorValue.GetString());
             if (colors.Length == 0) return Failure(ErrorCode.ConfigurationInvalid, "Missing filament colours.");
             var rgb = new List<byte>();
             foreach (var color in colors)

@@ -361,10 +361,11 @@ public static class M4Inputs
         ToolChange.TowerRelocation? towerRelocation = null,
         DimensionCalibrationTable? dimensionCalibration = null,
         bool importSpaceIndices = false,
-        bool? fitTower = null)
+        bool? fitTower = null,
+        bool appSlice = false)
     {
         DimCalPass? firstDimCal = dimensionCalibration is null ? null : new DimCalPass(dimensionCalibration, null);
-        M4InputsResult r = PrepareCore(model, modelFileName, configBase, configFile, overrides, plate, task, runOptions, dimensions, machineCalibration, presets, projectSystemPresets, null, out Mdl.Scene? imported, restrictPlate, objectConfigs, sessionOwnedInput, meshArrange, clampTower, avoidTower, towerRelocation, null, firstDimCal, importSpaceIndices, fitTower);
+        M4InputsResult r = PrepareCore(model, modelFileName, configBase, configFile, overrides, plate, task, runOptions, dimensions, machineCalibration, presets, projectSystemPresets, null, out Mdl.Scene? imported, restrictPlate, objectConfigs, sessionOwnedInput, meshArrange, clampTower, avoidTower, towerRelocation, null, firstDimCal, importSpaceIndices, fitTower, appSlice);
 
         // 尺寸校准：表可用且第一遍求出了计划时，第二遍沿用这份计划注入物体级三项、取它的整板判定（非 100% 时同时缩放），只重算事实部分比较。
         if (r.DimCalPlan is { Report.Table: DimensionCalibrationReport.Used } plan)
@@ -374,7 +375,7 @@ public static class M4Inputs
             if (scale || plan.HasWrites)
             {
                 ShrinkPass? scaled = scale ? new ShrinkPass(d, UnscaledHeights(r.Scene!)) : null;
-                M4InputsResult second = PrepareCore(model, modelFileName, configBase, configFile, overrides, plate, task, runOptions, dimensions, machineCalibration, presets, projectSystemPresets, null, out imported, restrictPlate, objectConfigs, sessionOwnedInput, meshArrange, clampTower, avoidTower, towerRelocation, scaled, new DimCalPass(dimensionCalibration!, plan), importSpaceIndices, fitTower);
+                M4InputsResult second = PrepareCore(model, modelFileName, configBase, configFile, overrides, plate, task, runOptions, dimensions, machineCalibration, presets, projectSystemPresets, null, out imported, restrictPlate, objectConfigs, sessionOwnedInput, meshArrange, clampTower, avoidTower, towerRelocation, scaled, new DimCalPass(dimensionCalibration!, plan), importSpaceIndices, fitTower, appSlice);
 
                 // 失败结局只在能证明表没改变作业时附上计划（CLI 据此不重切）。
                 DimensionCalibrationPlan? proof = plan.ChangesNothing ? plan : null;
@@ -394,7 +395,7 @@ public static class M4Inputs
         if (r.IsOk && r.Config!.Support.ShrinkDecided is { ProblemKey: null, Mismatch: false, IsIdentity: false } shrink)
         {
             var pass = new ShrinkPass(shrink, UnscaledHeights(r.Scene!));
-            M4InputsResult second = PrepareCore(model, modelFileName, configBase, configFile, overrides, plate, task, runOptions, dimensions, machineCalibration, presets, projectSystemPresets, null, out imported, restrictPlate, objectConfigs, sessionOwnedInput, meshArrange, clampTower, avoidTower, towerRelocation, pass, null, importSpaceIndices, fitTower);
+            M4InputsResult second = PrepareCore(model, modelFileName, configBase, configFile, overrides, plate, task, runOptions, dimensions, machineCalibration, presets, projectSystemPresets, null, out imported, restrictPlate, objectConfigs, sessionOwnedInput, meshArrange, clampTower, avoidTower, towerRelocation, pass, null, importSpaceIndices, fitTower, appSlice);
             r = !second.IsOk ? second
                 : !second.ShrinkKept.SequenceEqual(r.ShrinkKept) ? M4InputsResult.Fail(5, [("E-SLC-SHRINK-OUTSIDE", Messages.MessageTable.Text("E-SLC-SHRINK-OUTSIDE"))], r.Diagnostics, r.ConfigImport)
                 : second.Config!.Support.ShrinkDecided != shrink
@@ -474,7 +475,8 @@ public static class M4Inputs
         ShrinkPass? shrink = null,
         DimCalPass? dimcal = null,
         bool importSpaceIndices = false,
-        bool? fitTower = null)
+        bool? fitTower = null,
+        bool appSlice = false)
     {
         importedScene = null;
         meshArrange ??= Arrange.MeshArrangeOptions.Default;
@@ -557,7 +559,8 @@ public static class M4Inputs
                     return M4InputsResult.Fail(ExitCode4, ErrorsOf(r.Diagnostics), diagnostics);
                 }
 
-                project = r.Document;
+                // Snapmaker Orca 2.4 工程先改写成本版的列与冲刷表（D-CFG-014，照 Lix 命令行读入后即改写）；盘原点的"旧床"仍取原文。
+                project = Snapmaker24Project.Normalize(r.Document);
                 projectDoc = r.Document;
                 projectDocRead = true;
                 if (r.Document.GetMeta(ConfigTables.ProjectSchemaVersion) is { } schema)
@@ -594,7 +597,8 @@ public static class M4Inputs
                 return M4InputsResult.Fail(ExitCode4, ErrorsOf(r.Diagnostics), diagnostics);
             }
 
-            baseDoc = r.Document;
+            // Snapmaker Orca 2.4 工程先改写（D-CFG-014）；盘原点的"旧床"仍取原文。
+            baseDoc = Snapmaker24Project.Normalize(r.Document);
             projectDoc = r.Document;
             projectDocRead = true;
             if (r.Document.GetMeta(ConfigTables.ProjectSchemaVersion) is { } schema)
@@ -614,7 +618,7 @@ public static class M4Inputs
                 else
                 {
                     var cd = new ConfigDiagnostics();
-                    ProjectPresetLoad.Outcome o = ProjectPresetLoad.Apply(r.Document, PresetResolver.Resolve(projectSystemPresets), cd);
+                    ProjectPresetLoad.Outcome o = ProjectPresetLoad.Apply(baseDoc, PresetResolver.Resolve(projectSystemPresets), cd);
                     AddConfigWarnings(cd, diagnostics);
                     if (o.Structure is { } structure)
                     {
@@ -966,6 +970,12 @@ public static class M4Inputs
                     origin = sessionOwnedInput && projectEntry is null
                         ? new PlateOrigin.Result(0, 0, null)
                         : PlateOrigin.Compute(plate, PlateNumbers(imported), imported.GeneratorApplication, imported.GeneratorOrcaSlicer, projectDoc, effective);
+                    if (appSlice)
+                    {
+                        // 软件发起的切片一律不做换床居中（负责人 2026-12-11，S-WRK-001 9.4.2-10 第 7 条）：3D 视图里的位置就是打印位置，
+                        // 输入包里带着别家打印机的工程设置（床不同）也不挪；盘原点照留。命令行直接切别家工程仍照原版居中〔Lix Snapmaker_Orca.cpp shrink_to_new_bed〕。
+                        origin = origin with { Bed = null };
+                    }
                     scene = PlateScene(imported, plate, origin, meshFile, projectConfig.Effective, out projectObjects);
                     // 选盘后、去物体之前的盘内序号（同 objectConfigs）；project-slice 的暂存输入按导入序号（= 派生视图次序，只这一盘）。
                     tableProjects = importSpaceIndices ? [.. Enumerable.Range(0, imported.Objects.Count)] : [.. projectObjects];
@@ -1564,6 +1574,9 @@ public static class M4Inputs
             // 键目录检查：取非默认值的"未生效"键出黄色 W-NOTAPPLIED.setting_ignored；未编目键在自检严格模式（测试 / CI）抛内部错误，
             // 生产出黄色 W-NOTAPPLIED.uncatalogued_key、照常切片。只往诊断表追加，不改出件。
             AddCatalogWarnings(KeyCatalog.Check(effective, LocalSettings(scene)), diagnostics);
+
+            // 较新版本工程的兜底（D-CFG-015 第 3 节）：本引擎不认识而丢掉的键逐个出黄色 W-NOTAPPLIED.uncatalogued_key，照常切片、不改退出码。
+            AddUnrecognizedWarnings(importReport, effective, diagnostics);
 
             var differing = new SortedSet<string>(StringComparer.Ordinal);
             configReasons.AddRange(ModelSettingTypeReasons(scene, importReport));
@@ -2858,6 +2871,22 @@ public static class M4Inputs
 
     /// <summary>键目录命中的出口：未编目键在自检严格模式下抛内部错误，其余记 W-NOTAPPLIED 诊断。</summary>
     /// <param name="strict">自检严格模式；null 取 <see cref="Warnings.SelfCheckWarnings.Strict"/>（生产为假、测试装配为真）。</param>
+    /// <summary>丢掉的未识别键（工程、预设、--set 各层合并后的最上层原文）各出一条黄色 W-NOTAPPLIED.uncatalogued_key（D-CFG-015 第 3 节）。</summary>
+    internal static void AddUnrecognizedWarnings(ImportReport report, EffectiveConfig effective, List<(string, Messages.MessageText)> diagnostics)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (UnrecognizedKey k in report.UnrecognizedKeys)
+        {
+            // 只报工程（及 --set / 盘层）带来的键；系统预设里的未识别键是预设数据的事，不提示用户。
+            if (k.Scope.StartsWith("preset:", StringComparison.Ordinal) || !seen.Add(k.Key))
+            {
+                continue;
+            }
+
+            diagnostics.Add((KeyCatalog.WarningCode, Messages.MessageTable.Text(KeyCatalog.UncataloguedMessage, ("key", k.Key), ("value", effective.GetUnrecognizedText(k.Key) ?? string.Empty))));
+        }
+    }
+
     internal static void AddCatalogWarnings(IReadOnlyList<KeyCatalog.Hit> hits, List<(string, Messages.MessageText)> diagnostics, bool? strict = null)
     {
         foreach (KeyCatalog.Hit h in hits)

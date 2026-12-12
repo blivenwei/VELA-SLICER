@@ -1949,6 +1949,42 @@
   },
   {
    "default_convention": null,
+   "granularity": "PerFilament",
+   "key": "cooling_perimeter_transition_distance",
+   "no_effect": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "condition": "一致表面降速方式下外墙末端保持原速的长度，本库未实现一致表面降速（D-CFG-015 2.5，K-CFG-242-03）",
+     "kind": "not_applied"
+    }
+   ],
+   "origin": [],
+   "readers": [],
+   "support_rows": [],
+   "type": "FloatNumber",
+   "type_checked": "true",
+   "u1_default": null
+  },
+  {
+   "default_convention": null,
+   "granularity": "PerFilament",
+   "key": "cooling_slowdown_logic",
+   "no_effect": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "condition": "一致表面降速方式（先降内部、后降外墙），本库照均匀降速（D-CFG-015 2.5，K-CFG-242-03）",
+     "kind": "not_applied"
+    }
+   ],
+   "origin": [],
+   "readers": [],
+   "support_rows": [],
+   "type": "Enum",
+   "type_checked": "true",
+   "u1_default": null
+  },
+  {
+   "default_convention": null,
    "granularity": "Scalar",
    "key": "cooling_tube_length",
    "no_effect": [
@@ -3048,6 +3084,23 @@
   {
    "default_convention": null,
    "granularity": "Scalar",
+   "key": "enable_overlap_area_carving",
+   "no_effect": [],
+   "origin": [],
+   "readers": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "stage": "P3"
+    }
+   ],
+   "support_rows": [],
+   "type": "Bool",
+   "type_checked": "true",
+   "u1_default": null
+  },
+  {
+   "default_convention": null,
+   "granularity": "Scalar",
    "key": "enable_power_loss_recovery",
    "no_effect": [
     {
@@ -3396,6 +3449,24 @@
    "type": "Bool",
    "type_checked": "true",
    "u1_default": "1"
+  },
+  {
+   "default_convention": null,
+   "granularity": "Scalar",
+   "key": "external_infill_margin",
+   "no_effect": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "condition": "只在 2.4.2 改回旧版外表面处理时生效，本库照 OrcaSlicer 2.5.2 的外表面处理（D-CFG-015 2.3，K-CFG-242-04）",
+     "kind": "not_applied"
+    }
+   ],
+   "origin": [],
+   "readers": [],
+   "support_rows": [],
+   "type": "FloatOrPercent",
+   "type_checked": "true",
+   "u1_default": null
   },
   {
    "default_convention": null,
@@ -11919,17 +11990,16 @@
    "default_convention": null,
    "granularity": "PerFilament",
    "key": "overhang_threshold_participating_cooling",
-   "no_effect": [
+   "no_effect": [],
+   "origin": [],
+   "readers": [
     {
      "clause": "S-WRK-001 附录K",
-     "condition": "官方也不用：原版无此键（BambuStudio 键）",
-     "kind": "official_unused"
+     "stage": "P8"
     }
    ],
-   "origin": [],
-   "readers": [],
    "support_rows": [],
-   "type": "Percent",
+   "type": "Enum",
    "type_checked": "true",
    "u1_default": null
   },
@@ -17750,6 +17820,24 @@
   },
   {
    "default_convention": null,
+   "granularity": "ProcessSlot",
+   "key": "travel_short_distance_acceleration",
+   "no_effect": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "condition": "到外墙的短空驶加速度；本库照 OrcaSlicer 2.5.2 同一功能用外墙加速度（D-CFG-015 2.3，K-CFG-242-04）",
+     "kind": "not_applied"
+    }
+   ],
+   "origin": [],
+   "readers": [],
+   "support_rows": [],
+   "type": "FloatNumber",
+   "type_checked": "true",
+   "u1_default": null
+  },
+  {
+   "default_convention": null,
    "granularity": "PerExtruderSlot",
    "key": "travel_slope",
    "no_effect": [],
@@ -18231,7 +18319,9 @@
    "u1_default": null
   },
   {
-   "default_convention": null,
+   "default_convention": {
+    "kind": "absent"
+   },
    "granularity": "Scalar",
    "key": "u1tco_calib",
    "no_effect": [],
@@ -24251,7 +24341,7 @@
   {
    "path": "Book/10-规格/S-CFG-001 配置系统与预设.md",
    "section": "3.6.11",
-   "sha256": "ac9cecf3b142fa7cd933df137d2f6384dee71762c684de5c3c60e1b062b01754"
+   "sha256": "fd32ffe1d72e56ad370e50f28592c273ad050ea8396acfbd4095d320e1e9a4b5"
   },
   {
    "path": "Book/10-规格/S-FIL-000 直线填充与顶底实心.md",
@@ -24291,12 +24381,12 @@
   {
    "path": "Book/10-规格/S-WRK-001 附录K 键目录补登表.md",
    "section": "catalog-k",
-   "sha256": "3e2637109d61a2d7efbb2b3d509992d8780391b90e3bcafe5bd856aa1d9fce4d"
+   "sha256": "f2a46070b6cda4de087d7bc2e8efc080e9516a53f8eaf07350dd2ce4a4c1568e"
   },
   {
    "path": "Book/10-规格/S-WRK-001 附录L 原版键集合.md",
    "section": "keysets-l",
-   "sha256": "bd93adfe872cffff27f18c7946d60d26d705585d3c4d860cf2ddc003ba178cfa"
+   "sha256": "31ac78b7aee69629a79d24f48a945f61debb953d8d89b7c2e9a9618dec4eff29"
   }
  ],
  "strict_catalog": "on",

@@ -461,7 +461,8 @@ public sealed class SupportAndPreSliceStage : StageBody
                 }
             }
 
-            if (avoid is { HeadConflict: true } && !relocated && errorsBeforeTower == errors.Count)
+            // W-TC-027 只在本次找过位置、没找到时发；不许挪塔的运行（挪塔后的重切、挪塔无用退回原塔位的重切）不发，终判照常发 W-TC-026（D-TCO-005 0.5）。
+            if (avoid is { HeadConflict: true } && _inputs.TowerHeadAvoidSearch && !relocated && errorsBeforeTower == errors.Count)
             {
                 run.StageWarnings.Warn(ToolChange.TcWarnings.WTc027, default, Messages.MessageTable.Text("W-TC-027"));
             }

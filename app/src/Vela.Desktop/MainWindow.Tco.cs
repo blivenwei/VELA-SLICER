@@ -66,7 +66,8 @@ public sealed partial class MainWindow
     private void UpdateTcoResultsCard()
     {
         if(tcoResultsCard is null||tcoPresentationDisposed||!IsPresentationActive)return;
-        tcoResultsCard.IsVisible=!closing&&IsPreviewMode&&tcoResults is{State:not TcoResultsState.NoJob};
+        // owner 12-11: hidden for now outside debug mode (users do not know these terms); the card and its data stay.
+        tcoResultsCard.IsVisible=!closing&&IsPreviewMode&&DebugSettings.Enabled&&tcoResults is{State:not TcoResultsState.NoJob};
     }
 
     private void QueueTcoContextRefresh()=>_=RefreshTcoContextAsync();

@@ -235,7 +235,8 @@ internal static class SameLayerAttribution
                 // 区域不同，按本层面积和判胜负，与原版同一比较（双精度除法，max / min < 1.5）。
                 double aq = area.TryGetValue(iq.Region, out double x) ? x : 0.0;
                 double ap = area.TryGetValue(ip.Region, out double y) ? y : 0.0;
-                bool qWins = Max(aq, ap) / Min(aq, ap) < 1.5 ? iq.Region <= ip.Region : aq <= ap;
+                // 开关关（2.4.2 缺省、OrcaSlicer 2.5.2）：排在后面的本项胜（"last listed wins"，2.4.2 PrintObjectSlice.cpp 474–477）。
+                bool qWins = !ownership.AreaCarving || (Max(aq, ap) / Min(aq, ap) < 1.5 ? iq.Region <= ip.Region : aq <= ap);
                 if (fixedP || fixedQ)
                 {
                     qWins = fixedQ; // 第 3a 步：粗层公共形状不被减（两者都定形时互不相交，不施加）

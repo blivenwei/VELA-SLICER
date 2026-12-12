@@ -22,11 +22,14 @@ public sealed class OwnershipTable
         _byInstance = byInstance;
     }
 
+    /// <summary>同层重叠按面积判归属（<c>enable_overlap_area_carving</c> = 1，2.4.1 / Lix 规则）；false 时排在后面的零件得（2.4.2 缺省、OrcaSlicer 2.5.2，D-CFG-015 2.4）。</summary>
+    public bool AreaCarving { get; private init; }
+
     /// <summary>登记的零件数。</summary>
     public int PartCount => _parts.Count;
 
     /// <summary>由 P0 的规范化零件求出；只看可打印实例中的可打印零件。<paramref name="filamentOf"/> 给出零件的逻辑耗材（同 P3 规划的分组）。</summary>
-    public static OwnershipTable Build(IReadOnlyList<PreparedPart> parts, Func<PreparedPart, FilamentId?> filamentOf)
+    public static OwnershipTable Build(IReadOnlyList<PreparedPart> parts, Func<PreparedPart, FilamentId?> filamentOf, bool areaCarving = false)
     {
         ArgumentNullException.ThrowIfNull(parts);
         ArgumentNullException.ThrowIfNull(filamentOf);
@@ -62,11 +65,11 @@ public sealed class OwnershipTable
             entries.Add((p.ObjectIndex.Value, p.InstanceIndex.Value, p.PartIndex.Value, region, p.Mesh.Bounds()));
         }
 
-        return FromRegions(entries);
+        return FromRegions(entries, areaCarving);
     }
 
     /// <summary>由（物体，实例，零件，区域号，包围盒）直接建表（单元测试与 <see cref="Build"/> 共用）。</summary>
-    public static OwnershipTable FromRegions(IReadOnlyList<(int Object, int Instance, int Part, int Region, BoundingBox3 Box)> entries)
+    public static OwnershipTable FromRegions(IReadOnlyList<(int Object, int Instance, int Part, int Region, BoundingBox3 Box)> entries, bool areaCarving = true)
     {
         ArgumentNullException.ThrowIfNull(entries);
         var parts = new Dictionary<(int, int, int), (int, BoundingBox3)>();
@@ -96,7 +99,7 @@ public sealed class OwnershipTable
             Collections.StableSort.Sort(list);
         }
 
-        return new OwnershipTable(parts, byInstance);
+        return new OwnershipTable(parts, byInstance) { AreaCarving = areaCarving };
     }
 
     /// <summary>零件的打印区域号（照原版 print_object_region_id 的次序）；未登记的零件为 −1。</summary>

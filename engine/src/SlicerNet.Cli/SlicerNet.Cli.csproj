@@ -16,10 +16,6 @@
   <ItemGroup>
     <ProjectReference Include="../SlicerNet.Core/SlicerNet.Core.csproj" />
   </ItemGroup>
-  <!-- 2.4 兼容导出的 2.4 已知选项清单（D-EXP-001；原样取自应用 Worker 的 Snapmaker24Options.json）。 -->
-  <ItemGroup>
-    <EmbeddedResource Include="../../assets/config/snapmaker24_options.json" LogicalName="SlicerNet.Cli.Worker.Export24.snapmaker24_options.json" />
-  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SlicerNet.Core.Tests" />
   </ItemGroup>

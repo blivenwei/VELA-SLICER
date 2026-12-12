@@ -4,7 +4,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
-using SlicerNet.Cli.Worker.Export24;
 using SlicerNet.Core.Config;
 using SlicerNet.Core.Mdl.ThreeMf.Write;
 using SlicerNet.Core.Session;
@@ -14,14 +13,14 @@ namespace SlicerNet.Cli.Worker.Commands;
 /// <summary>
 /// <c>model-project-save</c>：把模型模式会话存成原版工程 3MF〔RC2 orca_save_model_project_json〕。会话即权威：载荷中的输入路径、配置、预设、对象设置、涂色只作形式检查，写出的是会话状态。
 /// 工程配置与改动的存法见 <see cref="ProjectSave"/>；盘图取应用给的 PNG，小图按原版派生（<see cref="ProjectFileParts"/>）。先写临时文件，以本引擎导入器重读并与会话比较，相同才换上目标。
-/// 颜色来源写进 <c>Metadata/u1_colour_transfer.json</c>（<see cref="ColourSourceParts"/>）；2.4 兼容导出（compatibility）尚未实现，回 Unsupported。
+/// 颜色来源写进 <c>Metadata/u1_colour_transfer.json</c>（<see cref="ColourSourceParts"/>）。2.4 兼容导出已去掉（负责人 2026-12-11），带 compatibility 的请求按多余字段回 InvalidArgument。
 /// </summary>
 internal sealed class ModelProjectSaveCommand : IWorkerCommand
 {
     private const int MaximumPlates = 36; // Lix PartPlate.hpp MAX_PLATE_COUNT（应用 PlateOpProtocol.MaximumPlates）
 
     private static readonly string[] Required = ["inputPath", "configurationJson", "presets", "outputPath", "overwrite"];
-    private static readonly string[] Optional = ["objectConfigs", "paintPath", "allPlates", "compatibility", "colourSource", "plateThumbnails"];
+    private static readonly string[] Optional = ["objectConfigs", "paintPath", "allPlates", "colourSource", "plateThumbnails"];
 
     public WorkerCommandCapability Capability =>
         DocumentSessionHost.Capability("model-project-save", CommandHandling.Self, "document session: saves the session as a project 3MF");
@@ -99,8 +98,7 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
         // 目标检查与前提，次序与文字同原版〔RC2 project_save_target、orca_save_model_project_json〕。
         string target = input.OutputPath;
 
-        // 2.4 兼容导出：原版先把工程存到目标同目录的临时 .3mf，原生层的目标检查对的是这个临时路径。
-        string checkedPath = input.Compatibility is null ? target : Path.Combine(Path.GetDirectoryName(target) ?? string.Empty, ".export.3mf");
+        string checkedPath = target;
         string ext = Path.GetExtension(checkedPath);
         if (!Path.IsPathFullyQualified(checkedPath) || !string.Equals(ext, ".3mf", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(checkedPath).Length <= 4)
         {
@@ -144,12 +142,6 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
             }
 
             state = DecalDerivation.Refresh(state); // 换了涂色的状态写出前刷新贴花派生
-        }
-
-        // 兼容导出拒绝派生失败的贴花对象；保存照常（贴花参数照存，保留的派生零件照写）。
-        if (input.Compatibility is not null && DecalDerivation.SliceError(state) is { } decalFailed)
-        {
-            return DocumentSessionHost.Result(request, "ConfigurationInvalid", decalFailed);
         }
 
         if (PresetCommandSupport.Library(context) is not { } library)
@@ -233,25 +225,6 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
             }
         }
 
-        if (input.Compatibility is { } compatibility)
-        {
-            // 原版：先按现行格式存到临时文件（不覆盖、不带 compatibility），再降级导出。
-            bool saved = false;
-            Snapmaker24ExportResult exported = Snapmaker24Wiring.Run(target, input.Overwrite, compatibility, library, ProjectConfigEditSupport.FlushDataDir(context),
-                temp =>
-                {
-                    (string Code, string? Message)? failed = Save(temp, false);
-                    saved = failed is null;
-                    return failed;
-                }, CancellationToken.None);
-            if (saved && !ReferenceEquals(state, original))
-            {
-                DocumentSessionHost.Session.TryCommit(original.Revision, state, out _);
-            }
-
-            return DocumentSessionHost.Result(request, exported.ErrorCode, exported.Message, exported.Report is { } report ? report.Write : null);
-        }
-
         if (Save(target, input.Overwrite) is { } failure)
         {
             return DocumentSessionHost.Result(request, failure.Code, failure.Message);
@@ -268,7 +241,7 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
 
     // ---- 载荷（应用 ProjectSaveProtocol.DecodeModelSave） ----
 
-    private sealed record Input(string InputPath, string OutputPath, bool Overwrite, Snapmaker24ExportOptions? Compatibility, ColourSource? ColourSource, List<(int Plate, string Path)> Thumbnails)
+    private sealed record Input(string InputPath, string OutputPath, bool Overwrite, ColourSource? ColourSource, List<(int Plate, string Path)> Thumbnails)
     {
         /// <summary>应用的涂色文件（orca-paint/1），保存前整模型替换会话涂色；没给为 null。</summary>
         public string? PaintPath { get; init; }
@@ -300,17 +273,6 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
         }
 
         const string Incompatible = "Invalid or incompatible request.";
-        Snapmaker24ExportOptions? compatibility = null;
-        if (Present(p, "compatibility") is { } compatibilityValue)
-        {
-            if (!ValidCompatibility(compatibilityValue))
-            {
-                return "compatibility accepts acceptAdjustments (boolean) and filamentIdentity (0, 1 or 2).";
-            }
-
-            compatibility = Snapmaker24Wiring.Options(compatibilityValue);
-        }
-
         if (p.GetProperty("inputPath") is not { ValueKind: JsonValueKind.String } inputPath || p.GetProperty("outputPath") is not { ValueKind: JsonValueKind.String } outputPath
             || p.GetProperty("configurationJson") is not { ValueKind: JsonValueKind.String } configuration || p.GetProperty("presets") is not { ValueKind: JsonValueKind.Object } presets
             || p.GetProperty("overwrite") is not { ValueKind: JsonValueKind.True or JsonValueKind.False } overwrite
@@ -411,41 +373,11 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
             }
         }
 
-        input = new Input(inPath, outPath, overwrite.ValueKind == JsonValueKind.True, compatibility, colourSource, thumbnails)
+        input = new Input(inPath, outPath, overwrite.ValueKind == JsonValueKind.True, colourSource, thumbnails)
         {
             PaintPath = Present(p, "paintPath") is { ValueKind: JsonValueKind.String } paintPath ? paintPath.GetString() : null,
         };
         return null;
-    }
-
-    private static bool ValidCompatibility(JsonElement o)
-    {
-        if (o.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (JsonProperty x in o.EnumerateObject())
-        {
-            if (!seen.Add(x.Name))
-            {
-                return false;
-            }
-
-            bool ok = x.Name switch
-            {
-                "acceptAdjustments" => x.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-                "filamentIdentity" => x.Value.ValueKind == JsonValueKind.Number && x.Value.TryGetInt32(out int mode) && mode is >= 0 and <= 2,
-                _ => false,
-            };
-            if (!ok)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static JsonElement? Present(JsonElement p, string name) =>

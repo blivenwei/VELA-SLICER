@@ -57,7 +57,7 @@ public sealed partial class MainWindow
         var volumes = Config("nozzle_volume_type").Split(',', StringSplitOptions.TrimEntries);
         var extruderTypes = Config("extruder_type").Split(',', StringSplitOptions.TrimEntries);
         var filamentMap = Config("filament_map").Split(',', StringSplitOptions.TrimEntries);
-        var colours = Config("filament_colour").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var colours = FilamentSlots.SplitColours(Config("filament_colour"));
         var readOnly = HeadPresetReadOnlyReason(snapshot);
         var grid = new AdaptiveCardGrid(4, 96) { Margin = new Thickness(2, 2), Name = "HeadCards", ColumnSpacing = 6, RowSpacing = 6 };
         var columns = Math.Min(4, heads.Length);

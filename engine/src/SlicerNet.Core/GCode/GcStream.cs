@@ -219,7 +219,7 @@ internal sealed class GcTextArena
     }
 }
 
-internal readonly record struct ExtrusionBlock(int Start, int End, byte Role);
+internal readonly record struct ExtrusionBlock(int Start, int End, byte Role, bool Joins = true);
 
 /// <summary>P8 的输出：只追加、确定的行序列。行号 = 下标（<c>StreamPosition</c>）；P9 在其上插入 <c>M73</c>、时间行与尾部统计段并定稿物理行号。</summary>
 internal sealed class GcStream

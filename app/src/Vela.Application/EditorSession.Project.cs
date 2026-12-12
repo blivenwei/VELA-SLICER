@@ -62,9 +62,11 @@ public sealed partial class EditorSession
             // The parts remember the user's file (the engine reads the copy); a Worker recovery reopens with the same one.
             var sourceFile=recovering?replaySourceFile:SourceFileFor(input.OriginalSourcePath);
             projectSourceFiles[input.OwnedPath]=sourceFile;
-            // A file without the switches takes this computer's defaults (a recovery: the ones it was opened with), not the new-project
-            // defaults, so an older project slices as before.
-            var switchDefaults=recovering?replaySwitchDefaults:await TcoSwitchDefaultsAsync(ct,openedProject:true);
+            // A project of this app that lacks a switch takes this computer's defaults (a recovery: the ones it was opened with), not the
+            // new-project defaults, so an older project slices as before. A file with no switch at all was not saved by this app (MakerWorld,
+            // Snapmaker Space, official Orca): there is no "before", so it takes the new-project defaults like a new scene (owner 12-12:
+            // downloaded models got the old organic tree instead of the Bambu one).
+            var switchDefaults=recovering?replaySwitchDefaults:await TcoSwitchDefaultsAsync(ct,openedProject:ProjectHasTcoSwitches(input.OwnedPath));
             projectSwitchDefaults[input.OwnedPath]=switchDefaults;
             submitted=new(input.Identity,input.OwnedPath,rules.ProcessFollowsNozzle,rules.FilamentFollowsNozzle,PublishedSceneRevision:published,RequireLoadProgress:progressCompatible.IsSuccess,DisplayName:sentName,AutoGenerateGradients:autoGradients,
                 SourceFile:sourceFile,UserPresetDirectory:ProjectUserPresetDirectory,SwitchDefaults:switchDefaults);

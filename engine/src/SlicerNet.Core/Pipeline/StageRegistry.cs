@@ -73,6 +73,7 @@ public static class StageRegistry
                 "dithering_z_step_size", "dithering_local_z_mode", "dithering_step_painted_zones_only", "mixed_filament_gradient_mode",
                 "make_overhang_printable", "make_overhang_printable_angle", "make_overhang_printable_hole_size",
                 "zaa_enabled", "zaa_min_z",
+                "enable_overlap_area_carving", // 2.4.2 开发者开关：同层重叠归属（D-CFG-015 2.4）
             ]),
         new StageDescriptor(
             StageIds.Regions,

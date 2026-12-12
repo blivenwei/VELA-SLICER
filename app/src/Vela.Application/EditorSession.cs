@@ -905,9 +905,10 @@ public sealed partial class EditorSession : IAsyncDisposable
         {
             using var config = JsonDocument.Parse(configurationJson);
             if (config.RootElement.ValueKind == JsonValueKind.Object && config.RootElement.TryGetProperty("filament_colour", out var list) && list.ValueKind == JsonValueKind.String)
-                foreach (var value in list.GetString()!.Split([';', ','], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-                    colours.Add(uint.TryParse(value.TrimStart('#'), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
-                        ? 0xFF000000 | (parsed & 0xFFFFFF) : 0xFF00AE96);
+                foreach (var value in FilamentSlots.SplitColours(list.GetString()))
+                    colours.Add(FilamentSlots.Rgb(value) is { } rgb
+                        && uint.TryParse(rgb.AsSpan(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                        ? 0xFF000000 | parsed : 0xFF00AE96);
         }
         catch (JsonException) { }
         var first = colours.Count > 0 ? colours[0] : 0xFF00AE96;
@@ -1024,16 +1025,16 @@ public sealed partial class EditorSession : IAsyncDisposable
         };
         return Math.Max(0, number - 1);
     }
-    private static uint MaterialColor(JsonElement config, int index, JsonElement? summary = null)
+    internal static uint MaterialColor(JsonElement config, int index, JsonElement? summary = null)
     {
         if (summary is { } nativeSummary && TryMixedFilamentColor(nativeSummary, index, out var estimated)) return estimated;
         if (!config.TryGetProperty("filament_colour", out var colors) || colors.ValueKind != JsonValueKind.String) return 0xFF00AE96;
-        var values = colors.GetString()!.Split([';', ','], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var values = FilamentSlots.SplitColours(colors.GetString());
         if (values.Length == 0) return 0xFF00AE96;
         if (index < 0 || index >= values.Length) return 0xFF808080;
-        var color = values[index].TrimStart('#');
-        return uint.TryParse(color, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
-            ? 0xFF000000 | (parsed & 0xFFFFFF) : 0xFF00AE96;
+        return FilamentSlots.Rgb(values[index]) is { } rgb
+            && uint.TryParse(rgb.AsSpan(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            ? 0xFF000000 | parsed : 0xFF00AE96;
     }
 
     private static float[] Matrix(JsonElement element)

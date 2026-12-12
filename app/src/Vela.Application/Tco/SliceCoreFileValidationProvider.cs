@@ -18,11 +18,11 @@ public sealed class SliceCoreFileValidationProvider : IFileValidationProvider
     /// <summary>validator_version / rules_version pairs accepted for upload; a report of any other version blocks (VersionMismatch).
     /// Update together with the bundled SliceCore build.</summary>
     public static ImmutableHashSet<(long ValidatorVersion, string RulesVersion)> AcceptedVersions { get; } =
-        // Accepted validator versions 29-45: each is a SliceCore rule revision, owner-approved; the rule changes are recorded with the validator.
+        // Accepted validator versions 29-46: each is a SliceCore rule revision, owner-approved; the rule changes are recorded with the validator.
         ImmutableHashSet.Create((29L, "u1-firmware/21"), (32L, "u1-firmware/21"), (33L, "u1-firmware/21"), (34L, "u1-firmware/21"), (35L, "u1-firmware/21"),
             (36L, "u1-firmware/21"), (37L, "u1-firmware/21"), (38L, "u1-firmware/21"), (39L, "u1-firmware/21"), (40L, "u1-firmware/22"), (41L, "u1-firmware/23"), (42L, "u1-firmware/23"), (43L, "u1-firmware/23"),
             (44L, "u1-firmware/24"),
-            (45L, "u1-firmware/24"));
+            (45L, "u1-firmware/24"), (46L, "u1-firmware/24"));
     public static bool Accepts(long validatorVersion, string rulesVersion) => AcceptedVersions.Contains((validatorVersion, rulesVersion));
 
     private const int MaximumStderrBytes = 4096;

@@ -17,7 +17,7 @@ public static class TcoSwitchNames
         ["u1tco_lane_tower"] = ("Lane tower", true, "S14", "Needs every print head to heat on its own."),
         ["u1tco_prime_by_material"] = ("Purge amount by material", true, "S3", "When on, the fixed prime volume of the process is not used."),
         ["u1tco_purge_exact"] = ("Exact purge amount", true, "", null),
-        // Borrows the original's compressed tower and only works while "No sparse layers" is off.
+        // Borrows the original's compressed tower and only works while "No sparse layers" is off. Debug mode only (shelved, owner 2026-12-11).
         ["u1tco_tower_change_layers_only"] = ("Tower only on filament-change layers", true, "S4", "Has no effect while \"No sparse layers\" is on."),
         ["u1tco_hidden_prime"] = ("Purge into infill", true, "S5", "Needs sparse infill inside the part; that infill gets mixed colours."),
         ["u1tco_dock_prime"] = ("Purge at the dock", true, "S6", null),

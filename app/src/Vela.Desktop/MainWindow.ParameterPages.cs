@@ -121,9 +121,8 @@ public sealed partial class MainWindow
                 "wipe_tower_max_purge_speed", "wipe_tower_wall_type", "wipe_tower_cone_angle", "wipe_tower_extra_rib_length", "wipe_tower_rib_width",
                 "wipe_tower_fillet_wall", "wipe_tower_no_sparse_layers", SwitchRow("u1tco_tower_change_layers_only"), "wipe_tower_sparse_layers_combination",
                 "wipe_tower_wall_gap",
-                "single_extruder_multi_material_priming",
-                // Not in Lix: the lane tower switch, with the tower it replaces.
-                LaneTowerRowKey]),
+                "single_extruder_multi_material_priming"]),
+                // The lane tower row (LaneTowerRowKey) is off every page while the lane tower is paused (owner 2026-12-11).
             new("Filament for Features", "param_filament_for_features", 3590, ["outer_wall_filament_id", "inner_wall_filament_id",
                 "split_wall_adjust", "split_wall_adjust_filament", "split_wall_adjust_direction", "sparse_infill_filament_id",
                 "internal_solid_filament_id", "top_surface_filament_id", "bottom_surface_filament_id", "wipe_tower_filament"]),

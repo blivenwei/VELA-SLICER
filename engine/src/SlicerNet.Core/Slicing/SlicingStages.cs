@@ -82,6 +82,9 @@ public sealed record SliceSettings(SliceParameters Slice, FilamentMap Filaments)
     /// <summary>场景路径必须提供；<see cref="SliceScene"/> 路径的零件已带耗材时可为空。</summary>
     public IPartFilaments? PartFilaments { get; init; }
 
+    /// <summary><c>enable_overlap_area_carving</c>（Snapmaker 2.4.2，缺省关）：不同打印区域零件的同层重叠按面积判归属；关时排在后面的零件得（D-CFG-015 2.4）。</summary>
+    public bool OverlapAreaCarving { get; init; }
+
     /// <summary>混色的切片期解析；为 null 时没有虚拟号。非空时零件 / 用途耗材与涂色状态可为虚拟号，区域组照原版按虚拟号单独成组，区域描述逐层换成解析出的物理耗材与头；涂色虚拟通道在 P4 前收缩到物理耗材的区域。</summary>
     internal Mixed.MixedSlicing? Mixed { get; init; }
 
@@ -800,7 +803,7 @@ public static partial class SlicingStages
         }
 
         // 胜负表在规划时一次求出，供 P4 同层归属；M4 同样使用。
-        return new SlicePlan(scene, settings, groups, layerPlan, slicers, uncutByPart, unsectioned) { Ownership = MultiMaterial.OwnershipTable.Build(scene.Parts, p => p.Filament ?? settings.PartFilaments?.FilamentOf(p.ObjectIndex, p.PartIndex)) };
+        return new SlicePlan(scene, settings, groups, layerPlan, slicers, uncutByPart, unsectioned) { Ownership = MultiMaterial.OwnershipTable.Build(scene.Parts, p => p.Filament ?? settings.PartFilaments?.FilamentOf(p.ObjectIndex, p.PartIndex), settings.OverlapAreaCarving) };
     }
 
     // ---- P3 单元 ----

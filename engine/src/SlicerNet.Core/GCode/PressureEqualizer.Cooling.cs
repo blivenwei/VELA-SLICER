@@ -43,6 +43,7 @@ internal sealed partial class PressureEqualizer
             PeLine p = _lines[j];
             int tool = _streamLines[p.Host].Tool.Value;
             bool adj = p.Block >= 0 && BlockAdjustable(p.Block, s);
+            bool marker = p.Block < 0 || _blocks[p.Block].Joins; // 不参与冷却降速的块原版不带 ;_EXTRUDE_SET_SPEED（D-CFG-015 2.2）
             if (p.Modified)
             {
                 if (lastSpeed != -1)
@@ -63,7 +64,7 @@ internal sealed partial class PressureEqualizer
                     foreach ((float t, float fRaw) in pushes)
                     {
                         float f = Quantize(fRaw);
-                        AddSpeed(f, tool, adj);
+                        AddSpeed(f, tool, adj, marker);
                         double part = Math.Min(1f, t) - t0;
                         AddMove(len * part, e * part, true, f, tool, true, adj);
                         t0 = Math.Min(1f, t);
@@ -72,7 +73,7 @@ internal sealed partial class PressureEqualizer
                 }
                 else
                 {
-                    AddSpeed(p.SingleF, tool, adj);
+                    AddSpeed(p.SingleF, tool, adj, marker);
                     AddMove(len, e, true, p.SingleF, tool, true, adj);
                     _coolOut = p.SingleF;
                 }
@@ -88,7 +89,7 @@ internal sealed partial class PressureEqualizer
                 _coolF = _coolOut = p.End[4];
                 if (p.InBlock)
                 {
-                    AddSpeed(_coolF, tool, adj); // 记下 lastSpeed：其后若是改写的行，原版压力均衡删去本行
+                    AddSpeed(_coolF, tool, adj, marker); // 记下 lastSpeed：其后若是改写的行，原版压力均衡删去本行
                     speedBlock = p.Block;
                 }
                 else
@@ -106,7 +107,7 @@ internal sealed partial class PressureEqualizer
                 if (p.BlockStart && p.Block != speedBlock)
                 {
                     // 写出器按自己的去重省去了块首速度行，原版此处有一条，按上一条 E 计时。
-                    AddSpeed(_coolF, tool, adj);
+                    AddSpeed(_coolF, tool, adj, marker);
                     speedBlock = p.Block;
                 }
 
@@ -120,7 +121,7 @@ internal sealed partial class PressureEqualizer
                 // 圆弧：本库不跟踪弧长，取写出器的简化估时折成长度。
                 if (p.BlockStart && p.Block != speedBlock)
                 {
-                    AddSpeed(_coolF, tool, adj); // 同直线行：写出器省去的块首速度行
+                    AddSpeed(_coolF, tool, adj, marker); // 同直线行：写出器省去的块首速度行
                     speedBlock = p.Block;
                 }
 
@@ -162,9 +163,9 @@ internal sealed partial class PressureEqualizer
         }
 
         // 速度行（原版带 ;_EXTRUDE_SET_SPEED）：本层自此计时；按"只有 E 的移动"计，长度为上一条带 E 行的 E 量〔照 Lix CoolingBuffer.cpp〕。
-        void AddSpeed(double f, int tool, bool capable)
+        void AddSpeed(double f, int tool, bool capable, bool marker)
         {
-            had = true;
+            had |= marker;
             int before = terms.Count;
             Add(_coolPrevE, f, tool, true, capable);
             lastSpeed = terms.Count > before ? terms.Count - 1 : -2;
@@ -199,7 +200,7 @@ internal sealed partial class PressureEqualizer
     private bool BlockAdjustable(int block, WriterSettings s)
     {
         ExtrusionBlock b = _blocks[block];
-        return !(b.Role == RoleExternalPerimeter && s.Filament(_streamLines[b.Start].Tool).Cooling is { DontSlowDownOuterWall: true });
+        return b.Joins && !(b.Role == RoleExternalPerimeter && s.Filament(_streamLines[b.Start].Tool).Cooling is { DontSlowDownOuterWall: true });
     }
 
     /// <summary><c>G4 S{秒}</c> / <c>G4 P{毫秒}</c> 的等待时间（s）〔照 Lix CoolingBuffer.cpp〕。</summary>

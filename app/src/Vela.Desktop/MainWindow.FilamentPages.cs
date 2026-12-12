@@ -54,7 +54,7 @@ public sealed partial class MainWindow
                 new("Min fan speed threshold", ["fan_min_speed", "fan_cooling_layer_time"]),
                 new("Max fan speed threshold", ["fan_max_speed", "slow_down_layer_time"]),
                 "reduce_fan_stop_start_freq", "slow_down_for_layer_cooling", "dont_slow_down_outer_wall", "slow_down_min_speed",
-                "enable_overhang_bridge_fan", "overhang_fan_threshold", "overhang_fan_speed", "internal_bridge_fan_speed",
+                "enable_overhang_bridge_fan", "overhang_fan_threshold", "overhang_threshold_participating_cooling", "overhang_fan_speed", "internal_bridge_fan_speed",
                 "support_material_interface_fan_speed", "ironing_fan_speed"]),
             new("Auxiliary part cooling fan", "param_cooling_aux_fan", 4347, ["additional_cooling_fan_speed"]),
             new("Exhaust fan", "param_cooling_exhaust", 4350, ["activate_air_filtration",
@@ -212,7 +212,7 @@ public sealed partial class MainWindow
             header.Children.Add(localized.Bind(new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 8, 0), Name = "FilamentSettingsTitle" }, FilamentSettingsTitle, LocalizedTarget.Text));
         var slots = new List<ComboBoxItem>();
-        var colours = Config("filament_colour").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var colours = FilamentSlots.SplitColours(Config("filament_colour"));
         for (var i = 0; i < count; i++)
         {
             if (i >= colours.Length || !Color.TryParse(colours[i], out var colour)) colour = Colors.Gray;

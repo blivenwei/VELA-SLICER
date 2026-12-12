@@ -166,7 +166,7 @@ public sealed class SliceStageBody : StageBody
             ? SlicingFailures.Guard(() => entries.Select(e => SliceParameters.Require(e.GetBool("make_overhang_printable"), "make_overhang_printable")).ToArray())
             : null;
         IReadOnlyDictionary<int, long>? zaa = SlicingFailures.Guard(() => ZaaOffsets(scene));
-        var settings = new SliceSettings(parameters, filaments) { ZaaSliceOffsets = zaa, Mixed = Mixed, MixedSlots = MixedSlots, ToolChanges = ToolChanges, PartFilaments = partFilaments, ConfigResolver = configResolver, Combos = Combos, MultiHead = grid, MultiHeadIdentity = identity, MultiHeadMinNozzleNm = dMin, LayerHeightsOverride = layering, MultiHeadLayering = multiHeadLayering, ObjectSlice = objectSlice, Rafts = rafts, PlanConeOf = planCone, PlanComboConeOf = planComboCone, PlanConeEntrySwitches = coneSwitches };
+        var settings = new SliceSettings(parameters, filaments) { ZaaSliceOffsets = zaa, Mixed = Mixed, MixedSlots = MixedSlots, ToolChanges = ToolChanges, PartFilaments = partFilaments, ConfigResolver = configResolver, Combos = Combos, MultiHead = grid, MultiHeadIdentity = identity, MultiHeadMinNozzleNm = dMin, LayerHeightsOverride = layering, MultiHeadLayering = multiHeadLayering, ObjectSlice = objectSlice, Rafts = rafts, PlanConeOf = planCone, PlanComboConeOf = planComboCone, PlanConeEntrySwitches = coneSwitches, OverlapAreaCarving = view.GetBool(Config.OverlapAreaCarving.Key) is { IsOk: true, Value: true } };
         SlicingFailures.Guard(() => { SlicingStages.CheckZaa(scene.Parts, settings); return 0; }); // 先于按区域合层的影子规划（拒多头）
         if (grid is { Enabled: true } && RegionRunViews is { } rrViews)
         {

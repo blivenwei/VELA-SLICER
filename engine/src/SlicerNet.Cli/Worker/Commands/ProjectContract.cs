@@ -106,7 +106,6 @@ internal sealed class ProjectContract
     public static readonly ProjectContract PrinterPreviewInput = Bound("ProjectPrinterPreviewInput", ("printer", S));
 
     public static readonly ProjectContract SaveInput = Bound("ProjectSaveInput", ("outputPath", S), ("overwrite", B),
-        ("compatibility", Record("Snapmaker24ExportOptions", ("acceptAdjustments", B), ("filamentIdentity", new ProjectContract(Kind.Enum, "Orca.Contracts.FilamentIdentityMode")))),
         ("colourSource", Record("ProjectColourSource", ("schemaVersion", I32), ("printer", S),
             ("filaments", new ProjectContract(Kind.Array, "Orca.Contracts.ColourSourceFilament[]", nullable: true,
                 element: Record("ColourSourceFilament", ("name", S), ("type", S), ("colour", S), ("vendor", S)))),

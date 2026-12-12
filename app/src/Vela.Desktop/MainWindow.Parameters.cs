@@ -398,7 +398,7 @@ public sealed partial class MainWindow
     /// first-layer nozzle, bed and first-layer bed values side by side. Each cell edits that filament's items.</summary>
     private Control TemperatureTable(string[] keys, JsonElement? baseline)
     {
-        var filaments = Config("filament_colour").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var filaments = FilamentSlots.SplitColours(Config("filament_colour"));
         var types = Config("filament_type").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var selfIndex = configuration.TryGetProperty("filament_self_index", out var mapped) && mapped.ValueKind == JsonValueKind.String ? mapped.GetString() : null;
         var columns = keys.Select(k => parameterSchema!.TryGetValue(k, out var d) ? d : null).ToArray();

@@ -177,7 +177,7 @@ internal static class SessionBedTypeCheck
         int threads = Environment.ProcessorCount;
 #pragma warning restore RS0030
         var options = new RunOptions(threads, ScheduleMode.Identity, CancellationToken.None);
-        M4InputsResult prepared = M4Inputs.Prepare(bytes, name, M4ConfigBase.ConfigFile, configuration, [], plate, task, options, ConfirmedDimensions.Production, sessionOwnedInput: true);
+        M4InputsResult prepared = M4Inputs.Prepare(bytes, name, M4ConfigBase.ConfigFile, configuration, [], plate, task, options, ConfirmedDimensions.Production, sessionOwnedInput: true, appSlice: true);
         if (!prepared.IsOk)
         {
             return null;

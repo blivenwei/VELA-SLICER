@@ -1,0 +1,9 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "wipe-tower-sparse-combination",
+  "messages": {
+    "Combine sparse layers": "合併稀疏層",
+    "If enabled, consecutive layers on which the prime tower has no filament change are printed as a single thicker tower layer instead of one thin layer each, the same way infill combination merges sparse infill. The merged layer is printed at the top of the run, at the height of everything it covers.\n\nOnly whole layers are merged, and never past the maximum layer height of the nozzle printing the tower (three quarters of the nozzle diameter when that is left at 0). Two or more layers therefore have to fit under that limit before anything changes at all: at a 0.2 mm layer height under a 0.3 mm maximum nothing is merged, while at 0.1 mm three layers become one.\n\nUnlike \"No sparse layers\" the tower keeps following the model, so the toolhead never has to reach down to it. Has no effect with \"No sparse layers\", smooth timelapse or clumping detection, which need a tower on every layer.": "啟用後，換料塔上沒有換料的連續各層，會合併列印為一個較厚的塔層，而不是每層各印一薄層，與「合併填充」合併稀疏填充的方式相同。合併後的層會在該段的最上方列印，高度涵蓋其所包含的所有層。\n\n只會合併完整的層，且絕不超過列印換料塔之噴嘴的最大層高（若該值保留為 0，則為噴嘴直徑的四分之三）。因此必須有兩層以上能容納在此上限內才會有任何變化：最大值為 0.3 mm 時，使用 0.2 mm 層高不會合併任何層，而使用 0.1 mm 時則會三層合併為一層。\n\n與「取消稀疏層」不同，換料塔會持續跟隨模型高度，因此工具頭永遠不需要向下移動到塔上。當使用「取消稀疏層」、平滑縮時攝影或結塊偵測時，此選項無效，因為這些功能需要每一層都有換料塔。",
+    "If enabled, the wipe tower will not be printed on layers with no tool changes. On layers with a tool change, extruder will travel downward to print the wipe tower, so the tower ends up below the model and the toolhead has to reach down to it. Layouts where that would collide with an already printed object are rejected. Has no effect with smooth timelapse or clumping detection, which need a tower on every layer.": "啟用後，換料塔不會在沒有換工具的層上列印。在有換工具的層上，擠出機會向下移動去列印換料塔，因此塔會低於模型，工具頭必須向下伸到該處。若這樣會與已列印的物件發生碰撞，該配置將被拒絕。對平滑模式的縮時攝影或噴嘴結塊偵測無效，因為它們需要每層都有塔。"
+  }
+}

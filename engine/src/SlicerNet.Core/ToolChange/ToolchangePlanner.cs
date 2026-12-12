@@ -2648,6 +2648,12 @@ internal static partial class ToolchangePlanner
 
             s4Keep = TowerS4.Kept(s4Layers, ref s4, (sizing.PlanWidthNm > 0 ? sizing.PlanWidthNm : sizing.SideNm) / 1e6, sizing.DepthNm / 1e6);
             s = s with { S4 = s4 };
+            if (!s4.Active)
+            {
+                // S4 不生效（零件离塔太近、时间模型判整塔、净空断言回退）即每层都打的整塔：同 E-TC-007 回退（ToolchangePlanStage）去掉"跳过稀疏层"，
+                // 否则原版"跳过稀疏层且换刀 ≤ 1 次按首层打"会让第二次换刀前的每个塔层都打 brim、实心稀疏区、首层速度（D-TCO-006 0.x，负责人 12-11）。
+                s = s with { SparseLayersSkipped = false };   // s4Keep 仍留着：塔片层表按跳过稀疏层裁过，靠它把无换刀层补回写出
+            }
         }
 
         int s4SkippedCount = 0;

@@ -44,6 +44,21 @@ public sealed partial class EditorSession
         return values;
     }
 
+    /// <summary>True when the project's settings carry any of this app's switches (u1tco_ keys), i.e. it was saved by this app; an
+    /// unreadable file counts as one (the safer old-project defaults).</summary>
+    internal static bool ProjectHasTcoSwitches(string path)
+    {
+        try
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+            var entry = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, "Metadata/project_settings.config", StringComparison.OrdinalIgnoreCase));
+            if (entry is null) return false;
+            using var reader = new StreamReader(entry.Open());
+            return reader.ReadToEnd().Contains("\"u1tco_", StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { return true; }
+    }
+
     /// <summary>The local defaults sent with a project open or a new scene's first preset selection; null when the switch list cannot be
     /// read. Never throws: a failure leaves the engine's own defaults.</summary>
     internal async Task<Dictionary<string, string>?> TcoSwitchDefaultsAsync(CancellationToken ct, bool openedProject = false)

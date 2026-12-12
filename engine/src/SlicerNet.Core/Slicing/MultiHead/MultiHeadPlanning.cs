@@ -26,7 +26,7 @@ internal static class MultiHeadPlanning
 
         IReadOnlyList<PreparedPart> parts = scene.Parts;
         List<Pending> pending = Scan(scene, settings, mh);
-        var ownership = MultiMaterial.OwnershipTable.Build(parts, p => p.Filament ?? settings.PartFilaments?.FilamentOf(p.ObjectIndex, p.PartIndex));
+        var ownership = MultiMaterial.OwnershipTable.Build(parts, p => p.Filament ?? settings.PartFilaments?.FilamentOf(p.ObjectIndex, p.PartIndex), settings.OverlapAreaCarving);
 
         // 适用实例：有倍数 > 1 的组、至少两个组，且有分属两组、包围盒相交的可打印零件对。只有这些实例做细层归属（2a）与粗层丢弃部分的收回（3a），其余实例输出逐字节不变。
         // ovItems 按（实例第一个组 r，细层 i）字典序编号，含第 0 层（只供锥体输入）。

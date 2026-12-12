@@ -64,7 +64,7 @@ public sealed record PrintJobSummary(ImmutableArray<PrintJobFilament> Filaments,
         string[] List(string key, char separator) => values.TryGetValue(key, out var v) ? v.Split(separator).Select(x => x.Trim()).ToArray() : [];
         double Number(string text) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) && d > 0 ? d : 0;
         var types = List("filament_type", ';');
-        var colours = List("filament_colour", ';');
+        var colours = List("filament_colour", ';').Select(x => FilamentSlots.Rgb(x) ?? x).ToArray();
         var grams = List("filament used [g]", ',');
         var mm = List("filament used [mm]", ',');
         int count = new[] { types.Length, colours.Length, grams.Length, mm.Length }.Max();

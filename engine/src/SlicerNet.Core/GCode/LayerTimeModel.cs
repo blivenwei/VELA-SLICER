@@ -24,7 +24,8 @@ internal enum LayerTimeKind : byte
 /// 一段运动：长度（mm；只有 E 时为 E 量）、速度（mm/s，降速前）、类别；可封顶项带所属逻辑耗材号（其余为 −1）。
 /// <paramref name="ObjectExtrusion"/> 标出对象路径的挤出段：螺旋花瓶启用层只计这些（原版冷却在螺旋后处理之后，空驶、回抽、擦嘴已删去）。
 /// </summary>
-internal readonly record struct LayerTimeTerm(double LengthMm, double SpeedMmS, LayerTimeKind Kind, int Filament = -1, bool ObjectExtrusion = false);
+/// <paramref name="NoMarker"/>：对象挤出段但原版不带降速标记（参与冷却降速的悬垂门槛判为不参与，D-CFG-015 2.2）——不可降速，也不开始本层计时。
+internal readonly record struct LayerTimeTerm(double LengthMm, double SpeedMmS, LayerTimeKind Kind, int Filament = -1, bool ObjectExtrusion = false, bool NoMarker = false);
 
 internal sealed class LayerTimeTerms
 {
@@ -34,7 +35,7 @@ internal sealed class LayerTimeTerms
     internal LayerTimeTerms FromFirstObjectExtrusion()
     {
         int first = 0;
-        while (first < Terms.Count && !Terms[first].ObjectExtrusion)
+        while (first < Terms.Count && (!Terms[first].ObjectExtrusion || Terms[first].NoMarker))
         {
             first++;
         }
@@ -183,7 +184,7 @@ internal static class LayerTimeModel
         LayerTimeStart start,
         LayerTimeConstants constants,
         ObjectWriterSettings? objects = null,
-        Func<ExtrusionPath, WriterSettings, FilamentSettings, IReadOnlyList<(double LengthMm, double SpeedMmS, long ENm, int FLines, double LeadFeedMmS, ExtrusionRole Role)>?>? overhangTerms = null,
+        Func<ExtrusionPath, WriterSettings, FilamentSettings, IReadOnlyList<(double LengthMm, double SpeedMmS, long ENm, int FLines, double LeadFeedMmS, ExtrusionRole Role, bool Joins)>?>? overhangTerms = null,
         bool spiralLayer = false,
         int? gcodeLayer = null,
         bool timelapse = false,
@@ -353,7 +354,7 @@ internal static class LayerTimeModel
         /// <summary>
         /// 对象路径按段写出时的（长度，降速前速度）各段（写出器 <c>OverhangModelTerms</c>，与写出同一组悬垂分段与变速规则）；返回 null 的路径按整条基准速度计；为 null 时一律按基准速度。
         /// </summary>
-        public Func<ExtrusionPath, WriterSettings, FilamentSettings, IReadOnlyList<(double LengthMm, double SpeedMmS, long ENm, int FLines, double LeadFeedMmS, ExtrusionRole Role)>?>? OverhangTerms { get; init; }
+        public Func<ExtrusionPath, WriterSettings, FilamentSettings, IReadOnlyList<(double LengthMm, double SpeedMmS, long ENm, int FLines, double LeadFeedMmS, ExtrusionRole Role, bool Joins)>?>? OverhangTerms { get; init; }
 
         /// <summary>速度层号用的 G-code 层号（含只写层头的层）；缺省为输出层号。</summary>
         public int GcodeLayer { get; init; }
@@ -377,7 +378,7 @@ internal static class LayerTimeModel
         /// 原版每条 <c>_extrude</c> 路径开头（及变速处）写一行只带 F 的速度行；冷却缓冲解析它时位置照抄上一行、相对 E 清零后 E 差为上一条带 E 行的 E 量，
         /// 于是按"只有 E 的移动"计时：长度 = 该 E 量，速度 = 本行 F，并入本行开始的可降速块〔照 Lix CoolingBuffer.cpp〕。
         /// </summary>
-        private void FeedLinePhantom(double speedMmS, bool capable)
+        private void FeedLinePhantom(double speedMmS, bool capable, bool marker = true)
         {
             long e = SpiralLayer ? _lastExtrusionENm : _lastENm;
             if (e == 0 || !(speedMmS > 0))
@@ -387,7 +388,7 @@ internal static class LayerTimeModel
 
             _terms.Add(capable
                 ? new LayerTimeTerm(e / 1e6, speedMmS, LayerTimeKind.Capable, _tool.Value, ObjectExtrusion: true)
-                : new LayerTimeTerm(e / 1e6, speedMmS, LayerTimeKind.Fixed, ObjectExtrusion: true));
+                : new LayerTimeTerm(e / 1e6, speedMmS, LayerTimeKind.Fixed, ObjectExtrusion: true, NoMarker: !marker));
         }
         private WriterSettings s = layerStart;                           // 写出器的 _s：进入对象片段时切到该物体（WriteBlock 同一时点）
         private (OutputLayer? Layer, ObjectIndex? Object, ExtrusionPath? Path) _selected = (layer, null, null);
@@ -831,13 +832,14 @@ internal static class LayerTimeModel
             int speedLayer = SpeedPlanner.SpeedLayer(p, GcodeLayer, s.RaftLayers);
             double v = SpeedPlanner.ExtrusionSpeed(p, speedLayer, fil, s);
             int n = pts.Length + (p.Closed ? 1 : 0);
+            bool pathJoins = Config.OverhangCoolingThreshold.Joins(p.Role, fil.CoolingOrThrow().OverhangCoolingThresholdPercent, null); // 整条写出的路径（D-CFG-015 2.2）
             bool byPieces = false;
             ExtrusionRole? pieceFillRole = null;
             ExtrusionRole lastRole = p.Role;
             if (OverhangTerms?.Invoke(p, s, fil) is { } pieces)
             {
                 byPieces = true;
-                foreach ((double len, double speed, long eNm, int fLines, double lead, ExtrusionRole role) in pieces)
+                foreach ((double len, double speed, long eNm, int fLines, double lead, ExtrusionRole role, bool joins) in pieces)
                 {
                     if (role != ExtrusionRole.GapInfill)
                     {
@@ -845,18 +847,18 @@ internal static class LayerTimeModel
                     }
 
                     lastRole = role;
-                    bool pieceCapable = capable && !SpeedPlanner.OuterWallExempt(fil.CoolingOrThrow(), role); // 每段为原版一条路径，按段的角色豁免外墙
+                    bool pieceCapable = joins && capable && !SpeedPlanner.OuterWallExempt(fil.CoolingOrThrow(), role); // 每段为原版一条路径，按段的角色豁免外墙；不参与冷却降速的段不带标记
                     if (lead > 0)
                     {
-                        FeedLinePhantom(lead, pieceCapable); // 变速路径开头那一行取首段速度（其后的写回基准一行取本段速度）
+                        FeedLinePhantom(lead, pieceCapable, joins); // 变速路径开头那一行取首段速度（其后的写回基准一行取本段速度）
                     }
 
                     for (int f = 0; f < fLines; f++)
                     {
-                        FeedLinePhantom(speed, pieceCapable);
+                        FeedLinePhantom(speed, pieceCapable, joins);
                     }
 
-                    _terms.Add(pieceCapable ? new LayerTimeTerm(len, speed, LayerTimeKind.Capable, _tool.Value, ObjectExtrusion: true) : new LayerTimeTerm(len, speed, LayerTimeKind.Fixed, ObjectExtrusion: true));
+                    _terms.Add(pieceCapable ? new LayerTimeTerm(len, speed, LayerTimeKind.Capable, _tool.Value, ObjectExtrusion: true) : new LayerTimeTerm(len, speed, LayerTimeKind.Fixed, ObjectExtrusion: true, NoMarker: !joins));
                     v = speed;
                     SetExtrusionE(eNm);
                 }
@@ -866,7 +868,7 @@ internal static class LayerTimeModel
             else if (n > 1)
             {
                 capable = capable && !SpeedPlanner.OuterWallExempt(fil.CoolingOrThrow(), p.Role); // dont_slow_down_outer_wall
-                FeedLinePhantom(v, capable);
+                FeedLinePhantom(v, capable && pathJoins, pathJoins);
             }
 
             // 圆弧链按弧长计一段（写出器同一判据）；最后一行为圆弧时下一速度行看圆弧的 E。
@@ -893,9 +895,9 @@ internal static class LayerTimeModel
                     len = ExtrusionMath.XyLengthMm(pts[i - 1], pts[i % pts.Length]);
                 }
 
-                _terms.Add(capable
+                _terms.Add(capable && pathJoins
                     ? new LayerTimeTerm(len, v, LayerTimeKind.Capable, _tool.Value, ObjectExtrusion: true)
-                    : new LayerTimeTerm(len, v, LayerTimeKind.Fixed, ObjectExtrusion: true));
+                    : new LayerTimeTerm(len, v, LayerTimeKind.Fixed, ObjectExtrusion: true, NoMarker: !pathJoins));
             }
 
             if (lastArcE is long arcE)

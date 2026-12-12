@@ -39,8 +39,7 @@ public sealed partial class EditorSession
     }
 
     internal async Task<KernelResult> SaveProjectAsync(long expectedRevision,string targetPath,CancellationToken ct,
-        Func<Func<bool>,bool>? commitCoordinator=null, Snapmaker24ExportOptions? compatibility=null,
-        Action<Snapmaker24ExportReport>? exportReport=null)
+        Func<Func<bool>,bool>? commitCoordinator=null)
     {
         if(ct.IsCancellationRequested)return new(ErrorCode.Cancelled);
         if(expectedRevision<0||!ProjectSaveProtocol.ValidTarget(targetPath))return new(ErrorCode.InvalidArgument,"An absolute .3mf save target is required.");
@@ -61,16 +60,13 @@ public sealed partial class EditorSession
         {
             await sceneGate.WaitAsync(linked.Token);entered=true;
             var scene=Document.Snapshot();var savedState=Document.SaveState;
-            if(compatibility is not null&&new[]{scene.ProjectPath,savedState.CurrentLocation,savedState.SavedInputPath}
-                .Where(x=>x is not null).Any(x=>Path.GetFullPath(x!).Equals(target,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal)))
-                return new(ErrorCode.InvalidArgument,"A compatibility export must use a different file from the current project.");
             if(scene.Revision!=expectedRevision)return new(ErrorCode.Cancelled,"Scene changed before the save started.");
             if(IsSlicing)return new(ErrorCode.Busy);
             var admission=ProjectSaveAdmission(scene);if(!admission.IsSuccess)return admission;
             WorkerResponse saved;
             if(scene.ProjectAuthority is{} authority)
                 saved=await worker.RequestAsync(ProjectSaveProtocol.ProjectSave,
-                    new ProjectSaveInput(SessionId,authority.AuthorityId,authority.NativeRevision,target,Overwrite:true,Compatibility:compatibility,ColourSource:scene.ColourSource),linked.Token);
+                    new ProjectSaveInput(SessionId,authority.AuthorityId,authority.NativeRevision,target,Overwrite:true,ColourSource:scene.ColourSource),linked.Token);
             else
             {
                 // The Worker replaces its native context with the Document's model: native follows on success, and is re-imported otherwise.
@@ -84,7 +80,7 @@ public sealed partial class EditorSession
                 if(SliceCore?.Handling(ProjectSaveProtocol.ModelSave) is "self" or "partial")
                     thumbnails=await Task.Run(()=>WritePlateThumbnails(scene),linked.Token);
                 saved=await worker.RequestAsync(ProjectSaveProtocol.ModelSave,new ModelProjectSaveInput(scene.KernelInputPath!,scene.ConfigurationJson,
-                    scene.Presets!.Request,target,Overwrite:true,ObjectConfigs:scene.ObjectFilaments?.ToEdits(),PaintPath:paintInput,AllPlates:IsModelMultiPlate(scene),Compatibility:compatibility,ColourSource:scene.ColourSource,
+                    scene.Presets!.Request,target,Overwrite:true,ObjectConfigs:scene.ObjectFilaments?.ToEdits(),PaintPath:paintInput,AllPlates:IsModelMultiPlate(scene),ColourSource:scene.ColourSource,
                     PlateThumbnails:thumbnails),linked.Token);
                 if(saved.ErrorCode==ErrorCode.Success)
                 {
@@ -93,19 +89,6 @@ public sealed partial class EditorSession
                     Volatile.Write(ref nativeModelDiverged,false);
                 }
                 else nativePaintCurrent=false;
-            }
-            if(compatibility is not null)
-            {
-                if(saved.Data is { } data)
-                {
-                    var report=data.Deserialize<Snapmaker24ExportReport>(WorkerProtocol.JsonOptions)
-                        ?? throw new JsonException("Compatibility export omitted its report.");
-                    if(saved.ErrorCode==ErrorCode.Success&&!report.Exported)throw new JsonException("Compatibility export was not published.");
-                    exportReport?.Invoke(report);
-                }
-                else if(saved.ErrorCode==ErrorCode.Success)throw new JsonException("Compatibility export omitted its report.");
-                // Export does not publish a document save location, content key or clean state.
-                return new(saved.ErrorCode,saved.Message);
             }
             if(saved.ErrorCode!=ErrorCode.Success)return new(saved.ErrorCode,saved.Message);
             string digest;
@@ -171,13 +154,5 @@ public sealed partial class EditorSession
             foreach(var picture in written)TryDelete(picture.Path);
             throw;
         }
-    }
-
-    public async Task<KernelResult<Snapmaker24ExportReport>> ExportSnapmaker24ProjectAsync(string path,bool acceptAdjustments=false,CancellationToken ct=default,
-        FilamentIdentityMode filamentIdentity=FilamentIdentityMode.Original)
-    {
-        Snapmaker24ExportReport? report=null;
-        var result=await SaveProjectAsync(Document.Revision,path,ct,compatibility:new(acceptAdjustments,filamentIdentity),exportReport:r=>report=r);
-        return new(result.ErrorCode,report,result.Message);
     }
 }

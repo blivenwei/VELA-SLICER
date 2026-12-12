@@ -5,8 +5,8 @@ using Vela.Desktop.Tco.Switches;
 
 namespace Vela.Desktop;
 
-// The sidebar no longer shows the TCO section; the stored values still apply (slicer-cli tco get / set, the process page's
-// lane tower row in debug mode).
+// The sidebar no longer shows the TCO section; the stored values still apply (slicer-cli tco get / set). The lane tower is paused and
+// always off (owner 2026-12-11).
 public sealed partial class MainWindow
 {
     internal const string TcoSectionTitle = "Multi-color optimization";

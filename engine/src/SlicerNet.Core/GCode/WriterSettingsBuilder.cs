@@ -49,6 +49,7 @@ internal static partial class WriterSettingsBuilder
         ("additional_cooling_fan_speed", KeyDimension.NonLength),
         ("slow_down_for_layer_cooling", KeyDimension.Boolean),
         ("dont_slow_down_outer_wall", KeyDimension.Boolean),
+        (Config.OverhangCoolingThreshold.Key, KeyDimension.Enumeration), // 2.4.2 / Bambu coEnums（D-CFG-015 2.2）
         ("slow_down_layer_time", KeyDimension.NonLength),
         ("slow_down_min_speed", KeyDimension.NonLength),
         ("close_fan_the_first_x_layers", KeyDimension.WholeNumber),
@@ -1216,6 +1217,7 @@ internal static partial class WriterSettingsBuilder
         {
             SlowDownForLayerCooling = r.FilamentBoolTyped("slow_down_for_layer_cooling", f, h),
             DontSlowDownOuterWall = r.FilamentBoolOverride("dont_slow_down_outer_wall", f, h) == true,
+            OverhangCoolingThresholdPercent = r.FilamentEnumPercentOr(Config.OverhangCoolingThreshold.Key, f, h, Config.OverhangCoolingThreshold.Values, Config.OverhangCoolingThreshold.Default),
             SlowDownLayerTimeS = NonNegative(r, "slow_down_layer_time", f, h),
             SlowDownMinSpeed = minSpeed,
             CloseFanFirstLayers = closeFan,

@@ -5,7 +5,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
-using SlicerNet.Cli.Worker.Export24;
 using SlicerNet.Core.Config;
 using SlicerNet.Core.Messages;
 using SlicerNet.Core.Mdl.ThreeMf.Write;
@@ -15,15 +14,15 @@ namespace SlicerNet.Cli.Worker.Commands;
 
 /// <summary>
 /// <c>project-save</c>：已打开的工程权威按当前 <c>nativeRevision</c> 存成工程 3MF。照应用 Worker〔WorkerHost.ProjectSave.cs；ProjectSaveContracts.cs〕与原生〔RC2
-/// project_save.inc〕：恰好的字段集、compatibility 形状、颜色来源、目标形式、绑定、受保护输入，
-/// 再原生的目标检查与保存（<see cref="ProjectSave.SaveProject"/>）；2.4 兼容导出未实现，回 Unsupported。内联；成功回 Success、无 data；会话、修订号与当前盘都不变（保存不是编辑，脏标记由应用按应答自己清）。
+/// project_save.inc〕：恰好的字段集、颜色来源、目标形式、绑定、受保护输入，
+/// 再原生的目标检查与保存（<see cref="ProjectSave.SaveProject"/>）。2.4 兼容导出已去掉（负责人 2026-12-11），带 compatibility 的请求按多余字段回 InvalidArgument。内联；成功回 Success、无 data；会话、修订号与当前盘都不变（保存不是编辑，脏标记由应用按应答自己清）。
 /// </summary>
 internal sealed class ProjectSaveCommand : IWorkerCommand
 {
     private const string Command = "project-save";
 
     private static readonly string[] Required = ["sessionId", "authorityId", "expectedNativeRevision", "outputPath", "overwrite"];
-    private static readonly string[] Optional = ["compatibility", "colourSource"];
+    private static readonly string[] Optional = ["colourSource"];
 
     public WorkerCommandCapability Capability { get; } =
         ProjectCommandSupport.Capability(Command, "saves a SliceCore project authority as a project 3MF");
@@ -67,11 +66,6 @@ internal sealed class ProjectSaveCommand : IWorkerCommand
         {
             return ProjectGeomEditSupport.Result(request, "InvalidArgument",
                 "Fields must be exactly " + string.Join(", ", Required) + " (optional " + string.Join(", ", Optional) + ").");
-        }
-
-        if (p.TryGetProperty("compatibility", out JsonElement compatibility) && compatibility.ValueKind != JsonValueKind.Null && !ValidCompatibility(compatibility, out string? thrown))
-        {
-            return ProjectGeomEditSupport.Result(request, "InvalidArgument", thrown ?? "compatibility accepts acceptAdjustments (boolean) and filamentIdentity (0, 1 or 2).");
         }
 
         // 反序列化（Web 缺省：数字可写成字符串；值类型不收 null）。类型不对时回原版 JsonException 原文（ProjectContract.SaveInput）。
@@ -131,24 +125,6 @@ internal sealed class ProjectSaveCommand : IWorkerCommand
             return ProjectGeomEditSupport.Result(request, "ConfigurationInvalid", PresetCommandSupport.NoResources);
         }
 
-        if (p.TryGetProperty("compatibility", out JsonElement c) && c.ValueKind != JsonValueKind.Null)
-        {
-            // 兼容导出拒绝派生失败的贴花对象。
-            if (DecalDerivation.SliceError(authority.Session.Current) is { } decalFailed)
-            {
-                return ProjectGeomEditSupport.Result(request, "ConfigurationInvalid", decalFailed);
-            }
-
-            // 2.4 兼容导出：原版先把权威存到目标同目录的临时文件（不覆盖），再降级导出。
-            Snapmaker24ExportResult exported = Snapmaker24Wiring.Run(full, overwrite, Snapmaker24Wiring.Options(c), library, ProjectConfigEditSupport.FlushDataDir(context),
-                temp =>
-                {
-                    ProjectSaveOutcome stage = ProjectSave.SaveProject(authority, temp, false, colourSource, library, DocumentSessionHost.Generator, CancellationToken.None);
-                    return stage.ErrorCode == SessionOutcome.Success ? null : (stage.ErrorCode, stage.Message);
-                }, CancellationToken.None);
-            return WorkerFrames.Response(request.RequestId, "result", exported.ErrorCode, exported.Message, exported.Report is { } report ? report.Write : null);
-        }
-
         ProjectSaveOutcome saved = ProjectSave.SaveProject(authority, full, overwrite, colourSource, library, DocumentSessionHost.Generator, CancellationToken.None);
         return ProjectGeomEditSupport.Result(request, saved.ErrorCode, saved.Message);
     }
@@ -203,54 +179,6 @@ internal sealed class ProjectSaveCommand : IWorkerCommand
         {
             bad = "colourSource";
             return false;
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// 照原版 <c>ValidateCompatibility</c>：对象、键名只许 acceptAdjustments（布尔）与 filamentIdentity（0–2）、不重复。原版对 <c>filamentIdentity</c> 直接 <c>TryGetInt32</c>，
-    /// 不是数时抛 InvalidOperationException，其 .NET 原文由 <paramref name="thrown"/> 带回。
-    /// </summary>
-    private static bool ValidCompatibility(JsonElement o, out string? thrown)
-    {
-        thrown = null;
-        if (o.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (JsonProperty x in o.EnumerateObject())
-        {
-            if (x.Name is not ("acceptAdjustments" or "filamentIdentity"))
-            {
-                return false;
-            }
-        }
-
-        foreach (JsonProperty x in o.EnumerateObject())
-        {
-            if (!seen.Add(x.Name))
-            {
-                return false;
-            }
-        }
-
-        if (o.TryGetProperty("acceptAdjustments", out JsonElement accept) && accept.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-        {
-            return false;
-        }
-
-        if (o.TryGetProperty("filamentIdentity", out JsonElement identity))
-        {
-            if (identity.ValueKind != JsonValueKind.Number)
-            {
-                thrown = ProjectCommandSupport.WrongType("Number", identity.ValueKind);
-                return false;
-            }
-
-            return identity.TryGetInt32(out int mode) && mode is >= 0 and <= 2;
         }
 
         return true;

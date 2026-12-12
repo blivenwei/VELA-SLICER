@@ -53,7 +53,7 @@ public sealed class FlushVolumeTable
             using var document = JsonDocument.Parse(configurationJson);
             var c = document.RootElement;
             string Text(string key) => c.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
-            var colours = Text("filament_colour").Split(';', StringSplitOptions.TrimEntries).Where(x => x.Length > 0).ToArray();
+            var colours = Text("filament_colour").Split(';', StringSplitOptions.TrimEntries).Where(x => x.Length > 0).Select(x => FilamentSlots.Rgb(x) ?? x).ToArray();
             var heads = Math.Max(1, Numbers(Text("nozzle_diameter")).Length);
             var n = colours.Length;
             if (n < 1) return new(ErrorCode.InvalidArgument, null, "The configuration has no filaments.");

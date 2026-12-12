@@ -82,7 +82,7 @@ internal static class SettingsPageKeys
         "nozzle_type", "nozzle_volume", "nozzle_volume_type", "only_one_wall_first_layer", "only_one_wall_top", "ooze_prevention",
         "other_layers_sequence_choice", "outer_wall_acceleration", "outer_wall_filament_id", "outer_wall_flow_ratio", "outer_wall_jerk",
         "outer_wall_line_width", "outer_wall_speed", "overhang_1_4_speed", "overhang_2_4_speed", "overhang_3_4_speed", "overhang_4_4_speed",
-        "overhang_fan_speed", "overhang_fan_threshold", "overhang_flow_ratio", "overhang_reverse", "overhang_reverse_internal_only",
+        "overhang_fan_speed", "overhang_fan_threshold", "overhang_threshold_participating_cooling", "overhang_flow_ratio", "overhang_reverse", "overhang_reverse_internal_only",
         "overhang_reverse_threshold", "overhang_totally_speed", "pad_around_object", "pad_around_object_everywhere", "pad_brim_size", "pad_edge_radius", "pad_enable",
         "pad_max_merge_distance", "pad_object_connector_penetration", "pad_object_connector_stride", "pad_object_connector_width", "pad_object_gap",
         "pad_wall_height", "pad_wall_slope", "pad_wall_thickness", "parallel_printheads_count", "parking_pos_retraction", "part_cooling_fan_min_pwm",

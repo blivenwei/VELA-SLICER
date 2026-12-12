@@ -21,7 +21,7 @@ internal sealed class PluginSourceContext
     private readonly object gate = new();
     private readonly Dictionary<string, (HttpClient Http, OnlineImages Images)> clients = new(StringComparer.Ordinal);
     private readonly OnlineAccountStore store;
-    private readonly string storagePath;
+    private readonly string storagePath, signedOutPath;
     private bool loaded, checkedProfile;
     private string? token, nickname, avatar;
 
@@ -34,6 +34,20 @@ internal sealed class PluginSourceContext
         var data = Path.Combine(userData, "plugin-data", instance.Entry.Id);
         store = new OnlineAccountStore(Path.Combine(data, "account.bin"));
         storagePath = Path.Combine(data, "storage.json");
+        signedOutPath = Path.Combine(data, "signed-out");
+    }
+
+    /// <summary>The user signed out and has not signed in since: the next web sign-in first forgets the site's cookies.</summary>
+    internal bool SignedOutByUser => File.Exists(signedOutPath);
+
+    private void MarkSignedOut(bool on)
+    {
+        try
+        {
+            if (on) { Directory.CreateDirectory(Path.GetDirectoryName(signedOutPath)!); File.WriteAllText(signedOutPath, ""); }
+            else if (File.Exists(signedOutPath)) File.Delete(signedOutPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Instance.Entry.Log.Warning(Plugins.PluginLog.L("The sign-out mark could not be written."), ex.Message); }
     }
 
     internal static PluginSourceContext For(PluginInstance instance, string userData) => contexts.GetValue(instance, i => new PluginSourceContext(i, userData));
@@ -97,6 +111,7 @@ internal sealed class PluginSourceContext
             token = value; loaded = true; nickname = null; avatar = null; checkedProfile = false;
             saved = store.Save(value);
         }
+        MarkSignedOut(false);
         if (!saved.IsSuccess) Instance.Entry.Log.Warning(Plugins.PluginLog.L("The sign-in could not be saved."), saved.Message);
         AccountChanged?.Invoke();
         return new(ErrorCode.Success);
@@ -112,6 +127,7 @@ internal sealed class PluginSourceContext
             token = null; loaded = true; nickname = null; avatar = null; checkedProfile = false; cleared = store.Clear();
         }
         if (!cleared.IsSuccess) Instance.Entry.Log.Warning(Plugins.PluginLog.L("The sign-in could not be deleted."), cleared.Message);
+        if (only is null) MarkSignedOut(true);   // the user's own sign-out (a rejected old token is cleared with only)
         AccountChanged?.Invoke();
         return new(ErrorCode.Success);
     }

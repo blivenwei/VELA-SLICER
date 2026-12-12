@@ -401,6 +401,45 @@ public static class NotificationSources
 
     /// <summary>PrintInfo level, no fade. The original's "Simplify model" hyperlink opens the simplify gizmo, which this application
     /// does not have: no link.</summary>
+    internal const string NewerProjectTemplate =
+        "This project comes from a newer version of the slicer: %1% settings are not supported by this software and were handled with defaults, so the result may differ slightly from the original software.";
+    internal const string NewerProjectSafetyTemplate =
+        "%1% of them concern temperature, height, tool changes or extrusion. Check them before printing.";
+    internal const string NewerProjectDetailsHeader = "Settings handled with defaults:";
+
+    /// <summary>
+    /// Opening a project from a newer slicer (D-CFG-015 3.2, owner 12-11): the import report's changes the engine marks "unsupported"
+    /// (keys this software does not know, values it cannot read) become one yellow, non-blocking card; the details list the key names,
+    /// the safety-related ones first. Null when there is none.
+    /// </summary>
+    public static Notification? NewerProjectCard(System.Text.Json.JsonElement? report)
+    {
+        if (report is not { ValueKind: System.Text.Json.JsonValueKind.Object } r
+            || !r.TryGetProperty("compatibilityChanges", out var changes) || changes.ValueKind != System.Text.Json.JsonValueKind.Array) return null;
+        var safety = new List<string>();
+        var other = new List<string>();
+        foreach (var c in changes.EnumerateArray())
+        {
+            if (c.ValueKind != System.Text.Json.JsonValueKind.Object || !c.TryGetProperty("unsupported", out var u) || u.ValueKind != System.Text.Json.JsonValueKind.True) continue;
+            if (!c.TryGetProperty("key", out var k) || k.GetString() is not { Length: > 0 } key) continue;
+            var line = key;
+            if (c.TryGetProperty("oldValue", out var o) && o.ValueKind == System.Text.Json.JsonValueKind.String) line += " = " + o.GetString();
+            var list = c.TryGetProperty("safetyRelated", out var sr) && sr.ValueKind == System.Text.Json.JsonValueKind.True ? safety : other;
+            if (!list.Contains(line)) list.Add(line);
+        }
+        int n = safety.Count + other.Count;
+        if (n == 0) return null;
+        var text = LocalText.Get(NewerProjectTemplate).Replace("%1%", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        if (safety.Count > 0)
+            text += "\n" + LocalText.Get(NewerProjectSafetyTemplate).Replace("%1%", safety.Count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        return new Notification
+        {
+            Kind = NotificationKind.Custom, Level = NotificationLevel.Warning, Key = "newer-project-settings",
+            Text = text, WarnColor = safety.Count > 0,
+            Details = LocalText.Get(NewerProjectDetailsHeader) + "\n" + string.Join("\n", safety.Concat(other))
+        };
+    }
+
     public static Notification SimplifySuggestion(SceneObject obj, long triangles) => new()
     {
         Kind = NotificationKind.SimplifySuggestion, Level = NotificationLevel.PrintInfo,

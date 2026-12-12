@@ -17,6 +17,8 @@ public sealed partial class MainWindow
         // The scene check's warnings / errors and the large meshes are cards over the scene. When the report window opens it already lists
         // this import's scene check: no cards for it; the re-validation after a later edit brings the cards as usual.
         PublishImportNotifications(report, validationCards: !showWindow);
+        // A project from a newer slicer: the dropped / defaulted settings as one yellow card (D-CFG-015 3.2), also when the debug window opens.
+        if (Vela.Desktop.Notifications.NotificationSources.NewerProjectCard(report.Report) is { } newer) Notifications.Push(newer);
         if (!showWindow) return;
         ImportReportPrompt = new ImportReportWindow(report, presetsSelected);
         _ = ShowWorkspaceModelessAsync(ImportReportPrompt);

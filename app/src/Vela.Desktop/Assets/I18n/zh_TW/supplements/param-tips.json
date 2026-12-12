@@ -129,13 +129,10 @@
       "Determines whether the fuzzy effect is also applied to the first layer.": "決定是否也將毛邊效果套用至第一層。",
       "When on, the first-layer side walls also get the fuzzy texture.\nUsually keep it off; enable it only when the bottom edge needs a consistent texture and bed adhesion is good.": "開啟時，第一層側壁也會有毛邊紋理。\n通常保持關閉；僅在底邊需要一致紋理且熱床黏合良好時啟用。",
       "After a head change the nozzle no longer circles on the prime tower to wipe itself; it starts purging at once.": "換頭後噴頭不再在換料塔上轉一圈擦嘴，直接開始補擠。",
-      "A many-colour print like the Snoopy (392 head changes) finishes about 13 minutes sooner.": "像史努比這樣的多色件（換頭 392 次）約快 13 分鐘。",
       "A little more stringing may reach the part. Try a small print first.": "零件上可能多一點拉絲，先用小件試。",
       "At a head change the nozzle pulls its filament back only a short way, so the change is a little faster.": "換頭時噴頭裡的料只往回抽一小截，換頭稍快一點。",
-      "About 2 minutes sooner on the Snoopy (392 head changes).": "史努比（換頭 392 次）約快 2 分鐘。",
       "A parked nozzle may drip a little. Check the part after a first print.": "停著的噴頭可能滴一點料，第一次列印完看看零件。",
       "The prime tower is printed with thicker lines and goes fast right after a head change, which saves time.": "換料塔用更粗的線列印，換頭後直接快速列印，省時間。",
-      "About 9 minutes sooner on the Snoopy, using about 7 g more tower filament.": "史努比約快 9 分鐘，塔多用約 7 克料。",
       "The first one or two lines after a head change may come out thin, and the tower surface is rougher.": "換頭後頭一兩條線可能偏細，塔面也更粗糙。"
     }
   }

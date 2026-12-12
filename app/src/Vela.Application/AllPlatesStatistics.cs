@@ -76,7 +76,7 @@ public sealed record AllPlatesStatistics(ImmutableArray<AllPlatesFilament> Filam
             var time = double.IsFinite(slice.Preview.Info.NormalTimeSeconds) && slice.Preview.Info.NormalTimeSeconds > 0 ? slice.Preview.Info.NormalTimeSeconds : 0;
             seconds += time;
             var mm = List(footer, "filament used [mm]"); var g = List(footer, "filament used [g]"); var c = List(footer, "filament cost");
-            var palette = footer.TryGetValue("filament_colour", out var colour) ? colour.Split(';').Select(x => x.Trim()).ToArray() : [];
+            var palette = footer.TryGetValue("filament_colour", out var colour) ? colour.Split(';').Select(x => FilamentSlots.Rgb(x) ?? x.Trim()).ToArray() : [];
             for (var i = 0; i < Math.Max(mm.Length, g.Length); i++)
             {
                 var m = i < mm.Length ? mm[i] / 1000 : 0; var w = i < g.Length ? g[i] : 0;

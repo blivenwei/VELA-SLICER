@@ -9,11 +9,11 @@ namespace SlicerNet.Core.Config;
 internal static class KeyRegistryData
 {
     /// <summary>SHA-256 of the appendix file bytes this table was generated from.</summary>
-    public const string SourceSha256 = "55e836c456250e190a65354e34f46a815a82e59843960a39c8c27264b8415e5d";
+    public const string SourceSha256 = "e59a76f9d54095c39e0efe0e618d045d83f6c22243e96a75e8b91e59c417e41e";
 
     public const int GeneratorVersion = 2;
 
-    public const int KeyCount = 911;
+    public const int KeyCount = 916;
 
     public static KeyDefinition[] Create() =>
     [
@@ -96,6 +96,8 @@ internal static class KeyRegistryData
         new("cool_plate_temp", KeyCategory.Filament, AppendixSection.A3, ConfigValueType.IntNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerFilamentSlot, 1, KeyDimension.WholeNumber, []),
         new("cool_plate_temp_initial_layer", KeyCategory.Filament, AppendixSection.A3, ConfigValueType.IntNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerFilamentSlot, 1, KeyDimension.WholeNumber, []),
         new("cooling_filter_enabled", KeyCategory.Printer, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
+        new("cooling_perimeter_transition_distance", KeyCategory.Filament, AppendixSection.A4, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerFilament, 2, KeyDimension.Length, []),
+        new("cooling_slowdown_logic", KeyCategory.Filament, AppendixSection.A4, ConfigValueType.Enum, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerFilament, 2, KeyDimension.Enumeration, ["uniform_cooling", "consistent_surface"]),
         new("cooling_tube_length", KeyCategory.Printer, AppendixSection.A6, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Length, []),
         new("cooling_tube_retraction", KeyCategory.Printer, AppendixSection.A6, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Length, []),
         new("counter_coef_1", KeyCategory.Filament, AppendixSection.A3, ConfigValueType.FloatNumber, KeyAttributes.CandidateBool | KeyAttributes.Vector, VectorExpansion.PerFilament, 2, KeyDimension.NonLength, []),
@@ -147,6 +149,7 @@ internal static class KeyRegistryData
         new("enable_mixed_color_sublayer", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("enable_overhang_bridge_fan", KeyCategory.Filament, AppendixSection.A3, ConfigValueType.Bool, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerFilament, 1, KeyDimension.Boolean, []),
         new("enable_overhang_speed", KeyCategory.Process, AppendixSection.A2, ConfigValueType.Bool, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.ProcessSlot, 2, KeyDimension.Boolean, []),
+        new("enable_overlap_area_carving", KeyCategory.ProjectOnly, AppendixSection.A4, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("enable_power_loss_recovery", KeyCategory.Printer, AppendixSection.A6, ConfigValueType.Enum, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Enumeration, ["printer_configuration", "enable", "disable"]),
         new("enable_pre_heating", KeyCategory.Printer, AppendixSection.A4, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("enable_pressure_advance", KeyCategory.Filament, AppendixSection.A3, ConfigValueType.Bool, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerFilamentSlot, 1, KeyDimension.Boolean, []),
@@ -162,6 +165,7 @@ internal static class KeyRegistryData
         new("eng_plate_temp_initial_layer", KeyCategory.Filament, AppendixSection.A3, ConfigValueType.IntNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerFilamentSlot, 1, KeyDimension.WholeNumber, []),
         new("ensure_vertical_shell_thickness", KeyCategory.Process, AppendixSection.A2, ConfigValueType.Enum, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Enumeration, ["ensure_all", "ensure_moderate", "ensure_critical_only", "none", "1", "0"]),
         new("exclude_object", KeyCategory.Process, AppendixSection.A2, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 1, KeyDimension.Boolean, []),
+        new("external_infill_margin", KeyCategory.Process, AppendixSection.A4, ConfigValueType.FloatOrPercent, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.LengthOrPercent, []),
         new("extra_loading_move", KeyCategory.Printer, AppendixSection.A6, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Length, []),
         new("extra_perimeters_on_overhangs", KeyCategory.Process, AppendixSection.A6, ConfigValueType.FloatNumber, KeyAttributes.CandidateBool, VectorExpansion.Scalar, 2, KeyDimension.NonLength, []),
         new("extra_solid_infills", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Text, KeyAttributes.None, VectorExpansion.Scalar, 2, KeyDimension.Text, []),
@@ -558,7 +562,7 @@ internal static class KeyRegistryData
         new("overhang_reverse_internal_only", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("overhang_reverse_threshold", KeyCategory.Process, AppendixSection.A6, ConfigValueType.FloatOrPercent, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.NonLength, []),
         new("overhang_speed_classic", KeyCategory.Process, AppendixSection.A2, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
-        new("overhang_threshold_participating_cooling", KeyCategory.Filament, AppendixSection.A4, ConfigValueType.Percent, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerFilament, 2, KeyDimension.NonLength, []),
+        new("overhang_threshold_participating_cooling", KeyCategory.Filament, AppendixSection.A4, ConfigValueType.Enum, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerFilament, 2, KeyDimension.Enumeration, ["95%", "0%", "10%", "25%", "50%", "75%", "100%"]),
         new("overhang_totally_speed", KeyCategory.Process, AppendixSection.A2, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.ProcessSlot, 1, KeyDimension.NonLength, []),
         new("override_filament_scarf_seam_setting", KeyCategory.Process, AppendixSection.A4, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("parallel_printheads_bed_exclude_areas", KeyCategory.Printer, AppendixSection.A6, ConfigValueType.Text, KeyAttributes.Vector, VectorExpansion.List, 2, KeyDimension.Text, []),
@@ -827,6 +831,7 @@ internal static class KeyRegistryData
         new("top_surface_speed", KeyCategory.Process, AppendixSection.A2, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.ProcessSlot, 1, KeyDimension.NonLength, []),
         new("travel_acceleration", KeyCategory.Process, AppendixSection.A2, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.ProcessSlot, 2, KeyDimension.NonLength, []),
         new("travel_jerk", KeyCategory.Process, AppendixSection.A2, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.ProcessSlot, 2, KeyDimension.NonLength, []),
+        new("travel_short_distance_acceleration", KeyCategory.Process, AppendixSection.A4, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.ProcessSlot, 2, KeyDimension.NonLength, []),
         new("travel_slope", KeyCategory.Printer, AppendixSection.A1, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.PerExtruderSlot, 1, KeyDimension.NonLength, []),
         new("travel_speed", KeyCategory.Process, AppendixSection.A2, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.ProcessSlot, 1, KeyDimension.NonLength, []),
         new("travel_speed_z", KeyCategory.Process, AppendixSection.A4, ConfigValueType.FloatNumber, KeyAttributes.TypeVerified | KeyAttributes.Vector, VectorExpansion.ProcessSlot, 2, KeyDimension.NonLength, []),

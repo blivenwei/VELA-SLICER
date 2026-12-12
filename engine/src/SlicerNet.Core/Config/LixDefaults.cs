@@ -338,7 +338,8 @@ public static class LixDefaults
             report.Add(new CompatibilityChange("Replaced", kv.Key, null, old, e.Default, scope, EnumClause + "; 〔Lix Config.cpp 698-712〕"));
         }
 
-        return NormalizeNumbers(ReplaceInvalidBools(b is null ? document : b.Build(), scope, report), scope, report);
+        // 其后仍读不出的已知键：一般键取原版缺省，安全键删去交下层预设（较新版本工程的兜底，D-CFG-015 第 3 节）。
+        return NewerProjectSettings.ReplaceUnparsable(NormalizeNumbers(ReplaceInvalidBools(b is null ? document : b.Build(), scope, report), scope, report), scope, report);
     }
 
     /// <summary>原版按 C++ 流读数、读不成不报错的按耗材数值键：coInts / coFloats 逐元素 <c>istringstream &gt;&gt; v</c>，读不成取 0、整数只取前面的整数部分（<c>50.5</c> 取

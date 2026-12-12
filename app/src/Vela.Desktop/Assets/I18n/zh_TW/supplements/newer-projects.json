@@ -1,0 +1,11 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "newer-projects",
+  "messages": {
+    "This project comes from a newer version of the slicer: %1% settings are not supported by this software and were handled with defaults, so the result may differ slightly from the original software.": "這個專案來自較新版本的切片軟體：有 %1% 項設定本軟體尚不支援，已按預設處理，切出來可能與原軟體略有不同。",
+    "%1% of them concern temperature, height, tool changes or extrusion. Check them before printing.": "其中 %1% 項與溫度、高度、換頭或擠出有關，列印前請核對。",
+    "Settings handled with defaults:": "按預設處理的設定：",
+    "Overhang threshold for participating cooling": "參與冷卻降速的懸垂閾值",
+    "Decide which overhang part join the cooling function to slow down the speed. Expressed as percentage which indicates how much width of the line is without support from the lower layer. 100% means forcing cooling for all outer wall no matter how much overhang degree.": "決定哪部分懸垂結構參與冷卻降速。以線寬無下層支撐的比例表示。100% 表示無論懸垂程度如何，所有外牆都強制參與冷卻降速。"
+  }
+}

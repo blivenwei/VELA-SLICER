@@ -10,7 +10,8 @@ namespace Vela.Desktop;
 
 // The lane tower switch as a check box at the end of the process page's prime tower group. It is a switch, not a config option: the
 // box edits the same override as the "Multi-color optimization" section, so both always show the same state. Shown only in debug
-// mode; outside it the slice uses the normal prime tower.
+// mode; outside it the slice uses the normal prime tower. Paused (owner 2026-12-11): no page lists the row and the switch is always sliced
+// off; kept to come back with the lane tower work.
 public sealed partial class MainWindow
 {
     internal const string LaneTowerRowKey = "\u0001" + LaneComparisonView.SwitchKey;

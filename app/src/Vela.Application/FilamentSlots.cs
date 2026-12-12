@@ -27,10 +27,27 @@ public static class FilamentSlots
         return diameters.Length == 0 ? Math.Max(1, Colours(configurationJson).Length) : diameters.Split(',').Length;
     }
 
+    /// <summary>The slots' colours as #RRGGBB (see <see cref="SplitColours"/>).</summary>
     public static string[] Colours(string configurationJson)
     {
         using var config = JsonDocument.Parse(configurationJson);
-        return Value(config.RootElement, "filament_colour").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return SplitColours(Value(config.RootElement, "filament_colour"));
+    }
+
+    /// <summary>A filament_colour list split into its items, each as #RRGGBB (<see cref="Rgb"/>); an item that is no colour stays as
+    /// written, so the count is the list's.</summary>
+    public static string[] SplitColours(string? list) =>
+        (list ?? "").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x => Rgb(x) ?? x).ToArray();
+
+    /// <summary>A filament colour as upper-case #RRGGBB, null when it is none. As the original's decode_color (libslic3r Color.cpp):
+    /// "#RRGGBB" or "#RRGGBBAA" with the alpha last (Snapmaker Space and Bambu projects write the 8-digit form); the alpha is not
+    /// shown. A missing '#' is accepted as before.</summary>
+    public static string? Rgb(string? text)
+    {
+        var hex = (text ?? "").Trim();
+        if (hex.StartsWith('#')) hex = hex[1..];
+        if (hex.Length is not (6 or 8) || !hex.All(char.IsAsciiHexDigit)) return null;
+        return "#" + hex[..6].ToUpperInvariant();
     }
 
     public static int Heads(string configurationJson)
@@ -320,10 +337,11 @@ public static class FilamentSlots
 
     private static string[] SlotColours(PresetSelection current, string configurationJson)
     {
-        var source = current.ProjectOverrides is { } o && o.TryGetValue("filament_colour", out var listed) ? listed.Split(';') : Colours(configurationJson);
+        var source = current.ProjectOverrides is { } o && o.TryGetValue("filament_colour", out var listed)
+            ? listed.Split(';').Select(x => Rgb(x) ?? x.Trim()).ToArray() : Colours(configurationJson);
         var colours = new List<string>();
         for (var i = 0; i < current.Filaments.Length; i++)
-            colours.Add(i < source.Length && IsColour(source[i].Trim()) ? source[i].Trim().ToUpperInvariant() : NextColour(colours));
+            colours.Add(i < source.Length && IsColour(source[i]) ? source[i].ToUpperInvariant() : NextColour(colours));
         return colours.ToArray();
     }
 

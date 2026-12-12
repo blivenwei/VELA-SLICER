@@ -83,7 +83,12 @@ internal static class SignInTemplates
             return null;
         }
         if (WebDriver is { } driver) return await driver(signIn, ct);
-        var window = new WebSignInWindow(signIn, start, SignInProfile(session));
+        // After the user's own sign-out the sign-in site's cookies go too, or the site would sign the same account in again without
+        // asking (owner 12-11); a silent renew does nothing then.
+        var source = PluginSourceContext.For(session.Instance, session.UserData);
+        var forget = source.SignedOutByUser;
+        if (forget && signIn.Silent) return null;
+        var window = new WebSignInWindow(signIn, start, SignInProfile(session), forget ? SignInSites(start, signIn.CookieSites) : []);
         if (signIn.Silent) return await Web.OffscreenSignIn.RunAsync(window, () => window.Token, Web.OffscreenSignIn.SilentSignIn, ct);
         using var registration = ct.Register(() => Dispatcher.UIThread.Post(window.Close));
         if (session.Window.Owner is Window owner) await window.ShowDialog(owner);
@@ -95,6 +100,13 @@ internal static class SignInTemplates
             await closed.Task;
         }
         return ct.IsCancellationRequested ? null : window.Token;
+    }
+
+    /// <summary>The sign-in page's site (its last two host labels, e.g. snapmaker.com for id.snapmaker.com) and the plugin's cookie sites.</summary>
+    internal static IReadOnlyList<string> SignInSites(Uri start, IEnumerable<string> cookieSites)
+    {
+        static string? Site(string address) => Uri.TryCreate(address, UriKind.Absolute, out var u) ? string.Join('.', u.Host.Split('.').TakeLast(2)) : null;
+        return new[] { Site(start.AbsoluteUri) }.Concat(cookieSites.Select(Site)).OfType<string>().Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private static string SignInProfile(UiSession session) => session.Component.Profile == "own"
@@ -159,7 +171,7 @@ internal sealed class WebSignInWindow : Window
     private readonly Queue<string> addresses = new();
     private bool judging;
 
-    internal WebSignInWindow(WebSignIn signIn, Uri start, string profileFolder)
+    internal WebSignInWindow(WebSignIn signIn, Uri start, string profileFolder, IReadOnlyList<string> forgetSites)
     {
         this.signIn = signIn;
         Title = signIn.Title;
@@ -175,11 +187,28 @@ internal sealed class WebSignInWindow : Window
             core.Settings.AreDevToolsEnabled = false;
             core.NavigationStarting += (_, e) => Address(e.Uri);
             core.SourceChanged += (_, _) => Address(core.Source);
+            if (forgetSites.Count > 0) _ = ForgetThenOpenAsync(core, start, forgetSites);
         };
         timer.Tick += async (_, _) => await PollAsync(null);
         timer.Start();
         Closed += (_, _) => timer.Stop();
-        browser.Navigate(start);
+        if (forgetSites.Count == 0) browser.Navigate(start);
+    }
+
+    /// <summary>Deletes the cookies of <paramref name="sites"/> (and their subdomains) in this profile, then opens the sign-in page.</summary>
+    private static async Task ForgetThenOpenAsync(CoreWebView2 core, Uri start, IReadOnlyList<string> sites)
+    {
+        try
+        {
+            foreach (var cookie in await core.CookieManager.GetCookiesAsync(""))
+            {
+                var domain = cookie.Domain.TrimStart('.');
+                if (sites.Any(site => domain.Equals(site, StringComparison.OrdinalIgnoreCase) || domain.EndsWith("." + site, StringComparison.OrdinalIgnoreCase)))
+                    core.CookieManager.DeleteCookie(cookie);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException) { }
+        core.Navigate(start.AbsoluteUri);
     }
 
     internal string? Token { get; private set; }

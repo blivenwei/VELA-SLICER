@@ -60,7 +60,7 @@ internal sealed partial class GcodeWriter
 
     /// <summary>层时间模型用的逐段（长度 mm，降速前速度 mm/s）：与 <see cref="WriteOverhangPiece"/> 同一组分段与写出点；速度变化照原版规则（与上一次写的速度差 &gt; 60 mm/min 才换，与基准差 ≤
     /// 60 mm/min 时回到基准），按降速前的值判。不按段写出的路径返回 null。</summary>
-    private List<(double LengthMm, double SpeedMmS, long ENm, int FLines, double LeadFeedMmS, ExtrusionRole Role)>? OverhangModelTerms(ExtrusionPath p, WriterSettings s, FilamentSettings fil, OutputLayer layer)
+    private List<(double LengthMm, double SpeedMmS, long ENm, int FLines, double LeadFeedMmS, ExtrusionRole Role, bool Joins)>? OverhangModelTerms(ExtrusionPath p, WriterSettings s, FilamentSettings fil, OutputLayer layer)
     {
         List<OverhangPiece>? pieces;
         if (_prefetch is { } pf && pf.TryTake(p, layer.Index, s, fil, p.Slope, out List<OverhangPiece>? taken))
@@ -79,11 +79,12 @@ internal sealed partial class GcodeWriter
         }
 
         int speedLayer = SpeedPlanner.SpeedLayer(p, GLayer(layer), s.RaftLayers);
-        var terms = new List<(double LengthMm, double SpeedMmS, long ENm, int FLines, double LeadFeedMmS, ExtrusionRole Role)>();
+        var terms = new List<(double LengthMm, double SpeedMmS, long ENm, int FLines, double LeadFeedMmS, ExtrusionRole Role, bool Joins)>();
         foreach (OverhangPiece piece in pieces)
         {
             double baseFeed = SpeedPlanner.FeedMmPerMin(SpeedPlanner.ExtrusionSpeed(piece.Role, speedLayer, piece.WidthNm, piece.HeightNm, fil, s, p.Slope, SpeedPlanner.SmallPerimeterSpeed(p, piece.Role, s), piece.FirstLayer));
             double k = Flow(s, piece.Role, piece.FirstLayer, fil);
+            bool joins = Config.OverhangCoolingThreshold.Joins(piece.Role, fil.CoolingOrThrow().OverhangCoolingThresholdPercent, Config.OverhangCoolingThreshold.MinOverlap(piece.Processed));
             if (piece.Processed is not { } proc)
             {
                 PathArcs? arcs = ArcsOf(p, s);
@@ -98,13 +99,13 @@ internal sealed partial class GcodeWriter
                             continue;
                         }
 
-                        terms.Add((arc.Length / 1e6, baseFeed / 60.0, ExtrusionMath.FilamentLengthNmOfMm(arc.Length / 1e6, piece.WidthNm, piece.HeightNm, fil, k), i == 1 ? 1 : 0, 0, piece.Role));
+                        terms.Add((arc.Length / 1e6, baseFeed / 60.0, ExtrusionMath.FilamentLengthNmOfMm(arc.Length / 1e6, piece.WidthNm, piece.HeightNm, fil, k), i == 1 ? 1 : 0, 0, piece.Role, joins));
                         i = end;
                         continue;
                     }
 
                     terms.Add((ExtrusionMath.XyLengthMm(piece.Points[i - 1], piece.Points[i]), baseFeed / 60.0,
-                        ExtrusionMath.FilamentLengthNm(piece.Points[i - 1], piece.Points[i], piece.WidthNm, piece.HeightNm, fil, k), i == 1 ? 1 : 0, 0, piece.Role));
+                        ExtrusionMath.FilamentLengthNm(piece.Points[i - 1], piece.Points[i], piece.WidthNm, piece.HeightNm, fil, k), i == 1 ? 1 : 0, 0, piece.Role, joins));
                 }
 
                 continue;
@@ -129,7 +130,7 @@ internal sealed partial class GcodeWriter
                     fLines++;
                 }
 
-                terms.Add((ExtrusionMath.XyLengthMm(at[i - 1], at[i]), last / 60.0, ExtrusionMath.FilamentLengthNm(at[i - 1], at[i], piece.WidthNm, piece.HeightNm, fil, k), fLines, lead, piece.Role));
+                terms.Add((ExtrusionMath.XyLengthMm(at[i - 1], at[i]), last / 60.0, ExtrusionMath.FilamentLengthNm(at[i - 1], at[i], piece.WidthNm, piece.HeightNm, fil, k), fLines, lead, piece.Role, joins));
             }
         }
 
@@ -448,9 +449,11 @@ internal sealed partial class GcodeWriter
         double ePerMm = ExtrusionMath.EPerMm(piece.WidthNm, piece.HeightNm, piece.Role, piece.FirstLayer, fil, _s, _slope?.FlowRatio ?? 1.0);
         bool paEvaluated = AdaptivePaTag(piece.Role, mm3, piece.FirstLayer, fil);
         double baseRawFeed = SpeedPlanner.FeedMmPerMin(SpeedPlanner.ExtrusionSpeed(piece.Role, speedLayer, piece.WidthNm, piece.HeightNm, fil, _s, _slope, smallPerimeter, piece.FirstLayer));
-        if (SpeedPlanner.OuterWallExempt(fil.CoolingOrThrow(), piece.Role))
+        bool joins = Config.OverhangCoolingThreshold.Joins(piece.Role, fil.CoolingOrThrow().OverhangCoolingThresholdPercent, Config.OverhangCoolingThreshold.MinOverlap(piece.Processed));
+        MarkBlockCooling(joins);
+        if (!joins || SpeedPlanner.OuterWallExempt(fil.CoolingOrThrow(), piece.Role))
         {
-            cap = null; // dont_slow_down_outer_wall：本段（原版一条路径）不封顶
+            cap = null; // dont_slow_down_outer_wall：本段（原版一条路径）不封顶；不参与冷却降速的段（D-CFG-015 2.2）同样不封顶
         }
 
         double baseFeed = Capped(baseRawFeed, cap);

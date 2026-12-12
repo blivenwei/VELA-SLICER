@@ -245,7 +245,7 @@ public sealed partial class MainWindow
     {
         EnsurePresetCatalog(snapshot);
         var panel = new StackPanel { Name = "FilamentList", Margin = new Thickness(0, 0, 0, 2) };
-        var colours = Config("filament_colour").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var colours = FilamentSlots.SplitColours(Config("filament_colour"));
         var types = Config("filament_type").Split(';', StringSplitOptions.TrimEntries);
         // Rows follow the configuration (native truth); the selection supplies the editable preset names when it matches.
         var count = FilamentSlots.Count(snapshot.ConfigurationJson);

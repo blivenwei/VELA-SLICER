@@ -136,6 +136,9 @@ internal sealed class ClearanceGrid
     /// <summary>
     /// X-AIR.2 用：格心距点 (x, y) ≤ 外扩半径的格中的最大顶高（原版 highest_above(p, r, 0)，没有记录为 0）。
     /// </summary>
+    /// <summary><see cref="Highest"/> 的取支撑半径（半径 + 半格对角线）。</summary>
+    internal long Reach => reach;
+
     internal long Highest(long x, long y) => HighestAround(2 * (x - ox), 2 * (y - oy), reach);
 
     /// <summary>

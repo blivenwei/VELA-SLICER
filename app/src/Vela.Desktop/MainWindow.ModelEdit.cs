@@ -238,7 +238,7 @@ public sealed partial class MainWindow
     {
         if (FilamentChoices().FirstOrDefault(x => x.Index == filament) is { } choice)
             return (uint)choice.Color.R << 16 | (uint)choice.Color.G << 8 | choice.Color.B;
-        var colours = Config("filament_colour").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var colours = FilamentSlots.SplitColours(Config("filament_colour"));
         if (colours.Length == 0) return 0x00AE96;
         var text = colours[filament >= 1 && filament <= colours.Length ? filament - 1 : 0].TrimStart('#');
         return uint.TryParse(text.Length > 6 ? text[..6] : text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value) ? value & 0xFFFFFF : 0x00AE96;

@@ -130,6 +130,9 @@ internal sealed record FilamentCooling
 
     public bool DontSlowDownOuterWall { get; init; }
 
+    /// <summary>`overhang_threshold_participating_cooling` 的百分数（0、10、25、50、75、95 / 100；缺键 95 桥接档），见 <see cref="Config.OverhangCoolingThreshold"/>。</summary>
+    public int OverhangCoolingThresholdPercent { get; init; } = Config.OverhangCoolingThreshold.Default;
+
     /// <summary>`slow_down_layer_time`（s）：降速阈值候选，也是风扇插值下端 a。</summary>
     public required double SlowDownLayerTimeS { get; init; }
 

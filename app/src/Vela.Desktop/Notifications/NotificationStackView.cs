@@ -119,7 +119,7 @@ public sealed class NotificationStackView : StackPanel
         Control body = text;
         if (notification.Hypertext.Length > 0)
         {
-            // After the text, underlined, Orca teal (black 40 % on a serious warning).
+            // Under the text, underlined, Orca teal (black 40 % on a serious warning).
             var label = new TextBlock { Text = notification.Hypertext, FontSize = FontSizeText, TextDecorations = TextDecorations.Underline,
                 Foreground = notification.Level switch
                 {
@@ -132,11 +132,15 @@ public sealed class NotificationStackView : StackPanel
             link.Classes.Add("notificationLink");
             var id = notification.Id;
             link.Click += (_, _) => center.Click(id);
-            text.Inlines.Add(new Run(" "));
-            text.Inlines.Add(new InlineUIContainer(link) { BaselineAlignment = BaselineAlignment.TextBottom });
+            // On its own line under the text, left aligned: as an inline element it never sat on the text's baseline with the app
+            // font's shortened lines (cut at the top or hanging low, owner 12-12).
+            link.HorizontalAlignment = HorizontalAlignment.Left; link.HorizontalContentAlignment = HorizontalAlignment.Left; link.MinWidth = 0;
+            link.Margin = new Thickness(0, 2, 0, 0);
+            text.Margin = new Thickness(0, LineHeight / 2, 0, 0);
+            body = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, LineHeight / 2), Children = { text, link } };
         }
         if (notification.ToolTip.Length > 0) ToolTip.SetTip(text, notification.ToolTip);
-        if (notification.Details.Length > 0) body = WithDetails(notification, text, block);
+        if (notification.Details.Length > 0) body = WithDetails(notification, body, block);
         var close = new Button { Name = "NotificationClose_" + notification.Id, Content = ShellStyles.Icon("notification_close", 26),
             Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             // Top-right corner on every card (Bambu centres it unless the card can minimise).
@@ -170,7 +174,7 @@ public sealed class NotificationStackView : StackPanel
 
     /// <summary>The card text, then a "Details" toggle (collapsed at first, its state kept on the notification) that opens
     /// the full list in a small scrolling monospace box.</summary>
-    private static Control WithDetails(Notification notification, TextBlock text, bool block)
+    private static Control WithDetails(Notification notification, Control text, bool block)
     {
         var foreground = block ? Brushes.White : notification.Gray ? GrayTextBrush : CollapseBrush;
         var details = new SelectableTextBlock { Name = "NotificationDetailsText_" + notification.Id, Text = notification.Details, FontFamily = DetailsFont,

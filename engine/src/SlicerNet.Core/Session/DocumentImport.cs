@@ -1569,6 +1569,15 @@ public static class DocumentImport
                     w.WriteString("partName", c.PartName);
                 }
 
+                if (c.Unsupported)
+                {
+                    w.WriteBoolean("unsupported", true); // 较新版本工程的兜底：不认识的键或读不出的值（D-CFG-015 3.2），只在为真时写
+                    if (Config.NewerProjectSettings.IsSafetyRelated(c.Key))
+                    {
+                        w.WriteBoolean("safetyRelated", true); // 与温度、高度、换头、挤出量等有关，提示更醒目
+                    }
+                }
+
                 w.WriteEndObject();
             }
 

@@ -11,7 +11,7 @@ public sealed partial class MainWindow
 {
     private readonly CancellationTokenSource fullSaveLifetime=new();
     private Button? fullSaveButton;
-    private MenuItem? fullSaveMenu,fullSaveAsMenu,exportSnapmaker24Menu;
+    private MenuItem? fullSaveMenu,fullSaveAsMenu;
     internal Func<bool,Task<string?>>? LocalSavePicker {get;set;}
     internal Func<string,Task<KernelResult>>? ProjectSaver {get;set;}
     internal Task<KernelResult>? FullSaveOperation {get;private set;}
@@ -33,9 +33,7 @@ public sealed partial class MainWindow
         fullSaveAsMenu.Header=LocalText.Get("Save Project as")+"...";
         fullSaveMenu.Click+=(_,_)=>_=SaveFullProjectFromUiAsync(false);
         fullSaveAsMenu.Click+=(_,_)=>_=SaveFullProjectFromUiAsync(true);
-        exportSnapmaker24Menu=localized.Bind(new MenuItem{Name="ExportSnapmaker24Menu",IsEnabled=false},"Export Snapmaker Orca 2.4 project...",LocalizedTarget.Header);
-        exportSnapmaker24Menu.Click+=(_,_)=>_=SaveFullProjectFromUiAsync(true,compatibility:true);
-        return [fullSaveMenu,fullSaveAsMenu,exportSnapmaker24Menu];
+        return [fullSaveMenu,fullSaveAsMenu];
     }
 
     private KernelResult FullSaveAdmission(bool ownOperation=false)
@@ -51,7 +49,6 @@ public sealed partial class MainWindow
         if(fullSaveButton is not null)fullSaveButton.IsEnabled=enabled;
         if(fullSaveMenu is not null)fullSaveMenu.IsEnabled=enabled;
         if(fullSaveAsMenu is not null){fullSaveAsMenu.IsEnabled=enabled;fullSaveAsMenu.Header=LocalText.Get("Save Project as")+"...";}
-        if(exportSnapmaker24Menu is not null)exportSnapmaker24Menu.IsEnabled=enabled;
     }
 
     private bool TryHandleFullSaveKey(KeyEventArgs e)
@@ -60,21 +57,20 @@ public sealed partial class MainWindow
         e.Handled=true;_=SaveFullProjectFromUiAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift));return true;
     }
 
-    internal Task<KernelResult> SaveFullProjectFromUiAsync(bool saveAs,bool compatibility=false)
+    internal Task<KernelResult> SaveFullProjectFromUiAsync(bool saveAs)
     {
         // Reserve one UI operation before awaiting drafts, without setting busy: draft submission owns busy itself.
         if(FullSaveOperation is {IsCompleted:false} pending)return pending;
         if(closing||fullSaveLifetime.IsCancellationRequested)return Task.FromResult(new KernelResult(ErrorCode.Cancelled));
         var completion=new TaskCompletionSource<KernelResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         FullSaveOperation=completion.Task;
-        _=RunFullSaveUiAsync(saveAs,completion,compatibility);return completion.Task;
+        _=RunFullSaveUiAsync(saveAs,completion);return completion.Task;
     }
 
-    private async Task RunFullSaveUiAsync(bool saveAs,TaskCompletionSource<KernelResult> completion,bool compatibility=false)
+    private async Task RunFullSaveUiAsync(bool saveAs,TaskCompletionSource<KernelResult> completion)
     {
         KernelResult result=new(ErrorCode.InternalError);
         var ownsBusy=false;
-        var filamentIdentity=FilamentIdentityMode.Original;
         try
         {
             // The moves shown but not synchronised yet are saved too.
@@ -93,12 +89,6 @@ public sealed partial class MainWindow
             busy=true;ownsBusy=true;UpdateAvailability();
             // Moves made while the drafts were checked: synchronised too, now that gestures are off.
             if(TransformsPending&&!(result=await FlushTransformsAsync().WaitAsync(fullSaveLifetime.Token)).IsSuccess)return;
-            if(compatibility)
-            {
-                var selected=await ChooseExportFilamentIdentityAsync();
-                if(selected is null){result=new(ErrorCode.Cancelled);return;}
-                filamentIdentity=selected.Value;
-            }
             string? path=null;
             var chooseTarget=true;var pickAs=saveAs;
             while(!closing)
@@ -108,7 +98,7 @@ public sealed partial class MainWindow
                     if(chooseTarget)
                     {
                         path=null;
-                        var selected=await (compatibility?PickSnapmaker24ExportTargetAsync():PickFullSaveTargetAsync(pickAs)).WaitAsync(fullSaveLifetime.Token);
+                        var selected=await PickFullSaveTargetAsync(pickAs).WaitAsync(fullSaveLifetime.Token);
                         if(selected is null){result=new(ErrorCode.Cancelled);return;}
                         path=selected;chooseTarget=false;
                     }
@@ -121,32 +111,9 @@ public sealed partial class MainWindow
                     else
                     {
                         // Saving from the assembly view writes its colours back first.
-                        if(!compatibility&&(await LeaveAssemblyModelBeforeSaveAsync(fullSaveLifetime.Token)) is{IsSuccess:false} left){result=left;return;}
-                        status.Text=LocalText.Get(compatibility?"Export Snapmaker Orca 2.4 project...":pickAs?"Save Project as":"Save Project");
-                        if(compatibility)
-                        {
-                            async Task<KernelResult<Snapmaker24ExportReport>> Export(bool accepted)=>managedManager is null
-                                ?await editor.ExportSnapmaker24ProjectAsync(path,accepted,fullSaveLifetime.Token,filamentIdentity)
-                                :await managedManager.ExportSnapmaker24ProjectAsync(editor.SessionId,path,accepted,fullSaveLifetime.Token,filamentIdentity);
-                            var exported=await Export(false);
-                            if(exported.Value is{NeedsConfirmation:true,BlockingReasons.Count:0})
-                            {
-                                var lines=exported.Value.Adjustments.Select(x=>LocalText.Get(x.Setting switch
-                                {
-                                    "raft_first_layer_expansion"=>"First layer support expansion",
-                                    "top_color_penetration_layers"=>"Top paint penetration layers",
-                                    "bottom_color_penetration_layers"=>"Bottom paint penetration layers",
-                                    _=>x.Setting
-                                })+": "+x.Before+" → "+x.After);
-                                var confirmed=await Confirm(LocalText.Get("Export Snapmaker Orca 2.4 project..."),LocalText.Get(
-                                    "The exported copy needs these adjustments for Snapmaker Orca 2.4. They can change support adhesion or paint penetration. Continue? The current project stays unchanged.")+"\n\n"+string.Join("\n",lines));
-                                if(!confirmed){result=new(ErrorCode.Cancelled);return;}
-                                exported=await Export(true);
-                            }
-                            var details=exported.Value?.BlockingReasons;
-                            result=new(exported.ErrorCode,details is{Count:>0}?LocalText.Get("These settings cannot be exported to Snapmaker Orca 2.4:")+"\n"+string.Join("\n",details):exported.Message);
-                        }
-                        else result=ProjectSaver is{} saver?await saver(path):managedManager is null
+                        if((await LeaveAssemblyModelBeforeSaveAsync(fullSaveLifetime.Token)) is{IsSuccess:false} left){result=left;return;}
+                        status.Text=LocalText.Get(pickAs?"Save Project as":"Save Project");
+                        result=ProjectSaver is{} saver?await saver(path):managedManager is null
                             ?await editor.SaveProjectAsync(path,fullSaveLifetime.Token)
                             :await managedManager.SaveProjectAsync(editor.SessionId,path,fullSaveLifetime.Token);
                     }
@@ -160,7 +127,6 @@ public sealed partial class MainWindow
                 if(closing)return;
                 if(result.IsSuccess)
                 {
-                    if(compatibility){status.Text=LocalText.Get("Snapmaker Orca 2.4 project exported")+": "+path;return;}
                     // The save transaction alone publishes dirty/location/authority. Recent files follow that commit.
                     try
                     {
@@ -245,17 +211,6 @@ public sealed partial class MainWindow
         });
         if(target is null)return null;
         return target.TryGetLocalPath()??throw new ArgumentException("A local file is required.");
-    }
-
-    private async Task<string?> PickSnapmaker24ExportTargetAsync()
-    {
-        var target=await PresentationStorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title=LocalText.Get("Export Snapmaker Orca 2.4 project..."),DefaultExtension="3mf",
-            SuggestedFileName=Path.GetFileNameWithoutExtension(editor.Document.SaveState.CurrentLocation??"project")+"_U1_2.4.3mf",
-            FileTypeChoices=[new FilePickerFileType("3MF"){Patterns=["*.3mf"]}]
-        });
-        return target?.TryGetLocalPath();
     }
 
     private async Task StopFullSaveAsync()

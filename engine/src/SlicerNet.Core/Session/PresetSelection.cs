@@ -1120,46 +1120,7 @@ public static class PresetSelection
             project["filament_nozzle_map"] = ConfigValue.Vector(Resized(nozzleMap.Elements, n, "0"));
         }
 
-        List<string> multiplier = project.TryGetValue("flush_multiplier", out ConfigValue? mv) ? [.. mv.Elements] : [];
-        int oldHeads = Math.Max(1, multiplier.Count);
-        if (multiplier.Count != heads)
-        {
-            multiplier = Resized(multiplier, heads, "1");
-        }
-
-        project["flush_multiplier"] = ConfigValue.Vector(multiplier);
-        List<string> matrix = project.TryGetValue("flush_volumes_matrix", out ConfigValue? mx) ? [.. mx.Elements] : [];
-        if (matrix.Count == n * n * heads)
-        {
-            return;
-        }
-
-        List<string> vector = project.TryGetValue("flush_volumes_vector", out ConfigValue? vv) ? [.. vv.Elements] : [];
-        while (vector.Count < 2 * n)
-        {
-            vector.Add(vector.Count > 1 ? vector[vector.Count % 2] : "140");
-        }
-
-        vector = Resized(vector, 2 * n, "140");
-        project["flush_volumes_vector"] = ConfigValue.Vector(vector);
-        int oldFilaments = (int)(Math.Sqrt(matrix.Count / oldHeads) + 1e-6);
-        int oldBlock = oldFilaments * oldFilaments;
-        int block = n * n;
-        var resized = new string[block * heads];
-        for (int i = 0; i < n; i++)
-        {
-            for (int j = 0; j < n; j++)
-            {
-                for (int h = 0; h < heads; h++)
-                {
-                    int at = (oldBlock * h) + (i * oldFilaments) + j;
-                    bool kept = i < oldFilaments && j < oldFilaments && h < oldHeads && at < matrix.Count;
-                    resized[(block * h) + (i * n) + j] = kept ? matrix[at] : i == j ? "0" : Num(D(vector[2 * i]) + D(vector[(2 * j) + 1]));
-                }
-            }
-        }
-
-        project["flush_volumes_matrix"] = ConfigValue.Vector(resized);
+        ProjectFlushArrays.Align(project, n, heads);
     }
 
     /// <summary>新槽的颜色：耗材预设的 default_filament_colour，否则 filament_colour 的首项，都没有时 #26A69A。</summary>

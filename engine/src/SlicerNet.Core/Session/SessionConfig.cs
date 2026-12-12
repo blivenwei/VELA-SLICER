@@ -13,7 +13,8 @@ namespace SlicerNet.Core.Session;
 /// <summary>
 /// 文件配置读入时的一条兼容性变更：<see cref="Kind"/> 为 "Replaced"（值读不成，换成缺省）或 "Discarded"（键原版不认，丢弃）。
 /// </summary>
-public sealed record CompatibilityChange(string Key, string? OldValue, string? NewValue, string Kind, string? ObjectName = null, string? PartName = null);
+/// <summary>导入时改动的一项。<paramref name="Unsupported"/>：本软件不认识的键或读不出的值（较新版本工程的兜底，D-CFG-015 第 3 节），应用据此出提示卡。</summary>
+public sealed record CompatibilityChange(string Key, string? OldValue, string? NewValue, string Kind, string? ObjectName = null, string? PartName = null, bool Unsupported = false);
 
 /// <summary>configure 的结果：成功时 <see cref="Config"/> 为新配置；失败时为 null，<see cref="ErrorCode"/> 为 "InvalidArgument" 或 "ConfigurationInvalid"。</summary>
 public sealed record ConfigPatchResult(SessionConfig? Config, string ErrorCode, string? Message);
@@ -425,6 +426,7 @@ public sealed class SessionConfig
         ImmutableSortedDictionary<string, string>.Builder b = Defaults._map.ToBuilder();
         ImmutableSortedDictionary<string, string>.Builder exact = ImmutableSortedDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
         var discarded = new SortedSet<string>(StringComparer.Ordinal);
+        var unknown = new HashSet<string>(StringComparer.Ordinal); // 本软件不认识的键（不含原版同样丢弃的旧键）
         // 退役的宿主键 u1tco_bambu_overhang_totally_speed：文件里没有 overhang_totally_speed 时值搬过去，旧键照不认的键记 Discarded。
         List<KeyValuePair<string, string>> pairs = [.. raw];
         var given = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -482,6 +484,7 @@ public sealed class SessionConfig
             if (!NativeOptionCodec.TryGetSpec(key, out NativeOptionSpec spec))
             {
                 discarded.Add(key);
+                unknown.Add(key);
                 continue;
             }
 
@@ -505,18 +508,18 @@ public sealed class SessionConfig
             if (NativeOptionCodec.TryCanonicalize(key, spec.Default, out string fallback, out _))
             {
                 b[key] = fallback;
-                changes.Add(new CompatibilityChange(key, kv.Value, fallback, "Replaced"));
+                changes.Add(new CompatibilityChange(key, kv.Value, fallback, "Replaced", Unsupported: true));
             }
             else
             {
                 b.Remove(key);
-                changes.Add(new CompatibilityChange(key, kv.Value, null, "Replaced"));
+                changes.Add(new CompatibilityChange(key, kv.Value, null, "Replaced", Unsupported: true));
             }
         }
 
         foreach (string key in discarded)
         {
-            changes.Add(new CompatibilityChange(key, null, null, "Discarded"));
+            changes.Add(new CompatibilityChange(key, null, null, "Discarded", Unsupported: unknown.Contains(key)));
         }
 
         // 原版读工程配置不改 filament_volume_map 的长度（4 色工程、该键 1 项，导入后 configuration 仍为 "0"）；读工程的组合结果（<paramref name="keepVolumeMap"/>，工程级键取文件值）同样不改。

@@ -14,15 +14,6 @@ public sealed partial class ProjectSessionManager
         =>ReserveAndSave(sessionId,targetPath,ct,(session,revision,target,token,commit)=>
             session.Editor.SaveProjectAsync(revision,target,token,commit),handOver:true);
 
-    public async Task<KernelResult<Snapmaker24ExportReport>> ExportSnapmaker24ProjectAsync(Guid sessionId,string targetPath,bool acceptAdjustments=false,CancellationToken ct=default,
-        FilamentIdentityMode filamentIdentity=FilamentIdentityMode.Original)
-    {
-        Snapmaker24ExportReport? report=null;
-        var result=await ReserveAndSave(sessionId,targetPath,ct,(session,revision,target,token,commit)=>
-            session.Editor.SaveProjectAsync(revision,target,token,commit,new(acceptAdjustments,filamentIdentity),r=>report=r));
-        return new(result.ErrorCode,report,result.Message);
-    }
-
     internal delegate Task<KernelResult> SaveCall(ProjectSession session,long revision,string target,CancellationToken ct,Func<Func<bool>,bool> commit);
     /// <summary>A tab of a file's group saving to that file while another tab of the group holds it. The holder moves to
     /// <paramref name="Copy"/> (a fresh copy of the file as it was) before the write, and back if the write fails.</summary>

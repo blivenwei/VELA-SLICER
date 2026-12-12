@@ -9,7 +9,7 @@ namespace Vela.Contracts;
 /// render them (SliceCore); the native bridge draws its own and ignores them. Replies Success with no data.</summary>
 public sealed record ModelProjectSaveInput(string InputPath, string ConfigurationJson, PresetSelection Presets, string OutputPath,
     bool Overwrite, IReadOnlyList<ObjectConfigEdit>? ObjectConfigs = null, string? PaintPath = null, bool AllPlates = false,
-    Snapmaker24ExportOptions? Compatibility = null, ProjectColourSource? ColourSource = null, IReadOnlyList<PlateThumbnailFile>? PlateThumbnails = null);
+    ProjectColourSource? ColourSource = null, IReadOnlyList<PlateThumbnailFile>? PlateThumbnails = null);
 
 /// <summary>One plate picture: <paramref name="Plate"/> is the 0-based plate index in the scene summary's plate order;
 /// <paramref name="Path"/> an absolute PNG path the app owns until the save returns.</summary>
@@ -18,14 +18,7 @@ public sealed record PlateThumbnailFile(int Plate, string Path);
 /// <summary>Worker "project-save": an opened complete project saved as an Orca project 3MF at its current native revision.
 /// Replies Success with no data.</summary>
 public sealed record ProjectSaveInput(Guid SessionId, Guid AuthorityId, ulong ExpectedNativeRevision, string OutputPath, bool Overwrite,
-    Snapmaker24ExportOptions? Compatibility = null, ProjectColourSource? ColourSource = null);
-
-/// <summary>An explicit export only. Replacing the newer automatic raft/support expansion changes behavior and needs consent.</summary>
-public enum FilamentIdentityMode { Original, Generic, Snapmaker }
-public sealed record Snapmaker24ExportOptions(bool AcceptAdjustments = false, FilamentIdentityMode FilamentIdentity = FilamentIdentityMode.Original);
-public sealed record Snapmaker24ExportAdjustment(string Setting,string Before,string After,string Scope);
-public sealed record Snapmaker24ExportReport(bool Exported, bool NeedsConfirmation,
-    IReadOnlyList<Snapmaker24ExportAdjustment> Adjustments, IReadOnlyList<string> BlockingReasons);
+    ProjectColourSource? ColourSource = null);
 
 public static class ProjectSaveProtocol
 {
@@ -40,9 +33,8 @@ public static class ProjectSaveProtocol
 
     /// <summary>Exact field sets; anything else is InvalidArgument (format outside the contract is refused).</summary>
     public static KernelResult<ModelProjectSaveInput> DecodeModelSave(JsonElement payload) => Decode(payload,
-        ["inputPath", "configurationJson", "presets", "outputPath", "overwrite"], ["objectConfigs", "paintPath", "allPlates", "compatibility", "colourSource", "plateThumbnails"], () =>
+        ["inputPath", "configurationJson", "presets", "outputPath", "overwrite"], ["objectConfigs", "paintPath", "allPlates", "colourSource", "plateThumbnails"], () =>
         {
-            ValidateCompatibility(payload);
             var input = payload.Deserialize<ModelProjectSaveInput>(WorkerProtocol.JsonOptions)!;
             if (input.ColourSource is not null && !ProjectColourSourceArchive.Valid(input.ColourSource))
                 throw new FormatException("Invalid colour source references.");
@@ -64,9 +56,8 @@ public static class ProjectSaveProtocol
         });
 
     public static KernelResult<ProjectSaveInput> DecodeProjectSave(JsonElement payload) => Decode(payload,
-        ["sessionId", "authorityId", "expectedNativeRevision", "outputPath", "overwrite"], ["compatibility", "colourSource"], () =>
+        ["sessionId", "authorityId", "expectedNativeRevision", "outputPath", "overwrite"], ["colourSource"], () =>
         {
-            ValidateCompatibility(payload);
             var input = payload.Deserialize<ProjectSaveInput>(WorkerProtocol.JsonOptions)!;
             if (input.ColourSource is not null && !ProjectColourSourceArchive.Valid(input.ColourSource))
                 throw new FormatException("Invalid colour source references.");
@@ -74,16 +65,6 @@ public static class ProjectSaveProtocol
             if (!ValidTarget(input.OutputPath)) throw new FormatException("outputPath must be an absolute .3mf path.");
             return input;
         });
-
-    private static void ValidateCompatibility(JsonElement payload)
-    {
-        if(!payload.TryGetProperty("compatibility",out var options)||options.ValueKind==JsonValueKind.Null)return;
-        if(options.ValueKind!=JsonValueKind.Object||options.EnumerateObject().Any(x=>x.Name is not ("acceptAdjustments" or "filamentIdentity"))
-            ||options.EnumerateObject().GroupBy(x=>x.Name,StringComparer.Ordinal).Any(g=>g.Count()!=1)
-            ||(options.TryGetProperty("acceptAdjustments",out var accept)&&accept.ValueKind is not JsonValueKind.True and not JsonValueKind.False)
-            ||(options.TryGetProperty("filamentIdentity",out var identity)&&(!identity.TryGetInt32(out var mode)||!Enum.IsDefined(typeof(FilamentIdentityMode),mode))))
-            throw new FormatException("compatibility accepts acceptAdjustments (boolean) and filamentIdentity (0, 1 or 2).");
-    }
 
     private static KernelResult<T> Decode<T>(JsonElement payload, string[] required, string[] optional, Func<T> decode)
     {

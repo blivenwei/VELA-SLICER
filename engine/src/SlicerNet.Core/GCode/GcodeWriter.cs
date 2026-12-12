@@ -1997,7 +1997,9 @@ internal sealed partial class GcodeWriter
             _paFeed = feed;
         }
         CoolingFeed? cooled = null;
-        if (cap is CoolingFeed fCap && !SpeedPlanner.OuterWallExempt(fil.CoolingOrThrow(), p.Role) && fCap.Slows(feed)) // 外墙豁免：dont_slow_down_outer_wall（先判豁免，豁免段不求降速后的 F）
+        bool joins = Config.OverhangCoolingThreshold.Joins(p.Role, fil.CoolingOrThrow().OverhangCoolingThresholdPercent, null); // 2.4.2：桥接类不带降速标记（D-CFG-015 2.2）
+        MarkBlockCooling(joins);
+        if (joins && cap is CoolingFeed fCap && !SpeedPlanner.OuterWallExempt(fil.CoolingOrThrow(), p.Role) && fCap.Slows(feed)) // 外墙豁免：dont_slow_down_outer_wall（先判豁免，豁免段不求降速后的 F）
         {
             feed = fCap.Apply(feed);
             cooled = fCap;
@@ -2223,15 +2225,21 @@ internal sealed partial class GcodeWriter
         {
             _blockStart = Stream.Lines.Count;
             _blockRole = PressureEqualizer.OriginalRole(role);
+            _blockJoins = true;
         }
     }
+
+    /// <summary>本块是否带原版的降速标记（<c>;_EXTRUDE_SET_SPEED</c>）：参与冷却降速的悬垂门槛判为不参与的路径不带（D-CFG-015 2.2）。</summary>
+    private void MarkBlockCooling(bool joins) => _blockJoins = joins;
+
+    private bool _blockJoins = true;
 
     /// <summary>压力均衡的挤出块到此结束（最后一条挤出行之后，原版 <c>;_EXTRUDE_END</c> 处）。</summary>
     private void EndExtrusionBlock()
     {
         if (Stream.ExtrusionBlocks is { } blocks && _blockStart >= 0)
         {
-            blocks.Add(new ExtrusionBlock(_blockStart, Stream.Lines.Count, _blockRole));
+            blocks.Add(new ExtrusionBlock(_blockStart, Stream.Lines.Count, _blockRole, _blockJoins));
             _blockStart = -1;
         }
     }
