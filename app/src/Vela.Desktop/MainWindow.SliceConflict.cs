@@ -95,7 +95,7 @@ public sealed partial class MainWindow
         {
             SliceConflictJumpButton.IsVisible = sliceConflictObject >= 0;
             if (sliceConflictObject >= 0) SliceConflictJumpButton.Content = new TextBlock { Text = LocalText.Get("Jump to") + " [" + conflict!.Object2 + "]",
-                TextDecorations = TextDecorations.Underline, FontSize = 14 };
+                TextDecorations = ShellStyles.Underline(), FontSize = 14 };
         }
         // A serious warning hides the slicing progress card.
         if (show && !sliceConflictBanner.IsVisible) SlicingProgressCard.Hide();

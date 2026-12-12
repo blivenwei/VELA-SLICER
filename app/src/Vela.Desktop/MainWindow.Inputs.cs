@@ -11,7 +11,15 @@ public sealed partial class MainWindow
     {
         recentProjectsMenu=localized.Bind(new MenuItem {Name="RecentProjectsMenu"},"Recent projects",LocalizedTarget.Header);
         ReloadRecentProjectsMenu();
+        // The Home page's recent files (D-HOME-004) and the other project windows change the same list.
+        RecentProjectStore.Changed+=OnRecentProjectsChanged;
+        Closed+=(_,_)=>RecentProjectStore.Changed-=OnRecentProjectsChanged;
         return recentProjectsMenu;
+    }
+    private void OnRecentProjectsChanged(string file)
+    {
+        if(!string.Equals(file,recentProjects.FilePath,StringComparison.OrdinalIgnoreCase))return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(()=>{if(!closing)ReloadRecentProjectsMenu();});
     }
     private void ReloadRecentProjectsMenu()
     {

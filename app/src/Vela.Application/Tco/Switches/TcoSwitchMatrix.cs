@@ -70,18 +70,20 @@ public static class TcoSwitchMatrix
 
     /// <summary>Switches the engine implements but the product does not release (tower-less head changes leave blobs or over-extrude;
     /// smart nozzle heating, prime tower purge speed, first purge line speed and slower last lines before parking were dropped; the lane
-    /// tower is paused, owner 2026-12-11: its description did not match what it did and the tower saved nothing).
+    /// tower is paused, owner 2026-12-11: its description did not match what it did and the tower saved nothing; tower only on
+    /// filament-change layers, owner 2026-12-12: "No sparse layers" gives the same tower, keep only that one).
     /// Hidden from the panel and always sliced off, also in debug mode (the native default for the numeric ones); a stored override is
     /// kept but never sent.</summary>
     public static ImmutableHashSet<string> NotReleasedSwitches { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
-        "u1tco_dock_prime", "u1tco_heater_planner", "u1tco_prime_flow", "u1tco_prime_first_speed", "u1tco_unload_flow_cap", "u1tco_lane_tower");
+        "u1tco_dock_prime", "u1tco_heater_planner", "u1tco_prime_flow", "u1tco_prime_first_speed", "u1tco_unload_flow_cap", "u1tco_lane_tower",
+        "u1tco_tower_change_layers_only");
 
     public static bool IsNotReleased(string key) => NotReleasedSwitches.Contains(key);
 
-    /// <summary>Switches put away but kept to come back (tower only on filament-change layers, owner 2026-12-11: "No sparse layers"
-    /// does the same, D-TCO-005 0.5). Outside debug mode the row is hidden and the slice always sends the switch off; a stored override
+    /// <summary>Switches put away but kept to come back (none at the moment; tower only on filament-change layers was here from 12-11
+    /// until it was removed from the panel on 12-12). Outside debug mode the row is hidden and the slice always sends the switch off; a stored override
     /// is kept. In debug mode the switch works as before (its other gates still apply).</summary>
-    public static ImmutableHashSet<string> ShelvedSwitches { get; } = ImmutableHashSet.Create(StringComparer.Ordinal, "u1tco_tower_change_layers_only");
+    public static ImmutableHashSet<string> ShelvedSwitches { get; } = ImmutableHashSet<string>.Empty.WithComparer(StringComparer.Ordinal);
 
     public static bool IsShelved(string key) => ShelvedSwitches.Contains(key);
 

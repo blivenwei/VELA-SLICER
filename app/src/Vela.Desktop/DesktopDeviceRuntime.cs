@@ -20,6 +20,8 @@ internal sealed class DesktopDeviceRuntime : IAsyncDisposable
         internal IDeviceCommandController Controller { get; } = controller;
         internal SemaphoreSlim PrintSending { get; } = new(1, 1);
         internal Dictionary<Guid, TimeSpan> PollDemands { get; } = new();
+        /// <summary>Follows the printer for the local print history (D-HOME-004).</summary>
+        internal PrintHistoryFollower? History { get; set; }
     }
 
     internal Connection Acquire(PrinterAddress address, Func<PrinterAddress, IPrinterMonitor> monitors,
@@ -43,6 +45,8 @@ internal sealed class DesktopDeviceRuntime : IAsyncDisposable
             catch { _ = monitor.DisposeAsync(); throw; }
             var connection = new Connection(monitor, controller);
             connections.Add(address.PrinterKey, connection);
+            connection.History = new PrintHistoryFollower(monitor, MainWindow.PrintHistory,
+                MainWindow.PrinterAgents.For(address) is Vela.Application.Device.Agents.MoonrakerPrinterAgent);
             monitor.Start();
             return connection;
         }
@@ -87,6 +91,7 @@ internal sealed class DesktopDeviceRuntime : IAsyncDisposable
             try { await service.DisposeAsync().ConfigureAwait(false); } catch (Exception ex) { failures.Add(ex); }
         foreach (var connection in connections.Values)
         {
+            connection.History?.Dispose();
             try { connection.Controller.Dispose(); } catch (Exception ex) { failures.Add(ex); }
             try { await connection.Monitor.DisposeAsync().ConfigureAwait(false); } catch (Exception ex) { failures.Add(ex); }
         }

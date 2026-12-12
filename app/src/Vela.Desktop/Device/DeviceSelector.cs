@@ -55,7 +55,7 @@ internal sealed class DeviceSelector
         ToolTip.SetTip(addressRow, LocalText.Get("Snapmaker U1: enter the address the printer screen shows"));
         var help = new Button
         {
-            Name = "DeviceSelectorHelp", Content = new TextBlock { Text = LocalText.Get("Can't find my devices?"), Foreground = Accent, TextDecorations = TextDecorations.Underline, FontSize = 12 },
+            Name = "DeviceSelectorHelp", Content = new TextBlock { Text = LocalText.Get("Can't find my devices?"), Foreground = Accent, TextDecorations = ShellStyles.Underline(), FontSize = 12 },
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 6),
             Cursor = new Cursor(StandardCursorType.Hand), MinHeight = 0, Padding = new Thickness(4, 2),
         };

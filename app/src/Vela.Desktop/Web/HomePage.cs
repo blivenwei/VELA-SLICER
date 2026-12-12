@@ -11,7 +11,9 @@ namespace Vela.Desktop.Web;
 /// The Home tab: the left sidebar lists the home sources of the loaded plugins; the source in front fills the rest. Without a
 /// loaded source the page says the online sources come from plugins. A slicer link from outside the app goes to the first web
 /// source whose rules take it (<see cref="OpenLinkAsync"/>), once the plugins have loaded. Below the sources the sidebar has the local
-/// favourites (D-HOME-003), shown once a source is loaded: the saved models of every source on one page.
+/// favourites (D-HOME-003), shown once a source is loaded: the saved models of every source on one page. With the window's local
+/// services (D-HOME-004) the sidebar also has "Recently opened" on top and "Print history" at the bottom, with or without plugins;
+/// without an online source the recent files are shown and the plugin notice moves into the sidebar.
 /// </summary>
 internal sealed class HomePage : Grid
 {
@@ -33,10 +35,23 @@ internal sealed class HomePage : Grid
     private readonly Button? favouritesButton;
     private readonly TextBlock? favouritesCount;
     private readonly HomeFavouritesView? favouritesView;
+    /// <summary>The keys of the recent files and print history pages (D-HOME-004).</summary>
+    internal const string RecentKey = "$recent", HistoryKey = "$history";
+    private readonly Button? recentButton, historyButton;
+    private readonly HomeRecentView? recentView;
+    private readonly HomeHistoryView? historyView;
+    private readonly TextBlock noSourcesNote = new()
+    {
+        Name = "HomeNoSourcesNote", TextWrapping = TextWrapping.Wrap, FontSize = ShellStyles.SmallFontSize, Foreground = ShellStyles.MutedInk,
+        Margin = new Thickness(12, 4), IsVisible = false, Text = LocalText.Get("Online sources are provided by plugins; no plugin is loaded now."),
+    };
+    /// <summary>The recent files went to the front by themselves (no online source): the first source that comes takes it back.</summary>
+    private bool recentByDefault;
     private string? shownPlugin;
     private bool shown = true, covered, released;
 
-    public HomePage(string userDataFolder, Vela.Desktop.Plugins.PluginHost? plugins = null, Vela.Desktop.Plugins.IPluginHomeServices? pluginServices = null)
+    public HomePage(string userDataFolder, Vela.Desktop.Plugins.PluginHost? plugins = null, Vela.Desktop.Plugins.IPluginHomeServices? pluginServices = null,
+        IHomeLocalServices? local = null)
     {
         this.plugins = plugins;
         this.pluginServices = pluginServices;
@@ -46,8 +61,23 @@ internal sealed class HomePage : Grid
         ColumnDefinitions = new ColumnDefinitions("200,1,*");
         RowDefinitions = new RowDefinitions("44,*");
 
-        var sidebar = new DockPanel { Children = { pluginSources } };
-        DockPanel.SetDock(pluginNotices, Dock.Top); sidebar.Children.Insert(0, pluginNotices);
+        var sidebar = new DockPanel();
+        DockPanel.SetDock(pluginNotices, Dock.Top); sidebar.Children.Add(pluginNotices);
+        if (local is not null)
+        {
+            recentButton = LocalSource(LocalText.Get("Recently opened"), "HomeRecentButton", RecentKey);
+            historyButton = LocalSource(LocalText.Get("Print history"), "HomeHistoryButton", HistoryKey);
+            var top = new StackPanel { Name = "HomeLocalTop", Margin = new Thickness(8, 12, 8, 0), Children = { recentButton } };
+            var bottom = new StackPanel { Name = "HomeLocalBottom", Margin = new Thickness(8, 0, 8, 12), Children = { historyButton } };
+            DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(bottom, Dock.Bottom); DockPanel.SetDock(noSourcesNote, Dock.Top);
+            sidebar.Children.Add(top);
+            sidebar.Children.Add(bottom);
+            sidebar.Children.Add(noSourcesNote);
+            recentView = new HomeRecentView(local) { IsVisible = false };
+            historyView = new HomeHistoryView(local) { IsVisible = false };
+            foreach (var view in new Control[] { recentView, historyView }) { SetColumn(view, 2); SetRowSpan(view, 2); Children.Add(view); }
+        }
+        sidebar.Children.Add(pluginSources);
         SetRowSpan(sidebar, 2);
         Children.Add(sidebar);
         var divider = new Border { Background = ShellStyles.Outline };
@@ -80,6 +110,10 @@ internal sealed class HomePage : Grid
         {
             if (favouritesView is null || pluginViews.Count == 0) return;
         }
+        else if (key is RecentKey or HistoryKey)
+        {
+            if (recentView is null) return;
+        }
         else if (!pluginViews.TryGetValue(key, out var shownView) || ((Vela.Desktop.Plugins.IPluginSourceView)shownView.View).Retiring) return;
         shownPlugin = key;
         foreach (var (k, (button, view)) in pluginViews)
@@ -89,8 +123,18 @@ internal sealed class HomePage : Grid
         }
         if (favouritesButton is not null) favouritesButton.Background = key == FavouritesKey ? ShellStyles.AccentSoft : Brushes.Transparent;
         if (favouritesView is not null) favouritesView.IsVisible = key == FavouritesKey;
+        if (recentButton is not null) recentButton.Background = key == RecentKey ? ShellStyles.AccentSoft : Brushes.Transparent;
+        if (historyButton is not null) historyButton.Background = key == HistoryKey ? ShellStyles.AccentSoft : Brushes.Transparent;
+        if (recentView is not null) recentView.IsVisible = key == RecentKey;
+        if (historyView is not null) historyView.IsVisible = key == HistoryKey;
+        recentByDefault = false;
         SetShown(shown);
     }
+
+    internal HomeRecentView? RecentView => recentView;
+    internal HomeHistoryView? HistoryView => historyView;
+    internal Button? RecentButton => recentButton;
+    internal Button? HistoryButton => historyButton;
 
     internal HomeFavouritesView? FavouritesView => favouritesView;
     internal Button? FavouritesButton => favouritesButton;
@@ -121,7 +165,7 @@ internal sealed class HomePage : Grid
 
     internal string? ShownPluginSource => shownPlugin;
 
-    internal bool ShowsNoSources => noSources.IsVisible;
+    internal bool ShowsNoSources => noSources.IsVisible || noSourcesNote.IsVisible;
 
     internal IReadOnlyDictionary<string, Vela.Desktop.Plugins.WebSourceView> PluginViews =>
         pluginViews.Where(p => p.Value.View is Vela.Desktop.Plugins.WebSourceView).ToDictionary(p => p.Key, p => (Vela.Desktop.Plugins.WebSourceView)p.Value.View);
@@ -169,10 +213,23 @@ internal sealed class HomePage : Grid
                 if (favouritesView is not null) favouritesView.IsVisible = false;
             }
             foreach (var notice in plugins.TakeNotices()) AddNotice(notice);
-            if (shownPlugin is null && wanted.FirstOrDefault(w => pluginViews.ContainsKey(w.Key)) is { } first) ShowPluginSource(first.Key);
+            if ((shownPlugin is null || (recentByDefault && shownPlugin == RecentKey)) && wanted.FirstOrDefault(w => pluginViews.ContainsKey(w.Key)) is { } first)
+                ShowPluginSource(first.Key);
         }
         // Still starting: blank for that moment rather than a notice that flashes.
-        noSources.IsVisible = pluginViews.Count == 0 && (plugins is null || pluginServices is null || plugins.Started);
+        var none = pluginViews.Count == 0 && (plugins is null || pluginServices is null || plugins.Started);
+        if (recentView is null) noSources.IsVisible = none;
+        else
+        {
+            // The local pages need no plugin: the notice goes into the sidebar and the recent files fill the page.
+            noSources.IsVisible = false;
+            noSourcesNote.IsVisible = none;
+            if (none && shownPlugin is null)
+            {
+                ShowPluginSource(RecentKey);
+                recentByDefault = true;
+            }
+        }
     }
 
     private void AddNotice(string text)
@@ -192,6 +249,8 @@ internal sealed class HomePage : Grid
         foreach (var (k, (_, view)) in pluginViews)
             ((Vela.Desktop.Plugins.IPluginSourceView)view).SetShown(value && k == shownPlugin);
         favouritesView?.SetShown(value && shownPlugin == FavouritesKey);
+        recentView?.SetShown(value && shownPlugin == RecentKey);
+        historyView?.SetShown(value && shownPlugin == HistoryKey);
     }
 
     internal static (string Url, string Name)? SlicerLink(string? link) =>
@@ -235,6 +294,19 @@ internal sealed class HomePage : Grid
         var path = Path.Combine(folder, safe);
         for (var n = 1; File.Exists(path); n++) path = Path.Combine(folder, stem + " (" + n + ")" + extension);
         return path;
+    }
+
+    private Button LocalSource(string title, string name, string key)
+    {
+        var button = new Button
+        {
+            Name = name, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+            Content = new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, Foreground = ShellStyles.Ink },
+        };
+        Avalonia.Automation.AutomationProperties.SetName(button, title);
+        button.Click += (_, _) => ShowPluginSource(key);
+        return button;
     }
 
     private static Button Source(string title, string subtitle)

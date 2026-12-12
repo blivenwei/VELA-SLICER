@@ -222,7 +222,7 @@ public sealed class TcoSwitchService
 
 public static class TcoSliceRequestBuilder
 {
-    private const string PausedLaneTowerKey = "u1tco_lane_tower";
+    private const string PausedLaneTowerKey = "u1tco_lane_tower", RemovedTowerChangeLayersKey = "u1tco_tower_change_layers_only";
 
     public static TcoSliceRequest? Build(TcoSwitchSnapshot snapshot, Guid sessionId)
     {
@@ -239,7 +239,7 @@ public static class TcoSliceRequestBuilder
         // the paused lane tower is always sent off (a project may still store it on, owner 2026-12-11) and the U1-specific switches are
         // sent off for a printer known not to be a U1 (all of them are bools).
         var forcedOff = (snapshot.DebugMode ? [] : TcoSwitchMatrix.ShelvedSwitches)
-            .Union([PausedLaneTowerKey])
+            .Union([PausedLaneTowerKey, RemovedTowerChangeLayersKey])
             .Union(snapshot.Machine.IsU1 == false ? TcoSwitchMatrix.U1SpecificSwitches : []);
         string? overrides = snapshot.Matrix?.ToConfigurationOverridesJson()
             ?? (forcedOff.IsEmpty ? null : JsonSerializer.Serialize(forcedOff.Order(StringComparer.Ordinal)

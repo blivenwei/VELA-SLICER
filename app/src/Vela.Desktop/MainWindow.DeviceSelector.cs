@@ -181,7 +181,7 @@ public sealed partial class MainWindow
         content.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Name = "DeviceSelectorHelpText" });
         var link = new Button
         {
-            Name = "DeviceSelectorHelpLink", Content = new TextBlock { Text = LocalText.Get("Bambu Lab: printer connection troubleshooting"), Foreground = ShellStyles.Accent, TextDecorations = TextDecorations.Underline },
+            Name = "DeviceSelectorHelpLink", Content = new TextBlock { Text = LocalText.Get("Bambu Lab: printer connection troubleshooting"), Foreground = ShellStyles.Accent, TextDecorations = ShellStyles.Underline() },
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left,
         };
         link.Click += (_, _) =>

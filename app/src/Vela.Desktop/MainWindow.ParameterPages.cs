@@ -119,7 +119,7 @@ public sealed partial class MainWindow
                 SwitchRow("u1tco_short_toolchange_retract"), SwitchRow("u1tco_tower_wide_fast_purge"), "prime_tower_brim_width", "prime_tower_brim_chamfer", "prime_tower_brim_chamfer_max_width", "prime_tower_infill_gap",
                 "wipe_tower_rotation_angle", "wipe_tower_bridging", "wipe_tower_extra_spacing", "wipe_tower_extra_flow",
                 "wipe_tower_max_purge_speed", "wipe_tower_wall_type", "wipe_tower_cone_angle", "wipe_tower_extra_rib_length", "wipe_tower_rib_width",
-                "wipe_tower_fillet_wall", "wipe_tower_no_sparse_layers", SwitchRow("u1tco_tower_change_layers_only"), "wipe_tower_sparse_layers_combination",
+                "wipe_tower_fillet_wall", "wipe_tower_no_sparse_layers", "wipe_tower_sparse_layers_combination",
                 "wipe_tower_wall_gap",
                 "single_extruder_multi_material_priming"]),
                 // The lane tower row (LaneTowerRowKey) is off every page while the lane tower is paused (owner 2026-12-11).

@@ -19,6 +19,11 @@ public sealed class RecentProjectStore
     /// <param name="limit">How many entries are listed and kept (the "Maximum recent projects" preference); default 18.</param>
     public RecentProjectStore(string path,Func<int>? limit=null){this.path=Path.GetFullPath(path);this.limit=limit??(()=>DefaultLimit);gate=Gates.GetOrAdd(this.path,static _=>new object());}
     private int Limit=>Math.Clamp(limit(),0,MaximumEntries);
+    /// <summary>The full path of the history file.</summary>
+    public string FilePath=>path;
+    /// <summary>A history file was written (its full path). Raised on the writing thread after the file is replaced; every project
+    /// window's menu and the Home page's recent files follow it.</summary>
+    public static event Action<string>? Changed;
 
     public KernelResult<IReadOnlyList<string>> Load()
     {
@@ -71,6 +76,55 @@ public sealed class RecentProjectStore
         }
     }
 
+    /// <summary>Takes <paramref name="paths"/> out of the list (the files stay). Paths not in the list are ignored.</summary>
+    public KernelResult Remove(IEnumerable<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        lock(gate)
+        {
+            string? temporary=null;
+            try
+            {
+                var gone=paths.Where(ProjectWorkerProtocol.ValidPath).Select(Path.GetFullPath).ToHashSet(PathComparer);
+                if(!File.Exists(path)||gone.Count==0)return new(ErrorCode.Success);
+                var loaded=Load();
+                if(!loaded.IsSuccess)return new(loaded.ErrorCode,loaded.Message);
+                var kept=loaded.Value!.Where(x=>!gone.Contains(x)).ToArray();
+                return kept.Length==loaded.Value!.Count?new(ErrorCode.Success):Write(kept,ref temporary);
+            }
+            catch(Exception ex) when(ex is ArgumentException or NotSupportedException)
+            {return new(ErrorCode.InvalidArgument,ex.Message);}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+            {return new(ErrorCode.IoError,ex.Message);}
+            finally
+            {
+                if(temporary is not null)
+                    try{File.Delete(temporary);}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){System.Diagnostics.Trace.WriteLine(ex.Message);}
+            }
+        }
+    }
+
+    /// <summary>Empties the list (the files stay). No file: nothing to do.</summary>
+    public KernelResult Clear()
+    {
+        lock(gate)
+        {
+            string? temporary=null;
+            try
+            {
+                if(!File.Exists(path))return new(ErrorCode.Success);
+                return Write([],ref temporary);
+            }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+            {return new(ErrorCode.IoError,ex.Message);}
+            finally
+            {
+                if(temporary is not null)
+                    try{File.Delete(temporary);}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){System.Diagnostics.Trace.WriteLine(ex.Message);}
+            }
+        }
+    }
+
     /// <summary>Writes the history back cut to the current limit. No file: nothing to do.</summary>
     public KernelResult Trim()
     {
@@ -105,6 +159,7 @@ public sealed class RecentProjectStore
         using(var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
         {output.Write(bytes);output.Flush(flushToDisk:true);}
         File.Move(temporary,path,overwrite:true);temporary=null;
+        Changed?.Invoke(path);
         return new(ErrorCode.Success);
     }
 }

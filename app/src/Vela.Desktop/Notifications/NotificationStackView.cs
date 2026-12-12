@@ -120,7 +120,7 @@ public sealed class NotificationStackView : StackPanel
         if (notification.Hypertext.Length > 0)
         {
             // Under the text, underlined, Orca teal (black 40 % on a serious warning).
-            var label = new TextBlock { Text = notification.Hypertext, FontSize = FontSizeText, TextDecorations = TextDecorations.Underline,
+            var label = new TextBlock { Text = notification.Hypertext, FontSize = FontSizeText, TextDecorations = ShellStyles.Underline(),
                 Foreground = notification.Level switch
                 {
                     NotificationLevel.SeriousWarning => Brush.Parse("#66000000"),
@@ -311,7 +311,7 @@ public sealed class NotificationStackView : StackPanel
         var button = new Button { Name = name, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Children = { label, icon } } };
-        button.PointerEntered += (_, _) => label.TextDecorations = TextDecorations.Underline;
+        button.PointerEntered += (_, _) => label.TextDecorations = ShellStyles.Underline();
         button.PointerExited += (_, _) => label.TextDecorations = null;
         return button;
     }

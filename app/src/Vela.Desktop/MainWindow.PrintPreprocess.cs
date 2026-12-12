@@ -63,6 +63,8 @@ public sealed partial class MainWindow
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
         { Vela.Application.Diagnostics.AppLog.Warning("print", "plate thumbnail: " + ex.Message); }
         if (closing) return new(ErrorCode.Cancelled);
+        // What the print history keeps of the project (D-HOME-004), taken now: the dialog is modal.
+        var historyDraft = CapturePrintHistoryDraft(summary.Value!, source.RemoteFileName, thumbnail);
         // The bed mesh time and the machine values come from the calibration the slice really used.
         var calibration = slice.TcoJob?.CopyCalibrationUtf8();
         var input = new PrintPreprocessInput(summary.Value!, source.RemoteFileName, thumbnail, PrinterThumbnail(CurrentPrinterName(editor.Document.Snapshot())),
@@ -79,7 +81,7 @@ public sealed partial class MainWindow
             window.Close();
             await OpenPrintPreprocessAsync();
         };
-        window.SendRequested += (map, preferences) => PrintSendTask = RunPrintSendAsync(window, printer, source, map, preferences, filaments.Value);
+        window.SendRequested += (map, preferences) => PrintSendTask = RunPrintSendAsync(window, printer, source, map, preferences, filaments.Value, historyDraft);
         window.CancelSendRequested += () => printSendCancel?.Cancel();
         window.Closed += (_, _) =>
         {
@@ -116,7 +118,7 @@ public sealed partial class MainWindow
     }
 
     private async Task<PrintSendResult> RunPrintSendAsync(PrintPreprocessWindow window, PrinterAddress address, NamedUploadSource source,
-        IReadOnlyList<FilamentHead> map, PrintPreferences preferences, GcodeFilamentSettings? filaments = null)
+        IReadOnlyList<FilamentHead> map, PrintPreferences preferences, GcodeFilamentSettings? filaments = null, PrintHistoryDraft? history = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         printSendCancel?.Dispose();
@@ -148,6 +150,7 @@ public sealed partial class MainWindow
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
         { result = new(PrintSendStage.Failed, ex.Message); }
         finally { if (entered) connection!.PrintSending.Release(); NotifyWorkspaceState(); }
+        if (result.Stage == PrintSendStage.Started && history is not null) RecordPrintHistory(history, address, map, PrintClock());
         if (closing) return result;
         pendingPrintResult = result;
         RenderPrintPresentation();

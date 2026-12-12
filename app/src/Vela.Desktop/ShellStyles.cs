@@ -285,5 +285,13 @@ internal static class ShellStyles
     /// <summary>Black or white text for a chip colour (BT.601 luminance).</summary>
     public static IBrush BadgeText(Color color) => color.R * 0.299 + color.G * 0.587 + color.B * 0.114 < 150 ? Brushes.White : Brushes.Black;
 
+    /// <summary>A link underline: 1 px, 0.16 em under the baseline for every run. The fonts' own underline (Noto Sans SC's sits inside
+    /// the bottom of Chinese glyphs and Latin runs get their own height) looked broken under mixed or Chinese text (owner 12-12).</summary>
+    public static TextDecorationCollection Underline() => new()
+    {
+        new TextDecoration { Location = TextDecorationLocation.Baseline, StrokeOffset = 0.16, StrokeOffsetUnit = TextDecorationUnit.FontRenderingEmSize,
+            StrokeThickness = 1, StrokeThicknessUnit = TextDecorationUnit.Pixel }
+    };
+
     public static ShellIcon Icon(string name, double size = 18, string? css = null) => new(name, size, css);
 }

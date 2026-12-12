@@ -85,7 +85,7 @@ public partial class MainWindow
         var share = HomeShare;
         if (!ReferenceEquals(share.Holder, this)) share.Detach();
         share.Page ??= new HomePage(Path.Combine(Vela.Application.DataRoot.Root, "WebView2"),
-            Vela.Desktop.Plugins.PluginHost.Current, Vela.Desktop.Plugins.PluginHost.Current is null ? null : share.Services);
+            Vela.Desktop.Plugins.PluginHost.Current, Vela.Desktop.Plugins.PluginHost.Current is null ? null : share.Services, share.LocalServices);
         if (!ReferenceEquals(homeHost!.Content, share.Page)) homeHost.Content = share.Page;
         share.Holder = this;
         share.Page.SetCovered(ShownBusyTask is not null || ImageViewerOverlay.AnyOpen);
@@ -112,11 +112,16 @@ public partial class MainWindow
     {
         private readonly List<MainWindow> members = [];
 
-        internal HomePageShare() => Services = new RoutedHomeServices(this);
+        internal HomePageShare()
+        {
+            Services = new RoutedHomeServices(this);
+            LocalServices = new RoutedLocalServices(this);
+        }
 
         internal HomePage? Page { get; set; }
         internal MainWindow? Holder { get; set; }
         internal Vela.Desktop.Plugins.IPluginHomeServices Services { get; }
+        internal IHomeLocalServices LocalServices { get; }
         internal int Members => members.Count;
 
         private MainWindow? Target => Holder is { closing: false } holder ? holder : members.LastOrDefault(m => !m.closing) ?? Holder ?? members.LastOrDefault();
@@ -179,6 +184,20 @@ public partial class MainWindow
                 return Task.CompletedTask;
             }
             public bool ModelDownloadBusy => To?.ModelDownloadBusy ?? true;
+        }
+
+        /// <summary>The recent files and print history pages (D-HOME-004) act through the window showing Home.</summary>
+        private sealed class RoutedLocalServices(HomePageShare share) : IHomeLocalServices
+        {
+            private IHomeLocalServices? To => share.Target?.HomeLocalServices;
+            public Vela.Application.RecentProjectStore RecentProjects => To?.RecentProjects
+                ?? new Vela.Application.RecentProjectStore(Path.Combine(Vela.Application.DataRoot.Root, "recent-projects.json"), RecentLimit);
+            public Vela.Application.PrintHistory.PrintHistoryStore PrintHistory => MainWindow.PrintHistory;
+            public Task OpenProjectAsync(string path) => To?.OpenProjectAsync(path) ?? Task.CompletedTask;
+            public Task<bool> ConfirmAsync(string title, string message) => To?.ConfirmAsync(title, message) ?? Task.FromResult(false);
+            public void Notify(string text) => To?.Notify(text);
+            public Vela.Application.Upload.PrinterAddress? ConfiguredPrinter() => To?.ConfiguredPrinter();
+            public bool ReadsJobHistory(Vela.Application.Upload.PrinterAddress address) => To?.ReadsJobHistory(address) ?? false;
         }
 
         private sealed class NoProgress : Vela.Desktop.Plugins.IPluginProgress

@@ -131,7 +131,7 @@ internal sealed class AboutWindow : Window
     {
         var link = new Button
         {
-            Name = name, Content = new TextBlock { Text = text, TextDecorations = TextDecorations.Underline, Foreground = ShellStyles.AccentText },
+            Name = name, Content = new TextBlock { Text = text, TextDecorations = ShellStyles.Underline(), Foreground = ShellStyles.AccentText },
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), MinWidth = 0,
             HorizontalContentAlignment = HorizontalAlignment.Left, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
