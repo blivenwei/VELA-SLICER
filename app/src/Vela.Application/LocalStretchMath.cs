@@ -288,8 +288,11 @@ public static class LocalStretchMath
         return (d.Z < steep ? null : At(hi + (side >= 0 ? grow : 0)), -d.Z < steep ? null : At(lo - (side < 0 ? grow : 0)));
     }
 
+    /// <summary>The new length equals the section length (within <see cref="LocalStretchProtocol.PlaneTolerance"/>): the shape would not change.</summary>
+    public const string UnchangedText = "The new length equals the section length, so nothing would change.";
+
     /// <summary>The engine's checks on the request: planes within the object's extent (cut tolerance), section and length at least
-    /// <see cref="LocalStretchProtocol.MinimumLength"/>, coordinates and new extent within the bound. Null when accepted, else the
+    /// <see cref="LocalStretchProtocol.MinimumLength"/>, a new length that differs from the section, coordinates and new extent within the bound. Null when accepted, else the
     /// reason (English source text for <c>LocalText.Get</c>).</summary>
     public static string? Refusal(LocalStretchFrame frame, LocalStretchRequest r)
     {
@@ -302,6 +305,7 @@ public static class LocalStretchMath
         if (r.From < lo - LocalStretchProtocol.PlaneTolerance || r.To > hi + LocalStretchProtocol.PlaneTolerance) return "Both planes must lie within the object.";
         if (r.To - r.From < LocalStretchProtocol.MinimumLength) return "The section is too short.";
         if (!(r.Length >= LocalStretchProtocol.MinimumLength)) return "The new length is too short.";
+        if (Math.Abs(r.Length - (r.To - r.From)) < LocalStretchProtocol.PlaneTolerance) return UnchangedText;
         var grown = Math.Max(hi, r.To) + (r.Length - (r.To - r.From)) - lo;
         return grown <= LocalStretchProtocol.MaximumCoordinate ? null : "The stretched object would be too large.";
     }

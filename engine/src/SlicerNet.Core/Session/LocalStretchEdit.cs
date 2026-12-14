@@ -104,6 +104,8 @@ public static class LocalStretchEdit
 
     public const string BrokenMessage = "Local stretch produced an open or invalid mesh; the original model was kept";
 
+    public const string UnchangedMessage = "Stretch length equals the section length; the model would not change";
+
     /// <summary>坐标绝对值上限（毫米；单精度在 1e5 处的间距约 0.008 mm）。</summary>
     public const double MaxCoordinate = 1e5;
 
@@ -290,7 +292,7 @@ public static class LocalStretchEdit
 
     // ---------------------------------------------------------------- 前提
 
-    /// <summary>贴花、实例数、层高曲线与高度范围、平面位置与长度；通过时 null。</summary>
+    /// <summary>贴花、实例数、层高曲线与高度范围、平面位置与长度，新段长与原段长相差不到 <see cref="PlaneTolerance"/>（形状不变）时拒绝；通过时 null。</summary>
     internal static SessionOutcome? Precheck(DocumentState s, int objectIndex, StretchSpec spec)
     {
         DocumentObject o = s.Objects[objectIndex];
@@ -327,6 +329,12 @@ public static class LocalStretchEdit
             || !(Math.Max(Math.Abs(frame.ZA), Math.Abs(frame.ZB)) <= MaxKernelPlane))
         {
             return SessionOutcome.Fail("InvalidArgument", LengthMessage);
+        }
+
+        // 新段长等于原段长：形状不变（只多出碎面），不建候选、不占撤销步。
+        if (Math.Abs(spec.Length - section) < PlaneTolerance)
+        {
+            return SessionOutcome.Fail("InvalidArgument", UnchangedMessage);
         }
 
         return null;

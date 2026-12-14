@@ -6,17 +6,61 @@ Vela Slicer.NET 是面向 Snapmaker U1 多头 FDM 3D 打印机的切片软件。
 
 本软件是 OrcaSlicer、Snapmaker Orca、Bambu Studio、PrusaSlicer 和 Slic3r（均为 AGPL-3.0）的衍生作品，部分算法、界面、打印机预设和资源移植自它们，原作者的版权与署名予以保留。本仓库按 GNU Affero General Public License v3.0 发布，全文见 [LICENSE](LICENSE)；第三方组件的许可证放在各自目录中（`engine/third_party/`、`app/third_party/plugin-runtime/`、`app/src/Vela.Desktop/Assets/Fonts/*-OFL.txt`、`app/src/Vela.Desktop/Assets/HandyModels/NOTICE.txt`）。构建输出和两个发布包都带 `LICENSE.txt`、`THIRD-PARTY-NOTICES.txt` 和 `licenses\` 文件夹，含所有随附组件的许可证（由 `packaging/collect-licenses.ps1` 根据 NuGet 包信息和上述目录生成）。
 
-## 目录
+## 下载
+
+Windows 安装包和绿色包：[Releases](https://github.com/blivenwei/VELA-SLICER/releases)。两个包都带齐运行所需的一切（包括 Visual C++ 运行库）。电脑缺微软 WebView2 运行时的话，安装包会顺带装上，绿色版会提示一键安装。只针对 Snapmaker U1 开发和实测，其他机型不保证。
+
+## 插件
+
+Vela 支持在软件里运行的 Python 插件。每个插件在 [github.com/velaslicer-plugins](https://github.com/velaslicer-plugins) 下有自己的仓库和发布版本，和切片软件分开更新：
+
+| 插件 | 作用 |
+| --- | --- |
+| [snapmaker.space](https://github.com/velaslicer-plugins/snapmaker.space) | 首页在线模型库：浏览、搜索、打开 Snapmaker Space 的模型，本地收藏夹 |
+| [makerworld.library](https://github.com/velaslicer-plugins/makerworld.library) | 同上，来源是 MakerWorld |
+| [makerworld.web](https://github.com/velaslicer-plugins/makerworld.web) | 在软件里打开 MakerWorld 网站，"用 Bambu Studio 打开"会在 Vela 里打开模型 |
+| [bambu-lan](https://github.com/velaslicer-plugins/bambu-lan) | 局域网里的拓竹打印机，只读（状态、温度、进度、AMS） |
+| [ai-assistant](https://github.com/velaslicer-plugins/ai-assistant) | 尝鲜版：用对话给模型上色（用 ChatGPT 账号登录）；不按 AGPL 授权，核心闭源 |
+
+发布包和源码编出来的程序都不带插件。在软件里安装：**插件 → 在线插件**，点**安装**或**更新**。软件会下载发布的 zip、核对 SHA-256、告诉你要装什么，之后有新版本会提示更新；也可以用**从磁盘安装插件…**安装 zip。插件和软件有同样的权限，只装你信任的插件。
+
+## 命令行（`slicer-cli`）
+
+`slicer-cli.exe` 在 `Vela.Desktop.exe` 旁边，像用户一样操作正在运行的软件：打开工程、移动或缩放物体、改参数、切片、读回结果。每条回复都是一行 JSON（加 `--human` 输出易读文字），脚本和 AI 编程助手（Claude Code、Codex 等）都能直接用。它不会往打印机发送任何东西。
+
+```
+slicer-cli list                                  # 正在运行的软件支持的全部命令和参数
+slicer-cli project open --path model.3mf         # 在标签页里打开工程或模型
+slicer-cli param set --key layer_height --value 0.16
+slicer-cli slice run                             # 立即回复一个操作编号
+slicer-cli wait --op <操作编号>                   # 等切片结束
+slicer-cli slice result                          # 当前盘的时间、用料、警告
+slicer-cli slice export --path model.gcode
+```
+
+不加 `--data-dir` 时，它操作的是正在运行的软件。脚本最好另起一个带独立数据目录的实例，不影响你自己的窗口和设置：
+
+```
+slicer-cli instance start --data-dir D:\vela-script --idle-exit 30
+slicer-cli --data-dir D:\vela-script project open --path model.3mf
+slicer-cli instance stop --data-dir D:\vela-script
+```
+
+退出码：0 成功，1 用法错误，2 忙或超时，3 没有运行中的软件，4 失败，5 被拒绝。软件默认接受命令，在偏好设置里勾选**禁用命令行控制**即可关闭。`slicecore\slicecore.exe` 是切片引擎自己的命令行（不开软件也能切片）。
+
+## 从源码构建
+
+### 目录
 
 | 目录 | 内容 |
 | --- | --- |
-| `app/` | 桌面程序（`Vela.Desktop`）及其依赖的工程、命令行 `slicer-cli`、Snapmaker Space 插件（本地构建会预装它；发布包不带插件）与插件用的 Python 运行时、打印机预设与资源（`app/resources/`）、打印机校准表（`app/contracts/`） |
+| `app/` | 桌面程序（`Vela.Desktop`）及其依赖的工程、命令行 `slicer-cli`、插件用的 Python 运行时、打印机预设与资源（`app/resources/`）、打印机校准表（`app/contracts/`） |
 | `engine/` | 切片引擎：`SlicerNet.Core`（引擎库）、`SlicerNet.Cli`（引擎命令行 `slicecore`）、引擎用到的数据和第三方代码 |
 | `engine/native/` | 引擎用的原生库（几何裁剪、网格布尔、Draco 解码、SVG 解析）。Windows x64 的 DLL 已预先编译好并随仓库提供，构建时直接复制，不需要 C++ 编译器；源码与编译脚本也在仓库中（`engine/native/`、`engine/third_party/`、`engine/scripts/build-native-*.ps1`），来源提交见 `engine/native/build/win-x64/PROVENANCE.txt`。DLL 旁的 `.lib` 只在引擎用 NativeAOT 发布时用到，普通构建和发布包都不用、也不带 |
 | `bundle/` | 把编译结果组装成可直接运行的目录 |
 | `packaging/` | 生成 Windows 发布包：绿色版压缩包和安装程序 |
 
-## 环境要求
+### 环境要求
 
 - Windows 10 / 11 x64
 - .NET SDK 10.0.114 或更高的 10.0.1xx 补丁版本（见 `global.json`）
@@ -24,7 +68,7 @@ Vela Slicer.NET 是面向 Snapmaker U1 多头 FDM 3D 打印机的切片软件。
 - 不需要 Visual Studio，也不需要 C++ 工具链
 - 运行构建输出还需要 Microsoft Visual C++ 2015-2022 可再发行组件（x64）和 Microsoft Edge WebView2 运行时（多数 Windows 电脑已自带）；发布包自带 Visual C++ 运行库（见[发布包](#发布包)）
 
-## 打开与构建
+### 打开与构建
 
 用 Visual Studio 2026 或支持 .NET 10 的 JetBrains Rider 打开 `Vela.sln`，或在命令行中：
 
@@ -38,11 +82,11 @@ dotnet build Vela.sln -c Release
 - `slicer-cli.exe`：命令行，可驱动正在运行的程序
 - `slicecore\slicecore.exe`：切片引擎命令行
 
-## 运行
+### 运行
 
 双击 `out\Vela-Slicer.NET\Vela.Desktop.exe`。运行需要 .NET 10 运行时（安装 .NET SDK 时已包含）。
 
-## 用户数据
+### 用户数据
 
 与 OrcaSlicer 相同，设置、登录、日志、插件和下载的模型保存在：
 
@@ -53,7 +97,7 @@ dotnet build Vela.sln -c Release
 
 安装程序和卸载程序都不碰这些数据。
 
-## 发布包
+### 发布包
 
 在仓库根目录、还原依赖后（PowerShell 7）：
 

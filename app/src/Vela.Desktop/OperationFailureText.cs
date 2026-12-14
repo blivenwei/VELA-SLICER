@@ -67,6 +67,7 @@ internal static class OperationFailureText
         (["Cut currently requires an object with exactly one instance", "Cutting requires one complete object"],
             "Cutting requires one complete object with a single instance.", "Select one whole object that has a single instance, then try again."),
         (["Stretch planes must lie within"], "Both planes must lie within the object.", "Move the planes into the object, then try again."),
+        (["Stretch length equals the section length"], "The new length equals the section length, so nothing would change.", "Change the new length, then try again."),
         (["Stretch length is out of range"], "The section or the new length is too short, or the result would be too large.", "Change the planes or the new length, then try again."),
         (["Local stretch requires an object with exactly one instance", "Local stretch needs one whole object"],
             "Local stretch needs one whole object with a single instance.", "Select one whole object that has a single instance, then try again."),

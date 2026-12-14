@@ -176,8 +176,10 @@ public sealed partial class EditorSession
     // ---- model mode ----
 
     // As DeleteModelAsync: native edits its live model into the session's owned assets; the readback is published with that file as
-    // one step. Objects keep their ids, so unchanged objects keep their meshes.
-    private async Task<KernelResult> OwnedModelEditAsync(string command, string sourceName, string what, object payload, CancellationToken ct)
+    // one step. Objects keep their ids, so unchanged objects keep their meshes. The scene summary carries no mesh fingerprint: an edit
+    // that moves vertices without changing the counts or matrices (a local stretch whose planes lie on existing vertex planes) passes
+    // its object as edited, which is always read again.
+    private async Task<KernelResult> OwnedModelEditAsync(string command, string sourceName, string what, object payload, CancellationToken ct, int? edited = null)
     {
         TaskCompletionSource operation;
         lock (disposeGate)
@@ -207,7 +209,8 @@ public sealed partial class EditorSession
             var summary = await worker.RequestAsync("scene", new { }, lifetime.Token);
             if (summary.ErrorCode != ErrorCode.Success || summary.Data is not { ValueKind: JsonValueKind.Object } scene)
                 return new(summary.ErrorCode == ErrorCode.Success ? ErrorCode.ProtocolMismatch : summary.ErrorCode, summary.Message);
-            var geometry = await ReadCutModelGeometryAsync(scene, previous.ConfigurationJson, lifetime.Token, previous.Geometry, moved: MovedObjects(previous.Geometry.Json, scene));
+            var geometry = await ReadCutModelGeometryAsync(scene, previous.ConfigurationJson, lifetime.Token, previous.Geometry, edited,
+                moved: MovedObjects(previous.Geometry.Json, scene));
             var paint = PaintNeedsReference
                 ? new KernelResult<PaintMap>(ErrorCode.Success, PaintMap.Empty)
                 : await ExportPaintAsync(-1, -1, lifetime.Token);

@@ -166,7 +166,7 @@ public sealed partial class EditorSession
     /// <param name="reuse">The geometry before the edit (same object count): an object other than <paramref name="edited"/> whose summary
     /// entry is unchanged keeps its <see cref="RenderMesh"/> objects when indices, matrix, colour and slot match; null reads every part.</param>
     /// <param name="moved">With <paramref name="reuse"/>, after objects were removed: new object index → its index in
-    /// <paramref name="reuse"/>; such an object keeps its meshes, renumbered.</param>
+    /// <paramref name="reuse"/>; such an object other than <paramref name="edited"/> keeps its meshes, renumbered.</param>
     private async Task<SceneGeometry> ReadCutModelGeometryAsync(JsonElement scene, string configurationJson, CancellationToken ct, SceneGeometry? reuse = null, int? edited = null,
         IReadOnlyDictionary<int, int>? moved = null)
     {
@@ -177,7 +177,7 @@ public sealed partial class EditorSession
         {
             var obj = objects[o]; var volumes = obj.GetProperty("volumes");
             if (reusable is not null && o != edited && KeptObjectMeshes(reusable, o, obj, config.RootElement, scene) is { } kept) { meshes.AddRange(kept); continue; }
-            if (moved is not null && reuse is not null && moved.TryGetValue(o, out var was) && KeptObjectMeshes(reuse, was, obj, config.RootElement, scene) is { } shifted)
+            if (moved is not null && reuse is not null && o != edited && moved.TryGetValue(o, out var was) && KeptObjectMeshes(reuse, was, obj, config.RootElement, scene) is { } shifted)
             { meshes.AddRange(was == o ? shifted : shifted.Select(m => m with { ObjectIndex = o })); continue; }
             for (var v = 0; v < volumes.GetArrayLength(); v++)
             {

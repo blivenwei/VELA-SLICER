@@ -6,17 +6,61 @@ Vela Slicer.NET is a slicer for the Snapmaker U1 multi-toolhead FDM 3D printer. 
 
 Vela Slicer.NET is a derivative work of OrcaSlicer, Snapmaker Orca, Bambu Studio, PrusaSlicer and Slic3r (all AGPL-3.0): parts of its algorithms, user interface, printer presets and resources are ported from them, and their authors' copyright and attribution are kept. This repository is released under the GNU Affero General Public License v3.0, see [LICENSE](LICENSE). Third-party licences are kept next to the components they cover (`engine/third_party/`, `app/third_party/plugin-runtime/`, `app/src/Vela.Desktop/Assets/Fonts/*-OFL.txt`, `app/src/Vela.Desktop/Assets/HandyModels/NOTICE.txt`). The build output and both packages carry `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt` and a `licenses\` folder with every bundled component's licence (written by `packaging/collect-licenses.ps1` from the NuGet package metadata and the folders above).
 
-## Layout
+## Download
+
+Windows installer and portable zip: [Releases](https://github.com/blivenwei/VELA-SLICER/releases). Both carry everything the program needs (including the Visual C++ runtime). If the Microsoft WebView2 Runtime is missing, the installer adds it and the portable app offers to install it with one click. Developed and tested for the Snapmaker U1 only; other printers are not guaranteed.
+
+## Plugins
+
+Vela runs Python plugins inside the app. Each plugin has its own repository under [github.com/velaslicer-plugins](https://github.com/velaslicer-plugins) and its own releases, independent of the slicer:
+
+| Plugin | What it does |
+| --- | --- |
+| [snapmaker.space](https://github.com/velaslicer-plugins/snapmaker.space) | Online model library on the Home page: browse, search and open Snapmaker Space models, local favourites |
+| [makerworld.library](https://github.com/velaslicer-plugins/makerworld.library) | The same for MakerWorld |
+| [makerworld.web](https://github.com/velaslicer-plugins/makerworld.web) | The MakerWorld website inside the app; its "Open in Bambu Studio" links open the model in Vela |
+| [bambu-lan](https://github.com/velaslicer-plugins/bambu-lan) | Bambu Lab printers on the local network, read-only (status, temperatures, progress, AMS) |
+| [ai-assistant](https://github.com/velaslicer-plugins/ai-assistant) | Early preview: paint a model by chatting with it (signs in with a ChatGPT account); not under the AGPL, its core is closed source |
+
+The release packages and a source build carry no plugins. Install them in the app: **Plugins → Online plugins**, then **Install** or **Update**. The app downloads the release zip, checks its SHA-256, shows what it is about to install and keeps the plugin up to date; plugins can also be installed from a zip (**Install plugin from disk…**). Plugins run with the same rights as the app, so install only the ones you trust.
+
+## Command line (`slicer-cli`)
+
+`slicer-cli.exe`, beside `Vela.Desktop.exe`, drives a running app the way a user would: open a project, move or scale objects, change settings, slice, and read back the result. Every reply is one line of JSON (`--human` for readable text), so scripts and AI coding assistants (Claude Code, Codex and others) can use it. It never sends anything to a printer.
+
+```
+slicer-cli list                                  # every command of the running app, with its arguments
+slicer-cli project open --path model.3mf         # open a project or model in a tab
+slicer-cli param set --key layer_height --value 0.16
+slicer-cli slice run                             # replies at once with an operation id
+slicer-cli wait --op <operation id>              # until the slice has finished
+slicer-cli slice result                          # time, filament, warnings of the active plate
+slicer-cli slice export --path model.gcode
+```
+
+Without `--data-dir` it talks to the app that is running. For scripts, start a separate app instance with its own data folder, so your own window and settings are not touched:
+
+```
+slicer-cli instance start --data-dir D:\vela-script --idle-exit 30
+slicer-cli --data-dir D:\vela-script project open --path model.3mf
+slicer-cli instance stop --data-dir D:\vela-script
+```
+
+Exit codes: 0 ok, 1 usage, 2 busy or timeout, 3 no running app, 4 failed, 5 refused. The app accepts commands unless **Disable command-line control** is ticked in its preferences. `slicecore\slicecore.exe` is the slicing engine's own command line (slices without the app).
+
+## Building from source
+
+### Layout
 
 | Folder | Contents |
 | --- | --- |
-| `app/` | The desktop app (`Vela.Desktop`) and the projects it uses, the `slicer-cli` command line, the Snapmaker Space plugin (a local build preinstalls it; the release packages carry no plugins) and the plugin Python runtime, printer presets and resources (`app/resources/`), printer calibration tables (`app/contracts/`) |
+| `app/` | The desktop app (`Vela.Desktop`) and the projects it uses, the `slicer-cli` command line, the plugin Python runtime, printer presets and resources (`app/resources/`), printer calibration tables (`app/contracts/`) |
 | `engine/` | The slicing engine: `SlicerNet.Core` (library), `SlicerNet.Cli` (the `slicecore` command line), the data and third-party code it uses |
 | `engine/native/` | Native libraries used by the engine (polygon clipping, mesh booleans, Draco decoding, SVG parsing). The Windows x64 DLLs are prebuilt and committed; the build copies them and needs no C++ compiler. Their sources and build scripts are included (`engine/native/`, `engine/third_party/`, `engine/scripts/build-native-*.ps1`); the commit each DLL comes from is listed in `engine/native/build/win-x64/PROVENANCE.txt`. The `.lib` files beside the DLLs are only for a NativeAOT publish of the engine; the build and the packages do not use or ship them |
 | `bundle/` | Assembles the build output into a folder that runs as is |
 | `packaging/` | Builds the Windows release packages: a portable zip and an installer |
 
-## Requirements
+### Requirements
 
 - Windows 10 / 11 x64
 - .NET SDK 10.0.114 or a later 10.0.1xx patch (see `global.json`)
@@ -24,7 +68,7 @@ Vela Slicer.NET is a derivative work of OrcaSlicer, Snapmaker Orca, Bambu Studio
 - No Visual Studio or C++ toolchain is needed
 - To run the build output: the Microsoft Visual C++ 2015-2022 Redistributable (x64) and the Microsoft Edge WebView2 Runtime (present on most Windows PCs); the release packages carry the Visual C++ runtime themselves (see [Release packages](#release-packages))
 
-## Open and build
+### Open and build
 
 Open `Vela.sln` in Visual Studio 2026 or a JetBrains Rider version that supports .NET 10, or run:
 
@@ -38,11 +82,11 @@ The runnable program is then in `out\Vela-Slicer.NET\`:
 - `slicer-cli.exe`: command line that drives a running app
 - `slicecore\slicecore.exe`: the slicing engine command line
 
-## Run
+### Run
 
 Double-click `out\Vela-Slicer.NET\Vela.Desktop.exe`. The .NET 10 runtime is required (it comes with the .NET SDK).
 
-## User data
+### User data
 
 As in OrcaSlicer, the settings, logins, logs, plugins and downloaded models go to:
 
@@ -53,7 +97,7 @@ As in OrcaSlicer, the settings, logins, logs, plugins and downloaded models go t
 
 Neither the installer nor the uninstaller touches this data.
 
-## Release packages
+### Release packages
 
 From the repository root, after a restore (PowerShell 7):
 

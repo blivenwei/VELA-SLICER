@@ -40,7 +40,8 @@ public sealed partial class EditorSession
         var objectId = SceneSelection.ObjectIdOf(scene, target.Object);
         KernelResult result;
         if (snapshot.ProjectAuthority is null)
-            result = await OwnedModelEditAsync(LocalStretchProtocol.Command, StretchedSourceName, "local stretch", new { @object = target.Object, stretch }, ct);
+            result = await OwnedModelEditAsync(LocalStretchProtocol.Command, StretchedSourceName, "local stretch", new { @object = target.Object, stretch }, ct,
+                edited: target.Object);
         else
         {
             result = await ChangeWithRestorePointsAsync((now, authority) =>

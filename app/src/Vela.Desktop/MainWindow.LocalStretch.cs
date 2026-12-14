@@ -697,8 +697,12 @@ public sealed partial class MainWindow
         return Task.CompletedTask;
     }
 
+    // What the last Apply did (null: it stopped before asking the engine); object.stretch reports it instead of guessing from the panel.
+    private KernelResult? stretchApplied;
+
     private async Task ApplyStretchAsync()
     {
+        stretchApplied = null;
         // a value typed into a plane row but not yet entered counts (as the cut panel)
         if (StretchToolActive && !stretchCommitting) { CommitStretchRotation(); CommitStretchMovement(); CommitStretchHeight(); }
         if (busy || closing || stretchCommitting || !StretchToolActive || StretchRequest(out _) is not { } request) return;
@@ -712,6 +716,7 @@ public sealed partial class MainWindow
         catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
         finally { busy = false; stretchCommitting = false; }
         if (closing) return;
+        stretchApplied = result;
         if (result.IsSuccess) { CloseStretchPanel(); ApplySceneChange(); }
         else { UpdateAvailability(); UpdateStretchView(); await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.LocalStretch); }
     }
@@ -791,9 +796,10 @@ public sealed partial class MainWindow
 
     internal async Task<KernelResult> CliApplyStretchAsync()
     {
-        if (applyStretchButton is not { IsEnabled: true }) return new(ErrorCode.InvalidArgument, stretchValidation?.Text is { Length: > 0 } text ? text : "Apply is not available.");
+        if (applyStretchButton is not { IsEnabled: true }) return new(ErrorCode.InvalidArgument, stretchValidation?.Text is { Length: > 0 } shown ? shown : "Apply is not available.");
         ModelEditOperation = ApplyStretchAsync();
         await ModelEditOperation;
-        return StretchToolActive ? new(ErrorCode.InvalidArgument, stretchValidation?.Text ?? "") : new(ErrorCode.Success);
+        if (stretchApplied is { } done) return done.IsSuccess || done.Message is { Length: > 0 } ? done : new(done.ErrorCode, LocalText.Get("The selected object could not be stretched."));
+        return new(ErrorCode.Cancelled, StretchToolActive && stretchValidation?.Text is { Length: > 0 } text ? text : LocalText.Get("The model changed before the stretch was applied; nothing was stretched."));
     }
 }
