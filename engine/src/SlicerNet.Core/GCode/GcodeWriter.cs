@@ -2260,6 +2260,7 @@ internal sealed partial class GcodeWriter
 
         _e.Section = StreamSection.EndTemplate;
         _e.OutputLayer = last.Index + 1;
+        EndSpiralLift(last, fil);
         WriteFan(0, 0, force: true);
         _e.Line("role.type", GcEmitter.A("role", "Custom"));
         if (_s.PreHeating is not null)
@@ -2301,6 +2302,37 @@ internal sealed partial class GcodeWriter
         WriteExhaustFan(_s.ExhaustFanOnCompletion);  // 打印后排气扇：结束模板之后〔GCode.cpp〕
         FileFrame.WriteTail(_e, _job.Frame);
         FixTotalLayerNumber();
+    }
+
+    /// <summary>打印结束的就地螺旋抬升（D-ENDWIPE-001 0.3）：最后一次回抽之后、关风扇与结束模板之前螺旋抬升 z_hop，喷嘴边转圈边离开顶面，把顶面与喷嘴之间的丝扯断
+    /// 〔Bambu Studio 2.9.2.62 GCode.cpp 3595 <c>retract(false, true, LiftType::SpiralLift, true)</c> → GCodeWriter.cpp 539 <c>eager_lift</c>：
+    /// 回抽长度 &gt; 0 且在抬升区间内才抬；位置已知时螺旋，整圈出床时退化为竖直〕。抬升判定、高度上限与写法同无塔换刀出口抬升（<see cref="TowerlessSpiralLift"/>）。
+    /// 从喷嘴此刻的高度起抬（末层零件顶面，或末层空 CP 块之后的塔顶）；逐件打印的结束出口已纯 Z 抬过（<see cref="WriterSettings.ByObjectEndLift"/>），不再写；Z 未知时不写。
+    /// 写在结束模板区段内：出口次序检查（<see cref="ExitOrderCheck"/>）的区间在该区段第一行处结束。</summary>
+    private void EndSpiralLift(OutputLayer last, FilamentSettings fil)
+    {
+        if (_s.ByObjectEndLift || fil.RetractLengthNm <= 0 || _m.Z is not long z)
+        {
+            return;
+        }
+
+        FilamentSettings lf = LiftFil(fil);
+        long hop = TowerlessLiftHopNm(z, lf, _s.PrintableHeightNm);
+        if (hop == 0)
+        {
+            return;
+        }
+
+        TaskTranslation t = _job.Objects.Translation;
+        bool spiral = _m.X is long && _m.Y is long;
+        if (spiral)
+        {
+            _m.ForgetFeedText();
+        }
+
+        _requests.Clear();
+        TowerlessLiftRequests(_requests, spiral ? t.ToInternal(new Point2(_m.X!.Value, _m.Y!.Value)) : null, z, hop, fil, TowerlessLiftFeed(last.Index, _s));
+        EmitRequests(t);
     }
 
     private int _headFrom, _headTo;

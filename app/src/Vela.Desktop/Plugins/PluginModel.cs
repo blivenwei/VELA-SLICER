@@ -32,6 +32,16 @@ internal sealed class PluginStrings
         return new(read);
     }
 
+    /// <summary>Strings read elsewhere (the online plugin list keeps a plugin's language files in its cache).</summary>
+    internal static PluginStrings FromMaps(IReadOnlyDictionary<string, Dictionary<string, string>> maps)
+    {
+        var read = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        // A JSON null is no translation: the lookup falls back to the next language.
+        foreach (var (language, map) in maps)
+            if (map is not null) read[language] = map.Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        return new(read);
+    }
+
     internal string Text(string? raw) => Text(raw, LocalText.Current.Language);
 
     internal string Text(string? raw, string language)

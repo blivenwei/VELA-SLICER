@@ -32,10 +32,15 @@ internal sealed class PluginManagerWindow : Window
     private readonly StackPanel filters = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly StackPanel banners = new() { Spacing = 0 };
     private readonly TextBox search;
+    private readonly Grid body;
+    private readonly ContentControl storeView = new() { Name = "PluginStoreView", IsVisible = false };
+    private readonly PluginStore store;
     private string filter = "all";
     private string? selected;
     private bool showLog;
     private bool working;
+    private bool closed;
+    private CancellationTokenSource? downloadCancel;
     private SelectableTextBlock? logText;
     private ScrollViewer? logScroll;
     private PluginEntry? logEntry;
@@ -78,7 +83,7 @@ internal sealed class PluginManagerWindow : Window
         var topBorder = new Border { BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(0, 0, 0, 1), Child = top };
         Grid.SetRow(topBorder, 2); root.Children.Add(topBorder);
 
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("300,1,*") };
+        body = new Grid { ColumnDefinitions = new ColumnDefinitions("300,1,*") };
         dropHint = new Border { Name = "PluginDropHint", Margin = new Thickness(8), Padding = new Thickness(8, 10), CornerRadius = new CornerRadius(6),
             BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(1),
             Child = new TextBlock { Text = LocalText.Get("Drop a plugin zip here to install it"), Foreground = ShellStyles.MutedInk, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap } };
@@ -89,6 +94,7 @@ internal sealed class PluginManagerWindow : Window
         var line = new Border { Background = ShellStyles.Outline }; Grid.SetColumn(line, 1); body.Children.Add(line);
         Grid.SetColumn(detail, 2); body.Children.Add(detail);
         Grid.SetRow(body, 3); root.Children.Add(body);
+        Grid.SetRow(storeView, 3); root.Children.Add(storeView);
 
         var grip = new Border { Width = 14, Height = 14, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
             Cursor = new Cursor(StandardCursorType.BottomRightCorner), Child = new TextBlock { Text = "◢", FontSize = 9, Foreground = ShellStyles.Outline, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom } };
@@ -126,9 +132,18 @@ internal sealed class PluginManagerWindow : Window
             await InstallFromAsync(zip);
         });
 
+        store = host.Store;
         host.Changed += Refresh;
-        Closed += (_, _) => { host.Changed -= Refresh; if (logEntry is not null) logEntry.Log.Changed -= OnLogChanged; };
+        store.Changed += OnStoreChanged;
+        Closed += (_, _) =>
+        {
+            closed = true;
+            downloadCancel?.Cancel();
+            host.Changed -= Refresh; store.Changed -= OnStoreChanged; if (logEntry is not null) logEntry.Log.Changed -= OnLogChanged;
+        };
         Refresh();
+        // The saved online list shows at once; an old one is read again in the background (D-PLG-007 section 2).
+        if (!host.SafeMode) _ = store.RefreshAsync(force: false);
     }
 
     private static string T(string text) => LocalText.Get(text);
@@ -163,9 +178,11 @@ internal sealed class PluginManagerWindow : Window
             ("enabled", C("Enabled"), all.Count(e => e.Enabled && !IsError(e))),
             ("disabled", C("Disabled"), all.Count(e => !e.Enabled && !IsError(e))),
             ("error", C("Errors"), all.Count(IsError)),
+            ("online", T("Online plugins"), UpdateCount()),
         })
         {
-            var button = new Button { Name = "PluginFilter-" + key, Content = label + " " + count.ToString(CultureInfo.CurrentCulture), Padding = new Thickness(10, 4),
+            var shown = key == "online" ? (count > 0 ? label + " " + count.ToString(CultureInfo.CurrentCulture) : label) : label + " " + count.ToString(CultureInfo.CurrentCulture);
+            var button = new Button { Name = "PluginFilter-" + key, Content = shown, Padding = new Thickness(10, 4),
                 Background = filter == key ? ShellStyles.AccentSoft : Brushes.Transparent, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(4),
                 Foreground = filter == key ? ShellStyles.AccentText : ShellStyles.DialogText };
             button.Classes.Add("tool");
@@ -183,6 +200,10 @@ internal sealed class PluginManagerWindow : Window
         foreach (var e in all.OrderBy(e => e.Order).ThenBy(e => e.Id, StringComparer.Ordinal).Where(Show)) list.Children.Add(Row(e));
         if (all.Count == 0) list.Children.Add(new TextBlock { Name = "PluginNoPlugins", Text = T("No plugins installed yet"), Foreground = ShellStyles.MutedInk, Margin = new Thickness(12, 10) });
         if (selected is not null && all.All(e => e.Id != selected)) selected = null;
+        var online = filter == "online";
+        body.IsVisible = !online;
+        storeView.IsVisible = online;
+        if (online) RefreshStore();
     }
 
     private Control PluginIcon(PluginEntry e, double size)
@@ -263,6 +284,17 @@ internal sealed class PluginManagerWindow : Window
                 var restart = new Button { Name = "PluginRestartNowBanner", Content = T("Restart now"), Padding = new Thickness(10, 2), VerticalAlignment = VerticalAlignment.Center };
                 restart.Click += async (_, _) => await RestartNowAsync();
                 DockPanel.SetDock(restart, Dock.Right); dock.Children.Insert(0, restart);
+            }
+            top.Children.Add(bar);
+        }
+        if (store.Find(e.Id) is { } newer && PluginStore.Decide(newer, InstalledVersion(e.Id)) == StoreAction.Update && !host.SafeMode)
+        {
+            var bar = Banner(F("Version {0} is available on GitHub.", newer.Version), warning: true, "PluginUpdateBanner");
+            if (bar.Child is DockPanel dock)
+            {
+                var update = new Button { Name = "PluginUpdateFromBanner", Content = T("Update plugin"), Padding = new Thickness(10, 2), VerticalAlignment = VerticalAlignment.Center, IsEnabled = !working };
+                update.Click += async (_, _) => await StoreInstallAsync(newer);
+                DockPanel.SetDock(update, Dock.Right); dock.Children.Insert(0, update);
             }
             top.Children.Add(bar);
         }
@@ -384,7 +416,7 @@ internal sealed class PluginManagerWindow : Window
 
     private async Task ToggleAsync(PluginEntry e, bool on)
     {
-        if (working) { RefreshList(); return; }
+        if (working || CardOpen) { RefreshList(); RefreshDetail(); return; }
         if (on && e.Crashed && !await ConfirmAsync(F("{0} stopped the app while loading last time. Turn it on anyway?", e.Name), C("Turn on"), "PluginCrashConfirm"))
         { RefreshList(); RefreshDetail(); return; }
         await RunAsync(on ? T("Turning on…") : T("Turning off…"), () => host.SetEnabledAsync(e.Id, on));
@@ -392,7 +424,7 @@ internal sealed class PluginManagerWindow : Window
 
     private async Task RunAsync(string busyText, Func<Task<KernelResult>> operation)
     {
-        if (working) return;
+        if (working || CardOpen) return;
         working = true;
         ShowCard(Busy(busyText), dim: true);
         KernelResult result;
@@ -403,9 +435,12 @@ internal sealed class PluginManagerWindow : Window
         if (!result.IsSuccess && result.ErrorCode != ErrorCode.Cancelled) ShowMessage(T("The plugin could not be changed."), F("Code {0}. Details are in the plugin's log.", (int)result.ErrorCode));
     }
 
+    /// <summary>A card waits for an answer (install, uninstall, a question): another operation would replace it.</summary>
+    private bool CardOpen => ShownCard is { Name: not "PluginDropCover" };
+
     internal async Task RestorePreinstalledAsync()
     {
-        if (working || host.SafeMode) return;
+        if (working || host.SafeMode || CardOpen) return;
         working = true;
         ShowCard(Busy(T("Restoring…")), dim: true);
         KernelResult result;
@@ -419,7 +454,7 @@ internal sealed class PluginManagerWindow : Window
 
     private async Task PickAndInstallAsync()
     {
-        if (working || host.SafeMode) return;
+        if (working || host.SafeMode || CardOpen) return;
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = T("Install plugin from disk…"), AllowMultiple = false, FileTypeFilter = [new FilePickerFileType(T("Plugin package")) { Patterns = ["*.zip"] }] });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
@@ -427,7 +462,9 @@ internal sealed class PluginManagerWindow : Window
     }
 
     /// <summary>Install from a zip: check (busy card) -> confirmation card -> install (busy card) -> select it.</summary>
-    internal async Task InstallFromAsync(string zip)
+    /// <param name="from">The online list's entry when the zip was downloaded from it: the card says where it came from and the
+    /// package must be that plugin and version.</param>
+    internal async Task InstallFromAsync(string zip, StoreItem? from = null)
     {
         if (working) return;
         working = true;
@@ -436,8 +473,15 @@ internal sealed class PluginManagerWindow : Window
         try { candidate = await host.InspectAsync(zip, CancellationToken.None); }
         catch (Exception ex) { candidate = new(zip, null, null, new(ErrorCode.InternalError, ex.Message), null, PluginStrings.Empty); }
         finally { working = false; }
-        if (!candidate.CanInstall) { ShowCard(RefusedCard(candidate), dim: true); return; }
-        var install = await ShowInstallCardAsync(candidate);
+        var origin = from?.Origin ?? Path.GetFileName(zip);
+        if (from is not null && candidate.CanInstall && (candidate.Manifest!.Id != from.Id || candidate.Manifest.Version != from.Version))
+        {
+            PluginHost.Discard(candidate);
+            candidate = candidate with { StagingDirectory = null, Check = new(ErrorCode.InvalidArgument,
+                F("The package is {0} {1}, not the version listed on GitHub.", candidate.Manifest.Id, candidate.Manifest.Version)) };
+        }
+        if (!candidate.CanInstall) { ShowCard(RefusedCard(candidate, origin), dim: true); return; }
+        var install = await ShowInstallCardAsync(candidate, origin);
         if (!install) { PluginHost.Discard(candidate); HideCard(); return; }
         working = true;
         var withDependencies = candidate.Manifest!.Dependencies.Count > 0;
@@ -533,7 +577,7 @@ internal sealed class PluginManagerWindow : Window
             Text = F("{0} {1} takes effect after a restart: its dependencies changed. Until then the current version keeps running.", name, version) }, later, now), dim: true);
     }
 
-    private Control RefusedCard(PluginInstallCandidate candidate)
+    private Control RefusedCard(PluginInstallCandidate candidate, string origin)
     {
         var reason = candidate.Check.ErrorCode switch
         {
@@ -548,12 +592,14 @@ internal sealed class PluginManagerWindow : Window
         {
             new TextBlock { Name = "PluginRefusedReason", Text = reason, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText },
             new TextBlock { Text = candidate.Check.Message ?? "", TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.MutedInk, FontSize = 12 },
-            new TextBlock { Text = F("From {0}", Path.GetFileName(candidate.ZipPath)), TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.MutedInk, FontSize = 12 },
+            new TextBlock { Text = F("From {0}", origin), TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.MutedInk, FontSize = 12 },
         } }, close);
     }
 
-    private Task<bool> ShowInstallCardAsync(PluginInstallCandidate c)
+    private Task<bool> ShowInstallCardAsync(PluginInstallCandidate c, string origin)
     {
+        // Closed while the check ran: nobody can answer the card.
+        if (closed) return Task.FromResult(false);
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var m = c.Manifest!;
         var title = !c.IsUpdate ? T("Install plugin") : c.IsDowngrade ? T("Downgrade plugin") : T("Update plugin");
@@ -565,7 +611,7 @@ internal sealed class PluginManagerWindow : Window
         {
             new TextBlock { Name = "PluginCardName", Text = name, FontWeight = FontWeight.SemiBold, FontSize = 16, Foreground = ShellStyles.Ink, TextWrapping = TextWrapping.Wrap },
             new TextBlock { Text = string.Join(" · ", new[] { m.Author.Length > 0 ? F("by {0}", m.Author) : "", m.License }.Where(s => s.Length > 0)), Foreground = ShellStyles.MutedInk },
-            new TextBlock { Text = F("From {0}", Path.GetFileName(c.ZipPath)), Foreground = ShellStyles.MutedInk, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Name = "PluginCardFrom", Text = F("From {0}", origin), Foreground = ShellStyles.MutedInk, FontSize = 12, TextWrapping = TextWrapping.Wrap },
         } };
         Grid.SetColumn(lines, 1); head.Children.Add(lines);
         var facts = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 16, RowSpacing = 6 };
@@ -597,7 +643,7 @@ internal sealed class PluginManagerWindow : Window
 
     private void ConfirmUninstall(PluginEntry e)
     {
-        if (working) return;
+        if (working || CardOpen) return;
         var keep = new CheckBox { Name = "PluginKeepData", IsChecked = true, Content = T("Keep plugin data (sign-in, cache)") };
         var cancel = new Button { Content = T("Cancel"), IsCancel = true, Name = "PluginCardCancel" };
         var ok = new Button { Content = T("Uninstall"), IsDefault = true, Name = "PluginCardUninstall" };
@@ -612,6 +658,7 @@ internal sealed class PluginManagerWindow : Window
 
     private Task<bool> ConfirmAsync(string text, string yes, string name)
     {
+        if (closed) return Task.FromResult(false);
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancel = new Button { Content = T("Cancel"), IsCancel = true };
         var ok = new Button { Content = yes, IsDefault = true, Name = name };
@@ -627,6 +674,193 @@ internal sealed class PluginManagerWindow : Window
         var close = new Button { Content = T("Close"), IsDefault = true, Name = "PluginCardClose" };
         close.Click += (_, _) => HideCard();
         ShowCard(Card(title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText }, close), dim: true);
+    }
+
+    // ---- online plugins (D-PLG-007) ----
+
+    private void OnStoreChanged() => Dispatcher.UIThread.Post(() => { if (!closed) { RefreshList(); RefreshDetail(); } });
+
+    /// <summary>The installed version as the online list compares it: a waiting update counts; "?" when its plugin.json is unreadable.</summary>
+    private string? InstalledVersion(string id) => host.Find(id) is not { } e ? null : e.RestartVersion ?? e.Manifest?.Version ?? "?";
+
+    private int UpdateCount() => host.SafeMode ? 0 : store.State.Items.Count(i => PluginStore.Decide(i, InstalledVersion(i.Id)) == StoreAction.Update);
+
+    internal static string ProblemText(StoreProblem problem, int status, DateTimeOffset? retry) => problem switch
+    {
+        StoreProblem.Offline => T("Could not reach GitHub. Check the internet connection."),
+        StoreProblem.Timeout => T("GitHub did not answer in time."),
+        StoreProblem.RateLimited => retry is { } at ? F("GitHub limits how often the list can be read. Try again after {0}.", at.ToLocalTime().ToString("t", CultureInfo.CurrentCulture))
+            : T("GitHub limits how often the list can be read. Try again later."),
+        StoreProblem.Server => status > 0 ? F("GitHub answered with an error (HTTP {0}).", status) : T("GitHub's answer could not be read."),
+        StoreProblem.Mismatch => T("The downloaded file does not match the one listed on GitHub. Nothing was installed."),
+        StoreProblem.TooLarge => T("The file is larger than plugins may be. Nothing was installed."),
+        StoreProblem.Untrusted => T("The download pointed to a site other than GitHub. Nothing was installed."),
+        StoreProblem.Disk => T("The download could not be saved on this computer."),
+        _ => "",
+    };
+
+    private static Button Link(string text, string name, Action click)
+    {
+        var b = new Button { Name = name, Content = text, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0),
+            Foreground = ShellStyles.AccentText, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Cursor = new Cursor(StandardCursorType.Hand) };
+        b.Classes.Add("tool");
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    /// <summary>Test seam: opens a GitHub page in the browser (GitHub addresses only).</summary>
+    internal static Action<string> OpenPage { get; set; } = url =>
+    {
+        if (!PluginStore.Trusted(url)) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        { Vela.Application.Diagnostics.AppLog.Warning("plugins", "open page failed: " + ex.Message); }
+    };
+
+    private void RefreshStore()
+    {
+        var state = store.State;
+        var status = new StackPanel { Spacing = 4 };
+        var failed = state.Problem != StoreProblem.None && !state.Refreshing;
+        string line;
+        if (state.Refreshing) line = T("Reading the plugin list from GitHub…");
+        else if (failed) line = ProblemText(state.Problem, state.HttpStatus, state.RetryAfter);
+        else line = state.ReadAt is { } at ? F("Read from GitHub at {0}.", at.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)) : "";
+        status.Children.Add(new TextBlock { Name = "StoreStatus", Text = line, TextWrapping = TextWrapping.Wrap, Foreground = failed ? PluginStyles.ErrorInk : ShellStyles.MutedInk });
+        if (failed)
+        {
+            var shownFrom = state.ReadAt is { } saved ? F("Showing the list saved at {0}.", saved.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)) : T("No saved list yet.");
+            status.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children =
+            {
+                new TextBlock { Name = "StoreSaved", Text = shownFrom, Foreground = ShellStyles.MutedInk, VerticalAlignment = VerticalAlignment.Center },
+                Link(T("Open the GitHub page"), "StoreOpenOrganisation", () => OpenPage(PluginStore.OrganisationUrl)),
+            } });
+        }
+        var refresh = new Button { Name = "StoreRefresh", Content = T("Refresh"), IsEnabled = !state.Refreshing && !host.SafeMode, VerticalAlignment = VerticalAlignment.Top };
+        refresh.Click += (_, _) => _ = store.RefreshAsync(force: true);
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        DockPanel.SetDock(refresh, Dock.Right); head.Children.Add(refresh);
+        head.Children.Add(status);
+
+        var text = search.Text?.Trim() ?? "";
+        var cards = new StackPanel { Name = "StoreList", Spacing = 8 };
+        foreach (var item in state.Items.Where(i => text.Length == 0 || i.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase)
+            || i.Author.Contains(text, StringComparison.CurrentCultureIgnoreCase) || i.Description.Contains(text, StringComparison.CurrentCultureIgnoreCase)
+            || i.Id.Contains(text, StringComparison.OrdinalIgnoreCase)))
+            cards.Children.Add(StoreCard(item));
+        if (state.Items.Count == 0 && !state.Refreshing && !failed)
+            cards.Children.Add(new TextBlock { Name = "StoreEmpty", Text = T("No plugins found on GitHub."), Foreground = ShellStyles.MutedInk, Margin = new Thickness(4, 6) });
+        var panel = new DockPanel { Margin = new Thickness(16, 12, 16, 12) };
+        DockPanel.SetDock(head, Dock.Top); panel.Children.Add(head);
+        panel.Children.Add(new ScrollViewer { Content = cards, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        storeView.Content = panel;
+    }
+
+    private Control StoreCard(StoreItem item)
+    {
+        var installed = InstalledVersion(item.Id);
+        var action = PluginStore.Decide(item, installed);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
+        var icon = ShellStyles.Icon("ui_plugins", 32);
+        icon.VerticalAlignment = VerticalAlignment.Top;
+        grid.Children.Add(icon);
+        // The id tells apart plugins with the same name (two "Online models" sources).
+        var facts = string.Join(" · ", new[]
+        {
+            item.Id,
+            item.Author.Length > 0 ? F("by {0}", item.Author) : "",
+            F("GitHub version {0}", item.Version),
+            installed is null ? T("Not installed") : F("Installed version {0}", installed),
+        }.Where(s => s.Length > 0));
+        var lines = new StackPanel { Spacing = 3, Children =
+        {
+            new TextBlock { Text = item.Name, FontWeight = FontWeight.SemiBold, FontSize = 14, Foreground = ShellStyles.Ink, TextTrimming = TextTrimming.CharacterEllipsis },
+            new TextBlock { Name = "StoreFacts", Text = facts, FontSize = 12, Foreground = ShellStyles.MutedInk, TextWrapping = TextWrapping.Wrap },
+        } };
+        if (item.Description.Length > 0) lines.Children.Add(new TextBlock { Text = item.Description, Foreground = ShellStyles.DialogText, TextWrapping = TextWrapping.Wrap });
+        lines.Children.Add(Link(T("View on GitHub"), "StoreRepo:" + item.Id, () => OpenPage(item.RepoUrl)));
+        Grid.SetColumn(lines, 1); grid.Children.Add(lines);
+        Control right;
+        if (action == StoreAction.Incompatible)
+            right = new TextBlock { Name = "StoreReason:" + item.Id, MaxWidth = 180, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.MutedInk, FontSize = 12,
+                Text = item.Compatibility.ErrorCode == ErrorCode.Unsupported ? T("This plugin needs a newer version of the app.") : T("This version of the app cannot read its plugin.json.") };
+        else
+        {
+            var button = new Button { Name = "StoreAction:" + item.Id, MinWidth = 84, HorizontalContentAlignment = HorizontalAlignment.Center,
+                Content = action switch { StoreAction.Install => T("Install"), StoreAction.Update => T("Update plugin"), _ => T("Installed") },
+                IsEnabled = action != StoreAction.Installed && !working && !host.SafeMode };
+            button.Click += async (_, _) => await StoreInstallAsync(item);
+            right = button;
+        }
+        right.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetColumn(right, 2); grid.Children.Add(right);
+        return new Border { Name = "StoreCard:" + item.Id, Child = grid, Padding = new Thickness(14, 12), CornerRadius = new CornerRadius(6),
+            BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(1), Background = ShellStyles.Surface };
+    }
+
+    /// <summary>Install or update from the online list: download and check (cancellable card), then the same path as a zip from disk.</summary>
+    internal async Task StoreInstallAsync(StoreItem item)
+    {
+        if (working || host.SafeMode || restarting || closed || CardOpen) return;
+        working = true;
+        using var cancel = new CancellationTokenSource();
+        downloadCancel = cancel;
+        var (card, line, bar) = DownloadCard(item, cancel);
+        ShowCard(card, dim: true);
+        var progress = new Progress<(long Done, long Total)>(p =>
+        {
+            line.Text = p.Total > 0 ? F("{0} of {1}", Size(p.Done), Size(p.Total)) : Size(p.Done);
+            if (p.Total > 0) { bar.IsIndeterminate = false; bar.Maximum = p.Total; bar.Value = p.Done; }
+        });
+        StoreDownload download;
+        try { download = await Task.Run(() => store.DownloadAsync(item, progress, cancel.Token)); }
+        catch (Exception ex) { download = new(StoreProblem.Disk, null, null, ex.Message); }
+        finally { working = false; downloadCancel = null; HideCard(); }
+        try
+        {
+            if (closed) return;
+            // The buttons were drawn while busy (a list refresh may have landed meanwhile).
+            RefreshList(); RefreshDetail();
+            if (download.Problem == StoreProblem.Cancelled || cancel.IsCancellationRequested) return;
+            if (download.Zip is null) { ShowDownloadFailure(item, download.Problem); return; }
+            await InstallFromAsync(download.Zip, item);
+        }
+        finally { if (download.Folder is { } folder) await Task.Run(() => PluginArchive.TryDelete(folder)); }
+    }
+
+    private static string Size(long bytes) => bytes >= 1024 * 1024
+        ? (bytes / (1024.0 * 1024)).ToString("0.0", CultureInfo.CurrentCulture) + " MB"
+        : Math.Max(1, (bytes + 1023) / 1024).ToString(CultureInfo.CurrentCulture) + " KB";
+
+    private (Border Card, TextBlock Line, ProgressBar Bar) DownloadCard(StoreItem item, CancellationTokenSource cancel)
+    {
+        var line = new TextBlock { Name = "StoreDownloadLine", Text = Size(Math.Max(0, item.Zip.Size)), Foreground = ShellStyles.MutedInk, FontSize = 12 };
+        var bar = new ProgressBar { IsIndeterminate = true, Height = 4, MinHeight = 4 };
+        var stop = new Button { Name = "StoreDownloadCancel", Content = T("Cancel"), IsCancel = true };
+        stop.Click += (_, _) => { stop.IsEnabled = false; cancel.Cancel(); };
+        var card = Card(T("Downloading plugin"), new StackPanel { Spacing = 10, Children =
+        {
+            new TextBlock { Text = item.Name + " " + item.Version, FontWeight = FontWeight.SemiBold, Foreground = ShellStyles.Ink },
+            new TextBlock { Text = F("From {0}", item.Origin), Foreground = ShellStyles.MutedInk, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+            bar, line,
+        } }, stop);
+        card.Name = "StoreDownloadCard";
+        return (card, line, bar);
+    }
+
+    private void ShowDownloadFailure(StoreItem item, StoreProblem problem)
+    {
+        var close = new Button { Content = T("Close"), IsDefault = true, Name = "PluginCardClose" };
+        close.Click += (_, _) => HideCard();
+        var page = new Button { Content = T("Open the release page"), Name = "StoreOpenRelease" };
+        page.Click += (_, _) => OpenPage(item.ReleaseUrl);
+        var card = Card(T("The plugin could not be downloaded."), new StackPanel { Spacing = 8, Children =
+        {
+            new TextBlock { Name = "StoreDownloadFailure", Text = ProblemText(problem, 0, null), TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText },
+            new TextBlock { Text = T("You can download the zip from the release page and install it with \"Install plugin from disk…\"."), TextWrapping = TextWrapping.Wrap,
+                Foreground = ShellStyles.MutedInk, FontSize = 12 },
+        } }, page, close);
+        ShowCard(card, dim: true);
     }
 
     // ---- cards ----

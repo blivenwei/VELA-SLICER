@@ -2,7 +2,7 @@
  "schema": "slicernet.val.rules/1",
  "spec": "S-VAL-001 v0.2",
  "validator": "slicernet-val",
- "validator_version": 46,
+ "validator_version": 47,
  "rules_version": "u1-firmware/24",
  "status": "草案（方案侧，2026-10-14）；自 2026-10-15 20:00 CDT 起冻结；数值带〔待核对〕者见 S-VAL-001 附录 A",
  "note": "U1 校验器的数据文件：机器常量、容差、指令清单与限值键。规则文字以 S-VAL-001 第 3 章为准；本文件只给数值与清单。改动任一数值或清单都要升 rules_version（S-VAL-001 3.14）。",

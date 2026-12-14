@@ -58,6 +58,10 @@ internal sealed class PluginHost
     internal string UserPlugins => Path.Combine(UserData, "plugins");
     internal string DataDirectory(string id) => Path.Combine(UserData, "plugin-data", id);
     internal PluginStateStore State { get; }
+
+    private PluginStore? store;
+    /// <summary>The online plugin list (D-PLG-007), made on first use; tests set one with a fake HTTP handler.</summary>
+    internal PluginStore Store { get => store ??= new PluginStore(UserData); set => store = value; }
     /// <summary>Where the printer agents of plugins are registered; tests give each host its own.</summary>
     internal Vela.Application.Device.Agents.PrinterAgentRegistry Agents { get; init; } = Vela.Application.Device.Agents.PrinterAgentRegistry.Default;
     internal IPluginAgentUi? AgentUi { get; set; }
