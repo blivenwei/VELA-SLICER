@@ -24,6 +24,8 @@ Vela runs Python plugins inside the app. Each plugin has its own repository unde
 
 The release packages and a source build carry no plugins. Install them in the app: **Plugins → Online plugins**, then **Install** or **Update**. The app downloads the release zip, checks its SHA-256, shows what it is about to install and keeps the plugin up to date; plugins can also be installed from a zip (**Install plugin from disk…**). Plugins run with the same rights as the app, so install only the ones you trust.
 
+Writing your own plugin: see the [plugin author guide](books/plugin-author-guide.md).
+
 ## Command line (`slicer-cli`)
 
 `slicer-cli.exe`, beside `Vela.Desktop.exe`, drives a running app the way a user would: open a project, move or scale objects, change settings, slice, and read back the result. Every reply is one line of JSON (`--human` for readable text), so scripts and AI coding assistants (Claude Code, Codex and others) can use it. It never sends anything to a printer.
