@@ -206,6 +206,8 @@ public static class SceneValidation
     /// Worker 切片前的净空预检：原版 Worker 切片先 <c>Print::validate</c>，逐层打印的间隙检查报错即回 <c>ConfigurationInvalid</c>。这里只做它（错误；警告不拦），且只在能确定原版 Print
     /// 的对象就是全部可打印实例时判：单盘、每个可打印实例都在该盘上；逐件打印不判。
     /// 其余情形不判，兜底仍有 P7t E-TC-002 与校验器（宁可不拦，不能拦下原版切得出的作业）。
+    /// 塔出可打印区不在这里判（D-TWC-002 0.4）：这里只有原版的占地估算，比实际塔大；切片按实际塔判，出界时自动移进可打印区，放不下才以 E-TC-002 拒切。
+    /// 官方 2.4.1 的 validate 本无此判定。
     /// </summary>
     public static SceneCheckItem? SlicePrecheck(DocumentState s)
     {
@@ -242,7 +244,7 @@ public static class SceneValidation
             return null;
         }
 
-        return SceneClearance.Layered(s, objects).Error;
+        return SceneClearance.Layered(s, objects, towerBedFit: false).Error;
     }
 
     /// <summary>模型模式的多盘：盘 <paramref name="plate"/>（0 起）上有没有可打印实例（盘布局同 <see cref="BoundsErrors"/>）。布局读不出时按有。切片前检查（D-VAL-003）照官方空盘不判用。</summary>

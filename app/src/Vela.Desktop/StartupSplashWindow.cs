@@ -20,10 +20,16 @@ internal sealed class StartupSplashWindow : Window
 
     public StartupSplashWindow() : this(ProductRelease.Current) { }
 
-    /// <summary>Version and stage lines: from release.json; a development build (no release.json) shows neither. A release version has no stage line.</summary>
+    /// <summary>The product version this build carries (ADR-061), without the "+commit" of a development build.</summary>
+    internal static string BuildVersion =>
+        (System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(StartupSplashWindow).Assembly)
+            ?.InformationalVersion ?? "").Split('+')[0];
+
+    /// <summary>Version and stage lines: from release.json; a development build (no release.json) shows the version it was built with
+    /// (owner 12-12: "启动页也加上版本号"), never a "Development build" tag (owner 12-10). A release version has no stage line.</summary>
     internal static (string Version, string? Stage) Labels(ProductRelease? release)
     {
-        if (release is null) return ("", null);   // owner 12-10: no "Development build" tag on the splash
+        if (release is null) return (BuildVersion.Length > 0 ? "V" + BuildVersion : "", null);
         var stage = release.Version.Contains("-alpha.", StringComparison.Ordinal) ? LocalText.Get("Alpha version")
             : release.Version.Contains("-beta.", StringComparison.Ordinal) ? LocalText.Get("Beta version") : null;
         return ("V" + release.Version, stage);

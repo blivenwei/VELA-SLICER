@@ -23,8 +23,10 @@ internal static class SceneClearance
 {
     private const double ScalingFactor = 0.000001;
 
-    /// <summary>返回（错误，警告）：错误时原版立即返回，此前的警告不带出（validate 收到错误不再加 layer_warning）。</summary>
-    internal static (SceneCheckItem? Error, SceneCheckItem? Warning) Layered(DocumentState s, IReadOnlyList<int> objects)
+    /// <summary>返回（错误，警告）：错误时原版立即返回，此前的警告不带出（validate 收到错误不再加 layer_warning）。
+    /// <paramref name="towerBedFit"/> 为 false 时不判塔出可打印区（错误与估算轮廓警告都不出）：切片前预检用，塔是否出界由切片按实际塔判、
+    /// 能放下时自动移塔（D-TWC-002 0.4）。</summary>
+    internal static (SceneCheckItem? Error, SceneCheckItem? Warning) Layered(DocumentState s, IReadOnlyList<int> objects, bool towerBedFit = true)
     {
         SessionConfig cfg = s.Config;
         List<List<C1.IntPoint>> exclude = Ring(cfg, "bed_exclude_area", 1);
@@ -126,13 +128,13 @@ internal static class SceneClearance
                 warning = (warning ?? string.Empty) + "Prime Tower is too close to clumping detection area, there may be collisions when printing.\n";
             }
 
-            List<List<C1.IntPoint>> printable = SharedPrintable(cfg);
-            if (Clipper1Ops.Boolean(C1.ClipType.ctDifference, checkedPolys, printable).Count > 0)
+            List<List<C1.IntPoint>> printable = towerBedFit ? SharedPrintable(cfg) : [];
+            if (towerBedFit && Clipper1Ops.Boolean(C1.ClipType.ctDifference, checkedPolys, printable).Count > 0)
             {
                 return (new("Prime Tower is partially outside the printable area, and it cannot be printed.\n", null, null), null);
             }
 
-            if (Clipper1Ops.Boolean(C1.ClipType.ctDifference, estimated, printable).Count > 0)
+            if (towerBedFit && Clipper1Ops.Boolean(C1.ClipType.ctDifference, estimated, printable).Count > 0)
             {
                 warning = (warning ?? string.Empty) + "Prime Tower is partially outside the printable area, and it cannot be printed.\n";
             }

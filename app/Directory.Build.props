@@ -7,5 +7,7 @@
     <Deterministic>true</Deterministic>
     <AnalysisLevel>latest</AnalysisLevel>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- Product version, shared with the engine (engine repo ADR-061): raised only when an installer / portable release is published. -->
+    <Version>1.0.0</Version>
   </PropertyGroup>
 </Project>

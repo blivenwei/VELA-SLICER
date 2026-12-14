@@ -20,7 +20,8 @@
     <RootNamespace>$(MSBuildProjectName)</RootNamespace>
     <Company>SlicerNet</Company>
     <Product>SliceCore</Product>
-    <Version>0.5.0</Version>
+    <!-- Product version, shared with the app (ADR-061): raised only when an installer / portable release is published. -->
+    <Version>1.0.0</Version>
     <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
   </PropertyGroup>
 

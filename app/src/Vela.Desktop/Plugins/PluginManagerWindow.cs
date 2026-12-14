@@ -109,7 +109,13 @@ internal sealed class PluginManagerWindow : Window
             e.DragEffects = free ? DragDropEffects.Copy : DragDropEffects.None;
             if (free && ShownCard?.Name != "PluginDropCover") ShowCard(DropCover(), dim: true);
         });
-        AddHandler(DragDrop.DragLeaveEvent, (_, _) => HideDropCover());
+        // DragLeave bubbles up from every child the pointer leaves, including the moment the cover appears under it: hiding then
+        // made the cover blink (owner 12-13). Hide only when the pointer has really left the window.
+        AddHandler(DragDrop.DragLeaveEvent, (_, e) =>
+        {
+            var at = e.GetPosition(this);
+            if (at.X <= 0 || at.Y <= 0 || at.X >= Bounds.Width || at.Y >= Bounds.Height) HideDropCover();
+        });
         AddHandler(DragDrop.DropEvent, async (_, e) =>
         {
             var zip = DroppedZip(e);

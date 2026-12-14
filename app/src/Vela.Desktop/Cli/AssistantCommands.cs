@@ -202,6 +202,27 @@ internal static class AssistantCommands
         ["can_undo"] = w.CliEditor.Document.CanUndo, ["can_redo"] = w.CliEditor.Document.CanRedo,
     });
 
+    [CliCommand("view", Name = "camera", Description = "The 3D view's camera as the user left it, read only (D-AUT-004): backward (unit "
+        + "direction from the target toward the eye), screen right and up, target (mm), distance (eye to target, mm), zoom (physical pixels per mm "
+        + "at the target), perspective or orthographic, and the view's size in physical pixels. An assistant uses it to line a photo up with "
+        + "the model as the user turned it.", Tags = ["read"])]
+    private static Task<CliReply> Camera(CliContext c)
+    {
+        var (window, error) = c.Workspace();
+        if (error is not null) return Task.FromResult(error);
+        var viewport = window!.PaintViewport;
+        var s = viewport.Camera;
+        var scale = Avalonia.Controls.TopLevel.GetTopLevel(viewport)?.RenderScaling ?? 1;
+        static JsonArray V(Vector3 v) => new(Math.Round(v.X, 6), Math.Round(v.Y, 6), Math.Round(v.Z, 6));
+        return Task.FromResult(CliContext.Ok(new JsonObject
+        {
+            ["backward"] = V(s.Backward), ["right"] = V(s.Right), ["up"] = V(s.Up), ["target"] = V(s.Target),
+            ["distance"] = Math.Round(s.Distance, 3), ["zoom"] = Math.Round(s.Zoom, 6), ["perspective"] = s.Perspective,
+            ["width"] = (int)Math.Round(viewport.Bounds.Width * scale), ["height"] = (int)Math.Round(viewport.Bounds.Height * scale),
+            ["tab"] = window.CliTab,
+        }));
+    }
+
     [CliCommand("view", Name = "render", Description = "Draw the model off screen into a PNG from a fixed side (front, back, left, right, top, bottom, iso), "
         + "with its colour paint, without touching the user's camera or window (works while minimized). Orthographic, flat light from the viewer, "
         + "transparent background. Replies with the picture's projection (pixel = (dot(p - center, right), dot(p - center, up)) / mm_per_pixel from the "
