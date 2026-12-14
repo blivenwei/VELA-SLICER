@@ -46,9 +46,11 @@ internal sealed class PluginManagerWindow : Window
     private PluginEntry? logEntry;
     private Button? logTab;
 
-    internal PluginManagerWindow(PluginHost host)
+    /// <param name="onlinePage">Opens on the Online plugins page (Home's hint when no plugin gives an online source, owner 12-14).</param>
+    internal PluginManagerWindow(PluginHost host, bool onlinePage = false)
     {
         this.host = host;
+        if (onlinePage) filter = "online";
         Title = LocalText.Get("Plugins");
         Name = "PluginManagerWindow";
         Width = 960; Height = 640; MinWidth = 760; MinHeight = 520;
@@ -75,7 +77,8 @@ internal sealed class PluginManagerWindow : Window
         var restoreItem = new MenuItem { Header = LocalText.Get("Restore preinstalled plugins"), Name = "PluginRestorePreinstalled" };
         restoreItem.Click += async (_, _) => await RestorePreinstalledAsync();
         gear.ContextMenu = new ContextMenu { ItemsSource = new object[] { installItem, folderItem, restoreItem } };
-        gear.Click += (_, _) => gear.ContextMenu.Open(gear);
+        // Release packages carry no seed plugins (owner 12-14): "Restore preinstalled plugins" shows only when there is a seed.
+        gear.Click += (_, _) => { restoreItem.IsVisible = host.SeedIds().Count > 0; gear.ContextMenu.Open(gear); };
         var top = new DockPanel { Margin = new Thickness(16, 10, 12, 6), LastChildFill = false };
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { search, gear } };
         DockPanel.SetDock(right, Dock.Right); top.Children.Add(right);
@@ -330,9 +333,12 @@ internal sealed class PluginManagerWindow : Window
     {
         var install = new Button { Name = "PluginEmptyInstall", Content = T("Install plugin from disk…"), HorizontalAlignment = HorizontalAlignment.Center, IsEnabled = !host.SafeMode && !working };
         install.Click += async (_, _) => await PickAndInstallAsync();
+        var online = new Button { Name = "PluginEmptyOnline", Content = T("Browse online plugins"), HorizontalAlignment = HorizontalAlignment.Center, IsEnabled = !host.SafeMode };
+        online.Click += (_, _) => { filter = "online"; RefreshList(); };
         return new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children =
         {
             new TextBlock { Text = T("Plugins add features to the app, such as online model sources on the home page."), Foreground = ShellStyles.MutedInk, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, TextAlignment = TextAlignment.Center },
+            online,
             install,
         } };
     }

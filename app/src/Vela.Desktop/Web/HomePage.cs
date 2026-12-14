@@ -45,6 +45,8 @@ internal sealed class HomePage : Grid
         Name = "HomeNoSourcesNote", TextWrapping = TextWrapping.Wrap, FontSize = ShellStyles.SmallFontSize, Foreground = ShellStyles.MutedInk,
         Margin = new Thickness(12, 4), IsVisible = false, Text = LocalText.Get("Online sources are provided by plugins; no plugin is loaded now."),
     };
+    /// <summary>Under <see cref="noSourcesNote"/>: opens the plugin manager on its Online plugins page (the packages carry no plugins, owner 12-14).</summary>
+    private readonly Button? getPlugins;
     /// <summary>The recent files went to the front by themselves (no online source): the first source that comes takes it back.</summary>
     private bool recentByDefault;
     private string? shownPlugin;
@@ -73,6 +75,14 @@ internal sealed class HomePage : Grid
             sidebar.Children.Add(top);
             sidebar.Children.Add(bottom);
             sidebar.Children.Add(noSourcesNote);
+            if (plugins is not null)
+            {
+                getPlugins = new Button { Name = "HomeGetPlugins", Content = LocalText.Get("Browse online plugins"), IsVisible = false,
+                    Margin = new Thickness(12, 2, 12, 4), HorizontalAlignment = HorizontalAlignment.Left };
+                getPlugins.Click += (_, _) => _ = local.OpenOnlinePluginsAsync();
+                DockPanel.SetDock(getPlugins, Dock.Top);
+                sidebar.Children.Add(getPlugins);
+            }
             recentView = new HomeRecentView(local) { IsVisible = false };
             historyView = new HomeHistoryView(local) { IsVisible = false };
             foreach (var view in new Control[] { recentView, historyView }) { SetColumn(view, 2); SetRowSpan(view, 2); Children.Add(view); }
@@ -224,6 +234,7 @@ internal sealed class HomePage : Grid
             // The local pages need no plugin: the notice goes into the sidebar and the recent files fill the page.
             noSources.IsVisible = false;
             noSourcesNote.IsVisible = none;
+            if (getPlugins is not null) getPlugins.IsVisible = none;
             if (none && shownPlugin is null)
             {
                 ShowPluginSource(RecentKey);

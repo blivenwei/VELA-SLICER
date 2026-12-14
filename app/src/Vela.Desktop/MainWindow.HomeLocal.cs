@@ -44,5 +44,7 @@ public sealed partial class MainWindow
         public PrinterAddress? ConfiguredPrinter() => window.LoadDeviceAddress();
 
         public bool ReadsJobHistory(PrinterAddress address) => PrinterAgents.For(address) is Vela.Application.Device.Agents.MoonrakerPrinterAgent;
+
+        public Task OpenOnlinePluginsAsync() => window.closing ? Task.CompletedTask : window.ShowWorkspacePluginsAsync(onlinePage: true);
     }
 }

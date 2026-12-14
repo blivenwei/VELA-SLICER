@@ -10,15 +10,12 @@
 # listed below by hand with their licence files in this repository. Components whose licence text could not be found are listed
 # at the end of THIRD-PARTY-NOTICES.txt and on the console.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File packaging\collect-licenses.ps1 -Out <program folder> [-SelfContained] [-ExtraNotices <folder>]
-# -ExtraNotices: one folder per extra component (build-packages.ps1 -ExtraPlugins): notice.json (name, version, license, copyright,
-# url, usedFor) and the licence files beside it, copied as they are.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File packaging\collect-licenses.ps1 -Out <program folder> [-SelfContained]
 # Windows PowerShell 5.1 or PowerShell 7.
 
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [switch]$SelfContained,
-    [string]$ExtraNotices = ''
+    [switch]$SelfContained
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
@@ -244,16 +241,6 @@ if ($SelfContained) {
     $dotnetRoot = Split-Path (Resolve-Path $dotnet).Path -Parent
     $files = @(Get-ChildItem -LiteralPath $dotnetRoot -File | Where-Object { $_.Name -match '^(?i)(license|thirdpartynotices)' } | ForEach-Object { $_.FullName })
     Add-Entry 'Microsoft .NET runtime' ((& dotnet --version) -as [string]) 'MIT' 'Copyright (c) .NET Foundation and Contributors' 'https://github.com/dotnet/runtime' 'the .NET runtime in this folder and in slicecore\' $files
-}
-
-if ($ExtraNotices) {
-    foreach ($d in (Get-ChildItem -LiteralPath $ExtraNotices -Directory | Sort-Object Name)) {
-        $metaFile = Join-Path $d.FullName 'notice.json'
-        if (-not (Test-Path -LiteralPath $metaFile)) { throw "notice.json missing in $($d.FullName)" }
-        $meta = Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json
-        $files = @(Get-ChildItem -LiteralPath $d.FullName -File | Where-Object { $_.Name -ne 'notice.json' } | Sort-Object Name | ForEach-Object { $_.FullName })
-        Add-Entry $meta.name $meta.version $meta.license $meta.copyright $meta.url $meta.usedFor $files
-    }
 }
 
 # ---- THIRD-PARTY-NOTICES.txt ----

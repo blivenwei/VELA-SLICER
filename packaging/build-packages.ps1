@@ -5,7 +5,7 @@
 #   out\packages\*.sha256
 # <version> is the desktop app's version (Vela.Desktop.exe product version without the "+commit" suffix).
 #
-#   pwsh packaging\build-packages.ps1 [-Nsis <folder with makensis.exe>] [-OutDir <folder>] [-PortableOnly] [-VcRuntime <.vsix>] [-WebView2Setup <.exe>] [-ExtraPlugins <folder>]
+#   pwsh packaging\build-packages.ps1 [-Nsis <folder with makensis.exe>] [-OutDir <folder>] [-PortableOnly] [-VcRuntime <.vsix>] [-WebView2Setup <.exe>]
 #
 # The program is published self-contained for win-x64 (the .NET runtime is in the package; slicecore\ is the engine published
 # without NativeAOT, so no C++ toolchain is needed). NSIS 3 is needed only for the installer: pass its folder with -Nsis, or set
@@ -32,11 +32,10 @@
 # (D-PKG-002), and WebView2-说明.txt in the zip says so.
 # Nothing Microsoft-made is committed to the repository.
 #
-# Extra plugins (-ExtraPlugins <folder>, owner 2026-12-14 "the packages carry every plugin"): plugins that are not in this repository
-# go into the program's plugins\ folder beside the ones the build puts there, and the app preinstalls them at its first start like
-# those (PluginHost.Preinstall). The folder holds plugins\<id>\ (an unpacked plugin package: plugin.json at the top, its id = <id>)
-# and notices\<component>\ (notice.json: name, version, license, copyright, url, usedFor; and the licence files), which
-# collect-licenses.ps1 adds to THIRD-PARTY-NOTICES.txt. Without -ExtraPlugins the packages carry the repository's plugins only.
+# Plugins (owner 2026-12-14 "发布包和绿色版不用带插件了，现在有在线插件安装"): the packages carry no plugins. The app is published
+# with -p:U1BundlePlugins=false, so the program has no plugins\ seed folder and preinstalls nothing; users install plugins from the
+# plugin manager's Online plugins page (github.com/velaslicer-plugins). The plugin runtime (python\) stays. A local build of this
+# repository still seeds the Snapmaker Space plugin. The checks below stop the build if a plugins\ folder reaches the program.
 
 param(
     [string]$Nsis = '',
@@ -48,8 +47,6 @@ param(
     # Microsoft's WebView2 Evergreen Bootstrapper (MicrosoftEdgeWebview2Setup.exe), already downloaded; default: download it from
     # Microsoft. Its SHA-256 must match the pinned one either way. Not used with -PortableOnly.
     [string]$WebView2Setup = '',
-    # Extra plugins and their notices (see the header); default: none.
-    [string]$ExtraPlugins = '',
     # Test build only: a per-user installer that writes no registry and no shortcuts (default folder %TEMP%\Vela Slicer.NET), so
     # install and uninstall can be checked with /S /D=<folder> without administrator rights. Not for release.
     [switch]$SmokeTestInstaller
@@ -258,19 +255,6 @@ if (-not $PortableOnly) {
     if (-not $makensis) { Fail 'makensis.exe not found: pass -Nsis <NSIS folder>, set NSIS_HOME, or use -PortableOnly.' }
     $wv2Setup = Get-WebView2Bootstrapper
 }
-$extraIds = @()
-if ($ExtraPlugins) {
-    if (-not (Test-Path -LiteralPath (Join-Path $ExtraPlugins 'plugins'))) { Fail "-ExtraPlugins $ExtraPlugins has no plugins folder" }
-    $ExtraPlugins = (Resolve-Path -LiteralPath $ExtraPlugins).Path
-    foreach ($p in Get-ChildItem -LiteralPath (Join-Path $ExtraPlugins 'plugins') -Directory) {
-        $manifest = Join-Path $p.FullName 'plugin.json'
-        if (-not (Test-Path -LiteralPath $manifest)) { Fail "extra plugin $($p.Name) has no plugin.json" }
-        $m = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($m.id -ne $p.Name) { Fail "extra plugin folder $($p.Name) holds plugin id '$($m.id)'" }
-        $extraIds += $p.Name
-    }
-    if (-not $extraIds) { Fail "-ExtraPlugins $ExtraPlugins has no plugins" }
-}
 $wv2Readme = Join-Path $PSScriptRoot 'WebView2-说明.txt'
 if (-not (Test-Path -LiteralPath $wv2Readme)) { Fail "missing $wv2Readme" }
 
@@ -293,7 +277,8 @@ $saved = @{}
 foreach ($l in $locks) { $saved[$l.FullName] = [IO.File]::ReadAllBytes($l.FullName) }
 try {
     # 1. The desktop app with slicer-cli, self-contained.
-    & dotnet publish $desktop -c Release -r win-x64 --self-contained true -nodeReuse:false -o $stage
+    #    Without the repository's plugins (see "Plugins" at the top).
+    & dotnet publish $desktop -c Release -r win-x64 --self-contained true -p:U1BundlePlugins=false -nodeReuse:false -o $stage
     if ($LASTEXITCODE -ne 0) { Fail 'dotnet publish Vela.Desktop failed' }
     # 2. The engine in slicecore\, self-contained, JIT (no NativeAOT), with the printer presets in slicecore\profiles\.
     & dotnet publish $engine -c Release -r win-x64 --self-contained true -p:PublishAot=false "-p:SnProfilesRoot=$profiles" -nodeReuse:false -o (Join-Path $stage 'slicecore')
@@ -311,21 +296,12 @@ Copy-Item -Path (Join-Path $Root 'app\resources') -Destination (Join-Path $stage
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'contracts') | Out-Null
 Copy-Item -Path (Join-Path $Root 'app\contracts\*.json') -Destination (Join-Path $stage 'contracts')
 Get-ChildItem $stage -Recurse -Filter *.pdb -File | Remove-Item -Force
-foreach ($id in $extraIds) {
-    $target = Join-Path $stage "plugins\$id"
-    if (Test-Path -LiteralPath $target) { Fail "extra plugin $id is already in the program's plugins folder" }
-    Copy-Item -LiteralPath (Join-Path $ExtraPlugins "plugins\$id") -Destination $target -Recurse
-    $v = (Get-Content -LiteralPath (Join-Path $target 'plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
-    Write-Host "extra plugin $id $v"
-}
-$licenceArgs = @{ Out = $stage; SelfContained = $true }
-if ($ExtraPlugins -and (Test-Path -LiteralPath (Join-Path $ExtraPlugins 'notices'))) { $licenceArgs.ExtraNotices = Join-Path $ExtraPlugins 'notices' }
-& (Join-Path $PSScriptRoot 'collect-licenses.ps1') @licenceArgs
+& (Join-Path $PSScriptRoot 'collect-licenses.ps1') -Out $stage -SelfContained
 
-# 5. Checks: the program, the engine and the plugin runtime are there; no user data and no portable marker.
+# 5. Checks: the program, the engine and the plugin runtime are there; no plugins, no user data and no portable marker.
 foreach ($need in @('Vela.Desktop.exe', 'slicer-cli.exe', 'hostfxr.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'concrt140.dll',
         'slicecore\slicecore.exe', 'slicecore\hostfxr.dll',
-        'slicecore\profiles\Snapmaker.json', 'resources\profiles\Snapmaker.json', 'python\Lib\slicer\__init__.py', 'plugins')) {
+        'slicecore\profiles\Snapmaker.json', 'resources\profiles\Snapmaker.json', 'python\Lib\slicer\__init__.py', 'python\uv.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $need))) { Fail "the program folder has no $need" }
 }
 foreach ($need in @('LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'licenses\Draco\LICENSE', 'licenses\MCUT\LICENSE.GPL.txt', 'licenses\uv\LICENSE-uv-MIT.txt',
@@ -340,7 +316,7 @@ if (Select-String -LiteralPath (Join-Path $stage 'THIRD-PARTY-NOTICES.txt') -Sim
 # Windows x64 only (publish -r win-x64): no other platform's native files.
 $foreign = @(Get-ChildItem -LiteralPath $stage -Recurse -Directory | Where-Object { $_.Parent.Name -eq 'runtimes' -and $_.Name -notin @('win-x64', 'win') })
 if ($foreign.Count) { Fail "the program folder has other platforms' files: $($foreign.FullName -join ', ')" }
-foreach ($never in @('data_dir', 'user-data', 'Vela.Worker.exe')) {
+foreach ($never in @('plugins', 'data_dir', 'user-data', 'Vela.Worker.exe')) {
     if (Test-Path -LiteralPath (Join-Path $stage $never)) { Fail "the program folder must not contain $never" }
 }
 $sliceCoreVersion = (& (Join-Path $stage 'slicecore\slicecore.exe') --version).Trim()

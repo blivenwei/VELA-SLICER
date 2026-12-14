@@ -198,6 +198,7 @@ public partial class MainWindow
             public void Notify(string text) => To?.Notify(text);
             public Vela.Application.Upload.PrinterAddress? ConfiguredPrinter() => To?.ConfiguredPrinter();
             public bool ReadsJobHistory(Vela.Application.Upload.PrinterAddress address) => To?.ReadsJobHistory(address) ?? false;
+            public Task OpenOnlinePluginsAsync() => To?.OpenOnlinePluginsAsync() ?? Task.CompletedTask;
         }
 
         private sealed class NoProgress : Vela.Desktop.Plugins.IPluginProgress

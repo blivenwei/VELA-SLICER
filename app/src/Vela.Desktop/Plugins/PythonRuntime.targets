@@ -7,7 +7,10 @@
     itself, 3 搜索路径) and uv.exe to <output>\python\uv.exe; publish does the same, so deploy-dev / package-standalone pick them
     up. A missing file stops the build; it never downloads. scripts\Get-PythonEmbed.ps1 and scripts\Get-Uv.ps1 are maintainer
     tools for moving to another version.
-    The slicer package (Python\slicer) goes to <output>\python\Lib\slicer\, the built-in plugins (repo plugins\) to <output>\plugins\.
+    The slicer package (Python\slicer) goes to <output>\python\Lib\slicer\, the built-in plugins (repo plugins\) to <output>\plugins\
+    (the seed the app preinstalls at its first start). The release packages carry no plugins (owner 2026-12-14: users install them from
+    the plugin manager's Online plugins page, D-PLG-007): packaging\build-packages.ps1 publishes with -p:U1BundlePlugins=false. Dev
+    builds and deploy-dev keep them (default true).
   -->
   <PropertyGroup>
     <U1RuntimeSource>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..', 'third_party', 'plugin-runtime'))</U1RuntimeSource>
@@ -20,13 +23,14 @@
     <U1RuntimeStage>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'plugin-runtime'))</U1RuntimeStage>
     <U1PythonDir>$(U1RuntimeStage)python-$(U1PythonVersion)\</U1PythonDir>
     <U1UvDir>$(U1RuntimeStage)uv-$(U1UvVersion)\</U1UvDir>
+    <U1BundlePlugins Condition="'$(U1BundlePlugins)' == ''">true</U1BundlePlugins>
     <U1PluginsSource>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..', 'plugins'))</U1PluginsSource>
   </PropertyGroup>
 
   <ItemGroup>
     <None Include="Python\slicer\**\*" Exclude="Python\slicer\**\__pycache__\**;Python\slicer\**\*.pyc" Link="python\Lib\slicer\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="$(U1PluginsSource)**\*" Exclude="$(U1PluginsSource)**\__pycache__\**;$(U1PluginsSource)**\*.pyc" Link="plugins\%(RecursiveDir)%(Filename)%(Extension)"
+    <None Condition="'$(U1BundlePlugins)' == 'true'" Include="$(U1PluginsSource)**\*" Exclude="$(U1PluginsSource)**\__pycache__\**;$(U1PluginsSource)**\*.pyc" Link="plugins\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

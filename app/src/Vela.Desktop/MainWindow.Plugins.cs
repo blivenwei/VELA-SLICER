@@ -14,8 +14,8 @@ namespace Vela.Desktop;
 /// </summary>
 public sealed partial class MainWindow
 {
-    internal Task ShowWorkspacePluginsAsync() =>
-        PluginHost.Current is { } host ? ShowWorkspaceDialogAsync(new PluginManagerWindow(host)) : Task.CompletedTask;
+    internal Task ShowWorkspacePluginsAsync(bool onlinePage = false) =>
+        PluginHost.Current is { } host ? ShowWorkspaceDialogAsync(new PluginManagerWindow(host, onlinePage)) : Task.CompletedTask;
 
     private PluginServices? pluginServices;
     internal IPluginHomeServices PluginHomeServices => pluginServices ??= new PluginServices(this);

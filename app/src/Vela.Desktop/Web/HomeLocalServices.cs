@@ -19,4 +19,7 @@ internal interface IHomeLocalServices
     PrinterAddress? ConfiguredPrinter();
     /// <summary>Whether the job history of <paramref name="address"/> can be read (a Moonraker printer).</summary>
     bool ReadsJobHistory(PrinterAddress address);
+    /// <summary>The plugin manager on its Online plugins page (Home's hint while no plugin gives an online source; owner 12-14: the
+    /// packages carry no plugins).</summary>
+    Task OpenOnlinePluginsAsync() => Task.CompletedTask;
 }
