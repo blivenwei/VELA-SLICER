@@ -161,10 +161,13 @@ internal sealed class PluginInstance
         idle?.Invoke();
     }
 
-    internal void Retire(Action idle)
+    /// <summary>Cancels every call, then runs <paramref name="stopping"/> (the plugin's on_unload: its code is still loaded), then
+    /// <paramref name="idle"/> once the last call has ended.</summary>
+    internal void Retire(Action idle, Action? stopping = null)
     {
         try { Life.Cancel(); }
         catch (AggregateException ex) { Entry.Log.Warning(PluginLog.L("Cancelling a call failed."), ex.InnerException?.Message); }
+        stopping?.Invoke();
         bool now;
         lock (gate)
         {

@@ -139,7 +139,8 @@
       "Plugin {0} wrote too much output; recording is paused.": "外掛 {0} 輸出過多，已暫停記錄",
       "A printer agent is registered that plugin.json does not declare.": "註冊了 plugin.json 未宣告的印表機代理。",
       "Printer agent {0} registered": "已登記印表機代理 {0}",
-      "The printer agent did not stop cleanly.": "印表機代理沒有正常停止。"
+      "The printer agent did not stop cleanly.": "印表機代理沒有正常停止。",
+      "The plugin did not stop cleanly.": "外掛沒有正常停止。"
     }
   }
 }

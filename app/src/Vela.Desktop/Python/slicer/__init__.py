@@ -43,4 +43,11 @@ class Cancelled(Failure):
         super().__init__(ErrorCode.Cancelled, detail)
 
 
-__all__ = ["API", "ErrorCode", "Failure", "Cancelled"]
+class PluginEntryModule:
+    """For type checkers only (see __init__.pyi): what the app looks for in a plugin's entry module. Every name is optional.
+
+    on_unload(): called before the app unloads the instance (turned off, reloaded, updated, removed) and when the app quits;
+    end there every process and thread the plugin started."""
+
+
+__all__ = ["API", "ErrorCode", "Failure", "Cancelled", "PluginEntryModule"]

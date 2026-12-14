@@ -10,6 +10,11 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 namespace Vela.Desktop;
 
+/// <summary>A non-modal tool window owned by the project window that follows its project tab (hidden while another tab is in
+/// front, shown again with its own): it never blocks switching, opening or closing tabs, nor quitting. A modal dialog does,
+/// also one the tool window opened.</summary>
+internal interface IProjectToolWindow;
+
 /// <summary>The only native project window; project adapters retain their own document state.</summary>
 internal sealed class ProjectTabWindow : Window
 {
@@ -41,7 +46,11 @@ internal sealed class ProjectTabWindow : Window
     internal event Action? HelpRequested;
     private bool transitionBusy;
     private double tabAvailableWidth;
-    internal bool CanNavigate => !transitionBusy && IsEnabled && !OwnedWindows.Any(w => w.IsVisible);
+    /// <summary>No transition runs and no owned window is in the way. A <see cref="IProjectToolWindow"/> (non-modal, it follows its
+    /// project tab) is not; a window it owns itself (its dialog) is.</summary>
+    internal bool CanNavigate => !transitionBusy && IsEnabled && !OwnedWindows.Any(BlocksNavigation);
+    private static bool BlocksNavigation(Window w) =>
+        w.IsVisible && (w is not IProjectToolWindow || w.OwnedWindows.Any(o => o.IsVisible));
     internal bool IsTransitionBusy => transitionBusy;
     internal void SetTransitionBusy(bool value) { transitionBusy=value; workspace.IsEnabled=!value; tools.IsEnabled=!value; }
 

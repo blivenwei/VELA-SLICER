@@ -301,11 +301,12 @@ internal sealed class PluginViewportBar : StackPanel
 /// <summary>
 /// The popup of a viewport button: a <c>&lt;Popup&gt;</c> layout in a window of its own with the dialogs' frame. It is not
 /// modal: the main window, the 3D view and slicer-cli changes go on while it is open (slicer-cli only refuses while a modal
-/// dialog is open). It belongs to the main window and can be dragged anywhere, also onto another screen; its place and size
+/// dialog is open), and project tabs switch, open and close as usual (a project tool window: it follows its tab; a dialog it
+/// opens still blocks them). It belongs to the main window and can be dragged anywhere, also onto another screen; its place and size
 /// are remembered in the plugin's data folder. The close button, the button again or Esc only hide it: the plugin's work
 /// and its web page go on.
 /// </summary>
-internal sealed class PluginViewportPopup : Window, IUiControlHost, IUiSessionHost
+internal sealed class PluginViewportPopup : Window, IUiControlHost, IUiSessionHost, IProjectToolWindow
 {
     private const double Gap = 8;
     private readonly PluginViewportButton button;

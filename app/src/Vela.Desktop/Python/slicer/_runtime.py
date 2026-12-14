@@ -26,6 +26,7 @@ _callback_serial = [0]
 _host = None            # the app's log sink: Log(package, level, text)
 _dependency_of = {}     # package -> its dependency folder on sys.path
 _dependency_users = {}  # dependency folder -> packages using it (it leaves sys.path with the last one)
+_entries = {}           # package -> the full name of its entry module (its on_unload hook lives there)
 _local = threading.local()
 _lock = threading.RLock()
 
@@ -180,7 +181,10 @@ def load(package, directory, entry, dependencies=""):
         importlib.invalidate_caches()
         if entry:
             name = entry[:-3] if entry.endswith(".py") else entry
-            importlib.import_module(package + "." + name.replace("/", ".").replace("\\", "."))
+            module_name = package + "." + name.replace("/", ".").replace("\\", ".")
+            with _lock:
+                _entries[package] = module_name
+            importlib.import_module(module_name)
         with _lock:
             found = {c: sorted(kinds.keys()) for c, kinds in _registry.get(package, {}).items()}
             layouts = _layouts.get(package, {"page": {}, "dialog": {}})
@@ -197,6 +201,38 @@ def load(package, directory, entry, dependencies=""):
         _local.package = ""
 
 
+def before_unload(package, timeout=5.0):
+    """Calls the plugin's optional on_unload() (a function of its entry module) before the app unloads the instance: it is
+    turned off, reloaded, updated or removed, or the app quits. The plugin ends there what it started (processes, threads).
+    It runs on a thread of its own and is waited for at most timeout seconds; an error or a hook that does not return in time
+    is reported (the app logs it) and the unload goes on. Value: true when a hook ran, false when the plugin has none."""
+    with _lock:
+        name = _entries.get(package)
+    module = sys.modules.get(name) if name else None
+    hook = getattr(module, "on_unload", None) if module is not None else None
+    if not callable(hook):
+        return _ok(False)
+    outcome = {}
+
+    def run():
+        _local.package = package
+        try:
+            hook()
+        except BaseException as ex:  # the plugin's error is reported, never raised into the app
+            outcome["error"] = _from_exception(ex)
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            _local.package = ""
+
+    worker = threading.Thread(target=run, name=package + ".on_unload", daemon=True)
+    worker.start()
+    worker.join(max(0.0, float(timeout)))
+    if worker.is_alive():
+        return _failed(ErrorCode.InternalError, "on_unload did not return within %g s" % float(timeout))
+    return outcome.get("error") or _ok(True)
+
+
 def unload(package, dependencies=""):
     """Removes a plugin instance's modules and registrations (D-PLG-001 5.2 step 4-5). Its dependency folder leaves the
     search path when no other loaded instance uses it (counted here per package; the dependencies argument is ignored)."""
@@ -204,6 +240,7 @@ def unload(package, dependencies=""):
         _registry.pop(package, None)
         _layouts.pop(package, None)
         _agents.pop(package, None)
+        _entries.pop(package, None)
         for key in [k for k in _agent_objects if k[0] == package]:
             _agent_objects.pop(key, None)
         for key in [k for k in _objects if k[0] == package]:

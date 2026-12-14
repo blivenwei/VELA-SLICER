@@ -651,7 +651,7 @@ internal sealed class PluginHost
         PluginPrinterAgents.Detach(this, instance);
         entry.Instance = null;
         if (entry.Status == PluginStatus.Loaded) entry.Status = PluginStatus.Disabled;
-        instance.Retire(() => _ = Task.Run(() =>
+        instance.Retire(stopping: () => CallUnloadHook(instance, UnloadHookTimeout), idle: () => _ = Task.Run(() =>
         {
             // Its dependency folder leaves the search path once no other instance uses it (counted per package by slicer._runtime).
             var answer = PluginPython.Call("unload", instance.Package, "");
@@ -660,6 +660,35 @@ internal sealed class PluginHost
             if (State.PendingDeletes.Contains(Path.GetFullPath(instance.Directory), StringComparer.OrdinalIgnoreCase)) CollectDirectory(instance.Directory);
             if (instance.DependencyDirectory is { } deps && State.PendingDeletes.Contains(Path.GetFullPath(deps), StringComparer.OrdinalIgnoreCase)) CollectDirectory(deps);
         }));
+    }
+
+    /// <summary>How long the plugin's on_unload may take before the unload goes on without it.</summary>
+    internal static TimeSpan UnloadHookTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The app quits: how long all plugins' on_unload together may hold up the exit.</summary>
+    internal static TimeSpan ExitHookBudget { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>The plugin's optional on_unload() (a function of its entry module): it ends the processes and threads it started
+    /// while its code is still loaded. Runs on a Python thread of its own (slicer._runtime.before_unload); an error or a hook that
+    /// does not return within <paramref name="timeout"/> is logged and the unload goes on.</summary>
+    private static void CallUnloadHook(PluginInstance instance, TimeSpan timeout)
+    {
+        if (!PluginPython.Ready) return;
+        var answer = PluginPython.Call("before_unload", instance.Package, timeout.TotalSeconds);
+        if (!answer.Ok) instance.Entry.Log.Warning(PluginLog.L("The plugin did not stop cleanly."), answer.Detail + (answer.Trace.Length > 0 ? "\n" + answer.Trace.TrimEnd() : ""));
+        else if (answer.Value.ValueKind == JsonValueKind.True) instance.Entry.Log.Detail("on_unload ran");
+    }
+
+    /// <summary>The app quits: every loaded plugin's on_unload runs (all at once, the exit waits at most <see cref="ExitHookBudget"/>
+    /// whatever happens, also when a plugin holds the interpreter). The interpreter is not shut down; the process ends after this.</summary>
+    internal async Task StopAtExitAsync()
+    {
+        var running = Entries.Select(e => e.Instance).OfType<PluginInstance>().Where(i => !i.Retired).ToArray();
+        if (running.Length == 0 || !PluginPython.Ready) return;
+        var budget = ExitHookBudget;
+        var hooks = Task.WhenAll(running.Select(i => Task.Run(() => CallUnloadHook(i, budget))));
+        try { await hooks.WaitAsync(budget + TimeSpan.FromMilliseconds(500)).ConfigureAwait(false); }
+        catch (TimeoutException) { Vela.Application.Diagnostics.AppLog.Warning("plugins", "on_unload at exit did not finish in time"); }
     }
 
     /// <summary>Deletes a version folder registered in plugins.json once nothing uses it; a folder still held is deleted at the next start.</summary>

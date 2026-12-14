@@ -109,6 +109,21 @@ internal sealed class DesktopUiHost : IAsyncDisposable
     }
     private async Task<KernelResult> PresentOnUiAsync(ProjectSession session,CancellationToken ct,bool requestForeground=true,bool onlyIfNoActive=false)
     {
+        var result=await PresentOrRestoreOnUiAsync(session,ct,requestForeground,onlyIfNoActive);
+        // A session that was never given a tab and could not be shown now (for example a window of the program window was open:
+        // the AI assistant's chat) has no way back to the user: nothing can show, save or close it, and the app close would wait
+        // for its tab for ever (owner 12-14). It is closed here; a session that got its tab keeps it, as before.
+        if(!result.IsSuccess&&!stopping&&Dispatcher.UIThread.CheckAccess()&&!windows.ContainsKey(session.SessionId)
+            &&runtime.Sessions.Any(x=>x.SessionId==session.SessionId))
+        {
+            var dropped=await runtime.PresentationManager.CloseAsync(session.SessionId);
+            Vela.Application.Diagnostics.AppLog.Info("workspace-close","project not shown ("+result.ErrorCode+" "+result.Message+"), its session closed: "
+                +session.SessionId+(dropped.IsSuccess?"":" ("+dropped.ErrorCode+" "+dropped.Message+")"));
+        }
+        return result;
+    }
+    private async Task<KernelResult> PresentOrRestoreOnUiAsync(ProjectSession session,CancellationToken ct,bool requestForeground,bool onlyIfNoActive)
+    {
         if(!Dispatcher.UIThread.CheckAccess())return new(ErrorCode.InvalidArgument);
         if(stopping||ct.IsCancellationRequested)return new(ErrorCode.Cancelled);
         using var linked=CancellationTokenSource.CreateLinkedTokenSource(ct,lifetime.Token);
@@ -371,6 +386,14 @@ internal sealed class DesktopUiHost : IAsyncDisposable
         return new(ErrorCode.Success);
     }
     internal async Task<KernelResult> RequestCloseAsync()
+    {
+        var result=await RequestCloseCoreAsync();
+        // A refused close says why in the log: the message bar's notice can end at once (it is tied to a running task).
+        if(!result.IsSuccess&&result.ErrorCode!=ErrorCode.Cancelled)
+            Vela.Application.Diagnostics.AppLog.Warning("workspace-close","application close refused: "+result.ErrorCode+" "+result.Message);
+        return result;
+    }
+    private async Task<KernelResult> RequestCloseCoreAsync()
     {
         if(stopping)return new(ErrorCode.Success);
         if(closingTabs||hostWindow is { CanNavigate:false })return new(ErrorCode.Busy);

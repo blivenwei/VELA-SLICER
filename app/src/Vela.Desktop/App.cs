@@ -195,6 +195,9 @@ public sealed class App : Avalonia.Application
             else if(primaryLaunch?.Runtime is { } runtime)await runtime.DisposeAsync();
         }
         catch(Exception ex){failure=failure is null?ex:new AggregateException(failure,ex);}
+        // Plugins end the processes and threads they started (their on_unload); bounded, never holds up the exit.
+        try{if(Vela.Desktop.Plugins.PluginHost.Current is { } plugins)await plugins.StopAtExitAsync();}
+        catch(Exception ex){failure=failure is null?ex:new AggregateException(failure,ex);}
         try { await DesktopDeviceRuntime.Shared.DisposeAsync(); }
         catch(Exception ex) { failure = failure is null ? ex : new AggregateException(failure, ex); }
         if(startup is not null)await startup;
