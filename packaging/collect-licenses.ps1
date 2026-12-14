@@ -10,12 +10,15 @@
 # listed below by hand with their licence files in this repository. Components whose licence text could not be found are listed
 # at the end of THIRD-PARTY-NOTICES.txt and on the console.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File packaging\collect-licenses.ps1 -Out <program folder> [-SelfContained]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File packaging\collect-licenses.ps1 -Out <program folder> [-SelfContained] [-ExtraNotices <folder>]
+# -ExtraNotices: one folder per extra component (build-packages.ps1 -ExtraPlugins): notice.json (name, version, license, copyright,
+# url, usedFor) and the licence files beside it, copied as they are.
 # Windows PowerShell 5.1 or PowerShell 7.
 
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [switch]$SelfContained
+    [switch]$SelfContained,
+    [string]$ExtraNotices = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
@@ -179,9 +182,11 @@ $nanoLicence = Join-Path ([IO.Path]::GetTempPath()) 'nanosvg-LICENSE.txt'
 [IO.File]::WriteAllText($nanoLicence, $nanoHeader.Substring(0, $nanoEnd + 2) + "`n")
 Add-Entry 'nanosvg' 'SoftFever fork' 'Zlib' 'Copyright (c) 2013-14 Mikko Mononen' 'https://github.com/SoftFever/nanosvg' 'slicecore\snsvg.dll' @($nanoLicence)
 Remove-Item -LiteralPath $nanoLicence
-# wgpu-native (wgpu_native.dll, from Silk.NET.WebGPU.Native.WGPU): its own licence is MIT OR Apache-2.0 upstream; the package
-# carries no text for it, so it is listed as not sourced.
-Add-Entry 'wgpu-native' '(in Silk.NET.WebGPU.Native.WGPU 2.23.0)' 'MIT OR Apache-2.0' 'Copyright (c) The gfx-rs developers' 'https://github.com/gfx-rs/wgpu-native' 'wgpu_native.dll (3D preview)' @()
+# wgpu-native (wgpu_native.dll, from Silk.NET.WebGPU.Native.WGPU): the package carries no text for wgpu-native's own licence (MIT OR
+# Apache-2.0), so both texts are kept beside this script, taken from the wgpu-native commit the package's DLL is built from
+# (licenses\wgpu-native\SOURCE.txt says which).
+$wgpu = Join-Path $PSScriptRoot 'licenses\wgpu-native'
+Add-Entry 'wgpu-native' 'v25.0.2.2 (in Silk.NET.WebGPU.Native.WGPU 2.23.0)' 'MIT OR Apache-2.0' 'Copyright (c) 2021 The gfx-rs developers' 'https://github.com/gfx-rs/wgpu-native' 'wgpu_native.dll (3D preview)' @((Join-Path $wgpu 'LICENSE.MIT'), (Join-Path $wgpu 'LICENSE.APACHE'), (Join-Path $wgpu 'SOURCE.txt'))
 Add-Entry 'Python (embeddable)' '3.12.10' 'PSF-2.0' 'Copyright (c) Python Software Foundation' 'https://www.python.org/' 'python\ (plugin runtime)' @((Join-Path $pr 'LICENSE-python.txt'))
 Add-Entry 'uv' '(see python\uv.exe)' 'MIT OR Apache-2.0' 'Copyright (c) Astral Software Inc.' 'https://github.com/astral-sh/uv' 'python\uv.exe' @((Join-Path $pr 'LICENSE-uv-MIT.txt'), (Join-Path $pr 'LICENSE-uv-APACHE.txt'))
 Add-Entry 'Noto Sans SC (font)' '' 'OFL-1.1' 'see the licence file' '' 'Assets\Fonts' @((Join-Path $Root 'app\src\Vela.Desktop\Assets\Fonts\NotoSansSC-OFL.txt'))
@@ -212,11 +217,43 @@ if ($vcrt.Count) {
         'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist'), (New-Object System.Text.UTF8Encoding($false)))
     Add-Entry 'Microsoft Visual C++ Runtime' $vcrtVersion 'Microsoft Software License Terms (Visual Studio Distributable Code)' 'Copyright (c) Microsoft Corporation' 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist' ($vcrt -join ', ') @($vcrtNotice)
 }
+# Microsoft's WebView2 Evergreen Bootstrapper: build-packages.ps1 puts it into the installer (not into the program folder), which runs
+# it when the WebView2 Runtime is missing; the app downloads the same file from Microsoft when the user asks it to (D-PKG-002).
+$wv2Notice = Join-Path (New-Item -ItemType Directory -Force -Path (Join-Path $work 'webview2')).FullName 'NOTICE.txt'
+[IO.File]::WriteAllLines($wv2Notice, @(
+    'Microsoft Edge WebView2 Runtime - Evergreen Bootstrapper',
+    '',
+    'File: MicrosoftEdgeWebview2Setup.exe (in the installer only; not in the program folder)',
+    '',
+    'Copyright (c) Microsoft Corporation. All rights reserved.',
+    '',
+    'The Windows installer of this program carries Microsoft''s WebView2 Runtime Evergreen Bootstrapper, unmodified and signed by',
+    'Microsoft, and runs it with /silent /install when the Microsoft Edge WebView2 Runtime is not installed. The bootstrapper downloads',
+    'the WebView2 Runtime from Microsoft. Microsoft documents packaging the bootstrapper with an app as a supported way to deploy the',
+    'runtime ("download the bootstrapper and package it with your WebView2 app", https://learn.microsoft.com/microsoft-edge/webview2/',
+    'concepts/distribution). When the runtime is missing on a PC that runs the portable package, the program, at the user''s request,',
+    'downloads the same bootstrapper from Microsoft (https://go.microsoft.com/fwlink/p/?LinkId=2124703) and runs it.',
+    '',
+    'The bootstrapper and the WebView2 Runtime are Microsoft''s and are not covered by this program''s licence (AGPL-3.0); Microsoft''s',
+    'licence terms for the WebView2 Runtime apply to them. Microsoft owns all legal right, title and interest in and to the WebView2',
+    'Runtime Bootstrapper and related documentation. Download page and terms: https://developer.microsoft.com/microsoft-edge/webview2/'),
+    (New-Object System.Text.UTF8Encoding($false)))
+Add-Entry 'Microsoft Edge WebView2 Runtime Bootstrapper' '' 'Microsoft licence terms for the WebView2 Runtime' 'Copyright (c) Microsoft Corporation' 'https://developer.microsoft.com/microsoft-edge/webview2/' 'the installer (runs it when the WebView2 Runtime is missing); the app downloads it on request' @($wv2Notice)
 if ($SelfContained) {
     $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
     $dotnetRoot = Split-Path (Resolve-Path $dotnet).Path -Parent
     $files = @(Get-ChildItem -LiteralPath $dotnetRoot -File | Where-Object { $_.Name -match '^(?i)(license|thirdpartynotices)' } | ForEach-Object { $_.FullName })
     Add-Entry 'Microsoft .NET runtime' ((& dotnet --version) -as [string]) 'MIT' 'Copyright (c) .NET Foundation and Contributors' 'https://github.com/dotnet/runtime' 'the .NET runtime in this folder and in slicecore\' $files
+}
+
+if ($ExtraNotices) {
+    foreach ($d in (Get-ChildItem -LiteralPath $ExtraNotices -Directory | Sort-Object Name)) {
+        $metaFile = Join-Path $d.FullName 'notice.json'
+        if (-not (Test-Path -LiteralPath $metaFile)) { throw "notice.json missing in $($d.FullName)" }
+        $meta = Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $files = @(Get-ChildItem -LiteralPath $d.FullName -File | Where-Object { $_.Name -ne 'notice.json' } | Sort-Object Name | ForEach-Object { $_.FullName })
+        Add-Entry $meta.name $meta.version $meta.license $meta.copyright $meta.url $meta.usedFor $files
+    }
 }
 
 # ---- THIRD-PARTY-NOTICES.txt ----

@@ -67,7 +67,7 @@ internal sealed class DecalFrame(double[] m0, double[] m1, double[] m3, double[]
 /// </summary>
 internal sealed class DecalOcclusion
 {
-    /// <summary>射线起点离表面的距离（mm）〔Neotko GLGizmoPainterBase.cpp 4313〕。</summary>
+    /// <summary>射线起点离表面的距离（mm）。</summary>
     public const double RayOffset = 0.01;
 
     /// <summary>分离判断的容差（mm，卡片平面）。</summary>

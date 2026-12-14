@@ -1,0 +1,24 @@
+﻿Microsoft WebView2 组件说明 / About Microsoft WebView2
+
+【中文】
+Vela Slicer.NET 的在线模型页面和登录窗口使用微软 Edge WebView2 组件显示网页。
+Windows 11 和绝大多数 Windows 10 已经自带，不用另装；切片、打印等其它功能都不需要它。
+
+如果这台电脑没有：
+  1. 打开软件后会弹出提示，点击"立即安装"即可（约 2 MB，需要联网；软件从微软官网下载安装器，校验是微软签名后运行）。
+  2. 也可以自己从微软官网下载安装：
+     https://developer.microsoft.com/microsoft-edge/webview2/consumer/
+     （选 "Evergreen Bootstrapper" 或 "Evergreen Standalone Installer x64"）
+装好后重新打开在线模型页面或登录窗口；仍然空白就重启软件。
+
+[English]
+The online model pages and the sign-in windows of Vela Slicer.NET show web pages with Microsoft Edge WebView2.
+Windows 11 and almost all Windows 10 PCs already have it; slicing, printing and everything else work without it.
+
+If this PC does not have it:
+  1. The app offers to install it when it starts: click "Install now" (about 2 MB, needs the internet; the app downloads
+     Microsoft's installer from Microsoft and runs it after checking Microsoft's signature).
+  2. Or download and install it yourself:
+     https://developer.microsoft.com/microsoft-edge/webview2/consumer/
+     (choose "Evergreen Bootstrapper" or "Evergreen Standalone Installer x64")
+Then open the online model page or the sign-in window again; restart the app if it stays blank.

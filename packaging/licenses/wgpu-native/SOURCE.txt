@@ -1,0 +1,11 @@
+wgpu-native licence texts
+
+wgpu_native.dll in the program folder comes from the NuGet package Silk.NET.WebGPU.Native.WGPU 2.23.0. Its .nuspec names
+the source commit 94605142f7b7bd6e69c9201e8e721d245c69eb7e of https://github.com/dotnet/Silk.NET, where the DLL is built
+from the submodule build/submodules/wgpu-native at commit a2f5109b0da3c87d356a6a876f5b203c6a68924a of
+https://github.com/gfx-rs/wgpu-native (tag v25.0.2.2; the DLL's embedded build paths name that submodule).
+
+LICENSE.MIT and LICENSE.APACHE are that commit's files, unchanged:
+  https://raw.githubusercontent.com/gfx-rs/wgpu-native/a2f5109b0da3c87d356a6a876f5b203c6a68924a/LICENSE.MIT
+  https://raw.githubusercontent.com/gfx-rs/wgpu-native/a2f5109b0da3c87d356a6a876f5b203c6a68924a/LICENSE.APACHE
+wgpu-native is dual-licensed MIT OR Apache-2.0; both texts are included.

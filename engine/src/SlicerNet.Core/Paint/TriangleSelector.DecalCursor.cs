@@ -55,7 +55,7 @@ internal sealed partial class TriangleSelector
         /// <inheritdoc/>
         internal override bool AllVerticesInsideImpliesWholeTriangleInside => false;
 
-        // 网格点 → 图形坐标（单精度）：world = trafo·p（单精度）再按 binary64 投影；h.w ≤ 0 不可投影〔Neotko TriangleSelector.cpp 2561–2577〕。
+        // 网格点 → 图形坐标（单精度）：world = trafo·p（单精度）再按 binary64 投影；h.w ≤ 0 不可投影。
         private bool ProjectToScreen(Vec3f meshPoint, out float x, out float y)
         {
             Vec3f w = Trafo.Apply(meshPoint);
@@ -134,7 +134,7 @@ internal sealed partial class TriangleSelector
         /// <inheritdoc/>
         internal override bool IsPointerInTriangle(Vec3f p1, Vec3f p2, Vec3f p3) => PointerInTriangle(p1, p2, p3, -1);
 
-        // 与几何判定同答，射线只在几何已说是时才投〔Neotko TriangleSelector.cpp 2879–2904〕。
+        // 与几何判定同答，射线只在几何已说是时才投。
         private bool PointerInTriangle(Vec3f p1, Vec3f p2, Vec3f p3, int source)
         {
             if (!ProjectToScreen(p1, out float x1, out float y1) || !ProjectToScreen(p2, out float x2, out float y2) || !ProjectToScreen(p3, out float x3, out float y3))
@@ -169,7 +169,7 @@ internal sealed partial class TriangleSelector
 
         /// <summary>
         /// 三角形被看见的程度（4.2）：没有遮挡判定时全见；可细分（按选择器的同一比较坐标系仍有边长 &gt; 当前下限）且有遮挡网格时，证明全见 → All、证明整片被挡 → None、
-        /// 否则 Some；叶照 Neotko 四点采样（三顶点与重心）。
+        /// 否则 Some；叶按四点采样（三顶点与重心）。
         /// </summary>
         internal TriangleSeen Seen(Vec3f p1, Vec3f p2, Vec3f p3, int source)
         {

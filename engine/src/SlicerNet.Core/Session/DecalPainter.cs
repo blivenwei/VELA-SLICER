@@ -11,8 +11,8 @@ namespace SlicerNet.Core.Session;
 
 /// <summary>
 /// 投影贴花的派生着色（D-DCL-002 4.5）：贴花颜色写成宿主零件的派生三角形涂色（有效涂色 = 基础涂色 + 贴花颜色）。
-/// 每个贴花 × 每个组 × 每个宿主零件一次 <c>SelectPatch</c>，眼与卡片中心先变换到零件网格坐标〔Neotko GLGizmoPainterBase.cpp 2518–2581 <c>decal_apply</c>〕；
-/// 可见性射线照 4.4 的遮挡网格实现〔Neotko 同文件 4296–4328 <c>make_visibility_test_toward</c>，非穿透分支〕。宿主零件之间并行，结果与并行度无关。
+/// 每个贴花 × 每个组 × 每个宿主零件一次 <c>SelectPatch</c>，眼与卡片中心先变换到零件网格坐标；
+/// 可见性射线照 4.4 的遮挡网格实现（非穿透分支）。宿主零件之间并行，结果与并行度无关。
 /// </summary>
 internal static class DecalPainter
 {
@@ -39,7 +39,7 @@ internal static class DecalPainter
     /// <summary>派生结果：各宿主零件（零件次序）与各投影贴花的着色叶数（按贴花 Key，只供 decal-edit 判"未落到表面"）。</summary>
     internal sealed record PaintResult(ImmutableArray<HostPaint> Hosts, ImmutableDictionary<Guid, long> Landed);
 
-    /// <summary>宿主零件：非派生的模型零件（照 Neotko 涂色器只涂模型零件〔GLGizmosCommon.cpp 223〕）。</summary>
+    /// <summary>宿主零件：非派生的模型零件（涂色只涂模型零件）。</summary>
     internal static bool IsHost(DocumentVolume v) => v.Derived is null && v.Type == DocumentVolumeType.ModelPart;
 
     /// <summary>贴花的边界精度 ε（mm）；参数不合抛 <see cref="DecalDeriveException"/>。有体积组的贴花其余参数由 <see cref="DecalSolid.Check"/> 校验，这里只读 edge。</summary>
@@ -287,7 +287,7 @@ internal static class DecalPainter
             var eyeMesh = new Vec3f((float)ex, (float)ey, (float)ez);
             var centreMesh = new Vec3f((float)cx, (float)cy, (float)cz);
 
-            // 点可见性缓存：按零件 × 贴花一份，键为网格坐标的单精度三坐标〔Neotko 4256–4265〕。
+            // 点可见性缓存：按零件 × 贴花一份，键为网格坐标的单精度三坐标。
             var cache = new Dictionary<(float, float, float), bool>();
             DecalOcclusion.Scratch? scratch = d.Occlusion?.NewScratch();
             Func<Vec3f, bool>? visibility = d.Occlusion is null ? null : point =>

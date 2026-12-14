@@ -197,7 +197,7 @@ public sealed record DocumentObject(
 
     internal static ImmutableSortedDictionary<string, string> NoOpaqueMetadata { get; } = ImmutableSortedDictionary.Create<string, string>(StringComparer.Ordinal);
 
-    /// <summary>透传白名单：Neotko 贴花与对称涂色键〔bbs_3mf.cpp 327–328〕。</summary>
+    /// <summary>透传白名单：贴花与对称涂色键。</summary>
     internal static bool IsOpaqueMetadataKey(string key) => key is "neotko_paint_decals_b64" or "neotko_paint_symmetry";
 }
 

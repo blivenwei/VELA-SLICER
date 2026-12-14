@@ -10,8 +10,19 @@
 ; then the folders it made when they are empty; it never removes the install folder recursively, so a data_dir folder the user
 ; made there survives.
 ;
+; WebView2 Runtime (D-PKG-001 3.3; not in OrcaSlicer's installer, which leaves it to the app): after the files, the installer checks
+; the runtime's registry key as Microsoft documents it ("Detect if a WebView2 Runtime is already installed": the pv value of
+; EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5} under HKLM, 32- and 64-bit views, and HKCU; present when it is neither
+; empty nor 0.0.0.0) and, when missing, runs the bundled Evergreen Bootstrapper with /silent /install (elevated, so per-machine).
+; The bootstrapper downloads the runtime from Microsoft. A failure does not undo the installation: the installer says in plain words
+; what needs it and where to get it, and the app offers the same install when it starts (D-PKG-002). The uninstaller leaves the
+; runtime alone (other programs share it).
+;
 ; Defines from the build script: VERSION (x.y.z), STAGE (the program folder to pack), OUTFILE, FILES_INSTALL, FILES_UNINSTALL,
-; LICENSE_FILE. SMOKE_TEST (optional, for the build script's self-test only): per-user, no registry, no shortcuts.
+; LICENSE_FILE, WEBVIEW2_SETUP (the checked bootstrapper). SMOKE_TEST (optional, for the build script's self-test only): per-user,
+; no registry, no shortcuts; the WebView2 step reads VELA_TEST_WEBVIEW2_MISSING=1 (treat the runtime as missing) and never runs the
+; bootstrapper: it writes the command it would run to %TEMP%\vela-webview2-smoketest.log and takes the exit code from
+; VELA_TEST_WEBVIEW2_EXIT (default 0).
 
 Unicode true
 SetCompressor /SOLID lzma
@@ -71,6 +82,49 @@ LangString UninstallFirst ${LANG_TRADCHINESE} "已經裝有 ${APPNAME}，將先�
 LangString DesktopShortcut ${LANG_ENGLISH} "Desktop shortcut"
 LangString DesktopShortcut ${LANG_SIMPCHINESE} "桌面快捷方式"
 LangString DesktopShortcut ${LANG_TRADCHINESE} "桌面捷徑"
+LangString Wv2Installing ${LANG_ENGLISH} "Installing Microsoft WebView2 (needed for online models and sign-in; downloads from Microsoft, may take a few minutes)..."
+LangString Wv2Installing ${LANG_SIMPCHINESE} "正在安装微软 WebView2 组件（在线模型和登录要用；从微软下载，可能需要几分钟）……"
+LangString Wv2Installing ${LANG_TRADCHINESE} "正在安裝微軟 WebView2 元件（線上模型和登入要用；從微軟下載，可能需要幾分鐘）……"
+LangString Wv2Present ${LANG_ENGLISH} "Microsoft WebView2 is already installed."
+LangString Wv2Present ${LANG_SIMPCHINESE} "微软 WebView2 组件已安装。"
+LangString Wv2Present ${LANG_TRADCHINESE} "微軟 WebView2 元件已安裝。"
+LangString Wv2Failed ${LANG_ENGLISH} "Microsoft WebView2 could not be installed (no internet connection?).$\r$\n$\r$\n${APPNAME} is installed and works; only online models and sign-in need WebView2. The app will offer to install it when it starts, or download it yourself from:$\r$\nhttps://developer.microsoft.com/microsoft-edge/webview2/consumer/"
+LangString Wv2Failed ${LANG_SIMPCHINESE} "微软 WebView2 组件没有装上（可能没有联网）。$\r$\n$\r$\n${APPNAME} 已经装好，可以正常使用；只有在线模型和登录需要 WebView2。软件启动时会提示一键安装，也可以自己到微软官网下载：$\r$\nhttps://developer.microsoft.com/microsoft-edge/webview2/consumer/"
+LangString Wv2Failed ${LANG_TRADCHINESE} "微軟 WebView2 元件沒有裝上（可能沒有連網）。$\r$\n$\r$\n${APPNAME} 已經裝好，可以正常使用；只有線上模型和登入需要 WebView2。軟體啟動時會提示一鍵安裝，也可以自己到微軟官網下載：$\r$\nhttps://developer.microsoft.com/microsoft-edge/webview2/consumer/"
+
+!define WV2_KEY "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!define WV2_HKCU_KEY "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+; $R0 = 1 when a WebView2 Runtime is installed (see the header), else 0.
+Function WebView2Present
+  Push $R1
+  StrCpy $R0 0
+  SetRegView 32
+  ReadRegStr $R1 HKLM "${WV2_KEY}" "pv"
+  ${If} $R1 != ""
+  ${AndIf} $R1 != "0.0.0.0"
+    StrCpy $R0 1
+  ${EndIf}
+  SetRegView 64
+  ReadRegStr $R1 HKLM "${WV2_KEY}" "pv"
+  ${If} $R1 != ""
+  ${AndIf} $R1 != "0.0.0.0"
+    StrCpy $R0 1
+  ${EndIf}
+  ReadRegStr $R1 HKCU "${WV2_HKCU_KEY}" "pv"
+  ${If} $R1 != ""
+  ${AndIf} $R1 != "0.0.0.0"
+    StrCpy $R0 1
+  ${EndIf}
+!ifdef SMOKE_TEST
+  SetRegView default
+  ReadEnvStr $R1 VELA_TEST_WEBVIEW2_MISSING
+  ${If} $R1 == "1"
+    StrCpy $R0 0
+  ${EndIf}
+!endif
+  Pop $R1
+FunctionEnd
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -120,6 +174,52 @@ Section "!${APPNAME}" SecMain
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${EXE}"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk" "$INSTDIR\uninstall.exe"
+!endif
+SectionEnd
+
+; The WebView2 Runtime when it is missing (see the header). Hidden, always runs; never fails the installation.
+Section "-WebView2" SecWebView2
+  StrCpy $2 ""
+  Call WebView2Present
+  ${If} $R0 == 1
+    DetailPrint "$(Wv2Present)"
+  ${Else}
+    DetailPrint "$(Wv2Installing)"
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" "${WEBVIEW2_SETUP}"
+!ifdef SMOKE_TEST
+    FileOpen $1 "$TEMP\vela-webview2-smoketest.log" a
+    FileSeek $1 0 END
+    FileWrite $1 '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install$\r$\n'
+    FileClose $1
+    ReadEnvStr $2 VELA_TEST_WEBVIEW2_EXIT
+    ${If} $2 == ""
+      StrCpy $2 0
+    ${EndIf}
+    ClearErrors
+!else
+    ClearErrors
+    ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $2
+!endif
+    Delete "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
+    ${If} ${Errors}
+    ${OrIf} $2 != 0
+      DetailPrint "WebView2 bootstrapper exit code: $2"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(Wv2Failed)" /SD IDOK
+    ${Else}
+!ifndef SMOKE_TEST
+      Call WebView2Present
+      ${If} $R0 != 1
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(Wv2Failed)" /SD IDOK
+      ${EndIf}
+!endif
+    ${EndIf}
+  ${EndIf}
+!ifdef SMOKE_TEST
+  FileOpen $1 "$TEMP\vela-webview2-smoketest.log" a
+  FileSeek $1 0 END
+  FileWrite $1 "present=$R0 exit=$2$\r$\n"
+  FileClose $1
 !endif
 SectionEnd
 

@@ -5,7 +5,7 @@
 #   out\packages\*.sha256
 # <version> is the desktop app's version (Vela.Desktop.exe product version without the "+commit" suffix).
 #
-#   pwsh packaging\build-packages.ps1 [-Nsis <folder with makensis.exe>] [-OutDir <folder>] [-PortableOnly] [-VcRuntime <.vsix>]
+#   pwsh packaging\build-packages.ps1 [-Nsis <folder with makensis.exe>] [-OutDir <folder>] [-PortableOnly] [-VcRuntime <.vsix>] [-WebView2Setup <.exe>] [-ExtraPlugins <folder>]
 #
 # The program is published self-contained for win-x64 (the .NET runtime is in the package; slicecore\ is the engine published
 # without NativeAOT, so no C++ toolchain is needed). NSIS 3 is needed only for the installer: pass its folder with -Nsis, or set
@@ -24,7 +24,19 @@
 # import tables of the program's files are then checked: a runtime DLL outside the eight stops the build, and slicecore\ gets
 # the ones the engine imports, if any (today none).
 # python\ is the python.org embeddable distribution and carries its own vcruntime140.dll and vcruntime140_1.dll.
+# WebView2 Runtime (D-PKG-001 3.3): the online model pages and the sign-in windows need Microsoft Edge WebView2, which Windows 11 and
+# most Windows 10 PCs have. The installer carries Microsoft's Evergreen Bootstrapper (MicrosoftEdgeWebview2Setup.exe, about 2 MB,
+# pinned by SHA-256 and checked for Microsoft's signature; downloaded to <OutDir>\downloads or taken from -WebView2Setup) and runs
+# it with /silent /install when the runtime's registry key is missing (the bootstrapper downloads the runtime, so it needs the
+# internet; a failure does not stop the installation). The portable zip does not carry it: the app offers to download and run it
+# (D-PKG-002), and WebView2-说明.txt in the zip says so.
 # Nothing Microsoft-made is committed to the repository.
+#
+# Extra plugins (-ExtraPlugins <folder>, owner 2026-12-14 "the packages carry every plugin"): plugins that are not in this repository
+# go into the program's plugins\ folder beside the ones the build puts there, and the app preinstalls them at its first start like
+# those (PluginHost.Preinstall). The folder holds plugins\<id>\ (an unpacked plugin package: plugin.json at the top, its id = <id>)
+# and notices\<component>\ (notice.json: name, version, license, copyright, url, usedFor; and the licence files), which
+# collect-licenses.ps1 adds to THIRD-PARTY-NOTICES.txt. Without -ExtraPlugins the packages carry the repository's plugins only.
 
 param(
     [string]$Nsis = '',
@@ -33,6 +45,11 @@ param(
     # The Visual Studio component package with the VC++ runtime (Microsoft.VC.14.52.CRT.Redist.X64.base.vsix), already downloaded;
     # default: download it from Microsoft. Its SHA-256 must match the pinned one either way.
     [string]$VcRuntime = '',
+    # Microsoft's WebView2 Evergreen Bootstrapper (MicrosoftEdgeWebview2Setup.exe), already downloaded; default: download it from
+    # Microsoft. Its SHA-256 must match the pinned one either way. Not used with -PortableOnly.
+    [string]$WebView2Setup = '',
+    # Extra plugins and their notices (see the header); default: none.
+    [string]$ExtraPlugins = '',
     # Test build only: a per-user installer that writes no registry and no shortcuts (default folder %TEMP%\Vela Slicer.NET), so
     # install and uninstall can be checked with /S /D=<folder> without administrator rights. Not for release.
     [switch]$SmokeTestInstaller
@@ -65,6 +82,14 @@ $VcrtDlls = [ordered]@{
     'vcruntime140.dll'         = 'eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0'
     'vcruntime140_1.dll'       = 'a14b4a42a2c6df04d6d53a8340816023d953406f7f3d94996c7cab30c414ff63'
 }
+# ---- WebView2 Evergreen Bootstrapper (see the header) ----
+# go.microsoft.com/fwlink/p/?LinkId=2124703 (the link Microsoft gives for it, the one OrcaSlicer's WebView.cpp downloads) redirected
+# here on 2026-12-14; Microsoft replaces the file behind the link from time to time, so the file is pinned by its own address and hash.
+$Wv2Name = 'MicrosoftEdgeWebview2Setup.exe'
+$Wv2Version = '1.3.327.25'
+$Wv2Url = 'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/6bc1cc9e-830a-4e02-b84e-12837808139d/MicrosoftEdgeWebview2Setup.exe'
+$Wv2Sha256 = 'aa0d34bc63ae42c4f6164c2ee6ecfdf573004a2d073234ef23394a8d8ada2577'
+
 # Names of the VC++ runtime (not the Universal CRT, api-ms-win-crt-* / ucrtbase.dll, which is part of Windows 10 and 11).
 $VcrtName = '^(?i)(vcruntime140(_1|_threads)?|msvcp140(_\w+)?|concrt140|vccorlib140|vcomp140|vcamp140)\.dll$'
 
@@ -141,6 +166,33 @@ function Get-VcRuntimeFiles {
     return $files
 }
 
+# The pinned WebView2 bootstrapper, checked (hash, Microsoft signature, version): its path.
+function Get-WebView2Bootstrapper {
+    $file = $WebView2Setup
+    if (-not $file) {
+        $downloads = Join-Path $OutDir 'downloads'
+        New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+        $file = Join-Path $downloads $Wv2Name
+        if (-not (Test-Path -LiteralPath $file) -or (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $Wv2Sha256) {
+            Write-Host "downloading $Wv2Name from Microsoft"
+            try { Invoke-WebRequest -Uri $Wv2Url -OutFile "$file.part" -UseBasicParsing }
+            catch { Fail "could not download $Wv2Name ($($_.Exception.Message)); if Microsoft has replaced it, take the new one from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and update the pinned address, version and SHA-256 (or pass -WebView2Setup)" }
+            Move-Item -Force "$file.part" $file
+        }
+    }
+    if (-not (Test-Path -LiteralPath $file)) { Fail "WebView2 bootstrapper not found: $file" }
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+    if ($hash -ne $Wv2Sha256) { Fail "$file has SHA-256 $hash, expected $Wv2Sha256" }
+    $sig = Get-AuthenticodeSignature -LiteralPath $file
+    if ($sig.Status -ne 'Valid' -or "$($sig.SignerCertificate?.Subject)" -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+        Fail "$file is not validly signed by Microsoft ($($sig.Status), $($sig.SignerCertificate?.Subject))"
+    }
+    $v = (Get-Item -LiteralPath $file).VersionInfo.FileVersion
+    if ($v -ne $Wv2Version) { Fail "$file has version $v, expected $Wv2Version" }
+    Write-Host "WebView2 bootstrapper $Wv2Version for the installer"
+    return (Resolve-Path -LiteralPath $file).Path
+}
+
 # Puts the eight pinned VC++ runtime DLLs beside Vela.Desktop.exe, as OrcaSlicer installs them beside orca-slicer.exe, then
 # checks every file of the program folder against them (PE import tables). A file belongs to the program in the nearest of
 # these folders above it: slicecore\ (slicecore.exe), python\ (python.exe), else the top folder (Vela.Desktop.exe,
@@ -204,7 +256,23 @@ if (-not $PortableOnly) {
     if ($onPath) { $candidates += $onPath.Source }
     $makensis = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $makensis) { Fail 'makensis.exe not found: pass -Nsis <NSIS folder>, set NSIS_HOME, or use -PortableOnly.' }
+    $wv2Setup = Get-WebView2Bootstrapper
 }
+$extraIds = @()
+if ($ExtraPlugins) {
+    if (-not (Test-Path -LiteralPath (Join-Path $ExtraPlugins 'plugins'))) { Fail "-ExtraPlugins $ExtraPlugins has no plugins folder" }
+    $ExtraPlugins = (Resolve-Path -LiteralPath $ExtraPlugins).Path
+    foreach ($p in Get-ChildItem -LiteralPath (Join-Path $ExtraPlugins 'plugins') -Directory) {
+        $manifest = Join-Path $p.FullName 'plugin.json'
+        if (-not (Test-Path -LiteralPath $manifest)) { Fail "extra plugin $($p.Name) has no plugin.json" }
+        $m = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($m.id -ne $p.Name) { Fail "extra plugin folder $($p.Name) holds plugin id '$($m.id)'" }
+        $extraIds += $p.Name
+    }
+    if (-not $extraIds) { Fail "-ExtraPlugins $ExtraPlugins has no plugins" }
+}
+$wv2Readme = Join-Path $PSScriptRoot 'WebView2-说明.txt'
+if (-not (Test-Path -LiteralPath $wv2Readme)) { Fail "missing $wv2Readme" }
 
 $desktop = Join-Path $Root 'app\src\Vela.Desktop\Vela.Desktop.csproj'
 $engine = Join-Path $Root 'engine\src\SlicerNet.Cli\SlicerNet.Cli.csproj'
@@ -243,7 +311,16 @@ Copy-Item -Path (Join-Path $Root 'app\resources') -Destination (Join-Path $stage
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'contracts') | Out-Null
 Copy-Item -Path (Join-Path $Root 'app\contracts\*.json') -Destination (Join-Path $stage 'contracts')
 Get-ChildItem $stage -Recurse -Filter *.pdb -File | Remove-Item -Force
-& (Join-Path $PSScriptRoot 'collect-licenses.ps1') -Out $stage -SelfContained
+foreach ($id in $extraIds) {
+    $target = Join-Path $stage "plugins\$id"
+    if (Test-Path -LiteralPath $target) { Fail "extra plugin $id is already in the program's plugins folder" }
+    Copy-Item -LiteralPath (Join-Path $ExtraPlugins "plugins\$id") -Destination $target -Recurse
+    $v = (Get-Content -LiteralPath (Join-Path $target 'plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+    Write-Host "extra plugin $id $v"
+}
+$licenceArgs = @{ Out = $stage; SelfContained = $true }
+if ($ExtraPlugins -and (Test-Path -LiteralPath (Join-Path $ExtraPlugins 'notices'))) { $licenceArgs.ExtraNotices = Join-Path $ExtraPlugins 'notices' }
+& (Join-Path $PSScriptRoot 'collect-licenses.ps1') @licenceArgs
 
 # 5. Checks: the program, the engine and the plugin runtime are there; no user data and no portable marker.
 foreach ($need in @('Vela.Desktop.exe', 'slicer-cli.exe', 'hostfxr.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'concrt140.dll',
@@ -252,8 +329,13 @@ foreach ($need in @('Vela.Desktop.exe', 'slicer-cli.exe', 'hostfxr.dll', 'vcrunt
     if (-not (Test-Path -LiteralPath (Join-Path $stage $need))) { Fail "the program folder has no $need" }
 }
 foreach ($need in @('LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'licenses\Draco\LICENSE', 'licenses\MCUT\LICENSE.GPL.txt', 'licenses\uv\LICENSE-uv-MIT.txt',
-        'licenses\Microsoft_Visual_C___Runtime\NOTICE.txt')) {
+        'licenses\Microsoft_Visual_C___Runtime\NOTICE.txt', 'licenses\wgpu-native\LICENSE.MIT', 'licenses\wgpu-native\LICENSE.APACHE',
+        'licenses\Microsoft_Edge_WebView2_Runtime_Bootstrapper\NOTICE.txt')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $need))) { Fail "the program folder has no $need" }
+}
+# Every component's licence text is there (collect-licenses.ps1 lists the ones it could not find at the end of the notices).
+if (Select-String -LiteralPath (Join-Path $stage 'THIRD-PARTY-NOTICES.txt') -SimpleMatch 'Licence text not found' -Quiet) {
+    Fail 'THIRD-PARTY-NOTICES.txt lists components without a licence text (see the collect-licenses output above)'
 }
 # Windows x64 only (publish -r win-x64): no other platform's native files.
 $foreign = @(Get-ChildItem -LiteralPath $stage -Recurse -Directory | Where-Object { $_.Parent.Name -eq 'runtimes' -and $_.Name -notin @('win-x64', 'win') })
@@ -275,6 +357,13 @@ $zip = Join-Path $OutDir "${name}_portable.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+# The portable zip alone gets the WebView2 note (the installer installs the runtime itself), with CRLF and a BOM for old Notepads.
+$wv2Note = Join-Path $OutDir 'WebView2-说明.txt'
+$noteText = ([IO.File]::ReadAllText($wv2Readme, [Text.Encoding]::UTF8) -replace "`r?`n", "`r`n").TrimStart([char]0xFEFF)
+[IO.File]::WriteAllText($wv2Note, $noteText, (New-Object System.Text.UTF8Encoding($true)))
+$archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
+try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $wv2Note, 'WebView2-说明.txt', [IO.Compression.CompressionLevel]::Optimal) }
+finally { $archive.Dispose() }
 $outputs = @($zip)
 
 # 7. Installer: the same files; the uninstaller deletes exactly these and then the folders it made, when empty.
@@ -299,7 +388,7 @@ if (-not $PortableOnly) {
     $exe = Join-Path $OutDir "Vela-Slicer.NET_Windows_Installer_$version$(if ($SmokeTestInstaller) { '_smoketest' }).exe"
     $nsisArgs = @('/V2', '/INPUTCHARSET', 'UTF8', "/DVERSION=$version", "/DSTAGE=$stage", "/DOUTFILE=$exe",
         "/DFILES_INSTALL=$(Join-Path $work 'files-install.nsh')", "/DFILES_UNINSTALL=$(Join-Path $work 'files-uninstall.nsh')",
-        "/DLICENSE_FILE=$(Join-Path $stage 'LICENSE.txt')")
+        "/DLICENSE_FILE=$(Join-Path $stage 'LICENSE.txt')", "/DWEBVIEW2_SETUP=$wv2Setup")
     if ($SmokeTestInstaller) { $nsisArgs += '/DSMOKE_TEST' }
     & $makensis @nsisArgs (Join-Path $PSScriptRoot 'installer.nsi')
     if ($LASTEXITCODE -ne 0) { Fail "makensis failed ($LASTEXITCODE)" }

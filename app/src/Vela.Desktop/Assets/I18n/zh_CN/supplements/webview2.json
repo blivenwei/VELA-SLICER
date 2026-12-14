@@ -1,0 +1,24 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "webview2",
+  "messages": {
+    "Install the WebView2 component": "安装 WebView2 组件",
+    "Online models and sign-in need the Microsoft WebView2 component, which this computer does not have yet.": "在线模型和登录需要微软 WebView2 组件，这台电脑还没有。",
+    "Click \"Install now\" (about 2 MB, needs the internet): the software downloads Microsoft's installer from Microsoft and installs the component. Slicing and printing work without it.": "点击“立即安装”（约 2 MB，需要联网），软件会从微软官网下载安装器并安装。切片和打印不需要它。",
+    "Install now": "立即安装",
+    "Manual download": "手动下载",
+    "Not now": "以后再说",
+    "Don't offer this again": "以后不再提示",
+    "Downloading Microsoft's installer...": "正在从微软官网下载安装器……",
+    "Checking that the file is signed by Microsoft...": "正在核对文件是否为微软签名……",
+    "Installing the WebView2 component (this can take a few minutes)...": "正在安装 WebView2 组件，可能需要几分钟……",
+    "Installed. Open the online model page or the sign-in window again; if it stays blank, restart the software.": "安装完成。请重新打开在线模型页面或登录窗口；如果仍然空白，请重启软件。",
+    "Test mode: the installer was downloaded and its Microsoft signature checked; it was not run.": "测试模式：安装器已下载并核对为微软签名，没有运行。",
+    "Download cancelled.": "已取消下载。",
+    "The download failed (%1%). Check the internet connection and try again, or use \"Manual download\".": "下载失败（%1%）。请检查网络后重试，或点“手动下载”。",
+    "The downloaded file is not signed by Microsoft, so it was not run. Try again, or use \"Manual download\".": "下载的文件不是微软签名，没有运行。请重试，或点“手动下载”。",
+    "The installer stopped with code %1%. Try again, or use \"Manual download\".": "安装器返回错误码 %1%。请重试，或点“手动下载”。",
+    "The installer finished, but the component is still not found. Restart the software; if it is still missing, use \"Manual download\".": "安装器已结束，但仍未检测到该组件。请重启软件；仍然没有就点“手动下载”。",
+    "Online models and sign-in need the Microsoft WebView2 component, which is not installed.": "在线模型和登录需要微软 WebView2 组件，尚未安装。"
+  }
+}

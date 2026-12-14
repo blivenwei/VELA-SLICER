@@ -44,7 +44,7 @@ public readonly record struct DecalVec(double X, double Y, double Z)
 }
 
 /// <summary>
-/// 投影放置（D-DCL-002 3.1，字段为 Neotko <c>PaintDecal</c> 的子集〔Neotko Model.hpp 487–499〕）：卡片中心（物体坐标 mm）、由表面指向眼的单位向量、
+/// 投影放置（D-DCL-002 3.1）：卡片中心（物体坐标 mm）、由表面指向眼的单位向量、
 /// 与之正交的单位向量（图形 +y）、平行 / 透视、眼距（透视 &gt; 0，平行为 0）、图形坐标 → 卡片平面的 2×2（行主序）与卡片平面内的偏移。
 /// 存的是规整值（<see cref="Normalize"/>）。
 /// </summary>
@@ -113,7 +113,7 @@ public sealed record DecalProjection(
     }
 
     /// <summary>
-    /// 眼（物体坐标）：透视为 c + d·e，平行为沿 d 的远点 c + d·1e5〔Neotko Model.cpp 4405–4410 <c>eye_object</c>〕。
+    /// 眼（物体坐标）：透视为 c + d·e，平行为沿 d 的远点 c + d·1e5。
     /// </summary>
     public DecalVec Eye()
     {
@@ -122,7 +122,7 @@ public sealed record DecalProjection(
     }
 
     /// <summary>
-    /// 物体坐标 → 图形坐标的射影（〔Neotko Model.cpp 4297–4337 <c>object_to_svg</c>〕，去掉 warp）：卡片标架 r = u × d、u、前向 f = −d；
+    /// 物体坐标 → 图形坐标的射影（不含 warp）：卡片标架 r = u × d、u、前向 f = −d；
     /// 平行 U = r·(p − c)、V = u·(p − c)、W = 1；透视 E = c + d·e，U = e·r·(p − E)、V = e·u·(p − E)、W = f·(p − E)；
     /// 图形 = L⁻¹((U, V)/W − off)。同时给出卡片平面的行 (U, V, W)（毫米，4.2 的分离判断用）。
     /// </summary>

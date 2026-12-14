@@ -86,6 +86,7 @@ public sealed class App : Avalonia.Application
             stallMonitor=new(probe=>Dispatcher.UIThread.Post(probe),shown.DescribeForDiagnostics);
             if(host.ActiveWorkspace is { } primaryWindow)
                 startupGuide=ShowStartupGuideAsync(primaryWindow);
+            startupGuide=OfferWebView2Async(startupGuide);
             return;
         }
         startupExitCode=1;
@@ -103,6 +104,15 @@ public sealed class App : Avalonia.Application
         };
         error.Closed+=(_,_)=>{shutdownRequested=true;_=ownedLifetime!.RequestShutdownAsync(1);};
         desktop.MainWindow=error;error.Show();
+    }
+    /// <summary>After the start-up guide: the offer to install a missing WebView2 Runtime (D-PKG-002).</summary>
+    private async Task OfferWebView2Async(Task? guide)
+    {
+        if(guide is not null)await guide;
+        if(shutdownRequested||host?.HostWindow is not { } window||!window.IsVisible)return;
+        try{await Vela.Desktop.Web.WebView2Prompt.OfferAtStartupAsync(window);}
+        catch(Exception ex) when (ex is InvalidOperationException)
+        {System.Diagnostics.Trace.WriteLine(ErrorCode.InternalError+": WebView2 offer: "+ex.Message);}
     }
     private async Task ShowStartupGuideAsync(MainWindow owner)
     {

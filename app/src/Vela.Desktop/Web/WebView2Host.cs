@@ -40,6 +40,8 @@ internal sealed class WebView2Host : NativeControlHost
 
     public WebView2Host(string userDataFolder) => this.userDataFolder = userDataFolder;
 
+    internal const string MissingText = "Online models and sign-in need the Microsoft WebView2 component, which is not installed.";
+
     public CoreWebView2? Core => controller?.CoreWebView2;
 
     public event Action<CoreWebView2>? Ready;
@@ -53,8 +55,10 @@ internal sealed class WebView2Host : NativeControlHost
         else pending = uri;
     }
 
+    /// <summary>The installed runtime's version, null without one (or with <see cref="WebView2Runtime.MissingTestVariable"/>).</summary>
     public static string? RuntimeVersion()
     {
+        if (WebView2Runtime.SimulatedMissing) return null;
         try { return CoreWebView2Environment.GetAvailableBrowserVersionString(); }
         catch (WebView2RuntimeNotFoundException) { return null; }
     }
@@ -106,7 +110,13 @@ internal sealed class WebView2Host : NativeControlHost
     {
         try
         {
-            if (RuntimeVersion() is null) { Failed?.Invoke("WebView2 Runtime is not installed."); return; }
+            if (RuntimeVersion() is null)
+            {
+                // the page says what is missing in plain words; the app offers to install it (D-PKG-002)
+                Failed?.Invoke(LocalText.Get(MissingText));
+                WebView2Prompt.OfferForPage(this);
+                return;
+            }
             Directory.CreateDirectory(userDataFolder);
             var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
             var created = await environment.CreateCoreWebView2ControllerAsync(hwnd);

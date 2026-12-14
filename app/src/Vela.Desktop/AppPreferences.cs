@@ -37,6 +37,7 @@ internal static class AppPreferences
         GrabberSizeKey, TooltipOffsetXKey, TooltipOffsetYKey, MaxRecentKey, GcodeWarningPreferenceStore.Key, "debug",
         "reduce_motion", NozzleRulePreferenceStore.FilamentKey, NozzleRulePreferenceStore.ProcessKey, AutoGradientPreferenceStore.Key,
         DebugSettings.TopInfillReorderKey, Vela.Application.Decals.DecalCommitMode.Key, DebugSettings.CliDisabledKey,
+        WebView2PromptPreferenceStore.Key,
     ];
 
     private static readonly object gate = new();

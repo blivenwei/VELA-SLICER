@@ -12,7 +12,7 @@ namespace SlicerNet.Core.Session;
 /// <summary>
 /// 贴花的体积派生（D-DCL-003）：凸起、刻槽、嵌色凸起、底板；直边 / 倒角 / 圆角截面；随表面 / 平顶。投影贴花与第 1 步唯一形式以外的独立贴花都由这里派生
 /// （<see cref="NeedsSolid"/>）。流程：二维准备（4.2，全部经 <see cref="RegionOps"/> 原生后端）→ 一张共用覆盖网格（4.3）→ 每顶点高度（4.4）→ 每个零件取子集拉成封闭实体（4.5）
-/// → 检查（4.6–4.8）。覆盖网格的细分、叶裁切、捏点与皮壁照 Neotko Clay 移植（X-REF-003 第 11 节登记）。
+/// → 检查（4.6–4.8）。覆盖网格的细分、叶裁切、捏点与皮壁见 X-REF-003 第 11 节。
 /// </summary>
 internal static partial class DecalSolid
 {
@@ -70,7 +70,7 @@ internal static partial class DecalSolid
 
     internal static Action<Paint.DecalOcclusion>? OcclusionHook { get; set; }
 
-    /// <summary><c>minWall</c> 的范围（3.2，0.19：0 = 关，同 Neotko <c>min_thick</c> 0–3）。</summary>
+    /// <summary><c>minWall</c> 的范围（3.2，0.19：0 = 关）。</summary>
     internal const double MinWallMin = 0, MinWallMax = 3;
 
     /// <summary>（测试用）强制串行。</summary>
@@ -193,7 +193,7 @@ internal static partial class DecalSolid
     };
 
     /// <summary>
-    /// 读工程时的越界夹回（6 节，0.19，照 Neotko 读入 <c>std::clamp</c>）：<see cref="NumberRanges"/> 里的键，文本是有限数且超出范围时改为最近的边界值
+    /// 读工程时的越界夹回（6 节，0.19）：<see cref="NumberRanges"/> 里的键，文本是有限数且超出范围时改为最近的边界值
     /// （按 <c>XmlText.Number</c> 规整）；其余键与不能解析的文本原样保留，由 <see cref="Check"/> 在派生时判定。
     /// </summary>
     internal static ImmutableSortedDictionary<string, string> ClampParams(ImmutableSortedDictionary<string, string> map)

@@ -255,7 +255,7 @@ public static class DecalDerivation
     }
 
     /// <summary>
-    /// 提示（D-DCL-003 3.5）：各体积贴花的提示，按（贴花次序, Code）排序。贴花间不检查相交（0.19，4.9：照 Neotko）。
+    /// 提示（D-DCL-003 3.5）：各体积贴花的提示，按（贴花次序, Code）排序。贴花间不检查相交（0.19，4.9）。
     /// </summary>
     private static ImmutableArray<DecalWarning> Warnings(DocumentObject o, DecalSolid.Result?[] solids)
     {

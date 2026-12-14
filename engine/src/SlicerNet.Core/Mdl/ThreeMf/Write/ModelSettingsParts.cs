@@ -24,7 +24,7 @@ public abstract class ModelSettingsSection
     }
 }
 
-/// <summary>对象段透传的元数据（D-DCL-001 5.3）：<see cref="DocumentObject.OpaqueMetadata"/> 按原值写回（Neotko 贴花与对称涂色键）。</summary>
+/// <summary>对象段透传的元数据（D-DCL-001 5.3）：<see cref="DocumentObject.OpaqueMetadata"/> 按原值写回（贴花与对称涂色的透传键）。</summary>
 internal sealed class OpaqueObjectMetadata : ModelSettingsSection
 {
     public static OpaqueObjectMetadata Instance { get; } = new();
