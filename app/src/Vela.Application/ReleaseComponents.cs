@@ -4,11 +4,11 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 namespace Vela.Application;
 
-/// <summary>The product version plus the four components of a packaged version, under the same keys as the release record's
+/// <summary>The product version plus the components of a packaged version (the public packages: the SliceCore engine commit), under the same keys as the release record's
 /// machine comment. Source "release.json" in a packaged build; otherwise "deployment": read from the deployed SDK manifests and
 /// the assembly's source commit, with null for whatever is not there.</summary>
 public sealed record ReleaseComponents(string Version, string? CSharpCommit, string? NativeCommit, string? Core, string? Deps, string? Resources,
-    string? CoreManifestSha256, string? DepsManifestSha256, string? ResourcesManifestSha256, string Source)
+    string? CoreManifestSha256, string? DepsManifestSha256, string? ResourcesManifestSha256, string Source, string? EngineCommit = null)
 {
     private static readonly Lazy<ReleaseComponents> current = new(() => From(ProductRelease.DeploymentDirectory, ProductRelease.Current));
     private static readonly Regex SourceCommit = new(@"\+([0-9a-f]{40})", RegexOptions.CultureInvariant);
@@ -19,7 +19,7 @@ public sealed record ReleaseComponents(string Version, string? CSharpCommit, str
     {
         if (release is not null)
             return new(release.Version, release.CSharpCommit, release.NativeCommit, release.Core, release.Deps, release.Resources,
-                release.CoreManifestSha256, release.DepsManifestSha256, release.ResourcesManifestSha256, "release.json");
+                release.CoreManifestSha256, release.DepsManifestSha256, release.ResourcesManifestSha256, "release.json", release.EngineCommit);
         var sdk = Path.Combine(deployment, "native", "orca-sdk");
         var (core, coreSha) = Manifest(Path.Combine(sdk, "core-manifest.json"));
         var (deps, depsSha) = Manifest(Path.Combine(sdk, "deps-manifest.json"));
@@ -35,7 +35,7 @@ public sealed record ReleaseComponents(string Version, string? CSharpCommit, str
         ["version"] = Version, ["csharp_commit"] = CSharpCommit, ["native_commit"] = NativeCommit,
         ["core"] = Core, ["deps"] = Deps, ["resources"] = Resources,
         ["core_manifest_sha256"] = CoreManifestSha256, ["deps_manifest_sha256"] = DepsManifestSha256,
-        ["resources_manifest_sha256"] = ResourcesManifestSha256, ["source"] = Source,
+        ["resources_manifest_sha256"] = ResourcesManifestSha256, ["engine_commit"] = EngineCommit, ["source"] = Source,
     };
 
     private static (JsonElement? Json, string? Sha) Manifest(string path)

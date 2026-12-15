@@ -45,7 +45,7 @@ internal static class SelfCheck
             result["hello"] = JsonNode.Parse(hello.GetRawText());
             if (options.FrontWorker is { Standalone: true })
             {
-                ok = StandaloneChecks(result, hello, supplements);
+                ok = StandaloneChecks(result, hello, supplements, release);
                 if (sliceSmoke && ok)
                 {
                     Done("sliceSmoke");
@@ -63,8 +63,8 @@ internal static class SelfCheck
             var core = hello.TryGetProperty("coreManifestSha256", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
             var commit = hello.TryGetProperty("engineIdentity", out var identity) && identity.ValueKind == JsonValueKind.Object
                 && identity.TryGetProperty("kernel", out var kernel) && kernel.TryGetProperty("sourceHeadAtBuild", out var head) ? head.GetString() : null;
-            var coreMatches = release is null || string.Equals(core, release.CoreManifestSha256, StringComparison.OrdinalIgnoreCase);
-            var commitMatches = release is null || string.Equals(commit, release.NativeCommit, StringComparison.OrdinalIgnoreCase);
+            var coreMatches = release?.CoreManifestSha256 is null || string.Equals(core, release.CoreManifestSha256, StringComparison.OrdinalIgnoreCase);
+            var commitMatches = release?.NativeCommit is null || string.Equals(commit, release.NativeCommit, StringComparison.OrdinalIgnoreCase);
             var dataDir = hello.TryGetProperty("profileDataDirectory", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
             var buildProfile = identity.ValueKind == JsonValueKind.Object && identity.TryGetProperty("profile", out var profile)
                 && profile.TryGetProperty("buildProfilePath", out var dp) && dp.ValueKind == JsonValueKind.String ? dp.GetString() : null;
@@ -95,16 +95,19 @@ internal static class SelfCheck
         return ok ? 0 : 1;
     }
 
-    private static bool StandaloneChecks(JsonObject result, JsonElement hello, bool supplements)
+    private static bool StandaloneChecks(JsonObject result, JsonElement hello, bool supplements, ProductRelease? release)
     {
         var identity = SliceCoreIdentity.TryRead(hello);
         var validatorReady = identity is { ValidatorVersion: { } version, RulesVersion: { } rules }
             && Vela.Application.Tco.SliceCoreFileValidationProvider.Accepts(version, rules);
         result["sliceCore"] = identity is null ? null : new JsonObject { ["engine"] = identity.Engine, ["version"] = identity.Version,
             ["commit"] = identity.Commit, ["validatorVersion"] = identity.ValidatorVersion, ["rulesVersion"] = identity.RulesVersion };
+        // A public package's release.json names the engine it was packaged with; the running engine must be that one.
+        var engineMatches = release?.EngineCommit is not { } recorded || string.Equals(identity?.Commit, recorded, StringComparison.OrdinalIgnoreCase);
         result["checks"] = new JsonObject { ["standalone"] = true, ["sliceCoreIdentity"] = identity is not null,
-            ["sliceCoreValidatorAccepted"] = validatorReady, ["uiTextSupplementsClean"] = supplements };
-        return identity is not null && validatorReady && supplements;
+            ["sliceCoreValidatorAccepted"] = validatorReady, ["releaseRecordPresent"] = release is not null,
+            ["engineCommitMatchesRelease"] = engineMatches, ["uiTextSupplementsClean"] = supplements };
+        return identity is not null && validatorReady && engineMatches && supplements;
     }
 
     private static bool SupplementProblems(JsonObject result)

@@ -3,7 +3,8 @@
 #   out\packages\Vela-Slicer.NET_Windows_<version>_portable.zip     the program folder, files at the top level of the zip
 #   out\packages\Vela-Slicer.NET_Windows_Installer_<version>.exe    NSIS installer of the same files (needs NSIS, see -Nsis)
 #   out\packages\*.sha256
-# <version> is the desktop app's version (Vela.Desktop.exe product version without the "+commit" suffix).
+# <version> is the desktop app's version (Vela.Desktop.exe product version without the "+commit" suffix); the program folder gets a
+# release.json with it (written after the checks of step 5), so the packaged app shows that version, not "dev".
 #
 #   pwsh packaging\build-packages.ps1 [-Nsis <folder with makensis.exe>] [-OutDir <folder>] [-PortableOnly] [-VcRuntime <.vsix>] [-WebView2Setup <.exe>]
 #
@@ -327,6 +328,19 @@ $productVersion = (Get-Item (Join-Path $stage 'Vela.Desktop.exe')).VersionInfo.P
 $version = ($productVersion -split '\+')[0]
 if ($version -notmatch '^\d+\.\d+\.\d+$') { Fail "unexpected Vela.Desktop.exe product version '$productVersion'" }
 $name = "Vela-Slicer.NET_Windows_$version"
+
+# release.json: marks the folder as a released package, so "About", the start screen, --self-check and the diagnostic bundle
+# show the plain version instead of "dev <version>+<commit>" (owner 12-14). Schema vela.release/2 (Vela.Application
+# ProductRelease): the version, the engine commit slicecore reports (the self-check compares the running engine with it), the
+# app commit when the build had one (a snapshot built without git history has none) and the packaging time. A source build
+# (dotnet build Vela.sln) has no release.json and stays "dev".
+$engineCommit = ($sliceCoreVersion -split '\+')[-1]
+$appCommit = if ($productVersion -match '\+([0-9a-f]{40})$') { $Matches[1] } else { $null }
+$release = [ordered]@{ schema = 'vela.release/2'; version = $version; engine_commit = $engineCommit }
+if ($appCommit) { $release.app_commit = $appCommit }
+$release.packaged_utc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+[IO.File]::WriteAllText((Join-Path $stage 'release.json'), (($release | ConvertTo-Json) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "release.json: $version, engine $engineCommit$(if ($appCommit) { ", app $appCommit" } else { ', no app commit' })"
 
 # 6. Portable zip: the folder's contents at the top level, as OrcaSlicer's portable zip.
 $zip = Join-Path $OutDir "${name}_portable.zip"

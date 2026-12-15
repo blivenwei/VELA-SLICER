@@ -63,7 +63,8 @@ internal static class AppCommands
         {
             ["app"] = ProductRelease.DisplayVersion,
             ["app_assembly"] = ProductRelease.AssemblyVersion,
-            ["release"] = release is null ? null : new JsonObject { ["version"] = release.Version, ["csharp_commit"] = release.CSharpCommit, ["core"] = release.Core },
+            ["release"] = release is null ? null : new JsonObject { ["version"] = release.Version, ["csharp_commit"] = release.CSharpCommit, ["core"] = release.Core,
+                ["engine_commit"] = release.EngineCommit },
             ["deployment"] = deployment,
             ["engine_build"] = build,
             ["engine_messages_sha256"] = messagesSha,

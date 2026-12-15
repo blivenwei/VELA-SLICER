@@ -8,7 +8,8 @@ namespace Vela.Desktop;
 
 /// <summary>"About" with the AGPL §5(d) Appropriate Legal Notices (owner 12-08): product name and version, the project's copyright,
 /// the free-software / no-warranty statement, the projects this software is based on with their licences, and links to the licence
-/// and the source code. The release components (release.json written by scripts/package-internal.ps1) and the identity the running
+/// and the source code. The release components (release.json written by scripts/package-internal.ps1 or, in the public packages, by
+/// packaging/build-packages.ps1) and the identity the running
 /// engine reported are not shown; "Copy diagnostics" puts them on the clipboard (<see cref="Summary"/>). The logo is the app's own icon
 /// (<see cref="DialogIcon.AppIconSvg"/>), never the Snapmaker logo (trademark).</summary>
 internal sealed class AboutWindow : Window
@@ -49,13 +50,18 @@ internal sealed class AboutWindow : Window
         var rows = new List<(string Label, string Value)>();
         if (release is not null)
         {
-            rows.Add(("C#", release.CSharpCommit));
-            rows.Add(("orca-core", release.Core + "  (native " + Short(release.NativeCommit) + ")"));
-            rows.Add(("", "manifest " + release.CoreManifestSha256));
-            rows.Add(("orca-deps", release.Deps));
-            rows.Add(("", "manifest " + release.DepsManifestSha256));
-            rows.Add(("orca-resources", release.Resources));
-            rows.Add(("", "manifest " + release.ResourcesManifestSha256));
+            // Internal packages carry the libslic3r components; the public packages the SliceCore engine commit (owner 12-14).
+            if (release.CSharpCommit is { } app) rows.Add(("C#", app));
+            if (release.EngineCommit is { } engineCommit) rows.Add(("engine", engineCommit));
+            if (release.HasNativeComponents)
+            {
+                rows.Add(("orca-core", release.Core + "  (native " + Short(release.NativeCommit ?? "") + ")"));
+                rows.Add(("", "manifest " + release.CoreManifestSha256));
+                rows.Add(("orca-deps", release.Deps ?? ""));
+                rows.Add(("", "manifest " + release.DepsManifestSha256));
+                rows.Add(("orca-resources", release.Resources ?? ""));
+                rows.Add(("", "manifest " + release.ResourcesManifestSha256));
+            }
             rows.Add(("packaged_utc", release.PackagedUtc));
         }
         else rows.Add(("C#", ProductRelease.AssemblyVersion));
@@ -63,8 +69,8 @@ internal sealed class AboutWindow : Window
         rows.Add(("hello", "core manifest " + (engine.CoreManifestSha256 ?? "-")));
         rows.Add(("", "bridge " + (engine.BridgeSha256 ?? "-")));
         if (sliceCore is not null) rows.Add(("SliceCore", sliceCore.ToString()));
-        EngineMismatch = release is not null && engine.CoreManifestSha256 is { } running
-            && !string.Equals(running, release.CoreManifestSha256, StringComparison.OrdinalIgnoreCase);
+        EngineMismatch = release?.CoreManifestSha256 is { } recorded && engine.CoreManifestSha256 is { } running
+            && !string.Equals(running, recorded, StringComparison.OrdinalIgnoreCase);
         Summary = string.Join(Environment.NewLine, new[] { ProductName + " " + version }
             .Concat(rows.Select(r => (r.Label.Length == 0 ? "  " : r.Label + " ") + r.Value)));
 
