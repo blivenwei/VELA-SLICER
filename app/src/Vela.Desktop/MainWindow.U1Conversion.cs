@@ -54,7 +54,7 @@ public partial class MainWindow
             lines.Add(LocalText.Get(ConvertedMerged));
             foreach (var merge in merges)
                 lines.Add("  " + string.Join(" + ", merge.Sources.Select(s => ColourLabel(s.Colour) + " (" + Lix(FilamentLabel, s.Slot.ToString(CultureInfo.InvariantCulture)) + ")"))
-                    + " → " + HeadName(merge.Head - 1));
+                    + " → " + MergeHeadName(merge.Head - 1));
         }
         if (r.ProcessCarried is { Count: > 0 } carried) lines.Add(Lix(ConvertedProcessCarried, carried.Count.ToString(), string.Join(", ", carried.Select(parameterName))));
         if (r.ProcessSkipped is { Count: > 0 } skipped) lines.Add(Lix(ConvertedProcessSkipped, string.Join(", ", skipped.Select(parameterName))));

@@ -35,21 +35,49 @@ internal static class Program
             case "test" when parsed.Words.Count > 1 && parsed.Words[1] == "run": return await Scenario.RunAsync(parsed, target.Value!);
         }
 
+        if (parsed.NeedsCatalogue) parsed = await WithCatalogueAsync(target.Value!, args, parsed);
         var request = ToRequest(parsed);
         if (request is null) return Print(CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage", "Give a command as <group> <name>, e.g. `slicer-cli project info`. Run `slicer-cli list`."), parsed.Human);
         if (parsed.Help) return Print(await HelpAsync(target.Value!, request.Command), parsed.Human);
         return Print(await Endpoint.SendAsync(target.Value!, request), parsed.Human);
     }
 
-    internal static CliRequest? ToRequest(CommandLine parsed)
+    internal static CliRequest? ToRequest(CommandLine parsed) =>
+        CommandId(parsed.Words, out var used) is { } command
+            ? new CliRequest(CliProtocol.Version, command, parsed.Words.Skip(used).ToArray(), parsed.Options) : null;
+
+    /// <summary>The command the words name (<c>group.name</c>, a shortcut or <c>group name</c>) and how many words that took.</summary>
+    internal static string? CommandId(IReadOnlyList<string> words, out int used)
     {
-        var words = parsed.Words;
-        string command; int used;
-        if (words[0].Contains('.')) { command = words[0]; used = 1; }
-        else if (Shortcuts.TryGetValue(words[0], out var shortcut)) { command = shortcut; used = 1; }
-        else if (words.Count >= 2) { command = words[0] + "." + words[1]; used = 2; }
-        else return null;
-        return new CliRequest(CliProtocol.Version, command, words.Skip(used).ToArray(), parsed.Options);
+        used = 0;
+        if (words.Count == 0) return null;
+        if (words[0].Contains('.')) { used = 1; return words[0]; }
+        if (Shortcuts.TryGetValue(words[0], out var shortcut)) { used = 1; return shortcut; }
+        if (words.Count >= 2) { used = 2; return words[0] + "." + words[1]; }
+        return null;
+    }
+
+    /// <summary>An option took the next word and only the app knows whether it is a flag: the command's flags are read from the app's
+    /// catalogue (<c>app.commands</c>) and the line is parsed again. When the catalogue cannot be read the line stays as it was (the
+    /// command itself then reports the app's state).</summary>
+    private static async Task<CommandLine> WithCatalogueAsync(string dataRoot, IReadOnlyList<string> args, CommandLine parsed)
+    {
+        // The group of the command as first read; when an option before the command took a word that guess may be wrong: all groups.
+        var group = parsed.CommandBefore ? null : CommandId(parsed.Words, out _)?.Split('.')[0];
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var reply = await Endpoint.SendAsync(dataRoot, new(CliProtocol.Version, "app.commands", group is null ? [] : [group], new Dictionary<string, string>()));
+            if (!reply.Ok || reply.Data is null)
+            {
+                if (group is null) return parsed;
+                group = null; continue;
+            }
+            var again = CommandLine.Parse(args, CommandLine.FlagLookup(reply.Data));
+            var command = CommandId(again.Words, out _);
+            if (group is null || command is null || command.Split('.')[0] == group) return again;
+            group = null;
+        }
+        return parsed;
     }
 
     private static async Task<CliReply> HelpAsync(string dataRoot, string command)
@@ -87,34 +115,103 @@ internal static class Program
         """;
 }
 
-/// <summary>Words, <c>--name value</c> options and flags. An option takes the next word as its value unless that word starts
-/// with <c>--</c> or is missing; <c>--name=value</c> always works. Global options: --data-dir, --human, --help.</summary>
-internal sealed record CommandLine(List<string> Words, Dictionary<string, string> Options, string? DataDir, bool Human, bool Help, string? Error)
+/// <summary>Words, <c>--name value</c> options and flags. A flag never takes the next word, wherever it stands; any other option
+/// takes the next word as its value unless that word starts with <c>--</c> or is missing; <c>--name=value</c> always works.
+/// Global options: --data-dir (value), --human and --help (flags), --session and --answer (values; every command has them).
+/// Whether a command's own option is a flag only the app knows (the "flag" of each argument in <c>app.commands</c>): when such an
+/// option takes a word without that knowledge, <see cref="NeedsCatalogue"/> is set and the line is parsed again with the catalogue.</summary>
+internal sealed record CommandLine(List<string> Words, Dictionary<string, string> Options, string? DataDir, bool Human, bool Help, string? Error,
+    bool NeedsCatalogue = false, bool CommandBefore = false)
 {
-    public static CommandLine Parse(IReadOnlyList<string> args)
+    private static readonly HashSet<string> GlobalFlags = new(StringComparer.Ordinal) { "human", "help" };
+    private static readonly HashSet<string> CommonValues = new(StringComparer.Ordinal) { "data_dir", "session", "answer" };
+
+    /// <summary>Options of slicer-cli's own commands (not in the app's catalogue): true flag, false value, null not one of them.</summary>
+    internal static bool? LocalFlag(string command, string option) => command switch
+    {
+        "test.run" => option == "allow_owner_instance",
+        "instances" or "instance.start" or "instance.stop" => false,
+        _ => null,
+    };
+
+    /// <summary>The flag lookup of an <c>app.commands</c> reply: an option is a flag when the catalogue says so, otherwise it takes a value.</summary>
+    internal static Func<string, string, bool?> FlagLookup(JsonNode data)
+    {
+        var flags = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var command in data["commands"]?.AsArray() ?? [])
+        {
+            if (command?["id"]?.GetValue<string>() is not { } id) continue;
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var arg in command["args"]?.AsArray() ?? [])
+                if (arg?["flag"]?.GetValue<bool>() == true && arg["name"]?.GetValue<string>() is { } name) names.Add(name);
+            flags[id] = names;
+        }
+        return (command, option) => LocalFlag(command, option) ?? (flags.TryGetValue(command, out var names) && names.Contains(option));
+    }
+
+    /// <param name="flagOf">Whether an option of a command is a flag (true), takes a value (false) or is not known here (null: it takes the
+    /// word, as before, and <see cref="NeedsCatalogue"/> is set). Without it only slicer-cli's own commands are known.</param>
+    public static CommandLine Parse(IReadOnlyList<string> args, Func<string, string, bool?>? flagOf = null)
+    {
+        flagOf ??= LocalFlag;
+        var values = new HashSet<string>(StringComparer.Ordinal);   // options before the command that turned out to take their word
+        var needsCatalogue = false;
+        while (true)
+        {
+            var (line, tentative) = ParseOnce(args, flagOf, values, ref needsCatalogue);
+            if (line.Error is not null) return line;
+            // An option before the command was read as a flag: it stays one only when the command after it is known and has that flag.
+            var command = Program.CommandId(line.Words, out _);
+            var wrong = tentative.Where(name => (command is null ? false : flagOf(command, name)) != true).ToList();
+            if (wrong.Count == 0) return line with { NeedsCatalogue = needsCatalogue, CommandBefore = tentative.Count > 0 || values.Count > 0 };
+            if (command is not null && wrong.Any(name => flagOf(command, name) is null)) needsCatalogue = true;
+            values.UnionWith(wrong);
+        }
+    }
+
+    private static (CommandLine Line, List<string> Tentative) ParseOnce(IReadOnlyList<string> args, Func<string, string, bool?> flagOf,
+        HashSet<string> values, ref bool needsCatalogue)
     {
         var words = new List<string>(); var options = new Dictionary<string, string>(StringComparer.Ordinal);
-        string? dataDir = null; bool human = false, help = false;
+        var tentative = new List<string>();
+        string? dataDir = null; bool human = false, help = false, catalogue = false;
         for (var i = 0; i < args.Count; i++)
         {
             var arg = args[i];
             if (!arg.StartsWith("--", StringComparison.Ordinal) || arg == "--") { words.Add(arg); continue; }
             var body = arg[2..]; string name, value;
-            if (body.IndexOf('=') is var eq and > 0) { name = body[..eq]; value = body[(eq + 1)..]; }
-            else if (i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) { name = body; value = args[++i]; }
-            else { name = body; value = "true"; }
-            name = name.Replace('-', '_');
+            if (body.IndexOf('=') is var eq and > 0) { name = body[..eq].Replace('-', '_'); value = body[(eq + 1)..]; }
+            else
+            {
+                name = body.Replace('-', '_'); value = "true";
+                if (i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal) && TakesWord(name)) value = args[++i];
+            }
             switch (name)
             {
                 case "data_dir": dataDir = value; break;
-                case "human" when value == "true": human = true; break;
-                case "help" when value == "true": help = true; break;
+                case "human": human = value != "false"; break;
+                case "help": help = value != "false"; break;
                 default:
-                    if (!options.TryAdd(name, value)) return new([], [], null, human, false, "--" + name + " is given twice.");
+                    if (!options.TryAdd(name, value)) return (new([], [], null, human, false, "--" + name + " is given twice."), tentative);
                     break;
             }
         }
-        return new(words, options, dataDir, human, help, null);
+        if (catalogue) needsCatalogue = true;
+        return (new(words, options, dataDir, human, help, null), tentative);
+
+        bool TakesWord(string name)
+        {
+            if (GlobalFlags.Contains(name)) return false;
+            if (CommonValues.Contains(name) || values.Contains(name)) return true;
+            // Before the command: read as a flag first; Parse checks that against the command that follows.
+            if (Program.CommandId(words, out _) is not { } command) { tentative.Add(name); return false; }
+            switch (flagOf(command, name))
+            {
+                case true: return false;
+                case false: return true;
+                default: catalogue = true; return true;
+            }
+        }
     }
 }
 

@@ -16,9 +16,20 @@ namespace Vela.Desktop;
 // Cancel or closing adds nothing.
 public sealed partial class MainWindow
 {
-    // Strings not in the catalog are in supplements/ui3.json ("Tool head", not the catalog's "Toolhead", so the column reads like the "头 1" items).
+    // Strings not in the catalog are in supplements/ui3.json ("Tool head", not the catalog's "Toolhead"). The head boxes and the
+    // summary name the heads "Head 1…4" like the head cards of the sidebar (not "Extruder 1", Orca's name of the extruder pages).
     internal const string FilamentMergeText = "This project uses %1% filaments; the Snapmaker U1 has %2% tool heads. Choose the tool head of each filament: filaments on one tool head print with that head's filament and colour.";
-    internal const string FilamentMergeUse = "%1% parts · %2% faces";
+    // What prints with a filament, in English singular or plural (Chinese has one form): its parts and faces; a filament only painted
+    // onto other parts shows its painted faces; parts that are also painted elsewhere add the painted share.
+    internal const string FilamentUsePart = "%1% part";
+    internal const string FilamentUseParts = "%1% parts";
+    internal const string FilamentUseFace = "%1% face";
+    internal const string FilamentUseFaces = "%1% faces";
+    internal const string FilamentUsePaintedFace = "%1% painted face";
+    internal const string FilamentUsePaintedFaces = "%1% painted faces";
+    internal const string FilamentUsePaintedShare = "%1% (%2% painted)";
+    internal const string FilamentUseNone = "Not used";
+    internal const string FilamentMergeHeadText = "Head %1%";
     internal const string FilamentMergeResult = "Tool heads:";
     internal const string FilamentMergeHeadColumn = "Tool head";
     internal const string FilamentLabel = "Filament %1%";
@@ -32,6 +43,17 @@ public sealed partial class MainWindow
     internal const string FilamentMergeOpenDefaultTip = "Opens the project with the grouping shown when this dialog opened: unused filaments join another one first, then filaments of the same type, then the closest colours; filament 1 stays on tool head 1. Afterwards each part can be given another filament in the object list.";
 
     internal Func<U1FilamentMergeRequest, Task<int[]?>>? FilamentMergeAction { get; set; }
+
+    internal static string MergeHeadName(int head) => Lix(FilamentMergeHeadText, (head + 1).ToString(CultureInfo.InvariantCulture));
+
+    internal static string FilamentUse(U1MergeSource source)
+    {
+        static string Count(long n, string one, string many) => Lix(n == 1 ? one : many, n.ToString("N0", CultureInfo.InvariantCulture));
+        if (source.Parts == 0 && source.Faces == 0) return LocalText.Get(FilamentUseNone);
+        if (source.Parts == 0) return Count(source.Faces, FilamentUsePaintedFace, FilamentUsePaintedFaces);
+        var text = Count(source.Parts, FilamentUsePart, FilamentUseParts) + " · " + Count(source.Faces, FilamentUseFace, FilamentUseFaces);
+        return source.PaintedFaces > 0 ? Lix(FilamentUsePaintedShare, text, source.PaintedFaces.ToString("N0", CultureInfo.InvariantCulture)) : text;
+    }
 
     private void AttachFilamentMerge() =>
         editor.FilamentMergeProvider = request =>
@@ -76,7 +98,7 @@ public sealed partial class MainWindow
         }
         TextBlock Header(string text) => new() { Text = LocalText.Get(text), Foreground = Brushes.Gray, FontSize = 11 };
         Cell(Header("Color"), 0, 1); Cell(Header("Type"), 0, 2); Cell(Header("Preset"), 0, 3); Cell(Header(targets is null ? FilamentMergeHeadColumn : FilamentAppendColumn), 0, 5);
-        var heads = Enumerable.Range(0, request.Heads).Select(HeadName).ToArray();
+        var heads = Enumerable.Range(0, request.Heads).Select(MergeHeadName).ToArray();
         string TargetName(int i) => Lix(FilamentLabel, (i + 1).ToString(CultureInfo.InvariantCulture));
         var targetItems = targets?.Select((t, i) => (Index: i, t.Colour)).ToArray();
         var targetTemplate = new FuncDataTemplate<(int Index, string Colour)>((t, _) =>
@@ -96,9 +118,9 @@ public sealed partial class MainWindow
             foreach (var group in U1FilamentMerge.Groups(request.Sources, map))
             {
                 var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-                item.Children.Add(new TextBlock { Text = targets is null ? HeadName(group.Head - 1) : TargetName(group.Head - 1), VerticalAlignment = VerticalAlignment.Center });
+                item.Children.Add(new TextBlock { Text = targets is null ? MergeHeadName(group.Head - 1) : TargetName(group.Head - 1), VerticalAlignment = VerticalAlignment.Center });
                 item.Children.Add(Swatch(targets is null ? group.Sources[0].Colour : targets[group.Head - 1].Colour, "FilamentMergeHeadColour" + group.Head));
-                item.Children.Add(new TextBlock { Text = "← " + string.Join(" + ", group.Sources.Select(s => s.Slot)), VerticalAlignment = VerticalAlignment.Center,
+                item.Children.Add(new TextBlock { Text = "← " + string.Join(" + ", group.Sources.Select(s => s.Slot).Order()), VerticalAlignment = VerticalAlignment.Center,
                     Name = "FilamentMergeHeadSources" + group.Head });
                 summary.Children.Add(item);
             }
@@ -114,8 +136,7 @@ public sealed partial class MainWindow
             Cell(colour, row, 1);
             Cell(new TextBlock { Text = source.Type }, row, 2);
             Cell(new TextBlock { Text = source.Preset, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 220 }, row, 3);
-            Cell(new TextBlock { Foreground = Brushes.Gray, Text = Lix(FilamentMergeUse, source.Parts.ToString(CultureInfo.InvariantCulture),
-                source.Faces.ToString("N0", CultureInfo.InvariantCulture)) }, row, 4);
+            Cell(new TextBlock { Foreground = Brushes.Gray, Text = FilamentUse(source), Name = "FilamentMergeUse" + source.Slot }, row, 4);
             var box = targetItems is null
                 ? new ComboBox { ItemsSource = heads, SelectedIndex = request.DefaultHeads[i], MinWidth = 90, Name = "FilamentMergeHead" + source.Slot }
                 : new ComboBox { ItemsSource = targetItems, ItemTemplate = targetTemplate, SelectedIndex = request.DefaultHeads[i], MinWidth = 110, Name = "FilamentMergeHead" + source.Slot };

@@ -6,8 +6,8 @@ using System.Xml;
 namespace Vela.Application;
 
 /// <summary>One filament of a project being converted: slot, colour, type, preset, and how many parts and faces of the project print
-/// with it.</summary>
-public sealed record U1MergeSource(int Slot, string Colour, string Type, string Preset, int Parts, long Faces);
+/// with it; PaintedFaces counts the faces among them that print with it through colour painting (0 when not counted).</summary>
+public sealed record U1MergeSource(int Slot, string Colour, string Type, string Preset, int Parts, long Faces, long PaintedFaces = 0);
 /// <summary>Asked when a converted project uses more filaments than the U1 has heads: which head (0-based) prints each source filament.</summary>
 public sealed record U1FilamentMergeRequest(string SourcePath, string FromPrinter, int Heads, IReadOnlyList<U1MergeSource> Sources, IReadOnlyList<int> DefaultHeads)
 {
@@ -297,6 +297,7 @@ public static class U1FilamentMerge
     {
         var parts = new long[count + 1];
         var faces = new long[count + 1];
+        var painted = new long[count + 1];
         using var zip = ZipFile.OpenRead(path);
         var objectFilament = new Dictionary<string, int>(StringComparer.Ordinal);
         var partFilament = new Dictionary<(string, string), int>();
@@ -354,7 +355,7 @@ public static class U1FilamentMerge
         var wanted = roots.SelectMany(r => r.Meshes.Select(m => (Root: r.Id, m.Path, Mesh: m.Id))).ToArray();
         // Each model file is counted on its own worker thread; sums do not depend on order, and a failing file fails as in a one-by-one count.
         var files = wanted.Select(w => w.Path).Distinct(StringComparer.OrdinalIgnoreCase).Where(file => zip.GetEntry(file) is not null).ToArray();
-        var counted = new (long[] Parts, long[] Faces)?[files.Length];
+        var counted = new (long[] Parts, long[] Faces, long[] Painted)?[files.Length];
         var failures = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[files.Length];
         var next = -1;
         var workers = Enumerable.Range(0, Math.Min(files.Length, Math.Clamp(Environment.ProcessorCount, 1, 8))).Select(_ => Task.Run(() =>
@@ -370,18 +371,19 @@ public static class U1FilamentMerge
         for (var k = 0; k < files.Length; k++)
         {
             failures[k]?.Throw();
-            for (var i = 0; i <= count; i++) { parts[i] += counted[k]!.Value.Parts[i]; faces[i] += counted[k]!.Value.Faces[i]; }
+            for (var i = 0; i <= count; i++) { parts[i] += counted[k]!.Value.Parts[i]; faces[i] += counted[k]!.Value.Faces[i]; painted[i] += counted[k]!.Value.Painted[i]; }
         }
         return Enumerable.Range(0, count).Select(i => new U1MergeSource(i + 1,
             i < settings.Colours.Length ? settings.Colours[i] : "", i < settings.Types.Length ? settings.Types[i] : "",
-            i < settings.Filaments.Length ? settings.Filaments[i] : "", (int)parts[i + 1], faces[i + 1])).ToArray();
+            i < settings.Filaments.Length ? settings.Filaments[i] : "", (int)parts[i + 1], faces[i + 1], painted[i + 1])).ToArray();
     }
 
-    private static (long[] Parts, long[] Faces) CountFile(ZipArchiveEntry entry, (string Root, string Path, string Mesh)[] wanted, string file,
+    private static (long[] Parts, long[] Faces, long[] Painted) CountFile(ZipArchiveEntry entry, (string Root, string Path, string Mesh)[] wanted, string file,
         Dictionary<string, int> objectFilament, Dictionary<(string, string), int> partFilament, int count)
     {
         var parts = new long[count + 1];
         var faces = new long[count + 1];
+        var painted = new long[count + 1];
         {
             var inFile = wanted.Where(w => string.Equals(w.Path, file, StringComparison.OrdinalIgnoreCase)).ToArray();
             using var reader = XmlReader.Create(entry.Open(), new() { DtdProcessing = DtdProcessing.Prohibit });
@@ -407,10 +409,16 @@ public static class U1FilamentMerge
                     if (string.IsNullOrEmpty(paint)) { if (filament >= 1 && filament <= count) faces[filament]++; continue; }
                     states.Clear();
                     try { PaintStates(paint, states); } catch (InvalidDataException) { states.Add(0); }
-                    foreach (var s in states) { var f = s == 0 ? filament : s; if (f >= 1 && f <= count) faces[f]++; }
+                    foreach (var s in states)
+                    {
+                        var f = s == 0 ? filament : s;
+                        if (f < 1 || f > count) continue;
+                        faces[f]++;
+                        if (s != 0) painted[f]++;
+                    }
                 }
             }
         }
-        return (parts, faces);
+        return (parts, faces, painted);
     }
 }

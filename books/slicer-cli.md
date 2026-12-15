@@ -105,7 +105,7 @@ command answers exit code 3 (`no_instance`). `instance start` always turns it on
 ### Command line syntax
 
 ```
-slicer-cli [--data-dir <folder>] <group> <name> [words] [--option value] [--flag] [--human]
+slicer-cli [--data-dir <folder>] [--human] <group> <name> [words] [--option value] [--flag]
 ```
 
 - A command is `<group> <name>`, e.g. `slicer-cli slice run`. The dotted id works too: `slicer-cli slice.run`.
@@ -113,11 +113,13 @@ slicer-cli [--data-dir <folder>] <group> <name> [words] [--option value] [--flag
 - Arguments are words (positional, in the order the reference lists them) or options. **Every argument can also be given as
   an option**: `slicer-cli param set layer_height 0.12` and `slicer-cli param set --key layer_height --value 0.12` are the
   same.
-- An option takes the next word as its value unless that word starts with `--`. `--name=value` always works. In option
+- An option that is not a flag takes the next word as its value unless that word starts with `--`. `--name=value` always works. In option
   names `-` and `_` are the same: `--allow-owner-instance` = `--allow_owner_instance`.
-- A flag is an option without a value. Because an option takes the next word, **put flags after the words** (or write
-  `--flag=true`): `slicer-cli project info --human` works, `slicer-cli --human project info` does not (`--human` would take
-  `project` as its value).
+- A flag is an option without a value (`flag` in the reference tables below). A flag never takes the next word, wherever it
+  stands; a word after a flag stays a word. `slicer-cli --human project info` and `slicer-cli project info --human` are the
+  same, and so are `slicer-cli --all slice run` and `slicer-cli slice run --all`. Whether a command's option is a flag is
+  known to the app: when an option is followed by a plain word, slicer-cli first reads the command's arguments from the app
+  (one extra `app commands` call). `--name=value` skips that call.
 - Options every command accepts besides its own: `--session <id>` (which tab, see below) and `--answer <Dialog>=<Button>`
   (see [Dialogs and questions](#dialogs-and-questions)). Options slicer-cli handles itself: `--data-dir`, `--human`,
   `--help`. An option the command does not know is a usage error.

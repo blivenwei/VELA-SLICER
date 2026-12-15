@@ -36,6 +36,6 @@
     "Cut currently requires an object with exactly one instance": "当前只能切割仅有一个实例的对象。",
     "Cutting objects with height-range settings or variable layer heights is not supported": "此对象使用分层参数或可变层高，当前无法切割。",
     "Cutting model…": "正在切割模型…",
-    "Head %1%": "头%1%"
+    "Head %1%": "头 %1%"
   }
 }
