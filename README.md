@@ -32,23 +32,25 @@ Writing your own plugin: see the [plugin author guide](books/plugin-author-guide
 
 ```
 slicer-cli list                                  # every command of the running app, with its arguments
-slicer-cli project open --path model.3mf         # open a project or model in a tab
+slicer-cli project open --path C:\models\model.3mf  # open a project or model in a tab (full path)
 slicer-cli param set --key layer_height --value 0.16
 slicer-cli slice run                             # replies at once with an operation id
 slicer-cli wait --op <operation id>              # until the slice has finished
-slicer-cli slice result                          # time, filament, warnings of the active plate
-slicer-cli slice export --path model.gcode
+slicer-cli slice result                          # the active plate's result: G-code file, layers, warnings
+slicer-cli slice export --path C:\models\model.gcode
 ```
 
 Without `--data-dir` it talks to the app that is running. For scripts, start a separate app instance with its own data folder, so your own window and settings are not touched:
 
 ```
 slicer-cli instance start --data-dir D:\vela-script --idle-exit 30
-slicer-cli --data-dir D:\vela-script project open --path model.3mf
-slicer-cli instance stop --data-dir D:\vela-script
+slicer-cli --data-dir D:\vela-script project open --path C:\models\model.3mf
+slicer-cli --data-dir D:\vela-script project close --discard   # closing the last tab ends that instance
 ```
 
 Exit codes: 0 ok, 1 usage, 2 busy or timeout, 3 no running app, 4 failed, 5 refused. The app accepts commands unless **Disable command-line control** is ticked in its preferences. `slicecore\slicecore.exe` is the slicing engine's own command line (slices without the app).
+
+Full reference with every command, recipes and the reply format: [slicer-cli reference](books/slicer-cli.md).
 
 ## Building from source
 

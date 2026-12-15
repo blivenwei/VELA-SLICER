@@ -527,7 +527,8 @@ public sealed partial class MainWindow
     {
         if (!StretchToolActive || stretchFrame is not { } frame) return;
         var request = StretchRequest(out var refusal);
-        if (stretchValidation is not null) stretchValidation.Text = refusal is null ? "" : LocalText.Get(refusal);
+        // At 100 % (the tool opens there) Apply is only greyed out, no message (owner 12-14).
+        if (stretchValidation is not null) stretchValidation.Text = refusal is null or LocalStretchMath.UnchangedText ? "" : LocalText.Get(refusal);
         if (applyStretchButton is not null) applyStretchButton.IsEnabled = request is not null && !busy && !stretchCommitting;
         var shown = LocalStretchMath.Request(frame, stretchDirection, stretchA, stretchB, stretchLength);
         // Values a float cannot hold would make the overlay non-finite: no box then.
@@ -796,7 +797,9 @@ public sealed partial class MainWindow
 
     internal async Task<KernelResult> CliApplyStretchAsync()
     {
-        if (applyStretchButton is not { IsEnabled: true }) return new(ErrorCode.InvalidArgument, stretchValidation?.Text is { Length: > 0 } shown ? shown : "Apply is not available.");
+        if (applyStretchButton is not { IsEnabled: true })
+            return new(ErrorCode.InvalidArgument, StretchRequest(out var refusal) is null && refusal is not null ? LocalText.Get(refusal)
+                : stretchValidation?.Text is { Length: > 0 } shown ? shown : "Apply is not available.");
         ModelEditOperation = ApplyStretchAsync();
         await ModelEditOperation;
         if (stretchApplied is { } done) return done.IsSuccess || done.Message is { Length: > 0 } ? done : new(done.ErrorCode, LocalText.Get("The selected object could not be stretched."));

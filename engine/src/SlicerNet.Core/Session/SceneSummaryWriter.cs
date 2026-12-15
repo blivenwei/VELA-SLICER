@@ -108,6 +108,8 @@ public static class SceneSummaryWriter
             w.WriteNumber("extruder_override", own);
             // 原版 material_id 未设时为空串；SliceCore 不保存材质 id。
             w.WriteString("material_id", string.Empty);
+            // 本库扩展：网格内容键，同工程摘要 volumes[].meshKey（ProjectSummary.MeshKey，按网格对象记忆）；应用据此判断编辑后零件网格是否要重读。
+            w.WriteString("mesh_key", ProjectSummary.MeshKey(v.Mesh));
             w.WriteString("name", v.Name);
             // 本库扩展：部件的来源文件，没有来源（含清空的）为空串。
             w.WriteString("source_file", v.SourceCleared ? string.Empty : v.SourceFile ?? string.Empty);

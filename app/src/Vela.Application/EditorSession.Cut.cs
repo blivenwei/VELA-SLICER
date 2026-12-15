@@ -163,8 +163,9 @@ public sealed partial class EditorSession
         return map;
     }
 
-    /// <param name="reuse">The geometry before the edit (same object count): an object other than <paramref name="edited"/> whose summary
-    /// entry is unchanged keeps its <see cref="RenderMesh"/> objects when indices, matrix, colour and slot match; null reads every part.</param>
+    /// <param name="reuse">The geometry before the edit (same object count): an object other than <paramref name="edited"/> whose parts
+    /// keep their mesh keys (<c>mesh_key</c>, same part count) keeps its <see cref="RenderMesh"/> objects when indices, matrix, colour,
+    /// slot and type match; null reads every part.</param>
     /// <param name="moved">With <paramref name="reuse"/>, after objects were removed: new object index → its index in
     /// <paramref name="reuse"/>; such an object other than <paramref name="edited"/> keeps its meshes, renumbered.</param>
     private async Task<SceneGeometry> ReadCutModelGeometryAsync(JsonElement scene, string configurationJson, CancellationToken ct, SceneGeometry? reuse = null, int? edited = null,
@@ -199,15 +200,23 @@ public sealed partial class EditorSession
         return new(scene.Clone(), meshes.AsReadOnly());
     }
 
-    /// <summary>The meshes object <paramref name="o"/> had before, when they still describe it exactly (same summary entry text, and each
-    /// mesh it would get now has an old one with the same indices, matrix, colour and slot). Null otherwise.</summary>
+    private static string? IdText(JsonElement e) => e.TryGetProperty("object_id", out var value) ? value.GetRawText() : null;
+
+    // The part's mesh content key (scene summary "mesh_key", S-WRK-001 9.4.2-3; same value as the project summary's meshKey).
+    // A summary without it (an older engine) gives null: nothing is reused.
+    private static string? MeshKeyOf(JsonElement volume) =>
+        volume.TryGetProperty("mesh_key", out var key) && key.ValueKind == JsonValueKind.String && key.GetString() is { Length: > 0 } text ? text : null;
+
+    /// <summary>The meshes object <paramref name="o"/> had before, when they still describe it exactly (same object id, the same parts by
+    /// mesh key, and each mesh it would get now has an old one with the same indices, matrix, colour, slot and type). Null otherwise.</summary>
     private static IReadOnlyList<RenderMesh>? KeptObjectMeshes(SceneGeometry before, int o, JsonElement obj, JsonElement config, JsonElement scene)
     {
-        var old = before.Json.GetProperty("objects")[o];
-        if (old.GetRawText() != obj.GetRawText()) return null;
+        var old = before.Json.GetProperty("objects")[o]; var volumes = obj.GetProperty("volumes"); var oldVolumes = old.GetProperty("volumes");
+        if (IdText(old) != IdText(obj) || oldVolumes.GetArrayLength() != volumes.GetArrayLength()) return null;
+        for (var v = 0; v < volumes.GetArrayLength(); v++)
+            if (MeshKeyOf(volumes[v]) is not { } key || MeshKeyOf(oldVolumes[v]) != key) return null;
         var had = before.Meshes.Where(m => m.ObjectIndex == o).ToArray();
         var kept = new List<RenderMesh>();
-        var volumes = obj.GetProperty("volumes");
         for (var v = 0; v < volumes.GetArrayLength(); v++)
         {
             var part = volumes[v]; var volumeType = VolumeTypeOf(part); if (!IsDrawnVolumeType(volumeType)) continue;

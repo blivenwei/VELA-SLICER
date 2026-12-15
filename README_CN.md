@@ -32,23 +32,25 @@ Vela 支持在软件里运行的 Python 插件。每个插件在 [github.com/vel
 
 ```
 slicer-cli list                                  # 正在运行的软件支持的全部命令和参数
-slicer-cli project open --path model.3mf         # 在标签页里打开工程或模型
+slicer-cli project open --path C:\models\model.3mf  # 在标签页里打开工程或模型（写完整路径）
 slicer-cli param set --key layer_height --value 0.16
 slicer-cli slice run                             # 立即回复一个操作编号
 slicer-cli wait --op <操作编号>                   # 等切片结束
-slicer-cli slice result                          # 当前盘的时间、用料、警告
-slicer-cli slice export --path model.gcode
+slicer-cli slice result                          # 当前盘的结果：G-code 文件、层数、警告
+slicer-cli slice export --path C:\models\model.gcode
 ```
 
 不加 `--data-dir` 时，它操作的是正在运行的软件。脚本最好另起一个带独立数据目录的实例，不影响你自己的窗口和设置：
 
 ```
 slicer-cli instance start --data-dir D:\vela-script --idle-exit 30
-slicer-cli --data-dir D:\vela-script project open --path model.3mf
-slicer-cli instance stop --data-dir D:\vela-script
+slicer-cli --data-dir D:\vela-script project open --path C:\models\model.3mf
+slicer-cli --data-dir D:\vela-script project close --discard   # 关掉最后一个标签页，这个实例就退出
 ```
 
 退出码：0 成功，1 用法错误，2 忙或超时，3 没有运行中的软件，4 失败，5 被拒绝。软件默认接受命令，在偏好设置里勾选**禁用命令行控制**即可关闭。`slicecore\slicecore.exe` 是切片引擎自己的命令行（不开软件也能切片）。
+
+全部命令、常用示例和回复格式见 [slicer-cli 参考文档](books/slicer-cli.md)（英文）。
 
 ## 从源码构建
 
