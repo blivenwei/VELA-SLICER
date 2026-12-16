@@ -292,11 +292,14 @@ internal sealed class UiBuilder
         TextBlock block = node["selectable"] == "true" ? new SelectableTextBlock() : new TextBlock();
         block.Foreground = ShellStyles.Ink;
         BindText(node, "text", scope, t => block.Text = t);
+        var titled = false;
         Bind(node, "style", scope, v =>
         {
             var style = Text(v);
-            // Only a title has a size of its own; the others keep the window's.
-            if (style == "title") block.FontSize = 18; else block.ClearValue(TextBlock.FontSizeProperty);
+            // Only a title has a size of its own; the others keep the window's. Cleared only when it was set: with the macOS font scale
+            // (PlatformUi) a cleared size does not go back to the inherited one.
+            if (style == "title") { block.FontSize = 18; titled = true; }
+            else if (titled) { block.ClearValue(TextBlock.FontSizeProperty); titled = false; }
             block.FontWeight = style is "title" or "caption" ? FontWeight.SemiBold : FontWeight.Normal;
             block.Foreground = style == "muted" ? ShellStyles.MutedInk : ShellStyles.Ink;
         });

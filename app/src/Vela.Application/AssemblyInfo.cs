@@ -12,3 +12,6 @@ using System.Runtime.CompilerServices;
 
 // Desktop UI tests load a complete project authority into the document (project parameter sidebar).
 [assembly: InternalsVisibleTo("Vela.UiTests")]
+
+// Device tests (Snapmaker account store) give macOS a test key instead of the key file (Security.UserSecretProtection.MacKeyForTests).
+[assembly: InternalsVisibleTo("Vela.Device.Tests")]

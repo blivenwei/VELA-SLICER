@@ -43,6 +43,9 @@ public enum GateRefusal
 /// <see cref="RpcPath"/>, the websocket JSON-RPC method <see cref="Script"/> with <see cref="RpcParams"/>.</summary>
 public sealed record DeviceRequest(string Path, string? Script, string? RpcParams = null)
 {
+    /// <summary>G-code posted instead when the JSON-RPC call fails (older firmware without the method, an error answer, no answer).
+    /// Only for idempotent settings: sending both leaves the printer in the same state.</summary>
+    public string? FallbackScript { get; init; }
     public const string PausePath = "/printer/print/pause", ResumePath = "/printer/print/resume", CancelPath = "/printer/print/cancel", ScriptPath = "/printer/gcode/script";
     public const string RpcPath = "rpc";
     public bool IsRpc => Path == RpcPath;
@@ -62,7 +65,13 @@ public sealed record GateDecision(bool Allowed, GateRefusal Refusal, string Reas
 public static partial class DeviceCommandGate
 {
     public static readonly TimeSpan MaximumStatusAge = TimeSpan.FromSeconds(10);
-    public const double MinimumSpeedPercent = 10, MaximumSpeedPercent = 200, MaximumJogMillimetres = 50, MaximumExtrudeMillimetres = 50;
+    /// <summary>Print speed range of Snapmaker Orca's U1 device page ("Print speed must be set between 50% and 150%"); the firmware
+    /// itself has no cap.</summary>
+    public const double MinimumSpeedPercent = 50, MaximumSpeedPercent = 150, StandardSpeedPercent = 100;
+    public const double MaximumJogMillimetres = 50, MaximumExtrudeMillimetres = 50;
+    /// <summary>Speed levels of the device page: 70-150 % in 10 % steps (owner 12-14), 100 % = standard.</summary>
+    public static readonly System.Collections.Immutable.ImmutableArray<int> SpeedLevels = [70, 80, 90, 100, 110, 120, 130, 140, 150];
+    public const string PrintSpeedMethod = "printer.control.print_speed";
     public const double XyFeedrate = 6000, ZFeedrate = 600, ExtrudeFeedrate = 300, DefaultMinExtrudeTemp = 170;
 
     public static GateDecision Evaluate(DeviceCommand command, DeviceSnapshot? snapshot, DateTimeOffset now, Upload.PrinterAddress? printer = null)
@@ -88,8 +97,12 @@ public static partial class DeviceCommandGate
             case DeviceCommandKind.SetSpeedFactor:
             {
                 double percent = Math.Round(command.Value);
-                if (percent < MinimumSpeedPercent || percent > MaximumSpeedPercent) return GateDecision.Refuse(GateRefusal.OutOfRange, "speed must be 10-200 %");
-                return Script("M220 S" + Number(percent, "0"));
+                if (percent < MinimumSpeedPercent || percent > MaximumSpeedPercent) return GateDecision.Refuse(GateRefusal.OutOfRange, "speed must be 50-150 %");
+                // Snapmaker Orca's U1 page: printer.control.print_speed {"percentage": n} (firmware handle_control_print_speed, the same
+                // speed factor as M220 S, also kept for power-loss resume). Moonraker defaults a missing percentage to 0, so n is always
+                // sent. M220 when the call fails (older firmware).
+                return new(true, GateRefusal.None, "ok", new DeviceRequest(DeviceRequest.RpcPath, PrintSpeedMethod, "{\"percentage\":" + Number(percent, "0") + "}")
+                { FallbackScript = "M220 S" + Number(percent, "0") });
             }
             case DeviceCommandKind.SetFan:
             {

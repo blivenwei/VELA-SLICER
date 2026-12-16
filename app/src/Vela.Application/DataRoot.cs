@@ -27,7 +27,9 @@ public static class DataRootResolver
 
     /// <summary>Order (owner 2026-12-08): <c>--datadir</c>, <c>VELA_DATA_DIR</c>, a <c>data_dir</c> folder beside the program (portable, as
     /// OrcaSlicer), an existing <c>user-data</c> folder beside it (earlier portable layout), the source tree (development), the per-user
-    /// folder <c>%APPDATA%\Vela Slicer.NET</c> (installed and unpacked alike).</summary>
+    /// folder <c>%APPDATA%\Vela Slicer.NET</c> (installed and unpacked alike; macOS <c>~/Library/Application Support/Vela Slicer.NET</c>).
+    /// On macOS the program sits in <c>Vela Slicer.NET.app/Contents/MacOS</c>; a <c>data_dir</c> there is still honoured but nothing
+    /// creates it (the .app bundle is replaced as a whole on update).</summary>
     public static DataRootResolution Resolve(DataRootInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -57,16 +59,29 @@ public static class DataRootResolver
     }
 
     /// <summary>Platform policy without a <c>data_dir</c>: Windows <c>%APPDATA%\Vela Slicer.NET</c>, as OrcaSlicer's
-    /// <c>wxStandardPaths::GetUserDataDir()</c>. macOS is deferred (it will use <c>~/Library/Application Support/Vela Slicer.NET</c>);
-    /// every platform uses the Windows rule until then.</summary>
+    /// <c>wxStandardPaths::GetUserDataDir()</c>; macOS <c>~/Library/Application Support/Vela Slicer.NET</c> (OrcaSlicer on macOS uses
+    /// <c>~/Library/Application Support/OrcaSlicer</c>, the same wx call). <paramref name="userDataBase"/> is the folder the name goes
+    /// below (<c>%APPDATA%</c> on Windows, <c>~/Library/Application Support</c> on macOS); null = the current user's. Other systems use the
+    /// .NET application data folder.</summary>
     public static string PlatformRoot(string? userDataBase, DataRootPlatform platform)
     {
-        _ = platform; // one policy today; the macOS branch goes here
-        var baseFolder = string.IsNullOrWhiteSpace(userDataBase)
-            ? System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData) : userDataBase;
+        var baseFolder = string.IsNullOrWhiteSpace(userDataBase) ? DefaultUserDataBase(platform) : userDataBase;
         if (string.IsNullOrWhiteSpace(baseFolder))
             throw new InvalidOperationException("The system has no per-user application data folder; start with --datadir.");
         return Path.Combine(Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseFolder)), UserFolderName);
+    }
+
+    /// <summary>macOS: <c>$HOME/Library/Application Support</c> (.NET maps <c>ApplicationData</c> to <c>~/.config</c> there, which is not
+    /// where Mac programs keep their data). Windows and others: <see cref="System.Environment.SpecialFolder.ApplicationData"/>.</summary>
+    public static string? DefaultUserDataBase(DataRootPlatform platform)
+    {
+        if (platform == DataRootPlatform.MacOS)
+        {
+            var home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+            if (string.IsNullOrWhiteSpace(home)) home = System.Environment.GetEnvironmentVariable("HOME");
+            return string.IsNullOrWhiteSpace(home) ? null : Path.Combine(home, "Library", "Application Support");
+        }
+        return System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData);
     }
 
     public static DataRootPlatform CurrentPlatform => OperatingSystem.IsWindows() ? DataRootPlatform.Windows

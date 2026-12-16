@@ -108,6 +108,19 @@ public sealed partial class EditorSession
         SetSelection(new(SelectionMode.Volume, [Item(objectIndex, 0, volumeIndex)]));
     }
 
+    /// <summary>Several parts of one object, like Ctrl+clicks on their rows in the object list (the list keeps a part selection inside
+    /// one object).</summary>
+    public void SelectParts(int objectIndex, IEnumerable<int> volumeIndices)
+    {
+        var volumes = volumeIndices.Distinct().ToArray();
+        if (AssemblySelectionActive && AssemblyModel is { } model)
+        {
+            SetSelection(new(SelectionMode.Volume, [.. model.Parts.Where(p => p.SourceObject == objectIndex && volumes.Contains(p.SourceVolume)).Select(p => Item(p.Object, 0, p.Volume))]));
+            return;
+        }
+        SetSelection(new(SelectionMode.Volume, [.. volumes.Select(v => Item(objectIndex, 0, v))]));
+    }
+
     public void SelectAll() =>
         SetSelection(new(SelectionMode.Instance, SelectionMeshes.Select(m => m.ObjectIndex).Distinct().Order().Select(o => Item(o, -1, -1)).ToImmutableArray()));
 

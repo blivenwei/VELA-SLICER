@@ -8,7 +8,7 @@ Vela Slicer.NET is a derivative work of OrcaSlicer, Snapmaker Orca, Bambu Studio
 
 ## Download
 
-Windows installer and portable zip: [Releases](https://github.com/blivenwei/VELA-SLICER/releases). Both carry everything the program needs (including the Visual C++ runtime). If the Microsoft WebView2 Runtime is missing, the installer adds it and the portable app offers to install it with one click. Developed and tested for the Snapmaker U1 only; other printers are not guaranteed.
+Windows installer and portable zip: [Releases](https://github.com/blivenwei/VELA-SLICER/releases). Both carry everything the program needs (including the Visual C++ runtime). If the Microsoft WebView2 Runtime is missing, the installer adds it and the portable app offers to install it with one click. Developed and tested for the Snapmaker U1 only; other printers are not guaranteed. A macOS test build for Apple silicon (`.dmg`) is being prepared: see [macOS test build](#macos-test-build).
 
 ## Plugins
 
@@ -62,7 +62,7 @@ Full reference with every command, recipes and the reply format: [slicer-cli ref
 | `engine/` | The slicing engine: `SlicerNet.Core` (library), `SlicerNet.Cli` (the `slicecore` command line), the data and third-party code it uses |
 | `engine/native/` | Native libraries used by the engine (polygon clipping, mesh booleans, Draco decoding, SVG parsing). The Windows x64 DLLs are prebuilt and committed; the build copies them and needs no C++ compiler. Their sources and build scripts are included (`engine/native/`, `engine/third_party/`, `engine/scripts/build-native-*.ps1`); the commit each DLL comes from is listed in `engine/native/build/win-x64/PROVENANCE.txt`. The `.lib` files beside the DLLs are only for a NativeAOT publish of the engine; the build and the packages do not use or ship them |
 | `bundle/` | Assembles the build output into a folder that runs as is |
-| `packaging/` | Builds the Windows release packages: a portable zip and an installer |
+| `packaging/` | Builds the Windows release packages (a portable zip and an installer) and the macOS test disk image (`build-macos.sh`) |
 
 ### Requirements
 
@@ -116,3 +116,13 @@ This publishes the app and the engine self-contained for win-x64 (no .NET runtim
 - a `.sha256` file for each
 
 `<version>` is the desktop app's version. The installer needs [NSIS](https://nsis.sourceforge.io/) 3 (the portable zip does not: add `-PortableOnly`). Nothing has to be installed: the zip release `nsis-3.13.zip` unpacked to any folder works (OrcaSlicer's release build pins it by SHA-256 `ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8`). As in OrcaSlicer, the packages carry the Microsoft Visual C++ runtime DLLs beside the program, so the target PC does not need the Visual C++ Redistributable: the script downloads Microsoft's Visual Studio component `Microsoft.VC.14.52.CRT.Redist.X64.base.vsix` (the redistribution folder `VC\Redist\MSVC\14.52.37025\x64\Microsoft.VC145.CRT`, pinned by SHA-256 in the script; `-VcRuntime <file>` uses a copy already downloaded), checks each DLL's hash and Microsoft signature and puts the same eight DLLs as OrcaSlicer beside `Vela.Desktop.exe` (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_2.dll`, `msvcp140_atomic_wait.dll`, `msvcp140_codecvt_ids.dll`, `concrt140.dll`); a program file that needs another runtime DLL stops the build. The online model pages and the sign-in windows need Microsoft's WebView2 Runtime (Windows 11 and most Windows 10 PCs have it): the installer carries Microsoft's WebView2 Evergreen Bootstrapper (pinned by SHA-256 and checked for Microsoft's signature; `-WebView2Setup <file>` uses a copy already downloaded) and runs it when the runtime is missing; the portable app offers to download and install it, and the zip has a `WebView2-说明.txt` note. The packages carry no plugins: users install them from the plugin manager's Online plugins page ([velaslicer-plugins](https://github.com/velaslicer-plugins)). The build output and the packages are for Windows x64 only: other platforms' native files are left out.
+
+### macOS test build
+
+On an Apple-silicon Mac (macOS 12 or later; Xcode command line tools, the .NET SDK of `global.json`, PowerShell 7 for the licence notices):
+
+```
+bash packaging/build-macos.sh
+```
+
+writes `out/macos/Vela-Slicer.NET_macOS_arm64_<version>.dmg`: the app bundle `Vela Slicer.NET.app` (app and engine published self-contained for osx-arm64, the engine's native libraries from `engine/native/build/osx-arm64/`, the plugin runtime in `Contents/Resources/python`), a link to Applications and a first-open note. Web pages use the system WKWebView. The bundle is signed ad hoc and not notarized (there is no Apple developer account), so macOS stops the first open of a downloaded copy: open the app once, then click "Open Anyway" in System Settings > Privacy & Security (or run `xattr -dr com.apple.quarantine "/Applications/Vela Slicer.NET.app"`). When the app first looks for printers, macOS asks whether it may find devices on the local network: click "Allow", otherwise it cannot reach the printer.

@@ -7,8 +7,9 @@ using SlicerNet.Core.Validation.State;
 namespace SlicerNet.Core.Validation.Rules.U1;
 
 /// <summary>
-/// V-B.7（拦截【安全】，两种模式）：对某逻辑号设定过 S &gt; 0（<c>M104/M109</c> 的 <c>T</c> 参数或当前工具），
+/// V-B.7（警告【安全】，两种模式）：对某逻辑号设定过 S &gt; 0（<c>M104/M109</c> 的 <c>T</c> 参数或当前工具），
 /// 而全文件该号从无挤出（G-code 中 E 增量 &gt; 0 的运动）。以 <c>A0</c> 物理号加热的不计（不是逻辑号）。每个逻辑号一条，行号取第一次加热。
+/// 只警告：原版写不出、只查我方写出器缺陷，负责人 12-15 批准（D-VAL-004 第 5 项：只警告，测试也不拦）。
 /// </summary>
 public sealed class UnusedHeatRule : ValidationRule
 {
@@ -41,7 +42,7 @@ public sealed class UnusedHeatRule : ValidationRule
         {
             if (!extruded.Contains(n))
             {
-                context.Report(Id, Severity.Block, line, "V-B.7", ("tool", RuleText.Int(n)));
+                context.Report(Id, Severity.Warn, line, "V-B.7", ("tool", RuleText.Int(n)));
             }
         }
     }
@@ -50,6 +51,8 @@ public sealed class UnusedHeatRule : ValidationRule
 /// <summary>
 /// X-RETRACT.3 的拦截档（<c>full</c> 与 <c>safety-only</c> 都运行，【安全】）：逐层区、塔段外，只含 E 的正向运动的 E 增量 − 该工具此前的回抽深度
 /// （超出量）&gt; <c>rules.tolerances.restart_block_mm</c>（2.0 mm）→ 拦截。警告档（超出 <c>retract_restart_extra</c> + <c>restart_mm</c>）尚未实现。
+/// D-VAL-004 实施时保持拦截、未随第 5 项降级：原地多挤正是 2026-11-14 真机 P2b 撞件的成因（料架起挤恢复多挤 r_in，逐层堆料球、第 9 层撞件，D-TWL-003 第 4 节），
+/// 机头碰撞仿真看不到堆料，本条是唯一的拦截；待负责人另定。
 /// 回抽深度按工具（X-RETRACT.2 的同一键）记录上一条运动之后的值。
 /// S6 例外（照原版）：带 FORCE 的料架起挤宏之后同一工具的第一条带 E 的运动若只含 E，超出量按宏执行前的回抽深度算
 /// （原版 S6 后照常恢复换出时的 r_in〔Core U1TCO/Prime.cpp〕），即 E 增量 − max(此前深度, 宏前深度)；其余照旧。

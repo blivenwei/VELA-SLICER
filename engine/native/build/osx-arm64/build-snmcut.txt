@@ -1,0 +1,6 @@
+commit: c6382023379fbf4b12c43978e8764adb5d82bb95
+clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
+macos sdk: 27.3
+libsnmcut.a sha256: dfd07538c2865a6a02ddb75cbc6b0158972ba9a2f73965eb9b609eee4bdb4625
+libsnmcut.dylib sha256: fb8895cfcfa807b2357ea9187c5acdca113df4f0b23864bcbccc9aa110cb055d
+abi: snmcut 2: mcut 1.2.0

@@ -240,7 +240,7 @@ internal sealed class PreviewOverlay : Grid
     private static void OpenStylesFolder()
     {
         PreviewStyleCatalog.EnsureFolder();
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", PreviewStyleCatalog.Folder) { UseShellExecute = true }); }
+        try { Vela.Desktop.Platform.ShellFolders.Open(PreviewStyleCatalog.Folder); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             Vela.Application.Diagnostics.AppLog.Warning("preview", "styles folder not opened: " + error.Message);

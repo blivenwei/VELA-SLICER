@@ -1,30 +1,66 @@
 <Project>
   <!--
     D-PLG-001 3: the plugin runtime, built and published offline (owner 2026-11-20: no download, everything works offline).
-    The pinned CPython Windows embeddable package (PSF licence) and the pinned uv.exe (MIT / Apache-2.0) are committed in
-    third_party\plugin-runtime\ with their licences and SHA256SUMS. The build checks both against the pins below, unpacks
-    Python into obj\ and copies it to <output>\python\ (python312._pth left out on purpose: the app sets PythonEngine.PythonPath
-    itself, 3 搜索路径) and uv.exe to <output>\python\uv.exe; publish does the same, so deploy-dev / package-standalone pick them
-    up. A missing file stops the build; it never downloads. scripts\Get-PythonEmbed.ps1 and scripts\Get-Uv.ps1 are maintainer
-    tools for moving to another version.
-    The slicer package (Python\slicer) goes to <output>\python\Lib\slicer\, the built-in plugins (repo plugins\) to <output>\plugins\
-    (the seed the app preinstalls at its first start). The release packages carry no plugins (owner 2026-12-14: users install them from
-    the plugin manager's Online plugins page, D-PLG-007): packaging\build-packages.ps1 publishes with -p:U1BundlePlugins=false. Dev
-    builds and deploy-dev keep them (default true).
+    Two runtimes, one per release platform (D-PKG-004 4, D-PLG-007 9); U1PluginRuntimePlatform picks one:
+      win  (default; RuntimeIdentifier win-* or none on a Windows host): the pinned CPython Windows embeddable package (PSF licence)
+           and the pinned uv.exe (MIT / Apache-2.0). Python is unpacked into obj\ and copied to <output>\python\ (python312._pth left
+           out on purpose: the app sets PythonEngine.PythonPath itself, 3 搜索路径), uv.exe to <output>\python\uv.exe.
+      osx  (RuntimeIdentifier osx-*, or none on a macOS host): the pinned python-build-standalone "install_only" CPython 3.12 for
+           aarch64-apple-darwin and the pinned uv release archive for aarch64-apple-darwin, both the unchanged upstream .tar.gz. The
+           build unpacks them with the system tar (macOS /usr/bin/tar, Windows %SystemRoot%\System32\tar.exe) into obj/ and copies
+           to <output>/python/: bin/python3.12 (the interpreter uv installs for; static, no symlinks), lib/libpython3.12.dylib
+           (what pythonnet loads), lib/python3.12/ (standard library, lib-dynload) and uv. Left out: the symlinks (bin/python3,
+           pkgconfig, man pages), headers, pip and ensurepip (uv installs packages), Tcl/Tk with tkinter, idlelib and turtledemo
+           (the Windows embeddable package has none of them either).
+    The files are committed in third_party\plugin-runtime\ with their licences, SHA256SUMS and SOURCES.txt. The build checks them
+    against the pins below. A missing file stops the build; it never downloads. scripts\Get-PythonEmbed.ps1, scripts\Get-Uv.ps1 and
+    scripts\Get-PythonMac.ps1 are maintainer tools for moving to another version.
+    The slicer package (Python\slicer) goes to <output>\python\Lib\slicer\ on both platforms (on macOS Lib sits beside lib; on a
+    case-insensitive volume they are one folder), the built-in plugins (repo plugins\) to <output>\plugins\ (the seed the app
+    preinstalls at its first start). The release packages carry no plugins (owner 2026-12-14: users install them from the plugin
+    manager's Online plugins page, D-PLG-007): packaging\build-packages.ps1 publishes with -p:U1BundlePlugins=false. Dev builds and
+    deploy-dev keep them (default true).
+    Where the app looks for python\ at run time: PluginRuntime.FindHome (beside the executable, else ../Resources/python on macOS,
+    where the .app keeps it because codesign cannot seal folders with dots under Contents/MacOS).
   -->
   <PropertyGroup>
+    <U1PluginRuntimePlatform Condition="'$(U1PluginRuntimePlatform)' == '' and $(RuntimeIdentifier.StartsWith('osx'))">osx</U1PluginRuntimePlatform>
+    <U1PluginRuntimePlatform Condition="'$(U1PluginRuntimePlatform)' == '' and '$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">osx</U1PluginRuntimePlatform>
+    <U1PluginRuntimePlatform Condition="'$(U1PluginRuntimePlatform)' == ''">win</U1PluginRuntimePlatform>
     <U1RuntimeSource>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..', 'third_party', 'plugin-runtime'))</U1RuntimeSource>
-    <U1PythonVersion>3.12.10</U1PythonVersion>
-    <U1PythonZip>$(U1RuntimeSource)python-$(U1PythonVersion)-embed-amd64.zip</U1PythonZip>
-    <U1PythonSha256>4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3</U1PythonSha256>
-    <U1UvVersion>0.13.9</U1UvVersion>
-    <U1UvExe>$(U1RuntimeSource)uv.exe</U1UvExe>
-    <U1UvSha256>7e6349bc24cfc7249f892c41298e4371826a19008c3cbcfe13eacd08ac398470</U1UvSha256>
     <U1RuntimeStage>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'plugin-runtime'))</U1RuntimeStage>
-    <U1PythonDir>$(U1RuntimeStage)python-$(U1PythonVersion)\</U1PythonDir>
-    <U1UvDir>$(U1RuntimeStage)uv-$(U1UvVersion)\</U1UvDir>
     <U1BundlePlugins Condition="'$(U1BundlePlugins)' == ''">true</U1BundlePlugins>
     <U1PluginsSource>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..', 'plugins'))</U1PluginsSource>
+  </PropertyGroup>
+
+  <!-- Windows x64 -->
+  <PropertyGroup Condition="'$(U1PluginRuntimePlatform)' == 'win'">
+    <U1PythonVersion>3.12.10</U1PythonVersion>
+    <U1PythonArchive>$(U1RuntimeSource)python-$(U1PythonVersion)-embed-amd64.zip</U1PythonArchive>
+    <U1PythonSha256>4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3</U1PythonSha256>
+    <U1UvVersion>0.13.9</U1UvVersion>
+    <U1UvArchive>$(U1RuntimeSource)uv.exe</U1UvArchive>
+    <U1UvSha256>7e6349bc24cfc7249f892c41298e4371826a19008c3cbcfe13eacd08ac398470</U1UvSha256>
+    <U1UvFile>uv.exe</U1UvFile>
+    <U1PythonDir>$(U1RuntimeStage)python-$(U1PythonVersion)\</U1PythonDir>
+    <U1UvDir>$(U1RuntimeStage)uv-$(U1UvVersion)\</U1UvDir>
+  </PropertyGroup>
+
+  <!-- macOS arm64 -->
+  <PropertyGroup Condition="'$(U1PluginRuntimePlatform)' == 'osx'">
+    <U1PythonVersion>3.12.16+20261211</U1PythonVersion>
+    <U1PythonArchive>$(U1RuntimeSource)cpython-$(U1PythonVersion)-aarch64-apple-darwin-install_only.tar.gz</U1PythonArchive>
+    <U1PythonSha256>d23c2f686408b109ed02e3ad3aa23cbd7dcc2da2cc98b52a7992f1b368a74d97</U1PythonSha256>
+    <U1UvVersion>0.13.9</U1UvVersion>
+    <U1UvArchive>$(U1RuntimeSource)uv-$(U1UvVersion)-aarch64-apple-darwin.tar.gz</U1UvArchive>
+    <U1UvSha256>5aeca67f2283f75235de40d0bd9c0a5bbc5fce23b6d48b3bf9fa1b2db08382ca</U1UvSha256>
+    <U1UvFile>uv</U1UvFile>
+    <U1PythonDir>$(U1RuntimeStage)python-osx-arm64-3.12.16-20261211\</U1PythonDir>
+    <U1UvDir>$(U1RuntimeStage)uv-osx-arm64-$(U1UvVersion)\</U1UvDir>
+    <U1Tar Condition="$([MSBuild]::IsOSPlatform('Windows'))">"$(SystemRoot)\System32\tar.exe"</U1Tar>
+    <U1Tar Condition="'$(U1Tar)' == ''">/usr/bin/tar</U1Tar>
+    <!-- Members of the CPython archive left out (see above). Patterns as GNU tar / bsdtar take them. -->
+    <U1PythonExcludes>--exclude=python/bin --exclude=python/share --exclude=python/include --exclude=python/lib/pkgconfig --exclude=python/lib/itcl4.3.9 --exclude=python/lib/libtcl9.0.dylib --exclude=python/lib/libtcl9tk9.0.dylib --exclude=python/lib/tcl9 --exclude=python/lib/tcl9.0 --exclude=python/lib/thread3.0.7 --exclude=python/lib/tk9.0 --exclude=python/lib/python3.12/tkinter --exclude=python/lib/python3.12/idlelib --exclude=python/lib/python3.12/turtledemo --exclude=python/lib/python3.12/ensurepip --exclude=python/lib/python3.12/test --exclude=python/lib/python3.12/site-packages/pip --exclude=python/lib/python3.12/site-packages/pip-*.dist-info --exclude=python/lib/python3.12/lib-dynload/_tkinter*</U1PythonExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,27 +71,42 @@
   </ItemGroup>
 
   <Target Name="U1CheckPluginRuntime">
-    <Error Condition="!Exists('$(U1PythonZip)')" Text="The plugin runtime is missing: $(U1PythonZip). It is committed in third_party\plugin-runtime (the build does not download it); restore it from git." />
-    <Error Condition="!Exists('$(U1UvExe)')" Text="uv is missing: $(U1UvExe). It is committed in third_party\plugin-runtime (the build does not download it); restore it from git." />
+    <Error Condition="!Exists('$(U1PythonArchive)')" Text="The plugin runtime is missing: $(U1PythonArchive). It is committed in third_party\plugin-runtime (the build does not download it); restore it from git." />
+    <Error Condition="!Exists('$(U1UvArchive)')" Text="uv is missing: $(U1UvArchive). It is committed in third_party\plugin-runtime (the build does not download it); restore it from git." />
   </Target>
 
-  <Target Name="U1UnpackPythonEmbed" DependsOnTargets="U1CheckPluginRuntime" Inputs="$(U1PythonZip)" Outputs="$(U1PythonDir)complete.txt">
-    <VerifyFileHash File="$(U1PythonZip)" Hash="$(U1PythonSha256)" Algorithm="SHA256" />
+  <Target Name="U1UnpackPythonEmbed" DependsOnTargets="U1CheckPluginRuntime" Inputs="$(U1PythonArchive)" Outputs="$(U1PythonDir)complete.txt">
+    <VerifyFileHash File="$(U1PythonArchive)" Hash="$(U1PythonSha256)" Algorithm="SHA256" />
     <RemoveDir Directories="$(U1PythonDir)" />
-    <Unzip SourceFiles="$(U1PythonZip)" DestinationFolder="$(U1PythonDir)" />
+    <Unzip Condition="'$(U1PluginRuntimePlatform)' == 'win'" SourceFiles="$(U1PythonArchive)" DestinationFolder="$(U1PythonDir)" />
+    <!-- macOS: the archive's top folder is python/; it is unpacked into <stage>/x and its content moved up one level. -->
+    <MakeDir Condition="'$(U1PluginRuntimePlatform)' == 'osx'" Directories="$(U1PythonDir)x" />
+    <Exec Condition="'$(U1PluginRuntimePlatform)' == 'osx'" Command="$(U1Tar) -xzf &quot;$(U1PythonArchive)&quot; -C &quot;$(U1PythonDir)x&quot; $(U1PythonExcludes)" />
+    <Exec Condition="'$(U1PluginRuntimePlatform)' == 'osx'" Command="$(U1Tar) -xzf &quot;$(U1PythonArchive)&quot; -C &quot;$(U1PythonDir)x&quot; python/bin/python3.12" />
+    <ItemGroup Condition="'$(U1PluginRuntimePlatform)' == 'osx'">
+      <_U1Unpacked Include="$(U1PythonDir)x\python\**\*" />
+    </ItemGroup>
+    <Copy Condition="'$(U1PluginRuntimePlatform)' == 'osx'" SourceFiles="@(_U1Unpacked)" DestinationFiles="@(_U1Unpacked->'$(U1PythonDir)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <RemoveDir Condition="'$(U1PluginRuntimePlatform)' == 'osx'" Directories="$(U1PythonDir)x" />
+    <Error Condition="'$(U1PluginRuntimePlatform)' == 'osx' and (!Exists('$(U1PythonDir)lib\libpython3.12.dylib') or !Exists('$(U1PythonDir)bin\python3.12') or !Exists('$(U1PythonDir)lib\python3.12\os.py'))"
+           Text="The macOS plugin runtime did not unpack as expected into $(U1PythonDir)." />
     <WriteLinesToFile File="$(U1PythonDir)complete.txt" Lines="$(U1PythonSha256)" Overwrite="true" />
   </Target>
 
-  <Target Name="U1StageUv" DependsOnTargets="U1CheckPluginRuntime" Inputs="$(U1UvExe)" Outputs="$(U1UvDir)uv.exe">
-    <VerifyFileHash File="$(U1UvExe)" Hash="$(U1UvSha256)" Algorithm="SHA256" />
-    <Copy SourceFiles="$(U1UvExe)" DestinationFolder="$(U1UvDir)" />
+  <Target Name="U1StageUv" DependsOnTargets="U1CheckPluginRuntime" Inputs="$(U1UvArchive)" Outputs="$(U1UvDir)$(U1UvFile)">
+    <VerifyFileHash File="$(U1UvArchive)" Hash="$(U1UvSha256)" Algorithm="SHA256" />
+    <Copy Condition="'$(U1PluginRuntimePlatform)' == 'win'" SourceFiles="$(U1UvArchive)" DestinationFolder="$(U1UvDir)" />
+    <MakeDir Condition="'$(U1PluginRuntimePlatform)' == 'osx'" Directories="$(U1UvDir)x" />
+    <Exec Condition="'$(U1PluginRuntimePlatform)' == 'osx'" Command="$(U1Tar) -xzf &quot;$(U1UvArchive)&quot; -C &quot;$(U1UvDir)x&quot; uv-aarch64-apple-darwin/uv" />
+    <Copy Condition="'$(U1PluginRuntimePlatform)' == 'osx'" SourceFiles="$(U1UvDir)x\uv-aarch64-apple-darwin\uv" DestinationFolder="$(U1UvDir)" />
+    <RemoveDir Condition="'$(U1PluginRuntimePlatform)' == 'osx'" Directories="$(U1UvDir)x" />
   </Target>
 
   <Target Name="U1AddPythonRuntime" BeforeTargets="AssignTargetPaths" DependsOnTargets="U1UnpackPythonEmbed;U1StageUv">
     <ItemGroup>
       <_U1PythonFile Include="$(U1PythonDir)**\*" Exclude="$(U1PythonDir)python312._pth;$(U1PythonDir)complete.txt" />
       <None Include="@(_U1PythonFile)" Link="python\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-      <None Include="$(U1UvDir)uv.exe" Link="python\uv.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <None Include="$(U1UvDir)$(U1UvFile)" Link="python\$(U1UvFile)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
 </Project>

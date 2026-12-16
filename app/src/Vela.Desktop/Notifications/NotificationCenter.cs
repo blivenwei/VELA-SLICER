@@ -49,6 +49,9 @@ public sealed class Notification
     public string Details { get; init; } = "";
     public string ToolTip { get; init; } = "";
     public bool WarnColor { get; init; }
+    /// <summary>A warning a user cannot understand or act on (D-UI-029): drawn only while debug mode is on (<see
+    /// cref="NotificationCenter.ShowDebugOnly"/>), marked as debug information; otherwise it is only in the log.</summary>
+    public bool DebugOnly { get; init; }
     internal bool DetailsExpanded { get; set; }
     internal DateTime Start { get; set; }
     internal string DedupeKey => Key ?? Text;
@@ -69,6 +72,12 @@ public sealed class NotificationCenter
 
     public event Action? Changed;
     public IReadOnlyList<Notification> All => items;
+
+    /// <summary>Whether the debug-only cards are drawn (debug mode on). Null: never.</summary>
+    public Func<bool>? ShowDebugOnly { get; set; }
+
+    /// <summary>Debug mode changed: the stack redraws with or without the debug-only cards.</summary>
+    public void DebugModeChanged() => Changed?.Invoke();
 
     public static int StandardDuration(NotificationLevel level) => level switch
     {
@@ -178,6 +187,7 @@ public sealed class NotificationCenter
     /// warnings.</summary>
     public IReadOnlyList<Notification> Visible(bool preview) =>
         items.Where(n => !(preview && n.Kind is NotificationKind.ValidateWarning or NotificationKind.ObjectInfo))
+            .Where(n => !n.DebugOnly || ShowDebugOnly?.Invoke() == true)
             // Within a level the grey cards sort first, i.e. lowest in the stack.
             .Select((n, i) => (n, i)).OrderByDescending(x => (int)x.n.Level).ThenBy(x => x.n.Gray).ThenByDescending(x => x.i).Select(x => x.n).ToList();
 }

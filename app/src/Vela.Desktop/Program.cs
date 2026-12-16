@@ -9,6 +9,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args is [Updates.UpdateStartup.ProbeArgument])return Updates.UpdateStartup.Probe(); // the updater's check of a freshly applied version
         LegacyEnvironment.Apply(); // old ORCA_* names still count
         DeploymentPaths.ApplyPortableDefaults(); // portable layout: the engine in slicecore\ beside this program, no start script
         if(args.Length is 2 or 3&&args[0]==SelfCheck.Argument&&(args.Length==2||args[2]==SelfCheck.SliceSmokeArgument))
@@ -32,6 +33,8 @@ internal static class Program
         {
             // Data root, write check, then the remaining arguments, the lease and (inside the factory) the migration.
             if(!DataRootStartup.Prepare(startup.DataDirectory))return 1;
+            // D-PKG-003: an interrupted update is undone by the updater (this run ends); a version applied while the app was closed is watched.
+            if(Updates.UpdateStartup.AtProcessStart())return 0;
             var input=UiHostLauncher.NormalizeArguments(startup.Remaining,Environment.CurrentDirectory);
             if(!input.IsSuccess)return StartupDialogs.Fail(input.ErrorCode,input.Message,StartupText.Format(StartupDialogs.ArgumentsText,(int)input.ErrorCode));
             var stateDirectory=DataRoot.Root;
@@ -54,6 +57,7 @@ internal static class Program
                 });
             launch=elected.Value!;
             if(!launch.IsPrimary)return 0;
+            Updates.UpdateStartup.AfterElection(); // D-PKG-003: watch the first start of a version applied while the app was closed
             if(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VELA_PREVIEW_WEBGPU")))
                 Environment.SetEnvironmentVariable("VELA_PREVIEW_WEBGPU","1");
             Vela.Application.Diagnostics.AppLog.Initialize(Path.Combine(stateDirectory,Vela.Application.Diagnostics.AppLog.DirectoryName));
@@ -63,7 +67,7 @@ internal static class Program
             DataRootStartup.RegisterProtocol();
             var code=AppBuilder.Configure(()=>new App(launch)).UsePlatformDetect().LogToTrace()
                 .StartWithClassicDesktopLifetime([],Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
-            restart=Vela.Desktop.Plugins.PluginHost.RestartRequested;
+            restart=Vela.Desktop.Plugins.PluginHost.RestartRequested&&Updates.AppUpdateService.PendingApply is null;
             return code;
         }
         catch(Exception ex){return StartupDialogs.Fail(ErrorCode.InternalError,ex.Message);}
@@ -86,6 +90,8 @@ internal static class Program
                 // The primary's run directory and lock go on a normal exit (live Worker folders stay).
                 AppTemp.ReleaseRun();
             }
+            // "Restart and update" / "Update when I close" (D-PKG-003): the updater applies the downloaded version after this process has ended.
+            if(launch?.IsPrimary==true&&Updates.AppUpdateService.PendingApply is { } pending)Updates.UpdateStartup.HandOver(pending);
             if(restart&&Environment.ProcessPath is { } exe)
             {
                 try

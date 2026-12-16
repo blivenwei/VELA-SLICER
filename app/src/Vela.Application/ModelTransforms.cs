@@ -127,6 +127,14 @@ public static partial class ModelTransforms
     {
         var rotation = Rotation(rx,ry,rz);
         if(coordinates!=TransformCoordinateSystem.World)rotation=InReference(ReferenceBasis(scene,selection,coordinates),rotation);
+        return RotateWorld(scene, selection, center, rotation, singleAboutOrigin);
+    }
+
+    /// <summary>The selection turned by a world linear transform <paramref name="rotation"/> (no translation), about the centre as
+    /// <see cref="Rotate"/> picks it.</summary>
+    public static IReadOnlyList<TransformEdit> RotateWorld(JsonElement scene, SceneSelection selection, (double X, double Y, double Z) center, double[] rotation,
+        bool singleAboutOrigin = true)
+    {
         var single = singleAboutOrigin ? SingleInstance(scene, selection) : null;
         return Apply(scene, selection, target =>
         {
@@ -134,6 +142,32 @@ public static partial class ModelTransforms
             return About(rotation, center.X, center.Y, center.Z);
         });
     }
+
+    /// <summary>The Rotate panel's absolute fields for one instance or one part (world coordinates): its rotation becomes exactly the
+    /// Euler angles <paramref name="target"/> (radians, Rz * Ry * Rx; a part's relative to its instance, as the fields show it), its
+    /// scale and mirroring kept, turned about <paramref name="center"/> as <see cref="Rotate"/> picks it. Null for any other
+    /// selection (a group applies the difference about the world axis, Bambu's panel).</summary>
+    public static IReadOnlyList<TransformEdit>? SetRotation(JsonElement scene, SceneSelection selection, (double X, double Y, double Z) center,
+        (double X, double Y, double Z) target, bool singleAboutOrigin = true)
+    {
+        double[] current; double[]? instance = null;
+        if (SingleInstance(scene, selection) is { } one) current = InstanceMatrix(scene, one.Object, one.Instance);
+        else if (SinglePart(selection) is { } part) { current = VolumeMatrix(scene, part.Object, part.Volume); instance = InstanceMatrix(scene, part.Object, part.Instance); }
+        else return null;
+        var (cx, cy, cz) = EulerOf(current);
+        // Target rotation times the current one undone: the scale stays in the target's own axes.
+        var delta = Multiply(Rotation(target.X, target.Y, target.Z), Transpose3(Rotation(cx, cy, cz)));
+        if (instance is not null)
+        {
+            // A part's rotation is relative to its instance: the world turn is the instance's linear part around it.
+            var linear = WithTranslation(instance, Identity());
+            delta = Multiply(Multiply(linear, delta), Invert(linear));
+        }
+        return RotateWorld(scene, selection, center, delta, singleAboutOrigin);
+    }
+
+    private static double[] Transpose3(IReadOnlyList<double> m) =>
+        [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, 0, 0, 0, 1];
 
     /// <summary>The selection scaled by world factors about <paramref name="center"/>.</summary>
     public static IReadOnlyList<TransformEdit> Scale(JsonElement scene, SceneSelection selection, (double X, double Y, double Z) center, double kx, double ky, double kz,

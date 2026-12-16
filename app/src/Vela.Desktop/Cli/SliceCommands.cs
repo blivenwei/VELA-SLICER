@@ -281,6 +281,8 @@ internal static class SliceCommands
             ["warnings"] = new JsonArray((slice.Preview.Warnings ?? []).Select(w => (JsonNode?)new JsonObject
             {
                 ["message"] = w.Message, ["level"] = w.Level, ["source"] = w.Source, ["id"] = w.EngineMessageId, ["blocks_print"] = w.BlocksPrint,
+                // D-UI-029: false = debug-only (a card only in debug mode, otherwise only in the log).
+                ["user_visible"] = Vela.Application.WarningAudience.IsUserVisible(w),
             }).ToArray()),
             ["conflict"] = slice.Preview.Conflict is { } conflict ? conflict.ToString() : null,
             ["tco_job"] = slice.Preview.TcoJob is not null,

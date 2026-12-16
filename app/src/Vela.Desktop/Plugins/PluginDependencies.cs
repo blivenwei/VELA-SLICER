@@ -17,7 +17,7 @@ internal static class PluginDependencies
     internal static string[] ExtraArguments { get; set; } = [];
     internal static Func<IProgress<string>?, CancellationToken, Task>? BeforeRun { get; set; }
 
-    internal static string UvPath(PluginHost host) => Path.Combine(host.PythonHome, "uv.exe");
+    internal static string UvPath(PluginHost host) => PluginRuntime.UvProgram(host.PythonHome);
 
     internal static string Root(PluginHost host) => Path.Combine(host.UserData, "python-packages");
 
@@ -65,9 +65,9 @@ internal static class PluginDependencies
         if (requirements.FirstOrDefault(r => !PluginManifest.IsPlainRequirement(r)) is { } bad)
             return new(new(ErrorCode.InvalidArgument, "dependency \"" + bad + "\" is not a plain requirement."), null, "");
         var uv = UvPath(host);
-        var python = Path.Combine(host.PythonHome, "python.exe");
-        if (!File.Exists(uv)) return new(new(ErrorCode.NativeUnavailable, "uv is missing (" + uv + ")."), null, "");
-        if (!File.Exists(python)) return new(new(ErrorCode.NativeUnavailable, "python.exe is missing (" + python + ")."), null, "");
+        var python = PluginRuntime.PythonProgram(host.PythonHome);
+        if (!PluginRuntime.EnsureExecutable(uv)) return new(new(ErrorCode.NativeUnavailable, "uv is missing (" + uv + ")."), null, "");
+        if (!PluginRuntime.EnsureExecutable(python)) return new(new(ErrorCode.NativeUnavailable, Path.GetFileName(python) + " is missing (" + python + ")."), null, "");
         var staging = Path.Combine(Root(host), ".staging", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
         // The working directory is the empty staging folder: uv finds no pyproject.toml, uv.toml or requirements there.

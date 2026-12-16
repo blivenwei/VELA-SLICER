@@ -1,0 +1,12 @@
+Prebuilt macOS arm64 native libraries used by the slicing engine (built with Apple clang; the build of this
+repository copies them and needs no C++ toolchain). Sources: engine/native/<name>/ and engine/third_party/;
+build scripts: engine/scripts/build-native-*.sh. Engine commit that added each file:
+
+libsnclipper.a  73bc2ca9589d17c9a1d06d8521d448035a7f3263 2026-12-15
+libsnclipper.dylib  73bc2ca9589d17c9a1d06d8521d448035a7f3263 2026-12-15
+libsndraco.a  73bc2ca9589d17c9a1d06d8521d448035a7f3263 2026-12-15
+libsndraco.dylib  73bc2ca9589d17c9a1d06d8521d448035a7f3263 2026-12-15
+libsnmcut.a  73bc2ca9589d17c9a1d06d8521d448035a7f3263 2026-12-15
+libsnmcut.dylib  73bc2ca9589d17c9a1d06d8521d448035a7f3263 2026-12-15
+libsnsvg.a  73bc2ca9589d17c9a1d06d8521d448035a7f3263 2026-12-15
+libsnsvg.dylib  73bc2ca9589d17c9a1d06d8521d448035a7f3263 2026-12-15

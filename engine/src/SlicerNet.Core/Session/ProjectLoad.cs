@@ -521,7 +521,7 @@ public static class ProjectLoad
     }
 
     /// <summary>按盘派生（project-scene / project-mesh / project-paint-export / project-scene-validation 与 open
-    /// 的场景检查）：判定次序与文字照原版；成功时为只含该盘成员的状态（ID 与世界坐标不变，没有成员的对象去掉），配置为该盘的有效配置，盘记录为空，<c>plate_index</c> 为盘序号。<paramref name="plan"/>
+    /// 的场景检查）：判定次序与文字照原版；成功时为只含该盘成员的状态（ID 与世界坐标不变，没有成员的对象去掉），配置为该盘的有效配置（塔位向量只留本盘那一项），盘记录为空，<c>plate_index</c> 为盘序号。<paramref name="plan"/>
     /// 为该盘的载入计划（场景检查用原点）。</summary>
     public static DocumentState? Derive(DocumentState state, ProjectFacts facts, ulong plateEntityId, out string code, out string? message, out ProjectPlatePlan? plan)
     {
@@ -566,6 +566,10 @@ public static class ProjectLoad
 
         // 宿主开关开时派生配置带上开关（切片、场景检查照原版 GUI 生成配对行）；关时带自动行照旧拒绝。
         config = WithAutoGenerate(config, facts);
+
+        // 盘向量 wipe_tower_x / wipe_tower_y 只留本盘那一项（D-TWC-009）：派生状态只有这一块盘，暂存 3MF 写成第 1 盘（plater_id 1），引擎、场景检查都取第 0 项；
+        // 不收窄时每块盘都用第 1 盘的塔位。原版按盘取 wipe_tower_x[plate_idx]〔官方 2.4.1 PartPlate.cpp / Print 按盘配置〕。
+        config = config.Overlay(ProjectWorkflow.TowerAt(config, p.FileIndex));
         if (SceneValidation.HasAutoMixRecipe(config))
         {
             code = "Unsupported";

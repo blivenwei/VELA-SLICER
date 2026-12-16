@@ -68,6 +68,7 @@ public static class KeyConventions
         new("u1tco_top_infill_reorder", KeyConventionKind.Absent, string.Empty),
         new("u1tco_calib", KeyConventionKind.Absent, string.Empty),
         new("u1tco_tower_object_avoid", KeyConventionKind.Absent, string.Empty),
+        new("u1tco_tower_avoid_once", KeyConventionKind.Absent, string.Empty),
         new(U1tcoSwitches.ShortToolchangeRetractKey, KeyConventionKind.Absent, string.Empty),
         new(U1tcoSwitches.SkipTowerIroningKey, KeyConventionKind.Absent, string.Empty),
         new(U1tcoSwitches.BambuTreeSupportKey, KeyConventionKind.Absent, string.Empty),

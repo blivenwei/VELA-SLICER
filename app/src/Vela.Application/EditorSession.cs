@@ -269,9 +269,15 @@ public sealed partial class EditorSession : IAsyncDisposable
             if (opened.IsSuccess && pendingU1Plan is { } plan)
             {
                 LastU1Conversion = await FinishU1ConversionAsync(plan, pendingU1Placement, ct);
+                if (LastU1Conversion.ErrorCode == ErrorCode.Success) convertedTower.Mark(pendingU1Placement);
+                else convertedTower.Clear();
                 await RefreshConvertedImportValidationAsync(request, ct);
             }
-            else if (opened.IsSuccess) LastU1Conversion = null;
+            else if (opened.IsSuccess)
+            {
+                LastU1Conversion = null;
+                if (request.Intent != ProjectOpenIntent.ImportGeometry) convertedTower.Clear();
+            }
             pendingU1Conversion = null; pendingU1Placement = null; pendingU1Plan = null;
             return opened;
         }
@@ -737,6 +743,9 @@ public sealed partial class EditorSession : IAsyncDisposable
             gcodeThumbnails = await Task.Run(() => SliceThumbnails(snapshot, projectBinding), ct);
             // The dimension calibration apply table, on the pool thread; its key is read with it.
             var (dimCal, dimCalInputs) = await Task.Run(() => DimensionCalibrationRequest(snapshot, projectBinding?.PlateEntityId, ct), ct);
+            // A converted project's plate, first slice: move the tower once if it still overlaps the parts (D-TWC-008 0.2 section 3).
+            // Taken here, after the cancellable preparation, so a cancelled preparation does not use it up.
+            if (convertedTower.Take(restrictPlate ?? 0, projectBinding is null)) tco = AddAvoidOnce(tco, SessionId);
             var pending = projectBinding is { } project
                 ? worker.RequestAsync("project-slice",new ProjectWorkerSliceInput(SessionId,project.AuthorityId,project.NativeRevision,
                     project.PlateEntityId,snapshot.Revision,temporary,workerPreviewPath,Tco:tco,GcodeThumbnails:gcodeThumbnails,DimensionCalibration:dimCal.Table),requestId:id)

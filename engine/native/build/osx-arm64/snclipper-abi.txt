@@ -1,0 +1,1 @@
+snclipper 5: clipper2 2.0.1+pc884ba82; clipper1 6.4.2+sn1; voronoi boost.polygon 1.92.0+repair

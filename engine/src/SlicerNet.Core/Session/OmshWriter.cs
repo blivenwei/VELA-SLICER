@@ -6,7 +6,7 @@ namespace SlicerNet.Core.Session;
 
 /// <summary>
 /// <c>mesh</c> 命令的 OMSH 快照：小端，头 = 魔数 0x48534D4F、版本 1、顶点数 V、三角形数 T（各 4 字节），随后 3V 个 float32 部件本地坐标（毫米），再 3T 个 uint32 下标。总长 16 + 12V
-/// + 12T，上限 128 MiB。
+/// + 12T，上限 <see cref="MaximumBytes"/>（1 GiB，D-WRK-002）。
 /// </summary>
 public static class OmshWriter
 {
@@ -14,7 +14,12 @@ public static class OmshWriter
 
     internal const int Version = 1;
 
-    internal const long MaximumBytes = 128L * 1024 * 1024;
+    /// <summary>
+    /// 快照上限 1 GiB（原 128 MiB，D-WRK-002）。会话只收场景三角形不超过 <see cref="DocumentImport.MaxTriangles"/>（2000 万）的文件，部件网格只含用到的顶点（V ≤ 3T），
+    /// 所以导入能收的任何部件最大 16 + 12·6000 万 + 12·2000 万 = 960 000 016 字节，都在上限内；上限只挡坏计数。应用读取端 MeshExchange.MaximumBytes 同值，
+    /// 两段数组各自的字节数（12V、12T）都小于 2 GiB，Span 不会溢出。原版没有快照，部件网格不设上限。
+    /// </summary>
+    internal const long MaximumBytes = 1L << 30;
 
     private const int HeaderBytes = 16;
 
@@ -155,7 +160,10 @@ public static class OmshWriter
         }
     }
 
-    private static long ByteLength(DocumentMesh mesh) => HeaderBytes + (12L * mesh.VertexCount) + (12L * mesh.TriangleCount);
+    private static long ByteLength(DocumentMesh mesh) => SnapshotBytes(mesh.VertexCount, mesh.TriangleCount);
+
+    /// <summary>V 个顶点、T 个三角形的快照字节数（16 + 12V + 12T）。</summary>
+    internal static long SnapshotBytes(long vertices, long triangles) => HeaderBytes + (12L * vertices) + (12L * triangles);
 
     /// <summary>坐标转 float32 后仍有限、下标在 [0, V) 内（应用读取端 MeshExchange.Validate 的同一要求）。</summary>
     private static bool IsValid(DocumentMesh mesh)

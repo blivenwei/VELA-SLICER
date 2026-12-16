@@ -172,6 +172,9 @@ internal sealed class DesktopUiHost : IAsyncDisposable
         host.HelpRequested+=()=>Track(async()=>{if(ActiveWorkspace is { } active)await active.ShowWorkspaceHelpAsync();});
         return host;
     }
+    /// <summary>The macOS app menu's About and Settings items (MacAppMenu): the same as the title bar's Help and Settings.</summary>
+    internal void ShowAboutFromAppMenu()=>Track(async()=>{if(ActiveWorkspace is { } active)await active.ShowWorkspaceHelpAsync();});
+    internal void ShowSettingsFromAppMenu()=>Track(async()=>{if(ActiveWorkspace is { } active)await active.ShowWorkspacePreferencesAsync();});
     private void RefreshTabs()
     {
         if(!Dispatcher.UIThread.CheckAccess()){Dispatcher.UIThread.Post(RefreshTabs);return;}

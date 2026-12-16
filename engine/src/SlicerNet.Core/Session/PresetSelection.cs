@@ -332,9 +332,11 @@ public static class PresetSelection
 
         if (before.TryGetValue("mixed_filament_definitions", out string? defs) && defs.Length > 0)
         {
-            if (origins.Count != 4)
+            // 混色行的分量与虚拟号按物理槽号定：槽数不变、各槽不换位即可，不限 4 个（原版 2.4.1 工程可有多于喷头数的物理料，T4 起由固件扩展挤出机映射到头）。
+            // 槽数变了（补槽或删槽）时分量号与虚拟号会错位，照旧拒。
+            if (origins.Count != oldCount)
             {
-                return Fail("U1 mixed recipes require four fixed physical slots");
+                return SessionOutcome.Fail("Unsupported", "Changing the physical filament slot count while mixed recipes exist is unsupported; keep the slot count");
             }
 
             for (int i = 0; i < origins.Count; i++)

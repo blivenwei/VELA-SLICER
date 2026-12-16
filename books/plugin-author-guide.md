@@ -3,7 +3,7 @@
 How to write, test and publish plugins for Vela Slicer.NET (Vela). [中文版：插件撰写指引](插件撰写指引.md) (the two guides have the
 same content).
 
-Plugins are Python code that runs inside the app, on the app's own Python (CPython 3.12, Windows x64). A plugin can add:
+Plugins are Python code that runs inside the app, on the app's own Python (CPython 3.12; the Windows x64 and the macOS Apple silicon app each bundle one). A plugin can add:
 
 - a **Home page source**: a web site inside the app, an online model library, or a page of your own (component `home-source@1`);
 - a **printer connection** for a printer family, read-only in this version (component `printer-agent@1`);
@@ -114,7 +114,15 @@ On Windows, from inside the plugin folder:
 Compress-Archive -Path * -DestinationPath ..\example.hello-0.1.0.zip
 ```
 
-Name the zip `<id>-<version>.zip`; the Online plugins page requires that name (see [Publishing](#publishing)).
+On macOS, from inside the plugin folder (`-X` leaves out extra file attributes; the execute bit of programs is kept):
+
+```sh
+zip -r -X ../example.hello-0.1.0.zip . -x '*/__pycache__/*' '.*'
+```
+
+Name the zip `<id>-<version>.zip`; the Online plugins page requires that name (see [Publishing](#publishing)). A plugin with
+native programs has one zip per platform, `<id>-<version>-win-x64.zip` and `<id>-<version>-macos-arm64.zip` (see
+[Plugins with native parts](#plugins-with-native-parts)).
 
 ## plugin.json
 
@@ -129,6 +137,7 @@ Name the zip `<id>-<version>.zip`; the Online plugins page requires that name (s
 | `icon` | Optional, a `.png` inside the plugin, shown in the plugin manager's list (other files show the default icon). |
 | `dependencies` | Optional, pip requirements: a package name with optional `[extras]`, version specifiers (`>=1.2,<2`) and a `;` environment marker. Options, URLs and file paths are refused. |
 | `strings` | Optional, language code → JSON file of `key: text` (see [Texts and languages](#texts-and-languages)). |
+| `platforms` | Optional, the app platforms the plugin runs on: `win-x64` (Windows x64 app), `macos-arm64` (Apple silicon Mac app). Leave it out for a pure Python plugin: it then runs everywhere. On another platform the plugin is not installed or loaded and the Online plugins page shows "Not available on macOS" / "on Windows". |
 | `declares.network` | Optional, the hosts the plugin talks to. Shown to the user before installing and in the plugin's details; the app does not enforce it. |
 | `components` | Required, at least one component. Each has a `type` (`home-source@1`, `printer-agent@1`, `viewport-button@1`; `@1` may be left out) and an `id` (same rules as the plugin id, unique in the plugin; default: the plugin id). An unknown type stops the plugin from installing. |
 
@@ -188,7 +197,8 @@ List pip requirements in `dependencies`. Ship them as wheels in the zip's `wheel
 3. When that download fails, the install card says the plugin needs the internet for its dependencies; the plugin is not
    installed. The install of dependencies may take at most 3 minutes.
 
-Wheels must fit the bundled CPython 3.12 for Windows x64: `py3-none-any` or `cp312-*-win_amd64`. Each installed plugin version
+Wheels must fit the bundled CPython 3.12: `py3-none-any`, or `cp312-*-win_amd64` on Windows and `cp312-*-macosx_*_arm64` on macOS
+(a plugin that ships platform wheels publishes one zip per platform, see [Plugins with native parts](#plugins-with-native-parts)). Each installed plugin version
 gets its own dependency folder, but all of them are on one interpreter's search path, first come first served: a package that
 another plugin already loaded wins (the log says so). An update whose dependencies change takes effect after a restart (the
 plugin manager offers "Restart now").
@@ -300,7 +310,7 @@ the others.
 | `ctx.notify(key, *args)` | one line shown to the user |
 | `ctx.sleep(s)`, `ctx.cancelled` | wait without blocking other plugins; true once the call was cancelled (page hidden, plugin turned off) |
 | `ctx.download(url, name, headers)` | downloads an https file through the app (see [Web sources](#web-sources)) |
-| `ctx.app.info()` | `data_root`, `app_dir`, `slicer_cli` (path of slicer-cli.exe), `pid`, `language`, `workspace`, `cli_enabled` |
+| `ctx.app.info()` | `data_root`, `app_dir`, `slicer_cli` (path of slicer-cli.exe; `slicer-cli` on macOS), `pid`, `language`, `workspace`, `cli_enabled` |
 | `ctx.ui.open(layout, state, from_item)` | opens a `<Dialog>` with this state and waits until it closes; returns what it passed to `ctx.ui.close(result)`, or `None` |
 | `ctx.ui.close(result)` | closes this dialog; a `slicer.home.Download` result is downloaded and opened by the app |
 | `ctx.ui.post(view, data)` | sends data to a `<WebView html=...>` page |
@@ -397,7 +407,7 @@ functions stay.
 
 ## Sign-in
 
-The app keeps the sign-in (`ctx.token`, encrypted for the Windows user in the plugin's data folder) and **decides when it has
+The app keeps the sign-in (`ctx.token`, in the plugin's data folder: encrypted for the Windows user on Windows, on macOS in a file only the user can read) and **decides when it has
 ended**. A plugin reports facts; it never signs the user out on its own.
 
 - `sign_in(ctx)` returns the token. `ctx.ui.sign_in_web(title, start, judge, cookie_sites, read_body_when)` opens the app's
@@ -505,7 +515,12 @@ slicer-cli commands useful for assistant plugins (open to everyone; `slicer-cli 
 `selection.set --object n [--part n]` (select like a click in the object list, Prepare page only), `filament.colors`,
 `edit.undo` / `edit.redo` (`--steps n`), `view.camera`, `view.render <png> [--object n]
 [--from front|back|left|right|top|bottom|iso] [--size WxH] [--background #RRGGBB]` (drawn off screen; the user's camera is
-not touched). `ctx.app.info()` gives the path of `slicer-cli.exe` and whether command-line control is enabled.
+not touched). For putting a model together from several objects: `object.list` (each part's `type`, e.g. `negative_volume` for
+a cut connector hole, and the plate's `plate_origin`), `object.mesh_export --object all --all --dir <dir> --world` (every
+part at once), `object.transform --path <steps.json>` (many moves and turns as one undo step), `object.assemble --objects
+1,3,5-9` (merge them into one object keeping each part's filament and paint; the reply says which object each part came
+from), `object.delete --objects 4,7` and `object.interference` (which parts overlap). `ctx.app.info()` gives the path of
+`slicer-cli.exe` (`slicer-cli` on macOS) and whether command-line control is enabled.
 
 ## Printer agents
 
@@ -565,7 +580,7 @@ time it shows them, so a language switch changes them at once. Do not push `host
 language of the moment you built them. `host.text` is for texts shown once, right away (`host.confirm`, `failed(...)`, a
 `Failure`).
 
-The app does the rest: it asks for the credential with your texts, **keeps it** (encrypted for the Windows user; you only get it
+The app does the rest: it asks for the credential with your texts, **keeps it** (encrypted for the Windows user on Windows, readable only by the user on macOS; you only get it
 in `connect`), forgets it when you answer `WRONG_CREDENTIAL` and asks again, reconnects the printer connected last when your
 discovery lists it again, shows status read-only, runs actions on a busy card, and calls `stop` before the plugin is turned off,
 updated, reloaded or uninstalled. Keep everything you download in `data_dir`, never in the plugin folder. slicer-cli:
@@ -649,7 +664,7 @@ users install it from disk. A listed repository must follow these rules (a repos
    pre-release releases are not listed: the page takes GitHub's "latest release".
 4. The release has two assets: `<id>-<version>.zip` (the package, plugin.json at its root, at most 200 MB) and
    `<id>-<version>.zip.sha256` holding its SHA-256 as `<64 hex digits> *<id>-<version>.zip` (or two spaces before the file name,
-   or the hex alone).
+   or the hex alone). A plugin with native parts has more (next section).
 5. `api` must be one the app supports; otherwise the plugin is listed greyed with the reason.
 
 Writing the checksum and the release (PowerShell and GitHub CLI):
@@ -657,13 +672,71 @@ Writing the checksum and the release (PowerShell and GitHub CLI):
 ```powershell
 $zip = "example.hello-0.1.0.zip"
 "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()) *$zip" | Set-Content -NoNewline -Encoding ascii "$zip.sha256"
-gh release create v0.1.0 $zip "$zip.sha256" --title "0.1.0" --notes "What changed"
+gh release create v0.1.0 $zip "$zip.sha256" --title "0.1.0" --notes-file notes.md   # release notes: see below
 ```
 
 When a user clicks **Install** or **Update plugin**, the app downloads the `.sha256` and the zip, checks the size GitHub lists, the
 SHA-256 in the `.sha256` file and the digest GitHub keeps for the asset, and then takes the same path as **Install plugin from
 disk…**: the same checks and the same confirmation card. A plugin already installed shows **Update plugin** when the release's version
 is higher. The list is read without a GitHub token and kept for six hours (**Refresh** reads it again).
+
+### Plugins with native parts
+
+A plugin that ships a program or library built for one system (a bridge `.exe`, a compiled core, platform wheels) sets
+`platforms` in plugin.json and publishes one package per platform, each with its `.sha256`:
+
+| Asset | Content |
+|---|---|
+| `<id>-<version>-win-x64.zip` | the Windows x64 package |
+| `<id>-<version>-macos-arm64.zip` | the Apple silicon Mac package |
+| `<id>-<version>.zip` | the Windows x64 package again: app versions before macOS support only look for this name |
+
+The app takes `<id>-<version>-<its platform>.zip` when the release has it, else `<id>-<version>.zip` only when plugin.json's
+`platforms` includes its platform (or has none); otherwise the plugin is listed as "Not available on macOS" (or Windows). A pure
+Python plugin publishes only `<id>-<version>.zip` and leaves `platforms` out. Both packages carry the same plugin.json.
+
+For the macOS package: build it on a Mac (or another system that writes Unix permissions into the zip) so programs keep their
+execute bit (the app restores only that bit); Apple silicon runs only signed code, and the linker's ad-hoc signature is enough.
+Start helper programs with their full path from your plugin folder, and use `sys.executable` for the app's Python (it is
+`python.exe` on Windows and `bin/python3.12` on macOS).
+
+```sh
+for f in example.native-1.0.0-win-x64.zip example.native-1.0.0-macos-arm64.zip example.native-1.0.0.zip; do
+  echo "$(shasum -a 256 "$f" | cut -d' ' -f1) *$f" > "$f.sha256"; done
+gh release create v1.0.0 example.native-1.0.0*.zip example.native-1.0.0*.zip.sha256 --title "1.0.0" --notes-file notes.md
+```
+
+### Release notes
+
+The release text (the `--notes` / `--notes-file` of `gh release create`, the description on GitHub) is what users see under
+**What's new** before they update: on the Online plugins card, on the installed plugin's page beside **Update plugin**, and in short
+on the update's confirmation card. A user several versions behind sees the text of every release in between, newest first, so each
+release says only what it changes.
+
+Write it for users, not for developers: what they can do now that they could not before, what works better, what was fixed. Plain
+words, one change per bullet; leave out file names, commit ids and internal names.
+
+Format: English first, then a line holding only `---` (with an empty line before and after it), then Chinese:
+
+```markdown
+- Assemble parts after a picture: the assistant puts the parts of a model together the way the picture shows.
+- Fixed: the chat window no longer stays busy after **Stop**.
+
+---
+
+- 按效果图拼装零件：助手按图片把模型的零件拼到一起。
+- 修正：点**停止**后聊天窗口不会一直显示忙。
+```
+
+- The app shows the Chinese part when the app is in Chinese (Simplified or Traditional), else the English part. A text without the
+  `---` line is shown whole in every language.
+- Do not add install steps: the app installs the update itself. Paragraphs starting with `Install:` or `安装：` are left out of
+  the app's view (older releases carried them).
+- The app reads headings (`##`), bullets (`-`, `1.`, indented for sub-items), **bold**, `code` and links (`[text](https://…)`, opened
+  in the browser). Other Markdown shows as plain text; HTML tags and images are dropped. Long texts are cut after the first lines
+  with **Show more**, and the confirmation card shows the first four lines, so put the most important change first.
+- Drafts and pre-releases are not shown; editing the text of a published release changes what the app shows (it reads the release
+  list again at most every six hours).
 
 A README in the repository that says what the plugin does and how to install it (from the Online plugins page, or from the
 release zip with **Install plugin from disk…**) helps users who find the repository first.

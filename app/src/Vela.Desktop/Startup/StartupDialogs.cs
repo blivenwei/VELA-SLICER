@@ -16,7 +16,7 @@ internal static class StartupText
         {
             if (service is null)
             {
-                var created = new LocalizationService(Path.Combine(AppContext.BaseDirectory, "I18n"));
+                var created = new LocalizationService(Vela.Contracts.PlatformFileNames.DataFolder(AppContext.BaseDirectory, "I18n"));
                 created.Select(created.ResolveLanguage(CultureInfo.CurrentUICulture));
                 service = created;
             }

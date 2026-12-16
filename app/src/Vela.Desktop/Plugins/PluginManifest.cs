@@ -93,8 +93,13 @@ internal sealed record ViewportButtonSpec(string Id, string Icon, string Tooltip
 
 internal sealed record PluginManifest(string Id, string Name, string Version, int Api, string Author, string License, string Description,
     string? Entry, string? Icon, IReadOnlyList<string> Dependencies, IReadOnlyDictionary<string, string> Strings, IReadOnlyList<string> Network,
-    IReadOnlyList<HomeSourceSpec> HomeSources, IReadOnlyList<PrinterAgentSpec>? PrinterAgentList = null, IReadOnlyList<ViewportButtonSpec>? ViewportButtonList = null)
+    IReadOnlyList<HomeSourceSpec> HomeSources, IReadOnlyList<PrinterAgentSpec>? PrinterAgentList = null, IReadOnlyList<ViewportButtonSpec>? ViewportButtonList = null,
+    IReadOnlyList<string>? Platforms = null)
 {
+    /// <summary>"platforms" (D-PLG-007 9): the release platforms the plugin runs on (<see cref="PluginRuntime.KnownPlatforms"/>; other
+    /// names are kept for later apps); null when plugin.json has none, which means everywhere (pure Python).</summary>
+    internal bool RunsOn(string? platform) => Platforms is null || (platform is not null && Platforms.Contains(platform, StringComparer.Ordinal));
+
     internal const string FileName = "plugin.json";
     /// <summary>Plugin interface major version of this app; the previous major is accepted too, there is none before 1.</summary>
     internal const int CurrentApi = 1, OldestApi = 1;
@@ -125,6 +130,8 @@ internal sealed record PluginManifest(string Id, string Name, string Version, in
     private static readonly Regex IdPattern = new("^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$", RegexOptions.CultureInvariant);
     private static readonly Regex VersionPattern = new(@"^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-([0-9A-Za-z.-]{1,40}))?(?:\+[0-9A-Za-z.-]{1,40})?$", RegexOptions.CultureInvariant);
     private static readonly Regex HostPattern = new(@"^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    private static readonly Regex PlatformPattern = new("^[a-z0-9]+(?:-[a-z0-9]+){1,3}$", RegexOptions.CultureInvariant);
 
     internal static bool ValidId(string? id) => id is not null && IdPattern.IsMatch(id) && !id.Contains("..", StringComparison.Ordinal);
 
@@ -195,6 +202,20 @@ internal sealed record PluginManifest(string Id, string Name, string Version, in
                 dependencies.Add(requirement);
             }
 
+        if (Wrong(root, "platforms", JsonValueKind.Array)) return Fail("platforms must be an array.");
+        List<string>? platforms = null;
+        if (root.TryGetProperty("platforms", out var plats) && plats.ValueKind == JsonValueKind.Array)
+        {
+            platforms = [];
+            foreach (var p in plats.EnumerateArray())
+            {
+                if (p.ValueKind != JsonValueKind.String || p.GetString() is not { } platform || !PlatformPattern.IsMatch(platform))
+                    return Fail("platforms must be names such as \"win-x64\" or \"macos-arm64\".");
+                if (!platforms.Contains(platform, StringComparer.Ordinal)) platforms.Add(platform);
+            }
+            if (platforms.Count == 0) return Fail("platforms must name at least one platform (leave it out for a plugin that runs everywhere).");
+        }
+
         if (Wrong(root, "strings", JsonValueKind.Object)) return Fail("strings must be an object.");
         var strings = new Dictionary<string, string>(StringComparer.Ordinal);
         if (root.TryGetProperty("strings", out var s) && s.ValueKind == JsonValueKind.Object)
@@ -252,7 +273,7 @@ internal sealed record PluginManifest(string Id, string Name, string Version, in
         }
 
         return new(ErrorCode.Success, new PluginManifest(id!, name!.Trim(), version, api, Text(root, "author") ?? "", Text(root, "license") ?? "",
-            Text(root, "description") ?? "", entry, icon, dependencies, strings, network, sources, agents, buttons));
+            Text(root, "description") ?? "", entry, icon, dependencies, strings, network, sources, agents, buttons, platforms));
     }
 
     /// <summary>A printer-agent component: {"type": "printer-agent", "id", "name", "description", "section", "capabilities": [...],

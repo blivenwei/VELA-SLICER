@@ -53,6 +53,23 @@ public sealed partial class MainWindow
     /// <summary>A right click must not change the selection or show a menu.</summary>
     private bool ContextMenuBlocked => closing || busy || IsPreviewMode || AnyModelToolOpen;
 
+    /// <summary>Why a right click shows no menu now (<see cref="ContextMenuBlocked"/>): reason and, with a tool open, the tool; null
+    /// when it is not blocked. For the command line's ui.context.</summary>
+    internal (string Reason, string? Tool)? ContextMenuBlockedReason
+    {
+        get
+        {
+            if (closing) return ("closing", null);
+            if (busy) return ("busy", null);
+            if (IsPreviewMode) return ("preview", null);
+            string? tool = ActiveGizmo != GizmoKind.None ? ActiveGizmo.ToString().ToLowerInvariant()
+                : CutToolActive ? (StretchToolActive ? "stretch" : "cut") : PaintModeActive ? "paint" : SurfaceToolActive ? "surface:" + surfaceTool.ToString().ToLowerInvariant()
+                : AssemblyToolActive ? "assemble" : DecalToolOpen ? "decal" : TextToolOpen ? "text" : layerHeightPanel?.IsVisible == true ? "layer_height"
+                : geometryFlyout is not null ? "geometry" : simplifyOpen ? "simplify" : arrangePopup?.IsOpen == true ? "arrange" : null;
+            return tool is null ? null : ("tool_open", tool);
+        }
+    }
+
     // ---- the 3D view ----
 
     internal void OnViewportContextRequested(ViewportContextRequest request)

@@ -70,19 +70,14 @@ internal static class PaintTopBottom
             }
         }
 
-        var sliced = new (List<Point2[]>?[] Top, List<Point2[]>?[] Bottom)[jobs.Count];
-        Parallel.For(0, jobs.Count, options, j =>
+        // 逐个（零件，状态）依次投影、随即追加（D-PERF-009）：一次投影的拓扑表与各层交线随该状态的叶数增长，各状态同时投影时这一段的占用是各份之和
+        // （59965 海龟：同时投影时进程峰值 6.5 GB，依次投影 4.8 GB）；依次做时只是最大一份。单次投影内部仍按层并行；追加次序同原来按零件、状态次序，结果逐字节相同。
+        foreach ((PaintSurface v, int s) in jobs)
         {
-            (PaintSurface v, int s) = jobs[j];
-            sliced[j] = PaintSlabs.Slice(v.Vertices, v.TrianglesByState[s], v.Mirrored, sliceZ, maxParallel, ct);
-        });
-
-        for (int j = 0; j < jobs.Count; j++)
-        {
-            int s = jobs[j].State;
-            Append(topRings[s], sliced[j].Top);
-            Append(bottomRings[s], sliced[j].Bottom);
-            sliced[j] = default;
+            ct.ThrowIfCancellationRequested();
+            (List<Point2[]>?[] jobTop, List<Point2[]>?[] jobBottom) = PaintSlabs.Slice(v.Vertices, v.TrianglesByState[s], v.Mirrored, sliceZ, maxParallel, ct);
+            Append(topRings[s], jobTop);
+            Append(bottomRings[s], jobBottom);
         }
 
         // 1b. 成段颜色：各层涂色朝上 / 朝下三角形的足迹，再取各层露出的顶（底）与足迹之交，即斜面在该层的条带

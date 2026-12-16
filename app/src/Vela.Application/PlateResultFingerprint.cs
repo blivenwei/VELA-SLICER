@@ -45,7 +45,7 @@ internal static class PlateResultFingerprint
         // Neither the plate count nor the lock state changes what a plate slices to: not part of the fingerprint.
         text.Append("plate ").Append(index).Append(" origin ").Append(Number(view.OriginX)).Append(',').Append(Number(view.OriginY))
             .Append(" name ").Append(view.Name).Append('\n');
-        text.Append("config ").Append(Sha(snapshot.ConfigurationJson)).Append('\n');
+        text.Append("config ").Append(Sha(PlateConfiguration(snapshot.ConfigurationJson, index))).Append('\n');
         var scene = snapshot.Geometry?.Json;
         if (scene is { ValueKind: JsonValueKind.Object } json && json.TryGetProperty("plates", out var layout) && layout.ValueKind == JsonValueKind.Object
             && layout.TryGetProperty("plates", out var list) && list.ValueKind == JsonValueKind.Array && index < list.GetArrayLength()
@@ -129,4 +129,23 @@ internal static class PlateResultFingerprint
 
     private static string Number(double value) => value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
     private static string Sha(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // One element per plate: a plate slices with its own tower corner only (D-TWC-009), so moving another plate's tower (a tower the
+    // engine moved and the app wrote back, D-TWA-001 / D-TWC-002 / D-TWC-008) does not make this plate's result stale.
+    private static readonly string[] PerPlateKeys = ["wipe_tower_x", "wipe_tower_y"];
+
+    internal static string PlateConfiguration(string configurationJson, int index)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(configurationJson) is not System.Text.Json.Nodes.JsonObject config) return configurationJson;
+        // Bookkeeping native recomputes on every edit (also on the tower write-back); it does not change the slice (OnlyTowerChanged).
+        var changed = config.Remove("different_settings_to_system");
+        foreach (var key in PerPlateKeys)
+            if (config[key] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text) && text.Contains(',', StringComparison.Ordinal))
+            {
+                var items = text.Split(',');
+                config[key] = index < items.Length ? items[index].Trim() : text;
+                changed = true;
+            }
+        return changed ? config.ToJsonString() : configurationJson;
+    }
 }

@@ -14,7 +14,7 @@ public sealed class DeviceControllerOptions
     public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
     /// <summary>Test hook: the network handler (default SocketsHttpHandler without redirects or cookies).</summary>
     public Func<HttpMessageHandler>? NetworkHandler { get; init; }
-    /// <summary>Test hook: the websocket JSON-RPC client (printer.control.led).</summary>
+    /// <summary>Test hook: the websocket JSON-RPC client (printer.control.led, printer.control.print_speed).</summary>
     public Func<PrinterAddress, Camera.MoonrakerRpcClient>? RpcFactory { get; init; }
 }
 
@@ -61,19 +61,32 @@ public sealed class DeviceController : Agents.IDeviceCommandController
             {
                 if (request.IsRpc)
                 {
-                    var result = await rpc.CallAsync(request.Script!, (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(request.RpcParams ?? "{}")!, ct).ConfigureAwait(false);
-                    // Klipper's control/led answers {"state": "error", "message": …} instead of a JSON-RPC error.
-                    if (result.ValueKind == System.Text.Json.JsonValueKind.Object && result.TryGetProperty("state", out var state) && state.ValueKind == System.Text.Json.JsonValueKind.String
-                        && state.GetString() is { } s && s != "success")
-                        throw new IOException(result.TryGetProperty("message", out var m) ? m.ToString() : s);
-                    return Record(command, DeviceCommandOutcome.Sent, GateRefusal.None, "sent", request.Script + " " + request.RpcParams);
+                    try
+                    {
+                        var result = await rpc.CallAsync(request.Script!, (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(request.RpcParams ?? "{}")!, ct).ConfigureAwait(false);
+                        // Klipper's control/* endpoints answer {"state": "error", "message": …} instead of a JSON-RPC error.
+                        if (result.ValueKind == System.Text.Json.JsonValueKind.Object && result.TryGetProperty("state", out var state) && state.ValueKind == System.Text.Json.JsonValueKind.String
+                            && state.GetString() is { } s && s != "success")
+                            throw new IOException(result.TryGetProperty("message", out var m) ? m.ToString() : s);
+                        return Record(command, DeviceCommandOutcome.Sent, GateRefusal.None, "sent", request.Script + " " + request.RpcParams);
+                    }
+                    catch (Exception ex) when (request.FallbackScript is { } fallback && !ct.IsCancellationRequested
+                        && ex is TimeoutException or IOException or TaskCanceledException)
+                    {
+                        // Older firmware without the method, an error answer or no answer: the same setting as G-code, re-checked first.
+                        var again = Check(command);
+                        if (!again.Allowed) return Record(command, DeviceCommandOutcome.Refused, again.Refusal, again.Reason, null);
+                        Trace.WriteLine("device command " + command + ": " + request.Script + " failed (" + ex.Message + "), sending " + fallback);
+                        await client.PostAsync(new DeviceRequest(DeviceRequest.ScriptPath, fallback), ct).ConfigureAwait(false);
+                        return Record(command, DeviceCommandOutcome.Sent, GateRefusal.None, "sent as G-code (" + ex.Message + ")", fallback);
+                    }
                 }
                 await client.PostAsync(request, ct).ConfigureAwait(false);
                 return Record(command, DeviceCommandOutcome.Sent, GateRefusal.None, "sent", request.Script ?? request.Path);
             }
             catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or TaskCanceledException)
             {
-                return Record(command, DeviceCommandOutcome.Failed, GateRefusal.None, ex.Message, request.Script ?? request.Path);
+                return Record(command, DeviceCommandOutcome.Failed, GateRefusal.None, ex.Message, request.FallbackScript ?? request.Script ?? request.Path);
             }
         }
         finally { sending.Release(); }

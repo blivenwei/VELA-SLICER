@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -32,9 +33,12 @@ internal sealed class DeviceControlPanel : UserControl
     private readonly Border bedNote, xyNote;
     private readonly TextBlock bedNoteText = new() { Name = "DeviceBedNoteText", FontSize = 12, Foreground = Ink, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock xyNoteText = new() { Name = "DeviceXyNoteText", FontSize = 12, Foreground = Ink, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border speedNote;
     private PrinterStatusSnapshot? last;
     private PrinterLimits? limits;
     private int selected;
+    private int pendingSpeedLevel = -1;
+    private long pendingSpeedUntil;
 
     public Button HomeButton { get; }
     public IReadOnlyList<(char Axis, double Distance, Button Button)> JogButtons { get; }
@@ -48,6 +52,16 @@ internal sealed class DeviceControlPanel : UserControl
     public event Action<int>? FilamentSlotClicked;
     public TextBox BedTarget { get; } = Editor("DeviceTargetEdit_heater_bed");
     public TextBox SpeedEdit { get; } = Editor("DeviceSpeedEdit");
+    /// <summary>Bambu's speed button (StatusPanel m_switch_speed): the printer's speed, opens <see cref="SpeedPopup"/>.</summary>
+    public Button SpeedLevelsButton { get; } = new()
+    {
+        Name = "DeviceSpeedLevels", Padding = new Thickness(6, 1, 4, 1), MinWidth = 0, MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Right,
+        Background = ThemePalette.Brush("#F2F3F3"), BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+    };
+    public Popup SpeedPopup { get; } = new() { Name = "DeviceSpeedPopup", Placement = PlacementMode.Bottom, IsLightDismissEnabled = true, VerticalOffset = 6 };
+    public SpeedStepControl SpeedSteps { get; } = new(DeviceCommandGate.SpeedLevels, (int)DeviceCommandGate.StandardSpeedPercent,
+        LocalText.Get("This only takes effect during printing"), LocalText.Get("Standard", "speed-level"));
+    private readonly TextBlock speedStepsNote = new() { Name = "DeviceSpeedStepsNote", FontSize = 11, Foreground = AmberText, TextWrapping = TextWrapping.Wrap, MaxWidth = 380, IsVisible = false };
     public TextBox PartFanEdit { get; } = Editor("DeviceFanEdit_part");
     public TextBox ChamberFanEdit { get; } = Editor("DeviceFanEdit_cavity");
     public Button LedToggle { get; } = new()
@@ -65,7 +79,7 @@ internal sealed class DeviceControlPanel : UserControl
         rows.Children.Add(halves[0]);
         rows.Children.Add(halves[1]);
         AddRow(0, 0, "monitor_bed_temp", LocalText.Get("Bed"), "DeviceControl_bed", BedTarget, "°C");
-        AddRow(0, 1, "monitor_speed", LocalText.Get("Speed"), "DeviceControl_speed", SpeedEdit, "%");
+        AddRow(0, 1, "monitor_speed", LocalText.Get("Speed"), "DeviceControl_speed", SpeedEdit, "%", SpeedButton);
         AddRow(1, 0, "monitor_frame_temp", LocalText.Get("Chamber"), "DeviceControl_chamber", null, null);
         AddRow(1, 1, "monitor_fan", LocalText.Get("Part fan"), "DeviceControl_fan", PartFanEdit, "%");
         AddRow(2, 0, "monitor_lamp_on", LocalText.Get("Lamp"), "DeviceControl_led", LedToggle, null);
@@ -83,7 +97,30 @@ internal sealed class DeviceControlPanel : UserControl
         gated.Add((BedTarget, () => DeviceCommand.SetTemperature("heater_bed", 1)));
         // Checked with a heating value: the box stays usable during a print; switching the printing head off is refused on Enter.
         gated.Add((HeadTarget, () => DeviceCommand.SetTemperature(PrinterStatusSnapshot.HeaterObjectOf(selected), 1)));
-        gated.Add((SpeedEdit, () => DeviceCommand.SetSpeedFactor(100)));
+        gated.Add((SpeedEdit, () => DeviceCommand.SetSpeedFactor(DeviceCommandGate.StandardSpeedPercent)));
+        gated.Add((SpeedLevelsButton, () => DeviceCommand.SetSpeedFactor(DeviceCommandGate.StandardSpeedPercent)));
+        SpeedLevelsButton.Click += (_, _) => SpeedPopup.IsOpen = !SpeedPopup.IsOpen;
+        SpeedPopup.PlacementTarget = SpeedLevelsButton;
+        string fasterText = LocalText.Get("Faster than sliced: may exceed the filament's maximum flow and under-extrude; acceleration does not change.");
+        speedStepsNote.Text = fasterText;
+        SpeedPopup.Child = new Border
+        {
+            Name = "DeviceSpeedPopupBody", Background = ThemePalette.Brush("#EEEEEE"), BorderBrush = ThemePalette.Brush("#D3D3D3"), BorderThickness = new Thickness(1),
+            Padding = new Thickness(6, 4, 6, 8), Child = new StackPanel { Spacing = 2, Children = { SpeedSteps, speedStepsNote } },
+        };
+        SpeedSteps.Picked += index =>
+        {
+            pendingSpeedLevel = index;
+            pendingSpeedUntil = Environment.TickCount64 + 3000; // StatusPanel's speed_lvl_timeout hold: later polls may still show the old speed
+            CommandRequested?.Invoke(DeviceCommand.SetSpeedFactor(DeviceCommandGate.SpeedLevels[index]));
+        };
+        SpeedSteps.ShownChanged += () => speedStepsNote.IsVisible = SpeedSteps.Shown >= 0 && DeviceCommandGate.SpeedLevels[SpeedSteps.Shown] > DeviceCommandGate.StandardSpeedPercent;
+        speedNote = new Border
+        {
+            Name = "DeviceSpeedNote", IsVisible = false, Background = AmberBackground, BorderBrush = AmberBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(10, 5),
+            Child = SpeedNoteBody(fasterText),
+        };
         gated.Add((PartFanEdit, () => DeviceCommand.SetFan(PartFanOf(Math.Max(0, last?.ActiveHead ?? 0)), 0)));
         gated.Add((ChamberFanEdit, () => DeviceCommand.SetFan("fan_generic cavity_fan", 0)));
         gated.Add((LedToggle, LedCommand));
@@ -200,7 +237,7 @@ internal sealed class DeviceControlPanel : UserControl
         var machine = Card(LocalText.Get("Machine", "device-region"), new StackPanel
         {
             Margin = new Thickness(12, 10), Spacing = 10,
-            Children = { rows, new Border { Height = 1, Background = CardBorder }, bedLift },
+            Children = { rows, speedNote, new Border { Height = 1, Background = CardBorder }, bedLift },
         }, "DeviceMachineCard");
         var motion = Card(LocalText.Get("Motion", "device-region"), new StackPanel { Margin = new Thickness(12, 8), Spacing = 8, Children = { wheel, xyNote } }, "DeviceMotionCard");
         var toolHeads = Card(LocalText.Get("Tool heads", "device-region"), new StackPanel
@@ -221,7 +258,30 @@ internal sealed class DeviceControlPanel : UserControl
         ? DeviceCommand.SetLed(s.Leds[0].Name, s.Leds[0].White is > 0.001 ? 0 : 1)
         : DeviceCommand.SetLed(PrinterStatusSnapshot.LedObjects[0], 1);
 
-    private void AddRow(int row, int column, string icon, string label, string name, Control? editor, string? unit)
+    private static Grid SpeedNoteBody(string text)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+        grid.Children.Add(Label("!", AmberText, 13, FontWeight.Bold));
+        var body = new TextBlock { Name = "DeviceSpeedNoteText", Text = text, FontSize = 12, Foreground = Ink, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(body, 1); grid.Children.Add(body);
+        return grid;
+    }
+
+    private Control SpeedButton(TextBlock value)
+    {
+        SpeedLevelsButton.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 3,
+            Children =
+            {
+                value,
+                new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M0,0 L4,4 L8,0"), Stroke = Muted, StrokeThickness = 1.4, Width = 8, Height = 5, VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
+        return new Panel { Children = { SpeedLevelsButton, SpeedPopup } };
+    }
+
+    private void AddRow(int row, int column, string icon, string label, string name, Control? editor, string? unit, Func<TextBlock, Control>? wrapValue = null)
     {
         var grid = halves[column];
         while (grid.RowDefinitions.Count <= row) grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -231,7 +291,7 @@ internal sealed class DeviceControlPanel : UserControl
         var value = Label("—", Ink, 12, FontWeight.SemiBold, name);
         value.HorizontalAlignment = HorizontalAlignment.Right;
         void Put(Control control, int col) { Grid.SetRow(control, row); Grid.SetColumn(control, col); grid.Children.Add(control); }
-        Put(image, c); Put(key, c + 1); Put(value, c + 2);
+        Put(image, c); Put(key, c + 1); Put(wrapValue?.Invoke(value) ?? value, c + 2);
         if (editor is not null) Put(editor, c + 3);
         if (unit is not null) Put(Label(unit, Muted, 11), c + 4);
         values[name] = value;
@@ -316,6 +376,7 @@ internal sealed class DeviceControlPanel : UserControl
             var decision = command() is { } c ? check(c) : GateDecision.Refuse(GateRefusal.UnknownTarget, "");
             bool on = decision.Allowed;
             if (control.IsEnabled != on) control.IsEnabled = on;
+            if (control == SpeedLevelsButton && !on) SpeedPopup.IsOpen = false;
             control.Opacity = on ? 1 : 0.45;
             ToolTip.SetTip(control, on ? Tip(control) : RefusalText(decision.Refusal));
         }
@@ -364,6 +425,7 @@ internal sealed class DeviceControlPanel : UserControl
     private string? Tip(Control control)
     {
         if (control == HomeButton) return LocalText.Get("Home all axes");
+        if (control == SpeedLevelsButton) return LocalText.Get("Choose a print speed level");
         if (control is TextBox) return LocalText.Get("Type a value and press Enter");
         foreach (var (axis, distance, button) in JogButtons)
             if (button == control)
@@ -384,7 +446,8 @@ internal sealed class DeviceControlPanel : UserControl
         var bed = state?.Heater("heater_bed");
         values["DeviceControl_bed"].Text = bed is null ? "—" : Degrees(bed.Temperature) + " °C"; // the target is in the box
         values["DeviceControl_chamber"].Text = state?.ChamberTemperature is { } chamber ? Degrees(chamber) + " °C" : "—";
-        values["DeviceControl_speed"].Text = state?.SpeedFactor is { } speed ? Percent(speed) : "—";
+        values["DeviceControl_speed"].Text = state?.SpeedFactor is { } speed ? SpeedPercent(speed) : "—";
+        RenderSpeedLevel(state?.SpeedFactor);
         var partFan = state is null ? null : state.Fan(PartFanOf(Math.Max(0, state.ActiveHead)));
         values["DeviceControl_fan"].Text = partFan?.Speed is { } p ? Percent(p) : "—";
         values["DeviceControl_cavity_fan"].Text = state?.Fan("fan_generic cavity_fan")?.Speed is { } c ? Percent(c) : "—";
@@ -402,6 +465,16 @@ internal sealed class DeviceControlPanel : UserControl
         LoadButton.Content = Format(LocalText.Get("Load ({0})"), tool);
         UnloadButton.Content = Format(LocalText.Get("Unload ({0})"), tool);
         RenderSlots(state);
+    }
+
+    /// <summary>Highlights the level the printer runs at (none for a speed between the levels; the box shows the exact value). A level
+    /// just picked stays shown for up to 3 s until the printer reports it. The note shows while the speed is above 100 %.</summary>
+    private void RenderSpeedLevel(double? factor)
+    {
+        int actual = factor is { } f && double.IsFinite(f) ? DeviceCommandGate.SpeedLevels.IndexOf((int)Math.Round(f * 100)) : -1;
+        if (pendingSpeedLevel >= 0 && (actual == pendingSpeedLevel || Environment.TickCount64 > pendingSpeedUntil)) pendingSpeedLevel = -1;
+        SpeedSteps.Selected = pendingSpeedLevel >= 0 ? pendingSpeedLevel : actual;
+        speedNote.IsVisible = factor is { } g && double.IsFinite(g) && Math.Round(g * 100) > DeviceCommandGate.StandardSpeedPercent;
     }
 
     private void RenderTabs(PrinterStatusSnapshot? state)

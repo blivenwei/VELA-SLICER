@@ -9,11 +9,11 @@ namespace SlicerNet.Core.Config;
 internal static class KeyRegistryData
 {
     /// <summary>SHA-256 of the appendix file bytes this table was generated from.</summary>
-    public const string SourceSha256 = "e59a76f9d54095c39e0efe0e618d045d83f6c22243e96a75e8b91e59c417e41e";
+    public const string SourceSha256 = "0592f6f7463b98a8f9bce2f2efc0bf26b734d7436a580bcec1162ecfe104d16a";
 
     public const int GeneratorVersion = 2;
 
-    public const int KeyCount = 916;
+    public const int KeyCount = 917;
 
     public static KeyDefinition[] Create() =>
     [
@@ -869,6 +869,7 @@ internal static class KeyRegistryData
         new("u1tco_skip_tower_ironing", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_time_model", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_top_infill_reorder", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
+        new("u1tco_tower_avoid_once", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_tower_change_layers_only", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_tower_object_avoid", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_tower_official_241", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),

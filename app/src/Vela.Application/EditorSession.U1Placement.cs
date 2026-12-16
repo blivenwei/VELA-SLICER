@@ -159,6 +159,7 @@ public sealed partial class EditorSession
         var bed = U1BedFor(previousConfiguration, Math.Max(source.Colours.Length, source.Filaments.Length));
         var sourceBed = source.Bed ?? SceneBed(scene);
         IReadOnlyList<U1PlatePlan> plans;
+        Func<int, bool> occupied = _ => true;
         if (source.Plates > 1 && sourceBed is { } grid)
         {
             var plates = new BedRect?[source.Plates];
@@ -166,6 +167,7 @@ public sealed partial class EditorSession
                 if (U1PlateConversion.PlateOf(b, source.Plates, grid) is >= 0 and var k)
                     plates[k] = plates[k] is { } union ? new BedRect(Math.Min(union.MinX, b.MinX), Math.Min(union.MinY, b.MinY), Math.Max(union.MaxX, b.MaxX), Math.Max(union.MaxY, b.MaxY)) : b;
             plans = U1PlateConversion.PlanPlates(plates, grid, bed);
+            occupied = plate => plate - 1 < plates.Length && plates[plate - 1] is not null;
         }
         else
         {
@@ -182,7 +184,7 @@ public sealed partial class EditorSession
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
         // The report lists the U1 plates (at most 36).
         IReadOnlyList<U1PlatePlacement> Report(Func<U1PlatePlan, U1Placement> placement) => plans.Take(U1PlateConversion.MaxPlates)
-            .Select(p => new U1PlatePlacement(p.Plate, names.GetValueOrDefault(p.Plate, ""), placement(p))).ToArray();
+            .Select(p => new U1PlatePlacement(p.Plate, names.GetValueOrDefault(p.Plate, ""), placement(p), occupied(p.Plate))).ToArray();
         var placements = Report(p => p.Placement);
         if (plans.All(p => p.Dx == 0 && p.Dy == 0)) return (placements, null, null, null, meshes);
         var failed = Report(_ => new(U1PlacementKind.OutOfBed));

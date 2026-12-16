@@ -47,9 +47,12 @@ public sealed class FullSaveTransactionService : IAsyncDisposable
             if(!capability.IsSuccess)return new(capability.ErrorCode,null,capability.Message);
             if(!Path.GetExtension(request.SourceOwnedInputPath).Equals(".3mf",StringComparison.OrdinalIgnoreCase))
                 return new(ErrorCode.Unsupported,null,"This full-save transaction requires an owned 3MF source archive.");
-            // First implementation is local Windows publication. Other provider atomicity/alias behavior needs evidence.
-            if(!OperatingSystem.IsWindows()||request.TargetPath.StartsWith("\\\\",StringComparison.Ordinal))
+            // Publication is one same-folder rename: Windows MoveFileEx(REPLACE_EXISTING) on a local volume (UNC shares refused);
+            // macOS / Linux rename(2), atomic on APFS and the usual local file systems (File.Move with overwrite is rename(2) there).
+            if(OperatingSystem.IsWindows()&&request.TargetPath.StartsWith("\\\\",StringComparison.Ordinal))
                 return new(ErrorCode.Unsupported,null,"Full-save publication requires the verified local Windows path contract.");
+            if(!OperatingSystem.IsWindows()&&!OperatingSystem.IsMacOS()&&!OperatingSystem.IsLinux())
+                return new(ErrorCode.Unsupported,null,"Full-save publication has no verified rename contract on this system.");
             // The target's folders are the user's choice and are not checked for links (original slicer: no such check);
             // the stage beside it is checked as a file below, the owned inputs keep the full ancestry check.
             foreach(var path in new[]{request.SourceOwnedInputPath}.Concat(request.ProtectedOwnedPaths!).Distinct(StringComparer.OrdinalIgnoreCase))

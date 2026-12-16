@@ -115,11 +115,31 @@ internal static class LibraryBackend
         {
             for (int i = 0; i < set.Count; i++)
             {
+                // 抽稀后面积为 0 的环〔照上游 OrcaSlicer 2.5.2 `ClipperUtils.cpp` c2_offset_expolygons 509–525〕：库会把零宽细条在 180° 折返处补方角、
+                // 绕成正向小环，内缩反而外胀（D-FIL-005）。外轮廓面积为 0：内缩时整块去掉，外扩时保留但不带孔；孔面积为 0 一律去掉。
+                // 外轮廓抽稀后不足 3 点时连同其孔一并跳过（上游同句 continue）。
                 Polygon p = set[i];
-                AddDecimated(st, p.Outer, closed: true, shortest, keepOrientation: true);
+                if (!AddDecimated(st, p.Outer, closed: true, shortest, keepOrientation: true))
+                {
+                    continue;
+                }
+
+                if (C2.Clipper.Area(st.Subject[^1]) == 0)
+                {
+                    if (req.Delta < 0)
+                    {
+                        st.Subject.RemoveAt(st.Subject.Count - 1);
+                    }
+
+                    continue;
+                }
+
                 for (int h = 0; h < p.HoleCount; h++)
                 {
-                    AddDecimated(st, p.Hole(h), closed: true, shortest, keepOrientation: true);
+                    if (AddDecimated(st, p.Hole(h), closed: true, shortest, keepOrientation: true) && C2.Clipper.Area(st.Subject[^1]) == 0)
+                    {
+                        st.Subject.RemoveAt(st.Subject.Count - 1);
+                    }
                 }
             }
         }
@@ -325,12 +345,13 @@ internal static class LibraryBackend
     /// <paramref name="keepOrientation"/>：闭合区域偏置时，抽稀把环的方向翻转的（窄条毛刺去掉一个点后正负面积互换），把抽稀后的环倒回原方向。
     /// 原版逐环偏置，偏置方向按抽稀前的环定、抽稀后的环由 FixOrientations 摆正；这里全部环一次交给库，库按"最低"环的方向决定整组是否反向，
     /// 不倒回时一个翻转了的毛刺环会让整组外轮廓被当成孔、偏置结果整片丢失（穹顶顶壳曾缺失数层）。
+    /// 返回是否加入了一条路径（加入的是 <c>st.Subject</c> 的末项）。
     /// </summary>
-    private static void AddDecimated(ClipperState st, ReadOnlySpan<Point2> pts, bool closed, double shortest, int minPoints = 3, bool keepOrientation = false)
+    private static bool AddDecimated(ClipperState st, ReadOnlySpan<Point2> pts, bool closed, double shortest, int minPoints = 3, bool keepOrientation = false)
     {
         if (pts.Length < minPoints)
         {
-            return;
+            return false;
         }
 
         double l2 = shortest * shortest;
@@ -377,7 +398,10 @@ internal static class LibraryBackend
             }
 
             st.Subject.Add(path);
+            return true;
         }
+
+        return false;
     }
 
     private static Int128 SignedArea2(C2.Path64 ring)

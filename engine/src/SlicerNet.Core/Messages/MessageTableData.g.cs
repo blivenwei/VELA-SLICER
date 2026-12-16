@@ -8,7 +8,7 @@ namespace SlicerNet.Core.Messages;
 internal static class MessageTableData
 {
     /// <summary>SHA-256 of S-MSG-001 section 4 this table was generated from.</summary>
-    public const string SourceSha256 = "5c6299c268d5b1d885cab6bb3cd5591d977861cf0867bb529301895ff37ee7ef";
+    public const string SourceSha256 = "1ad83c6a8616f6863a56b3f7eb112205b1a1fffa6b675edcaf89fa1ce92b9851";
 
     public static MessageEntry[] Create() =>
     [

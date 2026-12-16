@@ -16,13 +16,14 @@ public sealed class MoonrakerRpcException(int code, string message) : IOExceptio
 }
 
 /// <summary>Moonraker websocket JSON-RPC for the Snapmaker U1 endpoints registered for every transport except HTTP (camera.*,
-/// printer.control.*). Only <see cref="AllowedMethods"/> can be called (camera monitor, chamber light): nothing here can move, heat
-/// or extrude. One call at a time, 10 s per call, reconnects lazily; requests and responses go to <see cref="Log"/> (passwords
+/// printer.control.*). Only <see cref="AllowedMethods"/> can be called (camera monitor, chamber light, print speed factor): nothing
+/// here can move, heat or extrude. One call at a time, 10 s per call, reconnects lazily; requests and responses go to <see cref="Log"/> (passwords
 /// redacted).</summary>
 public sealed class MoonrakerRpcClient : IAsyncDisposable
 {
-    public const string StartMonitor = "camera.start_monitor", StopMonitor = "camera.stop_monitor", ControlLed = "printer.control.led";
-    public static ImmutableHashSet<string> AllowedMethods { get; } = ImmutableHashSet.Create(StringComparer.Ordinal, StartMonitor, StopMonitor, ControlLed);
+    public const string StartMonitor = "camera.start_monitor", StopMonitor = "camera.stop_monitor", ControlLed = "printer.control.led",
+        ControlPrintSpeed = "printer.control.print_speed";
+    public static ImmutableHashSet<string> AllowedMethods { get; } = ImmutableHashSet.Create(StringComparer.Ordinal, StartMonitor, StopMonitor, ControlLed, ControlPrintSpeed);
     private static readonly string[] Secrets = ["pw", "password", "salt", "key", "iv", "token"];
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Func<ClientWebSocket> factory;

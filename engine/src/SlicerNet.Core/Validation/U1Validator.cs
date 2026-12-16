@@ -252,7 +252,8 @@ public static class U1Validator
                 : config.WithFoldError(foldError);
         }
 
-        // 单元素的逐耗材键照原版补齐到每个耗材：原版读入时把只有一个元素的耗材向量按该值铺满全部耗材，官方 2.4.1 出件常这样写（filament_max_volumetric_speed 等）。
+        // 单元素的逐耗材键照原版补齐到每个耗材：原版读入时把只有一个元素的耗材向量按该值铺满全部耗材，官方 2.4.1 出件常这样写。
+        // filament_max_volumetric_speed 例外：只当作耗材 1 的值（D-VAL-004 第 3 项）。
         // filament_map 不在此列（逻辑号到物理头的映射，缺损由 X-STRUCTURE.17 / .18 照旧拦）；元素个数大于 1 而不等于耗材数的照旧由 X-STRUCTURE.17 拦。
         config = BroadcastSingleElementKeys(config, rules.PerFilamentKeys);
 
@@ -285,7 +286,7 @@ public static class U1Validator
 
         StableSort.Sort(active, Comparer<ValidationRule>.Create((a, b) => string.CompareOrdinal(a.Id, b.Id)));
 
-        Interpreter NewInterpreter() => new(new CommandSet(rules.NonMovingCommands), ToolMap(config, FilamentSlotFold.HeadCount(config, headDefault)), MacroEffects.From(rules));
+        Interpreter NewInterpreter() => new(new CommandSet(rules.NonMovingCommands, firmwareIgnoredWords: true), ToolMap(config, FilamentSlotFold.HeadCount(config, headDefault)), MacroEffects.From(rules));
         Interpreter mainInterpreter = NewInterpreter(); // 照原次序：先建解释器（其初始化错误先于限值错误）
         JobLimits limits;
         try
@@ -448,6 +449,9 @@ public static class U1Validator
     /// 逐耗材键（<paramref name="keys"/>，除 <c>filament_map</c>）只有一个元素、而耗材数 N（<c>filament_type</c> 以 <c>;</c> 分隔的元素个数）大于 1 时，
     /// 换成 N 个相同元素的副本；没有配置、没有 <c>filament_type</c> 或槽位折叠失败时原样返回。
     /// </summary>
+    /// <summary>只有 1 个元素时只当作耗材 1 的值、不补齐到其余耗材的逐耗材键（见 <see cref="BroadcastSingleElementKeys"/>）。</summary>
+    internal const string SingleElementFirstOnlyKey = "filament_max_volumetric_speed";
+
     internal static ConfigValues? BroadcastSingleElementKeys(ConfigValues? config, IReadOnlyList<string> keys)
     {
         if (config is null || config.SlotFoldError is not null || !config.TryGet("filament_type", out string types) || types.Trim().Length == 0)
@@ -463,7 +467,9 @@ public static class U1Validator
 
         foreach (string key in keys)
         {
-            if (key == FilamentMapSelection.Key || !config.TryGet(key, out string v) || v.Trim().Length == 0 || v.Contains(',', StringComparison.Ordinal))
+            // filament_max_volumetric_speed 不补齐（负责人 12-15 批准，D-VAL-004 第 3 项）：官方 2.4.1 配置块只写第一个耗材的值，生成器却按各槽位自己的上限写
+            // （PETG;PLA 写 = 12，PLA 实际按 22 写出），补齐会把 PLA 按 PETG / TPU 的上限判。只有 1 个元素时它只是耗材 1 的上限，其余耗材上限未知，X-FLOW 按热端上限判。
+            if (key == FilamentMapSelection.Key || key == SingleElementFirstOnlyKey || !config.TryGet(key, out string v) || v.Trim().Length == 0 || v.Contains(',', StringComparison.Ordinal))
             {
                 continue;
             }

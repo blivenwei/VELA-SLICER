@@ -11,12 +11,14 @@
     <PackageReference Include="pythonnet" Version="3.0.5" />
     <ProjectReference Include="../Vela.Application/Vela.Application.csproj" />
     <ProjectReference Include="../Vela.Localization/Vela.Localization.csproj" />
+    <!-- D-PKG-003: the in-app update's manifest, signature and download parts (shared with Vela.Updater.exe). -->
+    <ProjectReference Include="../Vela.Update/Vela.Update.csproj" />
     <ProjectReference Include="../Vela.Rendering/Vela.Rendering.csproj" />
     <!-- D-AUT-001: slicer-cli.exe ships next to Vela.Desktop.exe (build and publish output). -->
     <ProjectReference Include="../Vela.Cli/Vela.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <AvaloniaResource Include="Assets/**" Exclude="Assets/I18n/**;Assets/HandyModels/**;Assets/Calibration/**;Assets/ParamTips/**" />
+    <AvaloniaResource Include="Assets/**" Exclude="Assets/I18n/**;Assets/HandyModels/**;Assets/Calibration/**;Assets/ParamTips/**;Assets/Icon/vela.icns" />
     <Content Include="Assets/I18n/**" Link="I18n/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- D-UI-001 4.6 item 6: Add Handy models (bundled models only, ContextMenus/HandyModels.cs). -->
     <!-- D-CAL-002: calibration suite models (OrcaSlicer 2.5.2 resources/calib, .drc decoded to geometry 3MF; AGPL-3.0 repository). -->

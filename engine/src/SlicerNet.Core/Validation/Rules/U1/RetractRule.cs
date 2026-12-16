@@ -14,6 +14,8 @@ namespace SlicerNet.Core.Validation.Rules.U1;
 /// 另有固件硬限：单次回抽 &gt; 200 mm 照拦（固件 <c>max_extrude_only_distance: 200</c>，超过报错停打），不随配置放宽。
 /// 写出器会拒绝的配置（读不出、映射无效、头号越界）或配置无法重建：报 <c>X-RETRACT.config</c> 拦截，不再逐运动检查。没有配置时不查（X-STRUCTURE.16 已拦）。
 /// X-RETRACT.2 按逻辑工具分别累计，某工具的累计深度由 ≤ 变为 &gt; 门槛时报一次。
+/// 等级（负责人 12-15 批准，D-VAL-004 第 5 项：只警告，测试也不拦）：超出"配置 + 2 mm"只警告（原版回抽无上限，超出只可能是我方写错）；
+/// 单次回抽 &gt; 200 mm 照拦（固件报错停打）；累计深度 &gt; 200 mm 照拦（先只越过配置门槛时报警告，之后再越过 200 mm 另报一次拦截）。
 /// </summary>
 public sealed class RetractRule : ValidationRule
 {
@@ -25,6 +27,7 @@ public sealed class RetractRule : ValidationRule
     private const long FirmwareLimit = 200 * GcodeNumber.Scale;
 
     private readonly Dictionary<int, bool> overCap = new();
+    private readonly Dictionary<int, bool> overHard = new();
     private long[] eff = [];
     private int[] heads = [];
     private bool invalid;
@@ -92,20 +95,28 @@ public sealed class RetractRule : ValidationRule
         long singleCap = Math.Min(cap, FirmwareLimit);
         if (move.EDelta < 0 && -move.EDelta > singleCap)
         {
-            context.Report("X-RETRACT.1", Severity.Block, move.Line, "X-RETRACT.1.single", ("retract", RuleText.Mm(-move.EDelta)), ("max", RuleText.Mm(singleCap)));
+            context.Report("X-RETRACT.1", -move.EDelta > FirmwareLimit ? Severity.Block : Severity.Warn, move.Line, "X-RETRACT.1.single", ("retract", RuleText.Mm(-move.EDelta)), ("max", RuleText.Mm(singleCap)));
         }
 
         int key = s.CurrentRetractKey;
         long acc = s.RetractedForCheck; // 工具未知时与已知各工具中的最大累计合并
         bool over = acc > cap + AccTol;
         bool wasOver = overCap.TryGetValue(key, out bool w) && w;
-        if (over && !wasOver)
+        bool hard = acc > FirmwareLimit;
+        bool wasHard = overHard.TryGetValue(key, out bool wh) && wh;
+        string who = s.Tool is { } t ? (t.Physical ? "physical head " : "T") + RuleText.Int(t.Number) : "unknown tool";
+        if (hard && !wasHard)
         {
-            string who = s.Tool is { } t ? (t.Physical ? "physical head " : "T") + RuleText.Int(t.Number) : "unknown tool";
-            context.Report("X-RETRACT.2", Severity.Block, move.Line, "X-RETRACT.2", ("who", who), ("retract", RuleText.Mm(acc)), ("max", RuleText.Mm(cap)), ("tolerance", RuleText.Mm(AccTol)));
+            // 累计越过 200 mm（不论配置）：拦截；此前已越过配置门槛的报过警告，这里另报一次。
+            context.Report("X-RETRACT.2", Severity.Block, move.Line, "X-RETRACT.2", ("who", who), ("retract", RuleText.Mm(acc)), ("max", RuleText.Mm(Math.Min(cap, FirmwareLimit))), ("tolerance", RuleText.Mm(AccTol)));
+        }
+        else if (over && !wasOver)
+        {
+            context.Report("X-RETRACT.2", Severity.Warn, move.Line, "X-RETRACT.2", ("who", who), ("retract", RuleText.Mm(acc)), ("max", RuleText.Mm(cap)), ("tolerance", RuleText.Mm(AccTol)));
         }
 
         overCap[key] = over;
+        overHard[key] = hard;
     }
 
     private long CapFor(ToolSelection? tool)

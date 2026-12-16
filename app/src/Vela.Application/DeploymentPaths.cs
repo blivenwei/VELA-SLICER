@@ -21,8 +21,8 @@ public static class DeploymentPaths
         ArgumentNullException.ThrowIfNull(baseDirectory);
         ArgumentNullException.ThrowIfNull(fileExists);
         var root = Path.GetFullPath(baseDirectory);
-        var sliceCore = Path.Combine(root, "slicecore", OperatingSystem.IsWindows() ? "slicecore.exe" : "slicecore");
-        return fileExists(sliceCore) && !fileExists(Path.Combine(root, "Vela.Worker.exe")) ? sliceCore : null;
+        var sliceCore = Path.Combine(root, "slicecore", Vela.Contracts.PlatformFileNames.Executable("slicecore"));
+        return fileExists(sliceCore) && !fileExists(Path.Combine(root, Vela.Contracts.PlatformFileNames.Executable("Vela.Worker"))) ? sliceCore : null;
     }
 
     /// <summary>The variables a portable program sets for itself when nothing chose an engine: both <see cref="StandaloneEnvironment"/>
@@ -56,7 +56,7 @@ public static class DeploymentPaths
             var executable = Path.GetFullPath(sliceCore);
             var basePath = Environment.GetEnvironmentVariable(DeploymentEnvironment) is {Length:>0} deployment ? Path.GetFullPath(deployment) : AppContext.BaseDirectory;
             var resources = Environment.GetEnvironmentVariable("VELA_RESOURCES_PATH") is {Length:>0} configuredResources ? Path.GetFullPath(configuredResources)
-                : Directory.Exists(Path.Combine(basePath, "resources")) ? Path.Combine(basePath, "resources") : null;
+                : Vela.Contracts.PlatformFileNames.ResourcesBeside(basePath);
             return new(executable, ResourcesPath: resources, FrontWorker: new(executable, DataRoot.Logs, Standalone: true));
         }
         var options = Resolve(Environment.GetEnvironmentVariable(DeploymentEnvironment) is {Length:>0} configured ? Path.GetFullPath(configured) : AppContext.BaseDirectory);
@@ -69,9 +69,11 @@ public static class DeploymentPaths
     {
         // A self-contained package carries Vela.Worker.exe; the framework-dependent worker\Vela.Worker.dll is still accepted and runs through
         // dotnet, which WorkerClient refuses in a self-contained app.
-        foreach (var packagedWorker in new[] { Path.Combine(basePath, "Vela.Worker.exe"), Path.Combine(basePath, "worker", "Vela.Worker.exe"), Path.Combine(basePath, "worker", "Vela.Worker.dll") })
+        var workerProgram = Vela.Contracts.PlatformFileNames.Executable("Vela.Worker");
+        foreach (var packagedWorker in new[] { Path.Combine(basePath, workerProgram), Path.Combine(basePath, "worker", workerProgram), Path.Combine(basePath, "worker", "Vela.Worker.dll") })
             if (File.Exists(packagedWorker))
-                return Bound(packagedWorker, Path.Combine(basePath, "native", "orca_bridge.dll"), Path.Combine(basePath, "resources"));
+                return Bound(packagedWorker, Path.Combine(basePath, "native", Vela.Contracts.PlatformFileNames.NativeLibrary("orca_bridge")),
+                    Vela.Contracts.PlatformFileNames.ResourcesBeside(basePath) ?? Path.Combine(basePath, "resources"));
         var directory = new DirectoryInfo(basePath);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "VelaSlicer.sln")))
             directory = directory.Parent;
@@ -83,7 +85,7 @@ public static class DeploymentPaths
         const string configuration = "Release";
 #endif
         return Bound(Path.Combine(root, "src", "Vela.Worker", "bin", configuration, "net10.0", "Vela.Worker.dll"),
-            Path.Combine(root, "native", "build-project-state", "Release", "orca_bridge.dll"),
+            Path.Combine(root, "native", "build-project-state", "Release", Vela.Contracts.PlatformFileNames.NativeLibrary("orca_bridge")),
             Path.Combine(root, "native", "build-project-state", "resources"));
     }
     private static WorkerLaunchOptions Bound(string worker,string library,string resources)

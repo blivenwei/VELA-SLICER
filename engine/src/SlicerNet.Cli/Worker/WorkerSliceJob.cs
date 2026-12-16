@@ -579,9 +579,13 @@ internal static class WorkerSliceJob
     /// 校验器降为黄色的发现中须转发的族（塔悬空 <c>X-AIR.*</c>）。校验器的发现不进 warnings.json，只在 <c>validation.json</c> 的 <c>failures</c> 中，
     /// 这里取其中 <c>severity</c> 为 <c>warn</c> 的条目；同一消息号最多 <see cref="SlicerNet.Core.Pipeline.Warnings.WarningAggregator.MaxOccurrences"/> 条（与 warnings.json 每码列出的上限相同），
     /// 其余族（如 X-FLOW.1 的高频警告）不转发。另转发塔对零件同格 <c>X-OVERLAP.*</c>（对齐原版降为严重警告，<c>level</c> 写 1 = CRITICAL，应用出严重警告卡；
-    /// X-OVERLAP.2 塔对裙边仍拦截，拦截条目不在此转发）。
+    /// X-OVERLAP.2 塔对裙边、各款圆弧格判不了自 D-VAL-004 起也只警告，一并转发）。
+    /// 负责人 12-15 批准（D-VAL-004 第 3、5 项：只警告，测试也不拦）从拦截降为警告的自查项同样转发，出黄卡、不悄悄丢掉：加热却从不挤出的头（V-B.7）、
+    /// 回抽超过"配置 + 2 mm"（X-RETRACT.1.single / .2）、排除物体后回抽累计（X-STRUCTURE.22）、
+    /// 单条流量超过上限 2 倍（X-FLOW.1.block）。X-STRUCTURE.5（缺 PRINT_END）不转发：写出器已自动补写，负责人 12-15 定不提示用户。
     /// </summary>
-    private static readonly string[] ValidatorForwardedFamilies = ["X-AIR.", "X-OVERLAP."];
+    private static readonly string[] ValidatorForwardedFamilies =
+        ["X-AIR.", "X-OVERLAP.", "V-B.7.", "X-RETRACT.1.single.", "X-RETRACT.2.", "X-STRUCTURE.22.", "X-FLOW.1.block."];
 
     /// <summary>以 <c>level</c> 1（CRITICAL，原版 PrintStateBase::WarningLevel）转发的校验器族：塔对零件同格（原版切后报"G-code 路径冲突"严重警告）。</summary>
     private static readonly string[] ValidatorCriticalFamilies = ["X-OVERLAP."];

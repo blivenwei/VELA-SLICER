@@ -47,14 +47,18 @@ internal sealed class PluginHost
         PluginLog.Roots[Path.GetFullPath(userDataDirectory)] = 0;
         PluginLog.Roots[Path.GetFullPath(installDirectory)] = 0;
         SafeMode = safeMode;
-        PythonHome = Path.Combine(installDirectory, "python");
+        PythonHome = PluginRuntime.FindHome(installDirectory);
+        seed = PluginRuntime.FindSeed(installDirectory);
         State = new PluginStateStore(Path.Combine(userDataDirectory, "plugins.json"));
     }
 
     internal string InstallDirectory { get; }
     internal string UserData { get; }
     internal string PythonHome { get; init; } = "";
-    internal string Seed => Path.Combine(InstallDirectory, "plugins");
+    /// <summary>The release platform plugins are checked against (plugin.json "platforms", D-PLG-007 9); tests set another.</summary>
+    internal string? Platform { get; init; } = PluginRuntime.Current;
+    private readonly string seed;
+    internal string Seed => seed;
     internal string UserPlugins => Path.Combine(UserData, "plugins");
     internal string DataDirectory(string id) => Path.Combine(UserData, "plugin-data", id);
     internal PluginStateStore State { get; }
@@ -538,6 +542,11 @@ internal sealed class PluginHost
                 manifest.Message ?? "plugin.json id does not match.");
             return false;
         }
+        if (!RunsHere(manifest.Value, directory))
+        {
+            Fail(entry, ErrorCode.Unsupported, PluginLog.L("This plugin is not available on {0}.", PluginRuntime.SystemName(Platform)), NotHere(manifest.Value));
+            return false;
+        }
         if (!PluginPython.Ready)
         {
             Fail(entry, ErrorCode.NativeUnavailable, PluginLog.L("The plugin runtime could not start."), RuntimeError ?? "Python is not running.");
@@ -638,6 +647,28 @@ internal sealed class PluginHost
                 entry.Log.Warning(PluginLog.L("Some dependencies were already loaded by another plugin; those versions are used."), string.Join(", ", conflicts.Value.EnumerateArray().Select(c => c.GetString())));
         }
         return true;
+    }
+
+    /// <summary>The log / card detail of a plugin that excludes this platform.</summary>
+    private string NotHere(PluginManifest m) => m.Platforms is null
+        ? "plugin.json has no platforms and the package carries Windows program files (.exe/.dll); this app: " + (Platform ?? "none") + "."
+        : "plugin.json platforms: " + string.Join(", ", m.Platforms) + "; this app: " + (Platform ?? "none") + ".";
+
+    /// <summary>Whether the plugin in <paramref name="directory"/> runs on this system: its plugin.json platforms, and for a plugin without
+    /// them (every release before D-PLG-007 9) on a system other than Windows, no Windows program files in the package. The releases of
+    /// bambu-lan before 1.0.2 and ai-assistant before 0.4.13 carry bambu-bridge.exe / slicer-ai.exe and no platforms: the Online plugins
+    /// page still lists them, the install refuses them with the plain message instead of installing a plugin that cannot start.</summary>
+    internal bool RunsHere(PluginManifest m, string directory)
+    {
+        if (!m.RunsOn(Platform)) return false;
+        if (m.Platforms is not null || Platform == PluginRuntime.WinX64) return true;
+        try
+        {
+            return !Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Any(f =>
+                (f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                && !f.Contains(Path.DirectorySeparatorChar + "python-packages" + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static void Fail(PluginEntry entry, ErrorCode code, LogText text, string detail)
@@ -859,6 +890,13 @@ internal sealed class PluginHost
         {
             PluginArchive.TryDelete(staging);
             return new(origin, null, null, new(manifest.ErrorCode, manifest.Message), null, PluginStrings.Empty);
+        }
+        if (!RunsHere(m, staging))
+        {
+            // Refused with the manifest kept: the card says which system it is for (plain text, not a code).
+            var strings = PluginStrings.Load(staging, m, null);
+            PluginArchive.TryDelete(staging);
+            return new(origin, null, m, new(ErrorCode.Unsupported, NotHere(m)), null, strings);
         }
         var installed = Find(m.Id) is { Manifest: { } current } ? current.Version : Find(m.Id) is not null ? "?" : null;
         var source = PluginDependencies.SourceAsync(this, m.Dependencies, PluginDependencies.WheelsOf(staging), ct).GetAwaiter().GetResult();

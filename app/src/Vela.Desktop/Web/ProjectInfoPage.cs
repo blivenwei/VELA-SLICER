@@ -5,7 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Microsoft.Web.WebView2.Core;
 using Vela.Application.ProjectInfo;
 using Vela.Localization;
 
@@ -18,7 +17,7 @@ namespace Vela.Desktop.Web;
 /// </summary>
 internal sealed class ProjectInfoPage : Grid
 {
-    private const string WebHost = "orca-web.example";
+    private const string PageHost = "orca-web.example";
     private const string FilesHost = "vela-project.example";
 
     // window.wx is the page's channel to the host (globalapi.js SendWXMessage); the edit buttons need an editor.
@@ -40,7 +39,7 @@ internal sealed class ProjectInfoPage : Grid
     /// cref="FilesHost"/>.</summary>
     private static readonly HashSet<string> PictureExtensions = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".pjpeg", ".png", ".jfif", ".pjp", ".webp", ".bmp", ".gif", ".svg" };
 
-    private readonly WebView2Host browser;
+    private readonly WebHost browser;
     private readonly TextBlock failure = new() { TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center, Margin = new Avalonia.Thickness(24), IsVisible = false };
     private readonly string? webRoot;
@@ -55,7 +54,7 @@ internal sealed class ProjectInfoPage : Grid
     {
         this.confirmUnsafe = confirmUnsafe;
         Background = ShellStyles.Surface;
-        browser = new WebView2Host(userDataFolder);
+        browser = WebHost.Create(userDataFolder);
         if (resourcesPath is not null && File.Exists(Path.Combine(resourcesPath, "web", "model", "index.html"))) webRoot = Path.Combine(resourcesPath, "web");
         Children.Add(browser);
         Children.Add(failure);
@@ -64,7 +63,7 @@ internal sealed class ProjectInfoPage : Grid
         browser.Ready += core => _ = AttachAsync(core);
     }
 
-    private static Uri PageUri() => new("https://" + WebHost + "/model/index.html?lang=" + PageLanguage(LocalText.Current.Language));
+    private static Uri PageUri() => new(WebHost.VirtualOrigin(PageHost) + "/model/index.html?lang=" + PageLanguage(LocalText.Current.Language));
 
     private static string PageLanguage(string language) => language.Replace('-', '_') switch
     {
@@ -121,19 +120,19 @@ internal sealed class ProjectInfoPage : Grid
         TryDelete(filesRoot);
     }
 
-    private async Task AttachAsync(CoreWebView2 core)
+    private async Task AttachAsync(IWebCore core)
     {
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.IsZoomControlEnabled = false;
         Directory.CreateDirectory(filesRoot);
-        core.SetVirtualHostNameToFolderMapping(WebHost, webRoot!, CoreWebView2HostResourceAccessKind.Allow);
-        core.SetVirtualHostNameToFolderMapping(FilesHost, filesRoot, CoreWebView2HostResourceAccessKind.Allow);
+        core.SetVirtualHostNameToFolderMapping(PageHost, webRoot!, WebFolderAccess.Allow);
+        core.SetVirtualHostNameToFolderMapping(FilesHost, filesRoot, WebFolderAccess.Allow);
         core.WebMessageReceived += OnMessage;
         // Links in descriptions go to the system browser; nothing else leaves the page.
         core.NavigationStarting += (_, e) =>
         {
-            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) || uri.Host == WebHost) return;
+            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) || uri.Host == PageHost) return;
             e.Cancel = true;
             if (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) OpenExternal(uri.AbsoluteUri);
         };
@@ -145,7 +144,7 @@ internal sealed class ProjectInfoPage : Grid
         core.NavigationCompleted += (_, e) =>
         {
             if (e.IsSuccess) { failure.IsVisible = false; browser.IsVisible = true; pageReady = true; Send(); }
-            else if (e.WebErrorStatus is not CoreWebView2WebErrorStatus.OperationCanceled) Fail(LocalText.Get("The project page could not be shown.") + " (" + e.WebErrorStatus + ")");
+            else if (e.WebErrorStatus is not WebErrorStatus.OperationCanceled) Fail(LocalText.Get("The project page could not be shown.") + " (" + e.WebErrorStatus + ")");
         };
         // window.wx must exist before the page script runs: a navigation started before the registration completes runs without it.
         try { await core.AddScriptToExecuteOnDocumentCreatedAsync(Bridge); }
@@ -155,7 +154,7 @@ internal sealed class ProjectInfoPage : Grid
         browser.Navigate(PageUri());
     }
 
-    private void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private void OnMessage(object? sender, WebMessageReceivedEventArgs e)
     {
         string command, path = "";
         try
@@ -180,7 +179,7 @@ internal sealed class ProjectInfoPage : Grid
     {
         if (extracted is not { } root) return;
         // A picture the page does not list as one (webp) comes back as its address on the files host.
-        var served = "https://" + FilesHost + "/";
+        var served = WebHost.VirtualOrigin(FilesHost) + "/";
         if (path.StartsWith(served, StringComparison.OrdinalIgnoreCase)) path = Path.Combine(filesRoot, path[served.Length..].Replace('/', Path.DirectorySeparatorChar));
         string full;
         try { full = Path.GetFullPath(path); } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return; }
@@ -203,7 +202,7 @@ internal sealed class ProjectInfoPage : Grid
             ["filename"] = Uri.EscapeDataString(f.Name),
             ["size"] = (Math.Round(f.Size / (1024.0 * 1024.0) * 1000) / 1000).ToString("0.00", CultureInfo.InvariantCulture) + "MB",
             ["filepath"] = PictureExtensions.Contains(Path.GetExtension(f.Name))
-                ? "https://" + FilesHost + "/" + Uri.EscapeDataString(relative) + "/" + Uri.EscapeDataString(f.Folder) + "/" + Uri.EscapeDataString(f.Name)
+                ? WebHost.VirtualOrigin(FilesHost) + "/" + Uri.EscapeDataString(relative) + "/" + Uri.EscapeDataString(f.Folder) + "/" + Uri.EscapeDataString(f.Name)
                 : Uri.EscapeDataString(f.Path),
         }).ToArray());
         var model = new JsonObject

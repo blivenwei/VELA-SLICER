@@ -186,7 +186,9 @@ public sealed partial class MainWindow
         var (slicing, validation) = Vela.Desktop.Notifications.NotificationSources.SliceWarnings(warnings,
             Vela.Desktop.Notifications.NotificationSources.Objects(editor.Document.Snapshot().Geometry?.Json), _ => false,
             Vela.Desktop.Notifications.NotificationSources.LayerLookup(viewport.PreviewSummary));
-        return [.. slicing.Concat(validation).Where(n => n.Level != Vela.Desktop.Notifications.NotificationLevel.Error).Select(n => n.Text)];
+        // Debug-only warnings (D-UI-029) are listed only while debug mode is on.
+        return [.. slicing.Concat(validation).Where(n => n.Level != Vela.Desktop.Notifications.NotificationLevel.Error && (!n.DebugOnly || DebugSettings.Enabled))
+            .Select(n => n.Text)];
     }
 
     private async Task<Bitmap?> CapturePlateThumbnailAsync()

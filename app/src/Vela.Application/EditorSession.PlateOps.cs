@@ -114,6 +114,7 @@ public sealed partial class EditorSession
                 if (op == PlateOp.Move) next = target;
                 if (next != active) { Volatile.Write(ref modelActivePlate, next); activeChanged = true; }
             })) return new(ErrorCode.Cancelled, null, "Scene changed while editing the plates.");
+            convertedTower.PlatesEdited(op, plate, target);
             return new(ErrorCode.Success, outcome);
         }
         catch (OperationCanceledException) { return new(ct.IsCancellationRequested ? ErrorCode.Cancelled : ErrorCode.WorkerExited, null); }

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- D-PKG-003 4: Vela.Updater.exe replaces the program files after the app has exited, keeps the previous version and rolls back when
+       the new one does not start. The app runs a copy of it from the temporary folder, so it may replace itself and the program folder's
+       .NET runtime: packaging/build-packages.ps1 publishes it self-contained as one trimmed file (no C++ toolchain needed, unlike NativeAOT). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <Product>Vela Slicer.NET</Product>
+    <AssemblyTitle>Vela Slicer.NET updater</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../Vela.Desktop/Assets/Icon/vela.ico</ApplicationIcon>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <IsTrimmable>true</IsTrimmable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Vela.Update/Vela.Update.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vela.Update.Tests" />
+  </ItemGroup>
+</Project>

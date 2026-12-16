@@ -12,14 +12,34 @@ public sealed class CommandSet
 {
     private readonly HashSet<long> standard = new();
     private readonly HashSet<string> extended = new(StringComparer.Ordinal);
+    private readonly bool firmwareIgnoredWords;
 
     public CommandSet(IEnumerable<string> names)
+        : this(names, false)
+    {
+    }
+
+    /// <param name="firmwareIgnoredWords">为 true 时，固件只回 Unknown command 的含 <c>=</c> 命令词（<see cref="IsFirmwareIgnoredWord"/>）也算集合成员（不移动清单用）。</param>
+    public CommandSet(IEnumerable<string> names, bool firmwareIgnoredWords)
     {
         ArgumentNullException.ThrowIfNull(names);
+        this.firmwareIgnoredWords = firmwareIgnoredWords;
         foreach (string n in names)
         {
             Add(n);
         }
+    }
+
+    /// <summary>
+    /// 固件一定不认的命令词：扩展命令的命令词（到第一个空白为止）含 <c>=</c>，例如模板把参数拆到下一行的 <c>ADAPTIVE=1 ADAPTIVE_MARGIN=0</c>。
+    /// U1 固件把行首字母段与其后到下一个字母之前的文本拼成命令词〔u1-klipper 2.0.0 klippy/gcode.py 214–227〕，所得命令词同样含 <c>=</c>；
+    /// 固件与出厂宏注册的命令名都是标识符（<c>register_command</c>、<c>gcode_macro</c> 节名），查不到时走 <c>cmd_default</c>，只回一行
+    /// Unknown command，不移动、不加热、不换头〔同文件 329–359〕。命令词不含 <c>=</c> 的未知命令可能是用户宏，不在此列（D-VAL-004 第 8 节）。
+    /// </summary>
+    public static bool IsFirmwareIgnoredWord(GcodeLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return line.Kind == CommandKind.Extended && !line.IsMalformed && line.CommandName.Contains('=', StringComparison.Ordinal);
     }
 
     /// <summary>加入一个命令词（如 <c>G4</c>、<c>SET_VELOCITY_LIMIT</c>）。</summary>
@@ -43,7 +63,7 @@ public sealed class CommandSet
         return line.Kind switch
         {
             CommandKind.Standard => line.Code >= 0 && (line.Traits & LineTraits.CommandLeadingZero) == 0 && standard.Contains(Key(line.Letter, line.Code)),
-            CommandKind.Extended => extended.Contains(line.CommandName),
+            CommandKind.Extended => extended.Contains(line.CommandName) || (firmwareIgnoredWords && IsFirmwareIgnoredWord(line)),
             _ => false,
         };
     }

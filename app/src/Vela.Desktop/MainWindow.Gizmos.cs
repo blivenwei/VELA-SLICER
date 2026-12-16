@@ -43,6 +43,10 @@ public sealed partial class MainWindow
     private bool gizmoLoading;
     private SelectionPose? gizmoPose;
     private IReadOnlyDictionary<(int Object, int Instance, int Volume), double[]>? rotationAtOpen;
+    /// <summary>The absolute rotation last entered for one instance or part: shown in the absolute fields while the orientation is still
+    /// exactly that one, instead of the canonical Euler angles of the same orientation (Y 180 reads back as X 180, Z 180), so a field
+    /// typed next combines with what was entered, not with a different reading of it.</summary>
+    private (Vela.Application.SelectionMode Mode, (int, int, int)[] Items, (double X, double Y, double Z) Degrees)? enteredAbsoluteRotation;
 
     private static readonly (string Name, string Icon, string Source, string? Context, Key Key)[] GizmoItems =
     [
@@ -329,7 +333,8 @@ public sealed partial class MainWindow
                     break;
                 case GizmoKind.Rotate:
                     first = (GizmoLegacy ? LocalText.Get("Relative") : GizmoText("Rotate (relative)"), "°", (0, 0, 0));
-                    second = (GizmoLegacy ? LocalText.Get("Absolute") : GizmoText("Rotate (absolute)"), "°", gizmoPose?.Rotation ?? default);
+                    second = (GizmoLegacy ? LocalText.Get("Absolute") : GizmoText("Rotate (absolute)"), "°",
+                        gizmoPose is { } rotated && ShownSceneJson is { } rotatedScene ? ShownAbsoluteRotation(rotatedScene, rotated) : default);
                     break;
                 default:
                     first = (GizmoLegacy ? LocalText.Get("Scale", "Noun") : GizmoText("Scale"), "%", gizmoPose?.ScalePercent ?? (100, 100, 100));
@@ -402,6 +407,30 @@ public sealed partial class MainWindow
         }
         return false;
     }
+    private static (int, int, int)[] SelectionKeys(SceneSelection selection) =>
+        selection.Items.Select(x => (x.ObjectIndex, x.InstanceIndex, x.VolumeIndex)).ToArray();
+
+    /// <summary>What the absolute rotation fields show: the angles last entered for this instance / part while its orientation is still
+    /// exactly theirs, else the canonical Euler angles (Bambu's get_rotation_by_quaternion reading).</summary>
+    private (double X, double Y, double Z) ShownAbsoluteRotation(System.Text.Json.JsonElement scene, SelectionPose pose)
+    {
+        if (enteredAbsoluteRotation is not { } entered || pose.Kind is not ("instance" or "part") || entered.Mode != editor.Selection.Mode
+            || !entered.Items.SequenceEqual(SelectionKeys(editor.Selection))) return pose.Rotation;
+        try
+        {
+            var matrix = ModelTransforms.SingleInstance(scene, editor.Selection) is { } one ? ModelTransforms.InstanceMatrix(scene, one.Object, one.Instance)
+                : ModelTransforms.SinglePart(editor.Selection) is { } part ? ModelTransforms.VolumeMatrix(scene, part.Object, part.Volume) : null;
+            if (matrix is null) return pose.Rotation;
+            var (cx, cy, cz) = ModelTransforms.EulerOf(matrix);
+            const double toRadians = Math.PI / 180;
+            var now = ModelTransforms.Rotation(cx, cy, cz);
+            var wanted = ModelTransforms.Rotation(entered.Degrees.X * toRadians, entered.Degrees.Y * toRadians, entered.Degrees.Z * toRadians);
+            for (var i = 0; i < 12; i++) if (Math.Abs(now[i] - wanted[i]) > 1e-6) return pose.Rotation;
+            return entered.Degrees;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException) { return pose.Rotation; }
+    }
+
     private static bool Hundred((double X, double Y, double Z) p) => Math.Abs(p.X - 100) < 0.005 && Math.Abs(p.Y - 100) < 0.005 && Math.Abs(p.Z - 100) < 0.005;
 
     private void CommitGizmoField(int row, int axis)
@@ -437,6 +466,19 @@ public sealed partial class MainWindow
                 drop = TransformDrop.Move;
                 break;
             }
+            case (GizmoKind.Rotate, 1) when gizmoCoordinateSystem == TransformCoordinateSystem.World && pose.Kind is "instance" or "part":
+            {
+                // One instance or part: the rotation becomes exactly the angles the fields show with this one changed (the other two as
+                // shown, not a turn about the world axis by the difference, which leaves a different orientation once another angle is set).
+                var shown = ShownAbsoluteRotation(scene, pose);
+                if (Math.Abs(value - Get(shown)) < 0.0005) break;
+                var degrees = (axis == 0 ? value : shown.X, axis == 1 ? value : shown.Y, axis == 2 ? value : shown.Z);
+                const double toRadians = Math.PI / 180;
+                edits = ModelTransforms.SetRotation(scene, editor.Selection, GizmoRotationPivot(scene, pose),
+                    (degrees.Item1 * toRadians, degrees.Item2 * toRadians, degrees.Item3 * toRadians), singleAboutOrigin: GizmoLegacy);
+                if (edits is { Count: > 0 }) enteredAbsoluteRotation = (editor.Selection.Mode, SelectionKeys(editor.Selection), degrees);
+                break;
+            }
             case (GizmoKind.Rotate, _):
             {
                 var degrees = row == 0 ? value : value - Get(pose.Rotation);
@@ -462,7 +504,12 @@ public sealed partial class MainWindow
             }
         }
         if (edits is null || edits.Count == 0) { RefreshGizmoPanel(); return; }
+        var unchanged = editor.Document.Snapshot();
         ModelEditOperation = RunTransformAsync(edits, drop);
+        // Nothing moved after all (a lift the bed drop takes straight back): the field shows the real value again instead of keeping
+        // the typed one, which would otherwise look like a value typed and not applied.
+        var now = editor.Document.Snapshot();
+        if (ReferenceEquals(unchanged.Transforms, now.Transforms) && unchanged.Revision == now.Revision) RefreshGizmoPanel();
         if (ActiveGizmo == GizmoKind.Scale) ShowObjectInfo();
     }
 

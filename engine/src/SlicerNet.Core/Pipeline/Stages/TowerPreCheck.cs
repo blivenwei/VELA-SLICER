@@ -26,7 +26,7 @@ internal readonly record struct P2TowerBound(TowerSizeBound Size, RectNm Edge, l
 /// </summary>
 /// <para><see cref="HeadConflict"/>：跳过稀疏层时近处档净空预查（E-TC-007，真实机头外形）不过——落到压缩塔上时机头会碰物体。
 /// 不拒切：P2 尝试挪塔（原因 <see cref="TowerRelocationReason.Head"/>），挪不开时由 P7t 按实际塔终判、不过则改打整塔（D-TCO-005 0.4）。</para>
-internal sealed record TowerAvoidContext(P2TowerBound Bound, ToolChangeSettings Settings, SupportFootprint[] SupportEstimate, bool Rejected, bool HeadConflict = false);
+internal sealed record TowerAvoidContext(P2TowerBound Bound, ToolChangeSettings Settings, SupportFootprint[] SupportEstimate, bool Rejected, bool HeadConflict = false, bool BoundOverlap = false);
 
 /// <summary>
 /// P2 擦拭塔上界预查：只在 |U| ≥ 2 且有塔时，用 P7t 同一份 <see cref="ToolChangeSettings"/> 求上界尺寸并查 E-TC-001/002/003。
@@ -39,6 +39,12 @@ internal sealed class TowerPreCheck
     /// 1 时 P2 上界压物体自动避让；避不开时以 E-TC-001 拒切。
     /// </summary>
     internal const string ObjectAvoidKey = "u1tco_tower_object_avoid";
+
+    /// <summary>
+    /// 转换工程的一次性挪塔（D-TWC-008 0.2 第 3 节，负责人 12-15 决定）：开时 P2 上界压物体（不论 <see cref="ObjectAvoidKey"/>）就按 D-TWA-001 的选位找新塔位，
+    /// 找到即挪（原因 Objects，调用方以塔位覆盖重准备）；找不到不拒切，照缺省由 P7t 按实际塔终判。应用只对从其他打印机转换来的工程、每盘第一次切片时叠入。
+    /// </summary>
+    internal const string AvoidOnceKey = "u1tco_tower_avoid_once";
 
     /// <summary>求上界并检查，把 <see cref="TcIssue"/> 追加到 <paramref name="issues"/>。</summary>
     internal delegate void Evaluator(TowerPreCheckInput input, ToolChangeSettings settings, ObjectTable objects, List<TcIssue> issues);
@@ -138,6 +144,7 @@ internal sealed class TowerPreCheck
 
         bool rejected = (supportHints?.Count ?? 0) > hintsBefore;
         bool headConflict = false;
+        bool boundOverlap = rejected; // 上界（或支撑估计）压物体，不论是否作为 P2 错误（u1tco_tower_avoid_once 用）
         // 分道塔（u1tco_lane_tower = 1）照旧在 P2 拒切：分道塔从不避让，塔位由分道规划在配置塔位附近定，
         // P7t 不对分道塔外缘做经典塔的 E-TC-001 终检，保留 P2 这一道使分道作业与开关无关。
         bool refuseOverlap = estimateOverlapRefuses
@@ -150,6 +157,7 @@ internal sealed class TowerPreCheck
                 continue;
             }
 
+            boundOverlap |= i.Level == TcIssueLevel.Error && i.Code == TcCodes.ETc001;
             if (i.Level == TcIssueLevel.Error && (refuseOverlap || i.Code != TcCodes.ETc001))
             {
                 errors.Add(new SceneIssue(i.ObjectOrder, i.RuleOrder, i.Message!, i.OptKey, i.ObjectName));
@@ -162,7 +170,7 @@ internal sealed class TowerPreCheck
             return null;
         }
 
-        return new TowerAvoidContext(edge, settings, estimate, rejected, headConflict);
+        return new TowerAvoidContext(edge, settings, estimate, rejected, headConflict, boundOverlap);
     }
 
     /// <summary>

@@ -976,7 +976,7 @@ internal static class TowerChecks
     /// </remarks>
     /// <remarks>
     /// 支撑占地：<paramref name="support"/> 为 P7t 按实际支撑路径收集的占地（每层每实例一个包围盒，已外扩挤出半宽），按塔占地 ⊕ 2 mm 判（<see
-    /// cref="SupportHit"/>）；物体本身未命中而其支撑命中时另报一条 E-TC-001。P2 不传。
+    /// cref="SupportHit"/>）；物体本身未命中而其支撑命中时，终值另报一条 W-TC-023（D-TWC-007，照原版不拒切），P2 上界（移塔选位）报 E-TC-001。P2 不传。
     /// </remarks>
     internal static void Run(RectNm edge, TowerSizing t, ObjectTable objects, ToolChangeSettings s, TowerCheckTiming timing, List<TcIssue> issues,
         ReadOnlySpan<RectNm> actualBrim = default, ReadOnlySpan<SupportFootprint> support = default) =>
@@ -1078,23 +1078,32 @@ internal static class TowerChecks
             }
             else if (SupportHit(edge, obj.Index, support) is int layer)
             {
+                // 支撑贴塔（D-TWC-007）：原版生成支撑时不避让塔，也没有支撑对塔的拒切，只在切后由路径冲突检查报出〔Lix 3bd21e04、上游 2.5.2：Support/*.cpp 不读塔；
+                // GCode/ConflictChecker.cpp 把塔与支撑路径一并比对〕。终值（P7t）与物体压塔同一处理：发 W-TC-023、照常出件，P8 复判跳过本物体；实际路径相撞由 W-CHK-001、
+                // 校验器 X-OVERLAP 与撞头仿真按 G-code 判。P2 上界（PreSlice，只用于移塔选位）仍是错误，候选位不选到支撑上。
                 anyObjectHit = true;
-                issues.Add(new TcIssue(TcCodes.ETc001, TcIssueLevel.Error,
-                    Messages.MessageTable.Text(
-                        estimate ? "E-TC-001.support_estimate" : "E-TC-001.support",
-                        ("x", x), ("y", y), ("object", obj.Name), ("layer", FormattableString.Invariant($"{layer + 1}"))),
-                    obj.Index.Value, obj.Name, TcCodes.RuleOrderETc001, "wipe_tower_x"));
+                issues.Add(estimate
+                    ? new TcIssue(TcCodes.ETc001, TcIssueLevel.Error,
+                        Messages.MessageTable.Text(
+                            "E-TC-001.support_estimate",
+                            ("x", x), ("y", y), ("object", obj.Name), ("layer", FormattableString.Invariant($"{layer + 1}"))),
+                        obj.Index.Value, obj.Name, TcCodes.RuleOrderETc001, "wipe_tower_x")
+                    : new TcIssue(TcCodes.WTc023, TcIssueLevel.Warning, Messages.MessageTable.Text("W-TC-023"), obj.Index.Value, obj.Name, OptKey: "wipe_tower_x"));
             }
         }
 
+        // 首层物体 brim 贴塔（D-TWC-007 0.2）：原版生成物体 brim 时扣掉塔外墙（不含塔 brim），没有 brim 对塔的拒切，实际相撞只由切后路径冲突检查报出
+        // 〔官方 2.4.1 Brim.cpp 1107–1128；GCode/ConflictChecker.cpp〕。终值与物体、支撑同一处理：发 W-TC-023（无物体序）、照常出件；实际相撞由 W-CHK-001、
+        // 校验器 X-OVERLAP 与撞头仿真按 G-code 判。P2 不传实际 brim，估计一支不变。
         foreach (RectNm b in actualBrim)
         {
             if (!anyObjectHit && footprint.OverlapsWithPositiveArea(b))
             {
                 anyObjectHit = true;
-                issues.Add(new TcIssue(TcCodes.ETc001, TcIssueLevel.Error,
-                    Messages.MessageTable.Text(estimate ? "E-TC-001.brim_estimate" : "E-TC-001.brim", ("x", x), ("y", y)),
-                    -1, null, TcCodes.RuleOrderETc001, "wipe_tower_x"));
+                issues.Add(estimate
+                    ? new TcIssue(TcCodes.ETc001, TcIssueLevel.Error, Messages.MessageTable.Text("E-TC-001.brim_estimate", ("x", x), ("y", y)),
+                        -1, null, TcCodes.RuleOrderETc001, "wipe_tower_x")
+                    : new TcIssue(TcCodes.WTc023, TcIssueLevel.Warning, Messages.MessageTable.Text("W-TC-023"), -1, null, OptKey: "wipe_tower_x"));
             }
         }
 

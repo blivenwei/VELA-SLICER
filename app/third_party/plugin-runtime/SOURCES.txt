@@ -12,6 +12,21 @@ uv.exe
           (zip SHA-256 edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb)
   Licence: MIT or Apache-2.0, LICENSE-uv-MIT.txt and LICENSE-uv-APACHE.txt (from the uv repository at tag 0.13.9).
 
+cpython-3.12.16+20261211-aarch64-apple-darwin-install_only.tar.gz   (macOS arm64 builds, D-PKG-004 4)
+  CPython 3.12.16, relocatable build of python-build-standalone release 20261211 for aarch64-apple-darwin ("install_only"),
+  unchanged. The build unpacks part of it (PythonRuntime.targets lists what it leaves out).
+  Source: https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-aarch64-apple-darwin-install_only.tar.gz
+          (SHA-256 as GitHub lists it for the asset; same value as SHA256SUMS)
+  Licence: PSF License Agreement for CPython plus the licences of the libraries it links (OpenSSL, SQLite, libffi, liblzma, zlib,
+  bzip2, mpdecimal, libedit, ncurses, expat, zstd, ...), LICENSE-python-macos.txt (python/licenses/ of the matching full build).
+
+uv-0.13.9-aarch64-apple-darwin.tar.gz   (macOS arm64 builds)
+  uv 0.13.9 for aarch64-apple-darwin, the release archive unchanged; the build takes uv-aarch64-apple-darwin/uv out of it.
+  Source: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-aarch64-apple-darwin.tar.gz
+          (checked against the .sha256 file GitHub publishes with it)
+  Licence: MIT or Apache-2.0, LICENSE-uv-MIT.txt and LICENSE-uv-APACHE.txt (same as the Windows uv.exe).
+
 To move to another version (maintainers only; the build never downloads): run scripts\Get-PythonEmbed.ps1 -Version <v> or
-scripts\Get-Uv.ps1 -Version <v>, which download into this folder and print the new SHA-256; then update the pins in
+scripts\Get-Uv.ps1 -Version <v> (scripts\Get-PythonMac.ps1 -Version <v> -Release <date> and
+scripts\Get-Uv.ps1 -Version <v> -Platform macos-arm64 for the macOS files), which download into this folder and print the new SHA-256; then update the pins in
 PythonRuntime.targets and SHA256SUMS, and this file.

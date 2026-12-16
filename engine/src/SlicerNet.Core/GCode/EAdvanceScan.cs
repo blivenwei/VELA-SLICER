@@ -35,6 +35,12 @@ internal sealed class EAdvanceScan
 
     private const string Preextrude = "SM_PRINT_PREEXTRUDE_FILAMENT";
 
+    /// <summary>窗口内允许的暂停命令（不带参数）：U1 固件宏 M600 = PAUSE。</summary>
+    private const string PauseCommand = "M600";
+
+    /// <summary>暂停恢复后比暂停前多出的回抽上界（nm）：INNER_RESUME 的 retract 缺省 5 mm（_CLIENT_VARIABLE 未定义）。</summary>
+    internal const long PauseExtraRetractNm = 5_000_000;
+
     /// <summary>U1 生效档案的 <c>firmware.commands.nonmoving</c>（<c>assets/val/val_rules.json</c> 的 30 个；测试逐项核对）。换刀窗口内的闭清单第 (2) 项。</summary>
     internal static readonly string[] NonMoving =
     [
@@ -158,6 +164,11 @@ internal sealed class EAdvanceScan
             case 'M' when number is 82 or 83:
                 _absoluteE = number == 82;
                 return null;
+            case 'M' when number == 600 && words.Length == 1:
+                // 暂停（D-TC-002）：G-code 的 E 坐标与模式由 RESUME 接回，不动 _positionNm；实物上 INNER_RESUME 在弃料位先挤 20 mm、再回抽 retract（缺省 5 mm，
+                // 按暂停时已回抽量 e_pos 补到 e_pos + 5 或 5），RESUME_BASE EXTRUDE 缺省 0〔u1-klipper lava/fluidd.cfg 432–598〕：恢复后比暂停前多回抽至多 5 mm。
+                // 按 −5 mm 计入本头（偏严：只可能使 Δ_k 变小）。
+                return -PauseExtraRetractNm;
             case 'M' when number == 221:
                 if (Word(words, 'S') is not long s || s != 100_000_000)
                 {
@@ -209,7 +220,7 @@ internal sealed class EAdvanceScan
     }
 
     /// <summary>
-    /// 换刀窗口内的闭清单：命令词须属于 E 扫描的规范命令、档案 nonmoving、moves = 假的宏、锚点 T 行（单独一词）或起挤宏之一；
+    /// 换刀窗口内的闭清单：命令词须属于 E 扫描的规范命令、档案 nonmoving、moves = 假的宏、锚点 T 行（单独一词）、起挤宏或不带参数的 M600（暂停）之一；
     /// 任一行含引号即不支持。不在清单内 → 不支持。
     /// </summary>
     private static void CheckClosedList(string line, bool isAnchor)
@@ -260,6 +271,14 @@ internal sealed class EAdvanceScan
         bool standard = first.Length >= 2 && char.IsAsciiLetter(first[0]) && IsDigits(first.AsSpan(1));
         if (standard && (Array.IndexOf(ScanCommands, upper) >= 0 || Array.IndexOf(NonMoving, upper) >= 0))
         {
+            return;
+        }
+
+        if (first == PauseCommand && words.Length == 1)
+        {
+            // 闭清单第 (6) 项（D-TC-002）：暂停（逐层暂停条目展开的 machine_pause_gcode，U1 档案为 M600）。U1 固件 M600 = PAUSE〔u1-klipper lava/fluidd.cfg 63–65〕，
+            // PAUSE 存 G-code 状态、RESUME 恢复定位与挤出模式并把 E 坐标接回暂停前〔klippy/extras/pause_resume.py 77–140、gcode_move.py 298–320〕：
+            // 对扫描 G-code 坐标与模式不变；实物多回抽的量按 −5 mm 计入（见 Step）。原版在同一位置照写〔官方 2.4.1 GCode.cpp emit_custom_gcode_per_print_z〕。
             return;
         }
 
@@ -512,6 +531,13 @@ internal sealed class EAdvanceScan
     private void Extended(string[] words, string line)
     {
         string name = words[0].ToUpperInvariant();
+        if (UnknownAssignment(name))
+        {
+            // 首词为"字母或下划线串 + ="（用户模板把宏参数写成单独一行，如 `ADAPTIVE=1 ADAPTIVE_MARGIN=0`）：固件取命令字为 `ADAPTIVE=1`，
+            // 不对应任何命令，只回"Unknown command"提示，不动、不挤〔u1-klipper klippy/gcode.py 200–222 拆词、329–359 cmd_default〕。原版照写，本扫描按空行处理。
+            return;
+        }
+
         if (!ExtendedName(name))
         {
             // 首词既不是标准命令也不是扩展命令文法（如 `!G1 E-40`）：固件可能忽略前缀照常执行，一律不猜。
@@ -558,6 +584,22 @@ internal sealed class EAdvanceScan
         }
 
         _xyzKnown = false;
+    }
+
+    /// <summary>
+    /// 首词（已大写）是"一串 ASCII 字母或下划线，紧接 ="：固件按 <c>([A-Z_]+|[A-Z*/])</c> 拆词，命令字 = 第一串字母 + 其后到下一个字母前的文本，必含 "="，
+    /// 不会是任何已登记的命令〔u1-klipper klippy/gcode.py 200–222〕。字母后先跟数字（<c>G1=5</c>、<c>A1B=2</c>）或首字符不是字母 / 下划线的不算：
+    /// 前者命令字可能是 <c>G1</c> 之类真命令。
+    /// </summary>
+    internal static bool UnknownAssignment(string name)
+    {
+        int i = 0;
+        while (i < name.Length && (char.IsAsciiLetterUpper(name[i]) || name[i] == '_'))
+        {
+            i++;
+        }
+
+        return i > 0 && i < name.Length && name[i] == '=';
     }
 
     /// <summary>扩展命令名的文法：字母或下划线开头，只含 ASCII 字母、数字与下划线，且不是"字母 + 数字"开头（那是标准命令或相连写法）。</summary>

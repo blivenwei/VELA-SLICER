@@ -46,7 +46,7 @@ public sealed class SdkDeploymentBinding
                 var name=Text(row,"name");if(name!=Path.GetFileName(name)||name.Contains(':')||name.Contains('\\')||name.Contains('/')||!names.Add(name))throw new JsonException("Invalid or duplicate binary row.");
                 hashes.Add(name,Digest(row,"sha256",64));
             }
-            if(!names.Contains("orca_bridge.dll"))throw new JsonException("Bridge binary row missing.");
+            if(!names.Contains(PlatformFileNames.NativeLibrary("orca_bridge")))throw new JsonException("Bridge binary row missing.");
             return new(ErrorCode.Success,new(coreSha,depsSha,commit,id,Text(c,"compiler"),Text(c,"toolset"),Text(c,"runtime"),hashes));
         }
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){return new(ErrorCode.IoError,null,ex.Message);}

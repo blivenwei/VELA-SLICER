@@ -54,108 +54,92 @@ internal static class PaintSides
         int n = sliceZ.Count;
         var options = new ParallelOptions { MaxDegreeOfParallelism = maxParallel, CancellationToken = ct };
 
-        // 各层的边网格：包围盒取本层区域与预处理结果，并上下层（原版下层条件为 i > 1），外扩 20ε。
+        // 各层的边网格：包围盒取本层区域与预处理结果，并上下层（原版下层条件为 i > 1），外扩 20ε。网格在本层的逐层工作里建、用完即放（D-PERF-009）。
         var boxes = new Box[n];
         for (int i = 0; i < n; i++)
         {
             boxes[i] = Box.Of(slices[i]).Union(Box.Of(input[i]));
         }
 
-        var grids = new EdgeGrid?[n];
         var contours = new Point2[n][][];
         for (int i = 0; i < n; i++)
         {
             contours[i] = Contours(input[i]);
-            if (input[i].Count == 0)
-            {
-                continue;
-            }
-
-            Box b = boxes[i];
-            if (i > 1)
-            {
-                b = b.Union(boxes[i - 1]);
-            }
-
-            if (i < n - 1)
-            {
-                b = b.Union(boxes[i + 1]);
-            }
-
-            grids[i] = new EdgeGrid(contours[i], b.Grow(20 * Eps));
         }
 
-        // 叶三角形投影：先按层归类（保持三角形次序），再逐层求交、找轮廓边。
-        var perLayer = new List<int>[n];
-        for (int i = 0; i < n; i++)
+        // 叶三角形投影：先按层归类（保持三角形次序），再逐层求交、找轮廓边。归类为紧凑的按层下标表（先数后填，两遍按三角形次序，层内次序同逐个追加）。
+        var layerStart = new int[n + 1];
+        ForEachLayerSpan(triangles, sliceZ, states, (t, first, last) =>
         {
-            perLayer[i] = [];
-        }
-
-        for (int t = 0; t < triangles.Count; t++)
-        {
-            PaintTriangle tri = triangles[t];
-            if (tri.State < 1 || tri.State >= states)
-            {
-                continue;
-            }
-
-            double minZ = Math.Min(tri.A.Z, Math.Min(tri.B.Z, tri.C.Z)), maxZ = Math.Max(tri.A.Z, Math.Max(tri.B.Z, tri.C.Z));
-            if (Math.Abs(minZ - maxZ) <= ZEqual)
-            {
-                continue; // 水平三角形
-            }
-
-            int first = UpperBound(sliceZ, minZ - ZSearch);
-            int last = UpperBound(sliceZ, maxZ + ZSearch) - 1;
             for (int i = first; i <= last; i++)
             {
-                perLayer[i].Add(t);
+                layerStart[i + 1]++;
             }
-        }
-
-        // 逐项动态取：投影与分区的大层不排到同一线程上。
-        var painted = new List<PaintedLine>[n];
-        PaintParallel.For(n, options, i =>
-        {
-            painted[i] = [];
-            if (grids[i] is not { } grid)
-            {
-                return;
-            }
-
-            foreach (int t in perLayer[i])
-            {
-                ct.ThrowIfCancellationRequested();
-                ProjectTriangle(triangles[t], sliceZ[i], grid, painted[i]);
-            }
-
-            perLayer[i] = []; // 本层的三角形表与边网格用完即放
-            grids[i] = null;
         });
 
-        // 逐层着色与分区。
+        for (int i = 0; i < n; i++)
+        {
+            layerStart[i + 1] = checked(layerStart[i + 1] + layerStart[i]);
+        }
+
+        var layerTriangles = new int[layerStart[n]];
+        var fill = (int[])layerStart.Clone();
+        ForEachLayerSpan(triangles, sliceZ, states, (t, first, last) =>
+        {
+            for (int i = first; i <= last; i++)
+            {
+                layerTriangles[fill[i]++] = t;
+            }
+        });
+
+        fill = [];
+
+        // 逐层：投影、着色与分区一并做（各层彼此独立，与先投影全部层再逐层分区结果相同），同时在用的只有正在做的几层的涂色线。
+        // 逐项动态取：投影与分区的大层不排到同一线程上。进度按各层归类到的三角形数计（只作进度）。
         var output = new PaintSideLayer[n];
         int failures = 0;
         long progressTotal = n;
         for (int i = 0; layerBand is not null && i < n; i++)
         {
-            progressTotal += painted[i].Count;
+            progressTotal += layerStart[i + 1] - layerStart[i];
         }
 
         Pipeline.SliceProgress.Band? band = layerBand?.Invoke(progressTotal);
         PaintParallel.For(n, options, i =>
         {
-            long progressWeight = 1 + painted[i].Count;
-            if (painted[i].Count == 0)
+            long progressWeight = 1 + (layerStart[i + 1] - layerStart[i]);
+            var painted = new List<PaintedLine>();
+            if (input[i].Count != 0)
+            {
+                Box b = boxes[i];
+                if (i > 1)
+                {
+                    b = b.Union(boxes[i - 1]);
+                }
+
+                if (i < n - 1)
+                {
+                    b = b.Union(boxes[i + 1]);
+                }
+
+                var grid = new EdgeGrid(contours[i], b.Grow(20 * Eps));
+                for (int k = layerStart[i]; k < layerStart[i + 1]; k++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    ProjectTriangle(triangles[layerTriangles[k]], sliceZ[i], grid, painted);
+                }
+            }
+
+            if (painted.Count == 0)
             {
                 output[i] = new PaintSideLayer(input[i], null);
                 band?.Advance(progressWeight);
                 return;
             }
 
-            List<PaintedLine>[] byContour = PaintLines.PostProcess(contours[i], painted[i]);
-            painted[i] = []; // 本层涂色线已整理，原表用完即放
+            List<PaintedLine>[] byContour = PaintLines.PostProcess(contours[i], painted);
+            painted.Clear(); // 本层涂色线已整理，原表用完即放
+            painted.TrimExcess();
             List<ColoredLine>[] colored = PaintLines.Colorize(contours[i], byContour);
             var regions = new PolygonSet[states];
             Array.Fill(regions, PolygonSet.Empty);
@@ -318,6 +302,27 @@ internal static class PaintSides
     }
 
     /// <summary>第一个切片高度 &gt; <paramref name="z"/> 的层（<c>std::upper_bound</c>）。</summary>
+    /// <summary>按三角形次序给出每个参与投影的涂色三角形（状态 1 .. states−1、非水平）所跨的层号区间 [first, last]（可为空区间）。</summary>
+    private static void ForEachLayerSpan(IReadOnlyList<PaintTriangle> triangles, IReadOnlyList<long> sliceZ, int states, Action<int, int, int> span)
+    {
+        for (int t = 0; t < triangles.Count; t++)
+        {
+            PaintTriangle tri = triangles[t];
+            if (tri.State < 1 || tri.State >= states)
+            {
+                continue;
+            }
+
+            double minZ = Math.Min(tri.A.Z, Math.Min(tri.B.Z, tri.C.Z)), maxZ = Math.Max(tri.A.Z, Math.Max(tri.B.Z, tri.C.Z));
+            if (Math.Abs(minZ - maxZ) <= ZEqual)
+            {
+                continue; // 水平三角形
+            }
+
+            span(t, UpperBound(sliceZ, minZ - ZSearch), UpperBound(sliceZ, maxZ + ZSearch) - 1);
+        }
+    }
+
     private static int UpperBound(IReadOnlyList<long> sliceZ, double z)
     {
         int lo = 0, hi = sliceZ.Count;

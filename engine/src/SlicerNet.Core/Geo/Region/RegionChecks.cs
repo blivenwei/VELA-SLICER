@@ -82,7 +82,7 @@ public static class RegionChecks
             subtrahends[i] = toleranceNm == 0 ? bounds[i] : Offset(bounds[i], toleranceNm, JoinKind.Miter);
         }
 
-        return NonEmptyDifference(a, subtrahends);
+        return NonEmptyDifference(a, subtrahends, ignoreRoundingSlivers: toleranceNm > 0);
     }
 
     /// <summary>不漏块（没有跨组让出时）：u0 − ⋃ offset(piece_i, w) 非空时为真。斜接外扩 ⊇ 圆盘膨胀，所以能盖住宽 ≤ 2w 的缝。</summary>
@@ -109,7 +109,7 @@ public static class RegionChecks
             return false;
         }
 
-        return NonEmptyDifference(u0, expandedSubtrahends);
+        return NonEmptyDifference(u0, expandedSubtrahends, ignoreRoundingSlivers: true);
     }
 
     /// <summary>断言用的扩张 offset(x, δ)（斜接 limit 2，<c>SimplifyTolerance</c> = 0，<c>MinArea</c> = <c>MinHoleArea</c> =
@@ -124,7 +124,16 @@ public static class RegionChecks
     private static PolygonSet Offset(PolygonSet x, long delta, JoinKind join) =>
         x.Count == 0 ? PolygonSet.Empty : RegionOps.Offset(RingInput.FromSet(x), delta, new OffsetOptions { Region = Exact, Join = join, MiterLimit = 2.0 });
 
-    private static bool NonEmptyDifference(PolygonSet x, ReadOnlySpan<PolygonSet> subtrahends)
+    /// <summary>取整细条的半宽上限（nm）：差集剩下的块整体窄于 2 × 此值（两个 1 nm 格）时，只是判定本身的偏置与差集在退化边处把交点取整到整数 nm 的痕迹
+    /// （见 <see cref="NonEmptyDifference"/>）。取 1 nm 而不取 S-MT-002 3.6.4a 的 √2 · e_b：现行检查有意把宽 6 nm 的细刺算作漏块（<c>PaintOpeningLossTests</c>），不放宽到那里。</summary>
+    internal const long RoundingSliverHalfWidthNm = 1;
+
+    /// <summary>
+    /// x − ⋃ subtrahends 是否非空。<paramref name="ignoreRoundingSlivers"/>（带容差的判定）时，剩下的块按 <see cref="RoundingSliverHalfWidthNm"/> 方接内缩后为空的不算（D-MT-004）：
+    /// 近乎共线的退化边（零宽楔、孔顶点贴在外轮廓边上）处，偏置与差集各自把交点取整到整数 nm，x 在容差内时差集仍可能剩下宽不到 2 nm 的细条
+    /// （60469 圣诞花瓶：x ⊆ u0 逐点成立，x − offset(u0, 5 µm) 剩下长 16 µm、宽约 0.2 nm 的平行四边形）。宽 ≥ 2 nm 的剩余照常判为真；这远小于容差 d、w（5 µm、10 µm）与任何线宽。
+    /// </summary>
+    private static bool NonEmptyDifference(PolygonSet x, ReadOnlySpan<PolygonSet> subtrahends, bool ignoreRoundingSlivers)
     {
         var rings = new List<Point2[]>();
         foreach (PolygonSet s in subtrahends)
@@ -141,6 +150,11 @@ public static class RegionChecks
         }
 
         PolygonSet rest = RegionOps.Difference(RingInput.FromSet(x), FillRule.NonZero, RingInput.FromRings(rings), FillRule.NonZero, Exact);
-        return rest.Count > 0;
+        if (rest.Count == 0)
+        {
+            return false;
+        }
+
+        return !ignoreRoundingSlivers || Offset(rest, -RoundingSliverHalfWidthNm, JoinKind.Square).Count > 0;
     }
 }

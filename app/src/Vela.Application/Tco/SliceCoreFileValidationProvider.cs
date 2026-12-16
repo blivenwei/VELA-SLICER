@@ -18,11 +18,19 @@ public sealed class SliceCoreFileValidationProvider : IFileValidationProvider
     /// <summary>validator_version / rules_version pairs accepted for upload; a report of any other version blocks (VersionMismatch).
     /// Update together with the bundled SliceCore build.</summary>
     public static ImmutableHashSet<(long ValidatorVersion, string RulesVersion)> AcceptedVersions { get; } =
-        // Accepted validator versions 29-47: each is a SliceCore rule revision, owner-approved; the rule changes are recorded with the validator.
+        // Accepted validator versions 29-50: each is a SliceCore rule revision, owner-approved; the rule changes are recorded with the validator.
         ImmutableHashSet.Create((29L, "u1-firmware/21"), (32L, "u1-firmware/21"), (33L, "u1-firmware/21"), (34L, "u1-firmware/21"), (35L, "u1-firmware/21"),
             (36L, "u1-firmware/21"), (37L, "u1-firmware/21"), (38L, "u1-firmware/21"), (39L, "u1-firmware/21"), (40L, "u1-firmware/22"), (41L, "u1-firmware/23"), (42L, "u1-firmware/23"), (43L, "u1-firmware/23"),
             (44L, "u1-firmware/24"),
-            (45L, "u1-firmware/24"), (46L, "u1-firmware/24"), (47L, "u1-firmware/24"));
+            (45L, "u1-firmware/24"), (46L, "u1-firmware/24"), (47L, "u1-firmware/24"),
+            // 48: D-VAL-004 (owner 12-15 confirmed items 1-7): self-check rules warn only, soft unload / pure-Z lift aligned to the original.
+            (48L, "u1-firmware/25"),
+            // 49: online-model test round 2 (owner 12-15): T4+ checked on the mapped heads, chained zero-E scarf starts, lines the
+            // firmware ignores ("ADAPTIVE=1 ...") treated as non-moving (S-VAL-001 0.5r).
+            (49L, "u1-firmware/25"),
+            // 50: online-model test round 3 (owner 12-15): V-A.9 (c) lets the start-of-print descent to the first layer
+            // (below the start line) pass like the original (S-VAL-001 0.5s).
+            (50L, "u1-firmware/25"));
     public static bool Accepts(long validatorVersion, string rulesVersion) => AcceptedVersions.Contains((validatorVersion, rulesVersion));
 
     private const int MaximumStderrBytes = 4096;

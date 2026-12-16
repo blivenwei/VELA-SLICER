@@ -7,12 +7,15 @@ using Vela.Contracts;
 namespace Vela.Desktop.Cli;
 
 /// <summary>A window as the user sees it (3D view, toolpaths, panels, cards and sliders together), via Win32 PrintWindow with
-/// PW_RENDERFULLCONTENT, which also renders the GPU surfaces and works while other windows cover it. A minimized window has no picture.</summary>
+/// PW_RENDERFULLCONTENT, which also renders the GPU surfaces and works while other windows cover it. A minimized window has no picture.
+/// macOS (D-PKG-005): the window's own image from the window server (CGWindowListCreateImage of this app's window, which needs no
+/// screen-recording permission), written as PNG by ImageIO; popups and other windows are not composed in.</summary>
 internal static class WindowCapture
 {
     public static KernelResult<(int Width, int Height)> Save(Window window, string path)
     {
-        if (!OperatingSystem.IsWindows()) return new(ErrorCode.Unsupported, default, "Window capture is Windows only.");
+        if (OperatingSystem.IsMacOS()) return MacCapture.Save(window, path);
+        if (!OperatingSystem.IsWindows()) return new(ErrorCode.Unsupported, default, "Window capture is Windows and macOS only.");
         if (window.TryGetPlatformHandle()?.Handle is not { } hwnd || hwnd == IntPtr.Zero) return new(ErrorCode.Unsupported, default, "no_window");
         if (IsIconic(hwnd)) return new(ErrorCode.InvalidArgument, default, "window_minimized");
         if (!GetWindowRect(hwnd, out var rect)) return new(ErrorCode.IoError, default, "no_window");
@@ -56,7 +59,8 @@ internal static class WindowCapture
     /// main window does not include).</summary>
     public static KernelResult<(int Width, int Height)> SaveWithPopups(Window window, IReadOnlyList<TopLevel> popups, string path)
     {
-        if (!OperatingSystem.IsWindows()) return new(ErrorCode.Unsupported, default, "Window capture is Windows only.");
+        if (OperatingSystem.IsMacOS()) return MacCapture.Save(window, path);
+        if (!OperatingSystem.IsWindows()) return new(ErrorCode.Unsupported, default, "Window capture is Windows and macOS only.");
         if (window.TryGetPlatformHandle()?.Handle is not { } hwnd || hwnd == IntPtr.Zero) return new(ErrorCode.Unsupported, default, "no_window");
         if (IsIconic(hwnd)) return new(ErrorCode.InvalidArgument, default, "window_minimized");
         if (Grab(hwnd) is not { } main) return new(ErrorCode.IoError, default, "capture_failed");
@@ -83,7 +87,8 @@ internal static class WindowCapture
     /// dragged outside the main window.</summary>
     public static KernelResult<(int Width, int Height)> SaveDesktop(Window window, IReadOnlyList<TopLevel> others, string path)
     {
-        if (!OperatingSystem.IsWindows()) return new(ErrorCode.Unsupported, default, "Window capture is Windows only.");
+        if (OperatingSystem.IsMacOS()) return MacCapture.Save(window, path);
+        if (!OperatingSystem.IsWindows()) return new(ErrorCode.Unsupported, default, "Window capture is Windows and macOS only.");
         var grabs = new List<(Rect Rect, byte[] Pixels)>();
         foreach (var top in new TopLevel[] { window }.Concat(others))
             if (top.TryGetPlatformHandle()?.Handle is { } handle && handle != IntPtr.Zero && !IsIconic(handle) && Grab(handle) is { } g) grabs.Add(g);
@@ -158,4 +163,58 @@ internal static class WindowCapture
     [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BitmapInfo info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+    private static class MacCapture
+    {
+        private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+        private const string ImageIO = "/System/Library/Frameworks/ImageIO.framework/ImageIO";
+        private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+
+        public static KernelResult<(int Width, int Height)> Save(Window window, string path)
+        {
+            if (window.TryGetPlatformHandle()?.Handle is not { } nsWindow || nsWindow == IntPtr.Zero) return new(ErrorCode.Unsupported, default, "no_window");
+            if (window.WindowState == WindowState.Minimized) return new(ErrorCode.InvalidArgument, default, "window_minimized");
+            var number = (uint)Web.Mac.ObjC.SendLong(nsWindow, Web.Mac.ObjC.Sel("windowNumber"));
+            // kCGWindowListOptionIncludingWindow, kCGWindowImageBoundsIgnoreFraming | kCGWindowImageBestResolution
+            var image = CGWindowListCreateImage(new CgRect(double.PositiveInfinity, double.PositiveInfinity, 0, 0), 1 << 3, number, (1 << 0) | (1 << 3));
+            if (image == IntPtr.Zero) return new(ErrorCode.IoError, default, "capture_failed");
+            try
+            {
+                int width = (int)CGImageGetWidth(image), height = (int)CGImageGetHeight(image);
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+                var utf8 = System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path));
+                var url = CFURLCreateFromFileSystemRepresentation(IntPtr.Zero, utf8, utf8.Length, false);
+                var type = CFStringCreateWithCString(IntPtr.Zero, "public.png", 0x08000100 /* UTF-8 */);
+                var destination = CGImageDestinationCreateWithURL(url, type, 1, IntPtr.Zero);
+                var written = false;
+                if (destination != IntPtr.Zero)
+                {
+                    CGImageDestinationAddImage(destination, image, IntPtr.Zero);
+                    written = CGImageDestinationFinalize(destination);
+                    CFRelease(destination);
+                }
+                CFRelease(type);
+                CFRelease(url);
+                return written ? new(ErrorCode.Success, (width, height)) : new(ErrorCode.IoError, default, "capture_failed");
+            }
+            finally { CFRelease(image); }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private readonly struct CgRect(double x, double y, double w, double h)
+        {
+            public readonly double X = x, Y = y, W = w, H = h;
+        }
+
+        [DllImport(CoreGraphics)] private static extern IntPtr CGWindowListCreateImage(CgRect bounds, uint listOption, uint windowId, uint imageOption);
+        [DllImport(CoreGraphics)] private static extern nuint CGImageGetWidth(IntPtr image);
+        [DllImport(CoreGraphics)] private static extern nuint CGImageGetHeight(IntPtr image);
+        [DllImport(ImageIO)] private static extern IntPtr CGImageDestinationCreateWithURL(IntPtr url, IntPtr type, nint count, IntPtr options);
+        [DllImport(ImageIO)] private static extern void CGImageDestinationAddImage(IntPtr destination, IntPtr image, IntPtr properties);
+        [DllImport(ImageIO)] [return: MarshalAs(UnmanagedType.I1)] private static extern bool CGImageDestinationFinalize(IntPtr destination);
+        [DllImport(CoreFoundation)] private static extern IntPtr CFURLCreateFromFileSystemRepresentation(IntPtr allocator, byte[] buffer, nint length, [MarshalAs(UnmanagedType.I1)] bool isDirectory);
+        [DllImport(CoreFoundation, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)] private static extern IntPtr CFStringCreateWithCString(IntPtr allocator, string text, uint encoding);
+        [DllImport(CoreFoundation)] private static extern void CFRelease(IntPtr value);
+    }
 }

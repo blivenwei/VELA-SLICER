@@ -2288,8 +2288,9 @@ internal sealed partial class GcodeWriter
         TakeOver(machineEnd);
         if (!TemplateRewrites.HasPrintEnd(machineEnd.Text))
         {
-            // 结束模板没有 PRINT_END：缺它时加热器要等固件空闲 300 s 才关、喷嘴停在件上；照 U1 官方结束模板补一行并提示。
-            // 校验器 X-STRUCTURE.5 保持阻止（此后只剩"文件被截断"一种触发）。
+            // 结束模板没有 PRINT_END：缺它时加热器要等固件空闲 300 s 才关、喷嘴停在件上；照 U1 官方结束模板补一行。
+            // W-GC-042 只进 warnings.json（诊断日志），Worker 不转发给应用、不出卡片（负责人 12-15：自动补 PRINT_END，不提示用户，D-VAL-004 第 7 项）。
+            // 校验器 X-STRUCTURE.5 自 D-VAL-004 起只警告。
             _e.TemplateText("PRINT_END\n");
             _issues.Add(new WriterIssue(GcWarnings.PrintEndAdded.Code, Stream.Lines.Count - 1, -1, Messages.MessageTable.Text("W-GC-042"))); // 阶段级：结束区没有自己的层
         }

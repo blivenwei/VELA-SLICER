@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SlicerNet.Core.Config;
 using SlicerNet.Core.Geo;
 using SlicerNet.Core.Model;
@@ -351,7 +352,7 @@ internal sealed class SupportStage : StageBody
 
     /// <summary>
     /// 任一视图支撑生效且为普通支撑（grid）或经典树：P6s 走普通 / 经典树生成器、读 P6。<see cref="Generate"/> 的分流与 <see cref="CanStartEarlyWithout"/> 同一判定，
-    /// 提前起跑的 P6s 不会读 P6（读快照外产物直接抛错）。同盘有机树与普通支撑混用时，有机树物体在 <see cref="SupportConfig.BuildNormal"/> 判 R1。
+    /// 提前起跑的 P6s 不会读 P6（读快照外产物直接抛错）。同盘有机树与普通支撑混用时各生成器分管自己的物体（D-SUP-012）。
     /// </summary>
     private bool AnyNormal()
     {
@@ -420,7 +421,7 @@ internal sealed class SupportStage : StageBody
 
         normal &= AnyNormal();
 
-        // 经典树：不为普通支撑、且任一所用视图解析为 tree_slim / tree_strong / tree_hybrid 时走经典树生成器（同盘其他样式的物体在 BuildClassic 判 R1）。
+        // 经典树：不为普通支撑、且任一所用视图解析为 tree_slim / tree_strong / tree_hybrid 时走经典树生成器（同盘物体分属多个生成器时见下面的混用分支，D-SUP-012）。
         bool IsClassic(ConfigView v) => SlicingSupportRules.SupportActive(v, _inputs) && SlicingSupportRules.ResolvesClassic(v, _inputs);
         bool classic = !normal && inherits && IsClassic(view);
         foreach (ConfigView ov in overrides.Values)
@@ -430,8 +431,6 @@ internal sealed class SupportStage : StageBody
 
         classic &= AnyNormal();
         bool globalActive = inherits && SlicingSupportRules.SupportActive(view, _inputs);
-        OrganicSupport.ObjectSettings? settings = globalActive && !normal && !classic ? SupportConfig.Build(view, map, _inputs.UsedFilamentsAll, customLayering) : null;
-
         WarnBasePatternFallback(run, globalActive ? view : null, overrides);
 
         ConfigRead<Point2[]?> bedRead = BedPolygon.Read(view, out string _);
@@ -448,25 +447,87 @@ internal sealed class SupportStage : StageBody
         // 塔上界按各物体的最小层高估（与 P2 预查同一函数）。
         long layer = Pipeline.Stages.SupportAndPreSliceStage.TowerLayerNm(objects, _inputs.ObjectLayers, SupportConfigLength(view, "layer_height"));
         ModelVolumeEnvironment env = ModelVolumeEnvironment.Create(tower, _inputs.UsedFilamentsAll, objects, first, layer, bed, dock, TowerObjectViews);
+        // 同盘物体分属不同生成器（如全局有机树、某些物体覆盖为普通支撑）：原版逐物体按本物体的 support_type / 样式选生成器〔Lix 3bd21e04、上游 2.5.2 PrintObject.cpp
+        // generate_support_material → SupportMaterial / TreeSupport::generate〕。各生成器只管自己的物体，结果并成一张支撑计划（D-SUP-012）。
+        SupportPass? PassOf(ConfigView v) =>
+            !SlicingSupportRules.SupportActive(v, _inputs) ? null : IsNormal(v) ? SupportPass.Normal : IsClassic(v) ? SupportPass.Classic : SupportPass.Organic;
+        var passOf = new SupportPass?[objects.Objects.Length];
+        var passes = new SortedSet<SupportPass>();
+        for (int o = 0; o < passOf.Length; o++)
+        {
+            passOf[o] = PassOf(overrides.TryGetValue(o, out ConfigView? own) ? own : view);
+            if (passOf[o] is SupportPass k)
+            {
+                passes.Add(k);
+            }
+        }
+
+        if (passes.Count > 1)
+        {
+            if (!AnyNormal())
+            {
+                throw new InvalidOperationException("mixed support generators without a normal / classic view; P6s may have started early (D-SUP-012)");
+            }
+
+            var parts = new List<(SupportPlan Plan, HashSet<int> Owned, bool Global)>();
+            foreach (SupportPass pass in passes)
+            {
+                // 支撑不生效的物体归第一趟（只为增强件告警一次），其余物体各归本生成器。
+                bool firstPass = parts.Count == 0;
+                var owned = new HashSet<int>();
+                for (int o = 0; o < passOf.Length; o++)
+                {
+                    if (passOf[o] == pass || (firstPass && passOf[o] is null))
+                    {
+                        owned.Add(o);
+                    }
+                }
+
+                bool global = globalActive && PassOf(view) == pass;
+                SupportPlan part = pass switch
+                {
+                    SupportPass.Normal => GenerateNormal(run, view, tower, map, walls, p3, p4, objects, env, customLayering, global, overrides, parallel, owned),
+                    SupportPass.Classic => GenerateClassic(run, view, tower, map, walls, p3, p4, objects, env, bed, customLayering, global, overrides, parallel, owned),
+                    _ => GenerateOrganic(run, view, tower, map, walls, p3, p4, objects, env, customLayering, global, overrides, parallel, owned),
+                };
+                parts.Add((part, owned, global));
+            }
+
+            _reuseHint = null; // 混用时不复用（挪塔后整段重算）
+            run.Publish(MergePlans(parts, objects.Objects.Length));
+            return;
+        }
+
         if (normal)
         {
-            GenerateNormal(run, view, tower, map, walls, p3, p4, objects, env, customLayering, globalActive, overrides, parallel);
+            run.Publish(GenerateNormal(run, view, tower, map, walls, p3, p4, objects, env, customLayering, globalActive, overrides, parallel));
             return;
         }
 
         if (classic)
         {
-            GenerateClassic(run, view, tower, map, walls, p3, p4, objects, env, bed, customLayering, globalActive, overrides, parallel);
+            run.Publish(GenerateClassic(run, view, tower, map, walls, p3, p4, objects, env, bed, customLayering, globalActive, overrides, parallel));
             return;
         }
+
+        run.Publish(GenerateOrganic(run, view, tower, map, walls, p3, p4, objects, env, customLayering, globalActive, overrides, parallel));
+    }
+
+    /// <summary>有机树的整盘生成（物体在 <paramref name="owned"/> 之外的不生成，null 为全部物体）。</summary>
+    private SupportPlan GenerateOrganic(
+        PipelineRun run, ConfigView view, ConfigView tower, FilamentMap map, Func<RegionConfigRef, ConfigView> walls, SliceStageOutput p3,
+        UnitSlot<SliceUnitResult>[] p4, ObjectTable objects, ModelVolumeEnvironment env, bool customLayering, bool globalActive,
+        IReadOnlyDictionary<int, ConfigView> overrides, System.Threading.Tasks.ParallelOptions parallel, HashSet<int>? owned = null)
+    {
+        OrganicSupport.ObjectSettings? settings = globalActive ? SupportConfig.Build(view, map, _inputs.UsedFilamentsAll, customLayering) : null;
 
         // 支撑设置按物体取：原版每个物体用本物体的配置生成支撑〔Lix PrintObject.cpp、TreeSupport3D.cpp〕，物体 brim 区也按本物体〔Lix SupportCommon.cpp〕。
         // 物体所在表项不是表项 0 时用该表项的视图；本物体支撑不生效时为 null，不生成。复用组只在同一物体内，外部障碍仍全盘共用。
         var perObject = new Dictionary<int, OrganicSupport.ObjectSettings?>();
         var interfaceRules = new Dictionary<int, SupportInterfaceRule>();
-        foreach (KeyValuePair<int, ConfigView> ov in ObjectGenerationViews ?? new Dictionary<int, ConfigView>())
+        foreach (KeyValuePair<int, ConfigView> ov in overrides)
         {
-            bool active = SlicingSupportRules.SupportActive(ov.Value, _inputs);
+            bool active = SlicingSupportRules.SupportActive(ov.Value, _inputs) && Owns(owned, ov.Key);
             OrganicSupport.ObjectSettings? own = active ? SupportConfig.Build(ov.Value, map, _inputs.UsedFilamentsAll, customLayering, view) : null;
             perObject[ov.Key] = own;
             if (own is not null)
@@ -483,7 +544,7 @@ internal sealed class SupportStage : StageBody
         var ignored = new SortedSet<int>();
         foreach (PreparedPart p in p3.Plan.Scene.Parts)
         {
-            if ((p.Kind == ScenePartKind.SupportEnforcer || HasPaintedEnforcer(p3.Plan.Scene, p)) && SettingsOf(p.ObjectIndex) is null)
+            if ((p.Kind == ScenePartKind.SupportEnforcer || HasPaintedEnforcer(p3.Plan.Scene, p)) && SettingsOf(p.ObjectIndex) is null && Owns(owned, p.ObjectIndex.Value))
             {
                 ignored.Add(p.ObjectIndex.Value);
             }
@@ -573,8 +634,9 @@ internal sealed class SupportStage : StageBody
         }
 
         _reuseHint = new SupportReuseHint(env.TowerEdge, ReuseGateOf(p3, organicAll));
-        run.Publish(new SupportPlan(result.Plan.Instances.ToArray())
+        return new SupportPlan(result.Plan.Instances.ToArray())
         {
+            CrossSupportOverlap = result.Plan.CrossSupportOverlap,
             Generator = SupportGenerator.OrganicTree,
             OrganicTreeGroups = TreeGroups(result.Reports),
             InterfaceNotForBody = settings is not null && NotForBody(view),
@@ -583,14 +645,14 @@ internal sealed class SupportStage : StageBody
             ConfiguredSmallByHead = settings?.Paths?.SmallByHead,
             ConfiguredBasePick = settings is not null ? BasePick(view, settings.Support.InterfaceFilamentId, _inputs.UsedFilamentsAll) : null,
             ObjectInterfaceRules = interfaceRules,
-        });
+        };
     }
 
     /// <summary>普通支撑的整盘生成：按物体取设置（物体所在表项不是表项 0 时用该表项的视图），低于首层而丢弃的悬垂告警 <c>W-SUP-OVERHANG-UNSUPPORTED</c>，发布支撑计划。</summary>
-    private void GenerateNormal(
+    private SupportPlan GenerateNormal(
         PipelineRun run, ConfigView view, ConfigView tower, FilamentMap map, Func<RegionConfigRef, ConfigView> walls, SliceStageOutput p3,
         UnitSlot<SliceUnitResult>[] p4, ObjectTable objects, ModelVolumeEnvironment env, bool customLayering, bool globalActive,
-        IReadOnlyDictionary<int, ConfigView> overrides, System.Threading.Tasks.ParallelOptions parallel)
+        IReadOnlyDictionary<int, ConfigView> overrides, System.Threading.Tasks.ParallelOptions parallel, HashSet<int>? owned = null)
     {
         Func<RegionConfigRef, ConfigView> infill = InfillViews ?? throw new InvalidOperationException("P6s infill views not wired (D-SUP-003 N3)");
         var up = new NormalSupport.Upstream(
@@ -604,7 +666,7 @@ internal sealed class SupportStage : StageBody
         var interfaceRules = new Dictionary<int, SupportInterfaceRule>();
         foreach (KeyValuePair<int, ConfigView> ov in overrides)
         {
-            NormalSupport.ObjectSettings? own = SlicingSupportRules.SupportActive(ov.Value, _inputs)
+            NormalSupport.ObjectSettings? own = SlicingSupportRules.SupportActive(ov.Value, _inputs) && Owns(owned, ov.Key)
                 ? SupportConfig.BuildNormal(ov.Value, map, _inputs.UsedFilamentsAll, customLayering, towerOn, view)
                 : null;
             perObject[ov.Key] = own;
@@ -621,7 +683,7 @@ internal sealed class SupportStage : StageBody
         var ignored = new SortedSet<int>();
         foreach (PreparedPart part in p3.Plan.Scene.Parts)
         {
-            if ((part.Kind == ScenePartKind.SupportEnforcer || HasPaintedEnforcer(p3.Plan.Scene, part)) && SettingsOf(part.ObjectIndex) is null)
+            if ((part.Kind == ScenePartKind.SupportEnforcer || HasPaintedEnforcer(p3.Plan.Scene, part)) && SettingsOf(part.ObjectIndex) is null && Owns(owned, part.ObjectIndex.Value))
             {
                 ignored.Add(part.ObjectIndex.Value);
             }
@@ -702,8 +764,9 @@ internal sealed class SupportStage : StageBody
             }
         }
 
-        run.Publish(new SupportPlan(result.Plan.Instances.ToArray())
+        return new SupportPlan(result.Plan.Instances.ToArray())
         {
+            CrossSupportOverlap = result.Plan.CrossSupportOverlap,
             Generator = RaftOnlyGenerator(view),
             ObjectGenerators = RaftOnlyGenerators(view, overrides),
             InterfaceNotForBody = settings is not null && NotForBody(view),
@@ -712,17 +775,17 @@ internal sealed class SupportStage : StageBody
             ConfiguredSmallByHead = settings?.Paths.SmallByHead,
             ConfiguredBasePick = settings is not null ? BasePick(view, settings.InterfaceFilamentId, _inputs.UsedFilamentsAll) : null,
             ObjectInterfaceRules = interfaceRules,
-        });
+        };
     }
 
     /// <summary>
     /// 经典树的整盘生成：按物体取设置（物体所在表项不是表项 0 时用该表项的视图），读 P5 墙、P6 填充，Clipper1 改走区域内核的告警，发布支撑计划。
     /// 同步与网格对齐（只放整层档）的支撑层都在物体层顶上；自由层高的离网格支撑层并入输出层表。
     /// </summary>
-    private void GenerateClassic(
+    private SupportPlan GenerateClassic(
         PipelineRun run, ConfigView view, ConfigView tower, FilamentMap map, Func<RegionConfigRef, ConfigView> walls, SliceStageOutput p3,
         UnitSlot<SliceUnitResult>[] p4, ObjectTable objects, ModelVolumeEnvironment env, Point2[] bed, bool customLayering, bool globalActive,
-        IReadOnlyDictionary<int, ConfigView> overrides, System.Threading.Tasks.ParallelOptions parallel)
+        IReadOnlyDictionary<int, ConfigView> overrides, System.Threading.Tasks.ParallelOptions parallel, HashSet<int>? owned = null)
     {
         Func<RegionConfigRef, ConfigView> infill = InfillViews ?? throw new InvalidOperationException("P6s infill views not wired (D-SUP-003 N3)");
         var up = new NormalSupport.Upstream(
@@ -733,7 +796,7 @@ internal sealed class SupportStage : StageBody
         var interfaceRules = new Dictionary<int, SupportInterfaceRule>();
         foreach (KeyValuePair<int, ConfigView> ov in overrides)
         {
-            ClassicSupport.ObjectSettings? own = SlicingSupportRules.SupportActive(ov.Value, _inputs)
+            ClassicSupport.ObjectSettings? own = SlicingSupportRules.SupportActive(ov.Value, _inputs) && Owns(owned, ov.Key)
                 ? SupportConfig.BuildClassic(ov.Value, map, _inputs.UsedFilamentsAll, customLayering, view)
                 : null;
             perObject[ov.Key] = own;
@@ -750,7 +813,7 @@ internal sealed class SupportStage : StageBody
         var ignored = new SortedSet<int>();
         foreach (PreparedPart part in p3.Plan.Scene.Parts)
         {
-            if ((part.Kind == ScenePartKind.SupportEnforcer || HasPaintedEnforcer(p3.Plan.Scene, part)) && SettingsOf(part.ObjectIndex) is null)
+            if ((part.Kind == ScenePartKind.SupportEnforcer || HasPaintedEnforcer(p3.Plan.Scene, part)) && SettingsOf(part.ObjectIndex) is null && Owns(owned, part.ObjectIndex.Value))
             {
                 ignored.Add(part.ObjectIndex.Value);
             }
@@ -869,8 +932,9 @@ internal sealed class SupportStage : StageBody
             }
         }
 
-        run.Publish(new SupportPlan(result.Plan.Instances.ToArray())
+        return new SupportPlan(result.Plan.Instances.ToArray())
         {
+            CrossSupportOverlap = result.Plan.CrossSupportOverlap,
             Generator = SupportGenerator.ClassicTree,
             InterfaceNotForBody = settings is not null && NotForBody(view),
             ConfiguredInterfaceFilament = settings?.InterfaceFilamentId,
@@ -878,7 +942,91 @@ internal sealed class SupportStage : StageBody
             ConfiguredSmallByHead = settings?.Paths.Common.SmallByHead,
             ConfiguredBasePick = settings is not null ? BasePick(view, settings.InterfaceFilamentId, _inputs.UsedFilamentsAll) : null,
             ObjectInterfaceRules = interfaceRules,
-        });
+        };
+    }
+
+    private enum SupportPass
+    {
+        Normal,
+        Classic,
+        Organic,
+    }
+
+    /// <summary>物体 <paramref name="o"/> 归本趟生成器（<paramref name="owned"/> 为 null 时全部物体）。</summary>
+    private static bool Owns(HashSet<int>? owned, int o) => owned is null || owned.Contains(o);
+
+    /// <summary>同盘多个生成器的结果并成一张支撑计划（D-SUP-012）：各趟只取自己物体的实例；整盘缺省（生成器与界面规则）取沿用全局设置的那一趟，
+    /// 其余物体的生成器与界面规则逐物体记下。</summary>
+    internal static SupportPlan MergePlans(IReadOnlyList<(SupportPlan Plan, HashSet<int> Owned, bool Global)> parts, int objectCount)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        var instances = new List<InstanceSupport>();
+        var rules = new Dictionary<int, SupportInterfaceRule>();
+        var groups = new List<(ObjectIndex Object, InstanceIndex Reference)>();
+        SupportPlan plate = parts[0].Plan;
+        foreach ((SupportPlan plan, HashSet<int> owned, bool global) in parts)
+        {
+            if (global)
+            {
+                plate = plan;
+            }
+
+            foreach (InstanceSupport i in plan.Instances)
+            {
+                if (owned.Contains(i.ObjectIndex.Value))
+                {
+                    instances.Add(i);
+                }
+            }
+
+            foreach (KeyValuePair<int, SupportInterfaceRule> r in plan.ObjectInterfaceRules)
+            {
+                if (owned.Contains(r.Key))
+                {
+                    rules[r.Key] = r.Value;
+                }
+            }
+
+            foreach ((ObjectIndex Object, InstanceIndex Reference) g in plan.OrganicTreeGroups)
+            {
+                if (owned.Contains(g.Object.Value))
+                {
+                    groups.Add(g);
+                }
+            }
+        }
+
+        var generators = new Dictionary<int, SupportGenerator>();
+        for (int o = 0; o < objectCount; o++)
+        {
+            foreach ((SupportPlan plan, HashSet<int> owned, bool _) in parts)
+            {
+                if (owned.Contains(o) && plan.GeneratorOf(new ObjectIndex(o)) is var g && g != plate.Generator)
+                {
+                    generators[o] = g;
+                }
+            }
+        }
+
+        InstanceSupport[] sorted = [.. instances];
+        Collections.StableSort.Sort<InstanceSupport>(sorted, Comparer<InstanceSupport>.Create(static (a, b) =>
+            a.ObjectIndex != b.ObjectIndex ? a.ObjectIndex.CompareTo(b.ObjectIndex) : a.Instance.CompareTo(b.Instance)));
+        (ObjectIndex Object, InstanceIndex Reference)[] trees = [.. groups];
+        Collections.StableSort.Sort<(ObjectIndex Object, InstanceIndex Reference)>(trees, Comparer<(ObjectIndex Object, InstanceIndex Reference)>.Create(static (a, b) =>
+            a.Object != b.Object ? a.Object.CompareTo(b.Object) : a.Reference.CompareTo(b.Reference)));
+        return new SupportPlan(sorted)
+        {
+            Generator = plate.Generator,
+            ObjectGenerators = generators,
+            InterfaceNotForBody = plate.InterfaceNotForBody,
+            ConfiguredInterfaceFilament = plate.ConfiguredInterfaceFilament,
+            ConfiguredRestriction = plate.ConfiguredRestriction,
+            ConfiguredSmallByHead = plate.ConfiguredSmallByHead,
+            ConfiguredBasePick = plate.ConfiguredBasePick,
+            ObjectInterfaceRules = rules,
+            OrganicTreeGroups = trees,
+            CrossSupportOverlap = parts.Select(p => p.Plan.CrossSupportOverlap).OfType<CrossSupportOverlapAt>().OrderBy(o => o.TopNm).ThenBy(o => o.ObjectA).ThenBy(o => o.InstanceA).FirstOrDefault(),
+        };
     }
 
     // 有机树只筏在原版走有机树生成器（见 SupportPlan.Generator）。

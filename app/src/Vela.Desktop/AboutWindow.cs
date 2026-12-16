@@ -38,7 +38,19 @@ internal sealed class AboutWindow : Window
     /// <summary>True when the running engine's core manifest differs from the packaged record (the copy button turns red).</summary>
     internal bool EngineMismatch { get; }
 
+    internal const string CheckUpdatesText = "Check for updates";
+    internal const string CheckingText = "Checking for updates...";
+    internal const string LatestText = "You have the latest version (%1%).";
+    internal const string NewerText = "Version %1% is available.";
+    internal const string CheckFailedText = "Could not check for updates. %1%";
+    internal const string ReleasePageText = "Open release page";
+
+    /// <summary>"Check for updates" (D-PKG-003 5): shown when <paramref name="checkForUpdates"/> is given (the app gives
+    /// <see cref="Updates.UpdateCoordinator.CheckManuallyAsync"/>).</summary>
     public AboutWindow(ProductRelease? release, TcoDiagnosticIdentity engine, SliceCoreIdentity? sliceCore = null)
+        : this(release, engine, sliceCore, null) { }
+
+    internal AboutWindow(ProductRelease? release, TcoDiagnosticIdentity engine, SliceCoreIdentity? sliceCore, Func<Window, Task<Updates.CheckResult>>? checkForUpdates)
     {
         Name = "AboutWindow"; Width = 560; SizeToContent = SizeToContent.Height; CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -113,11 +125,50 @@ internal sealed class AboutWindow : Window
         var close = new Button { Name = "AboutClose", Content = LocalText.Get("Close") };
         close.Click += (_, _) => Close();
 
-        Content = new StackPanel { Margin = new Thickness(24, 20), Spacing = 16, Children =
+        var panel = new StackPanel { Margin = new Thickness(24, 20), Spacing = 16, Children = { heading, legal, credits, links } };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { copy, close } };
+        if (checkForUpdates is not null)
         {
-            heading, legal, credits, links,
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { copy, close } },
-        } };
+            UpdateStatus = new TextBlock { Name = "AboutUpdateStatus", TextWrapping = TextWrapping.Wrap, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+            var page = Link("AboutReleasePage", LocalText.Get(ReleasePageText), Updates.UpdateEndpoints.Current.ReleasesPage);
+            page.IsVisible = false;
+            var check = new Button { Name = "AboutCheckUpdates", Content = LocalText.Get(CheckUpdatesText) };
+            check.Click += (_, _) => _ = StartUpdateCheck();
+            startCheck = async () =>
+            {
+                if (!check.IsEnabled) return;
+                check.IsEnabled = false; page.IsVisible = false;
+                UpdateStatus.Text = LocalText.Get(CheckingText); UpdateStatus.IsVisible = true;
+                try
+                {
+                    var result = await checkForUpdates(this);
+                    UpdateStatus.Text = DescribeCheck(result);
+                    page.IsVisible = result.Kind == Updates.CheckKind.Failed;
+                }
+                finally { check.IsEnabled = true; }
+            };
+            actions.Children.Insert(0, check);
+            panel.Children.Add(new StackPanel { Spacing = 6, Children = { UpdateStatus, page } });
+        }
+        panel.Children.Add(actions);
+        Content = panel;
+    }
+
+    internal TextBlock? UpdateStatus { get; }
+    private readonly Func<Task>? startCheck;
+
+    /// <summary>Runs "Check for updates" as its button does (the menu item opens this window and starts it).</summary>
+    internal Task StartUpdateCheck() => startCheck?.Invoke() ?? Task.CompletedTask;
+
+    internal static string DescribeCheck(Updates.CheckResult result)
+    {
+        string F(string template, string value) => LocalText.Get(template).Replace("%1%", value, StringComparison.Ordinal);
+        return result.Kind switch
+        {
+            Updates.CheckKind.Available or Updates.CheckKind.Skipped => F(NewerText, result.Release!.Version.ToString()),
+            Updates.CheckKind.Failed => F(CheckFailedText, Plugins.PluginManagerWindow.ProblemText(result.Problem, result.Status, result.RetryAfter)),
+            _ => F(LatestText, Updates.AppUpdateService.Current.CurrentVersion.ToString()),
+        };
     }
 
     /// <summary>The licence: the LICENSE file shipped beside the program (or in the folder above it), else the AGPL text online.</summary>

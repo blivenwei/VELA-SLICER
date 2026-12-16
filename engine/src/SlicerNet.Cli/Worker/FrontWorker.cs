@@ -1023,6 +1023,11 @@ internal sealed class FrontWorker
 
         try
         {
+            if (DocumentSessionHost.Enabled)
+            {
+                DocumentSessionHost.WaitPreSliceChecks(job.Cancellation.Token); // 不与在途的切片前检查同时占内存（D-PERF-009）
+            }
+
             if (job.Spec is { } spec)
             {
                 verdict = spec.Judge(stage, job.Cancellation.Token);

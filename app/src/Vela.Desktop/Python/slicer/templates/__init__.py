@@ -521,6 +521,7 @@ class LibrarySource:
             ctx.ui.close({"$download": _plain(link), "profile": profile["id"]})
         except Failure as failure:
             if failure.code == ErrorCode.Cancelled:
+                s["status_text"] = ""     # no stale "Preparing download..." (a cancel, or a source that told the user itself)
                 raise
             ctx.log("model %s download link failed (%d): %s" % (s.get("id"), failure.code, failure.detail), "warning")
             s.update(status="error", error=failure.detail, error_text="@Download failed ({0}).", error_plain="@Download failed.", status_text="")

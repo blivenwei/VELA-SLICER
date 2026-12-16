@@ -119,7 +119,7 @@ public sealed unsafe class NativePreviewRenderer : IDisposable
 
     public static string ResolveLibrary(bool gles, string? deploymentDirectory)
     {
-        var name = gles ? "orca_render_gles.dll" : "orca_render_gl.dll";
+        var name = Vela.Contracts.PlatformFileNames.NativeLibrary(gles ? "orca_render_gles" : "orca_render_gl");
         var deployment = deploymentDirectory is {Length:>0} explicitDeployment ? Path.GetFullPath(explicitDeployment)
             : Environment.GetEnvironmentVariable("VELA_DEPLOYMENT_DIR") is {Length:>0} configured ? Path.GetFullPath(configured) : AppContext.BaseDirectory;
         var packaged = Path.Combine(deployment, "native", name);

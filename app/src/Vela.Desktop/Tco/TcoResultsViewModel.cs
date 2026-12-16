@@ -51,6 +51,9 @@ public sealed class TcoResultsViewModel
             EstimateSource = Vela.Application.Tco.Switches.TcoEstimateSource.Of(job.CopyCalibrationUtf8());
             PrintSummary = job.PrintSummary is { } s ? PrintSummaryView.From(s) : null;
             Warnings = job.Warnings;
+            // D-UI-029: the job's warnings (the materials receipt not matching the request) are engine notes; logged, shown only in debug
+            // mode (TcoResultsPanel).
+            foreach (var w in job.Warnings) Vela.Application.Diagnostics.AppLog.Info("tco", "job warning (debug-only): " + w);
             State = TcoResultsState.Ready; Message = null;
         }
         Changed?.Invoke();

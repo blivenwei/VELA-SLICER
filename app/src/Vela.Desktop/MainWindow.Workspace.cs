@@ -82,11 +82,25 @@ public sealed partial class MainWindow
         get
         {
             if (CalibrationProjectTitle is not null || WorkspaceProjectPath is not { } path) return LocalText.Get("Unsaved project");
-            if (!ProjectCopies.IsCopy(path)) return path;
+            if (!ProjectCopies.IsCopy(path)) return InstalledFile(path) ? Path.GetFileName(path) : path;
             return managedManager?.CopySource(editor.SessionId) is { } source
                 ? string.Format(System.Globalization.CultureInfo.CurrentCulture, LocalText.Get("Copy (from {0}), unsaved"), source)
                 : LocalText.Get("Copy, unsaved");
         }
+    }
+    /// <summary>A file shipped with the program (a handy model): its install path says nothing to the user (on the Mac it is deep inside
+    /// the app bundle, owner 12-15), so the title bar shows its name only.</summary>
+    internal static bool InstalledFile(string path)
+    {
+        try
+        {
+            var root = Path.GetFullPath(AppContext.BaseDirectory);
+            // macOS: the bundle (Contents/MacOS/ is the base directory)
+            if (OperatingSystem.IsMacOS() && Path.GetFullPath(Path.Combine(root, "..", "..")) is { } bundle && bundle.EndsWith(".app", StringComparison.OrdinalIgnoreCase)) root = bundle;
+            root = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
+            return Path.GetFullPath(path).StartsWith(root, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
     internal Task ShowWorkspacePreferencesAsync() => ShowPreferences();
     internal Task ShowWorkspaceHelpAsync() => ShowAbout();

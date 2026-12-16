@@ -2,8 +2,8 @@
  "schema": "slicernet.val.rules/1",
  "spec": "S-VAL-001 v0.2",
  "validator": "slicernet-val",
- "validator_version": 47,
- "rules_version": "u1-firmware/24",
+ "validator_version": 50,
+ "rules_version": "u1-firmware/25",
  "status": "草案（方案侧，2026-10-14）；自 2026-10-15 20:00 CDT 起冻结；数值带〔待核对〕者见 S-VAL-001 附录 A",
  "note": "U1 校验器的数据文件：机器常量、容差、指令清单与限值键。规则文字以 S-VAL-001 第 3 章为准；本文件只给数值与清单。改动任一数值或清单都要升 rules_version（S-VAL-001 3.14）。",
  "machine": {
@@ -84,8 +84,8 @@
   "Custom"
  ],
  "macro_effects_moving_enabled": false,
- "x_structure_22_block_own": true,
- "x_structure_22_note": "S-VAL-001 0.2n X-STRUCTURE.22：true 时拦截我方输出（项目经理 2026-10-16：S-GC-001 0.1o 3.9.2a 写出器改动合入后改为 true；清单 A9，写出器 59b1693c 的 B-01 16 件复跑命中 0 后打开）；false 时我方输出也只警告；原版输出始终只警告。",
+ "x_structure_22_block_own": false,
+ "x_structure_22_note": "S-VAL-001 0.2n X-STRUCTURE.22：true 时拦截我方输出（项目经理 2026-10-16：S-GC-001 0.1o 3.9.2a 写出器改动合入后改为 true；清单 A9，写出器 59b1693c 的 B-01 16 件复跑命中 0 后打开）；false 时我方输出也只警告；原版输出始终只警告。负责人 12-15 批准（D-VAL-004 第 5 项：只警告，测试也不拦）改为 false，validator_version 48、rules_version u1-firmware/25。",
  "macro_effects": {
   "_note": "S-MCH-001 0.1c 5.3a.3 基线级宏行为登记（固件 1.6.0 逐路径读码，slicerpro-3 复查、项目经理按 3.4.6 批准，2026-10-16；Q-0320 第 1、4 条随登记生效）。只收扩展命令；G28、M84、T0–T3、M600 按校验器的标准命令口径。temps: unchanged / unknown / special（预热宏、起挤宏按专门口径）。扩展级（SAVE_GCODE_STATE、M18、RESTORE_GCODE_STATE、SET_GCODE_OFFSET）待固件版本确认后生效，未收入。",
   "TIMELAPSE_STOP": { "moves": false, "temps": "unchanged", "coord_mode": "preserved", "extrude_mode": "preserved" },

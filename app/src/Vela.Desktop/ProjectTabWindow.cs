@@ -68,7 +68,10 @@ internal sealed class ProjectTabWindow : Window
         Styles.Add(new Style(x => x.OfType<Button>().Class("project-chrome").Template().OfType<ContentPresenter>())
         { Setters = { new Setter(ContentPresenter.BorderThicknessProperty, new Thickness(0)) } });
         ExtendClientAreaToDecorationsHint = true;
-        ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
+        // macOS: the system's window buttons (traffic lights) at the left of the title bar, as OrcaSlicer and Bambu Studio on the Mac
+        // (owner 12-15); Windows draws its own minimize / maximize / close at the right.
+        ExtendClientAreaChromeHints = PlatformUi.Mac ? Avalonia.Platform.ExtendClientAreaChromeHints.SystemChrome
+            : Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
         // The system caption covers the title bar and tab row; buttons are client.
         ExtendClientAreaTitleBarHeightHint = ShellStyles.ProjectHeaderHeight + ShellStyles.ProjectTabRowHeight;
         ExtendedClientAreaWindow.UseClientMinimumSize(this);
@@ -81,12 +84,14 @@ internal sealed class ProjectTabWindow : Window
         { Setters = { new Setter(Win32Properties.NonClientHitTestResultProperty, Win32Properties.Win32HitTestValue.Client) } });
         top.Styles.Add(new Style(x => x.OfType<TextBox>())
         { Setters = { new Setter(Win32Properties.NonClientHitTestResultProperty, Win32Properties.Win32HitTestValue.Client) } });
-        var titleBar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,132"), Name = "ProjectTitleBar" };
+        var titleBar = new Grid { ColumnDefinitions = new ColumnDefinitions(PlatformUi.Mac ? "Auto,*,Auto,8" : "Auto,*,Auto,132"), Name = "ProjectTitleBar" };
         titleBar.Children.Add(new Border { Background = ShellStyles.TopbarBackground, IsHitTestVisible = false });
         Grid.SetColumnSpan(titleBar.Children[^1], 4);
         top.Children.Add(titleBar);
         var tabRow = new Grid { Background = ShellStyles.TopbarBackground, Name = "ProjectTabRow" };
         Grid.SetRow(tabRow, 1); top.Children.Add(tabRow);
+        // macOS: the traffic lights take the left end of the title bar (OrcaSlicer's Mac title bar leaves them the same room).
+        if (PlatformUi.Mac) tools.Margin = new Thickness(MacTrafficLightsWidth, 0, 0, 0);
         titleBar.Children.Add(tools);
         Grid.SetColumn(path, 1); titleBar.Children.Add(path);
         var tabSurface = new Panel { Margin = new Thickness(10, 4, 10, 0) };
@@ -111,6 +116,23 @@ internal sealed class ProjectTabWindow : Window
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(6, 4), MinHeight = 32 };
             button.Classes.Add("tool"); button.Classes.Add("topbar-action"); button.Click += (_, _) => action(); utilities.Children.Add(button);
         }
+        // A newer version is out (D-PKG-003 5, owner 12-15): a green download arrow left of "Plugins", nothing else; a click opens the
+        // update dialog. Hidden while no newer version is known.
+        UpdateIndicator = new Button
+        {
+            Name = "UpdateIndicator", IsVisible = false, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(6, 4), MinHeight = 32,
+            Content = new Avalonia.Controls.Shapes.Path
+            {
+                Data = Geometry.Parse(UpdateArrowIcon), Stroke = UpdateArrowBrush, StrokeThickness = 2.2, Width = 18, Height = 18, Stretch = Stretch.Uniform,
+                StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        UpdateIndicator.Classes.Add("tool"); UpdateIndicator.Classes.Add("topbar-action");
+        UpdateIndicator.Click += (_, _) => _ = Updates.UpdateCoordinator.OpenFromIndicatorAsync();
+        utilities.Children.Add(UpdateIndicator);
+        Updates.UpdateCoordinator.IndicatorChanged += RefreshUpdateIndicator;
+        Closed += (_, _) => Updates.UpdateCoordinator.IndicatorChanged -= RefreshUpdateIndicator;
+        RefreshUpdateIndicator();
         Utility("ui_plugins", "Plugins", () => PluginsRequested?.Invoke(), ShellStyles.TopbarStrokeCss);
         Utility("ui_settings", "Settings", () => SettingsRequested?.Invoke(), ShellStyles.TopbarStrokeCss);
         Utility("help", "Help", () => HelpRequested?.Invoke(), ShellStyles.TopbarFillCss);
@@ -136,7 +158,7 @@ internal sealed class ProjectTabWindow : Window
                 maximize.Content = ShellStyles.Icon(WindowState == WindowState.Maximized ? "topbar_win_light" : "topbar_max_light", 16);
         };
         Chrome("topbar_close", "Close", Close);
-        Grid.SetColumn(chrome, 3); titleBar.Children.Add(chrome);
+        Grid.SetColumn(chrome, 3); if (!PlatformUi.Mac) titleBar.Children.Add(chrome);
         top.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
@@ -164,6 +186,8 @@ internal sealed class ProjectTabWindow : Window
             }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
+    /// <summary>Room for the macOS window buttons at the left of the title bar (three 14 DIP buttons from 20 DIP in, 6 apart, plus a gap).</summary>
+    internal const double MacTrafficLightsWidth = 78;
     private readonly List<Guid> ids = [];
     private Guid? active;
     internal void Present(Control root, Control activeTools) { workspace.Content = null; tools.Content = null; workspace.Content = root; tools.Content = activeTools; }
@@ -188,9 +212,24 @@ internal sealed class ProjectTabWindow : Window
         // Do not keep a stale banner after completion, or let another project's task prolong it.
         if(closeBlockedProjects is { } affected&&!affected.Any(p=>p.WorkspaceHasRunningTask))Report(null);
     }
+    /// <summary>The title bar's "update available" arrow (left of "Plugins").</summary>
+    internal Button UpdateIndicator { get; }
+    /// <summary>A downward arrow into a tray, drawn in green on the dark title bar.</summary>
+    internal const string UpdateArrowIcon = "M12,3.5 L12,15 M7,10 L12,15 L17,10 M4,14.5 L4,20 L20,20 L20,14.5";
+    private static readonly IBrush UpdateArrowBrush = new SolidColorBrush(Color.Parse("#3DDC84"));
+    private void RefreshUpdateIndicator()
+    {
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) { Avalonia.Threading.Dispatcher.UIThread.Post(RefreshUpdateIndicator); return; }
+        var version = Updates.UpdateCoordinator.IndicatorVersion;
+        UpdateIndicator.IsVisible = version is not null;
+        var tip = Updates.UpdateCoordinator.IndicatorTip;
+        ToolTip.SetTip(UpdateIndicator, tip.Length > 0 ? tip : null);
+        Avalonia.Automation.AutomationProperties.SetName(UpdateIndicator, tip);
+    }
     private void OnLanguageChanged()
     {
         localized.Refresh();
+        RefreshUpdateIndicator();
         foreach(var (button,label) in chromeLabels) Avalonia.Automation.AutomationProperties.SetName(button,LocalText.Get(label));
         RefreshTabs(projects,active);
         RefreshMessage();

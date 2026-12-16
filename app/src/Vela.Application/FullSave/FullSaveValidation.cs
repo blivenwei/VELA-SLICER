@@ -182,7 +182,7 @@ internal static class FullSaveValidation
     internal static void RejectReparsePath(string path)
     {
         for(string? part=Path.GetFullPath(path);part is not null;part=Path.GetDirectoryName(part))
-            if((File.Exists(part)||Directory.Exists(part))&&(File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0)
+            if(!Vela.Contracts.PosixSystemLinks.IsSystemLink(part)&&(File.Exists(part)||Directory.Exists(part))&&(File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0)
                 throw new ProjectInputException(ErrorCode.Unsupported,"Reparse/alias path publication requires a verified identity contract.");
     }
 }

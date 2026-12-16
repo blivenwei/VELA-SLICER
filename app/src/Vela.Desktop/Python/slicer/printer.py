@@ -19,7 +19,7 @@ agents (PrinterAgentPluginCapability). plugin.json declares the agent; a class r
         def stop(self, host):                   # app exit, restart, plugin turned off: end threads and processes
             ...
 
-The app keeps the credential (encrypted for the Windows user), asks the user for it, reconnects the printer connected last
+The app keeps the credential (encrypted for the Windows user; on macOS in a file only the user may read), asks the user for it, reconnects the printer connected last
 when discovery reports it again, and draws the device page section. Read-only in this app version: there is no command,
 upload or print call. Every method runs on a background thread; host functions may be called from the plugin's own threads.
 """

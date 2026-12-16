@@ -8,8 +8,9 @@ namespace Vela.Application.Device.Cloud;
 
 /// <summary>
 /// The signed-in Snapmaker account (region, token, profile) in <c>&lt;data&gt;\snapmaker-cloud-account.bin</c>, encrypted for the current
-/// Windows user (DPAPI, as <see cref="OnlineModels.OnlineAccountStore"/>); off Windows kept for the session only. Written through a
-/// temporary file. A file that cannot be decrypted (another user, damaged) reads as signed out.
+/// user (<see cref="Security.UserSecretProtection"/>: Windows DPAPI, macOS AES with a key file only the user may read); other systems, or a macOS
+/// key file that cannot be used, keep it for the session only. Written through a temporary file. A file that cannot be decrypted (another
+/// user, damaged) reads as signed out.
 /// </summary>
 public sealed class SnapmakerAccountStore(string filePath)
 {
@@ -36,11 +37,12 @@ public sealed class SnapmakerAccountStore(string filePath)
     {
         lock (gate)
         {
-            if (!OperatingSystem.IsWindows()) return memory;
+            if (!OperatingSystem.IsWindows() && memory is not null) return memory;
+            if (!Security.UserSecretProtection.IsAvailable) return null;
             try
             {
                 if (!File.Exists(FilePath)) return null;
-                var plain = ProtectedData.Unprotect(File.ReadAllBytes(FilePath), Entropy, DataProtectionScope.CurrentUser);
+                var plain = Security.UserSecretProtection.Unprotect(File.ReadAllBytes(FilePath), Entropy);
                 var s = JsonSerializer.Deserialize<Stored>(plain);
                 return s is null || s.Token.Length == 0 ? null
                     : new SnapmakerAccount(SnapmakerCloudEndpoints.Parse(s.Region), s.Token, s.UserId, s.Nickname, s.Account, s.Icon);
@@ -57,7 +59,8 @@ public sealed class SnapmakerAccountStore(string filePath)
     {
         lock (gate)
         {
-            if (!OperatingSystem.IsWindows()) { memory = account; return new(ErrorCode.Success); }
+            if (!OperatingSystem.IsWindows()) memory = account;
+            if (!Security.UserSecretProtection.IsAvailable) return new(ErrorCode.Success);
             try
             {
                 var plain = JsonSerializer.SerializeToUtf8Bytes(new Stored
@@ -67,11 +70,16 @@ public sealed class SnapmakerAccountStore(string filePath)
                 });
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
                 var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.WriteAllBytes(temporary, ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser));
+                File.WriteAllBytes(temporary, Security.UserSecretProtection.Protect(plain, Entropy));
                 File.Move(temporary, FilePath, overwrite: true);
                 return new(ErrorCode.Success);
             }
-            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException) { return new(ErrorCode.IoError, ex.GetType().Name); }
+            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
+            {
+                // macOS: the sign-in still holds for this session (kept in memory above).
+                if (!OperatingSystem.IsWindows()) { Diagnostics.AppLog.Warning("snapmaker-account", "sign-in kept for this session only: " + ex.Message); return new(ErrorCode.Success); }
+                return new(ErrorCode.IoError, ex.GetType().Name);
+            }
         }
     }
 

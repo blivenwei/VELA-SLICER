@@ -48,6 +48,8 @@
     "The plugin runtime could not start.": "插件运行环境无法启动。",
     "The plugin's plugin.json is not valid.": "插件的 plugin.json 有错误。",
     "This plugin needs a newer version of the app.": "这个插件需要更新版本的软件。",
+    "Not available on {0}": "不支持 {0}",
+    "This plugin is not available on {0}.": "这个插件不能在 {0} 上使用。",
     "Turned off because the app stopped while loading it last time.": "已停用：上次加载它时软件中断。",
     "Turning off…": "正在停用…",
     "Turning on…": "正在启用…",
@@ -115,7 +117,16 @@
     "This version of the app cannot read its plugin.json.": "当前版本的软件读不了它的 plugin.json。",
     "Version {0} is available on GitHub.": "GitHub 上有新版本 {0}。",
     "View on GitHub": "在 GitHub 上查看",
-    "You can download the zip from the release page and install it with \"Install plugin from disk…\".": "可以在发布页面下载 zip，再用“从磁盘安装插件…”安装。"
+    "You can download the zip from the release page and install it with \"Install plugin from disk…\".": "可以在发布页面下载 zip，再用“从磁盘安装插件…”安装。",
+    "Reading what's new from GitHub…": "正在从 GitHub 读取更新内容…",
+    "Only the notes of version {0} could be read. {1}": "只读到了 {0} 版的更新内容。{1}",
+    "What's new could not be read. {0} You can still update.": "读不到更新内容。{0} 仍然可以更新。",
+    "What's new could not be read.": "读不到更新内容。",
+    "No release notes were found for this update.": "这次更新没有写更新内容。",
+    "No notes were written for this version.": "这个版本没有写更新内容。",
+    "Show more": "显示更多",
+    "Show less": "收起",
+    "What's new ({0} → {1})": "更新内容（{0} → {1}）"
   },
   "contexts": {
     "plugins": {
@@ -133,6 +144,7 @@
     "plugin-log": {
       "The app stopped while this plugin was loading last time; it was turned off.": "上次加载时软件中断，已自动停用。",
       "The plugin runtime could not start.": "插件运行环境无法启动。",
+      "This plugin is not available on {0}.": "这个插件不能在 {0} 上使用。",
       "plugin.json is not valid.": "plugin.json 无效。",
       "Handlers are registered for a component that plugin.json does not declare.": "注册了 plugin.json 未声明的组件的处理函数。",
       "Loaded {0}": "已加载 {0}",

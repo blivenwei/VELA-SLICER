@@ -33,7 +33,14 @@ public sealed partial class MainWindow
         // A disk export that succeeded with a blocked verdict (validator findings) carries the not-printable mark; the status line says
         // so, no blocked window.
         if (!closing && !result.IsSuccess && SafeOutputLastVerdict is { Allowed: false } blocked) ShowUploadBlocked(blocked);
-        else if (!closing && result.IsSuccess && TcoUploadWarningsWindow.ShouldShow(SafeOutputLastVerdict)) ShowUploadWarnings(SafeOutputLastVerdict!);
+        else if (!closing && result.IsSuccess && TcoUploadWarningsWindow.ShouldShow(SafeOutputLastVerdict))
+        {
+            // D-UI-029: warnings of rules this version cannot explain mean nothing to a user and never block: the window is debug-only.
+            if (DebugSettings.Enabled) ShowUploadWarnings(SafeOutputLastVerdict!);
+            else
+                Vela.Application.Diagnostics.AppLog.Info("upload", "safety check warnings of unknown rules (debug-only): "
+                    + string.Join(" | ", SafeOutputLastVerdict!.UnknownRuleWarnings.Select(TcoUploadBlockedWindow.FindingText)));
+        }
         if (!closing)
             status.Text = result.ErrorCode == ErrorCode.Cancelled ? LocalText.Get("Cancel")
                 : result.IsSuccess ? result.Value : result.ErrorCode + ": " + result.Message;

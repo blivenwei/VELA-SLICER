@@ -78,11 +78,41 @@ public sealed class PathConflictStage : StageBody
             results[i] = slots[i].Value ?? throw new InvalidOperationException("P7c unit " + i.ToString(CultureInfo.InvariantCulture) + " has no result (a unit failed or was skipped)");
         }
 
-        if (Merge(results, objects, output) is { } found)
+        // 两处都有时取输出层更早的一处（原版报第一处冲突；Codex 审）。
+        ConflictFound? pathFound = Merge(results, objects, output);
+        ConflictFound? supports = FromSupportOverlap(run.SupportOverlap, output, objects);
+        if ((pathFound is null || (supports is not null && supports.Report.Layer < pathFound.Report.Layer) ? supports : pathFound) is { } found)
         {
             run.PathConflict = found.Report;
             run.StageWarnings.Warn(ConflictWarning, found.Location, found.Message);
         }
+    }
+
+    /// <summary>
+    /// 两个实例的支撑 / 筏压叠（P6s 6.6 只压到对方支撑或筏时不拒切，Q-0361 负责人 12-15 选 A）：本检查没有更早的冲突时，照原版按路径冲突报出
+    /// 〔OrcaSlicer 2.5.2 GCode/ConflictChecker.cpp 把各物体的支撑路径也收进来；Snapmaker Orca 2.4.1 GLCanvas3D.cpp 11120–11140 按严重警告显示〕。
+    /// 层取层顶不低于该支撑层层顶的第一个输出层（找不到取最后一层）。
+    /// </summary>
+    internal static ConflictFound? FromSupportOverlap(Support.CrossSupportOverlapAt? overlap, OutputLayerPlan output, ObjectTable objects)
+    {
+        if (overlap is null || output.Count == 0)
+        {
+            return null;
+        }
+
+        int k = output.Count - 1;
+        for (int i = 0; i < output.Count; i++)
+        {
+            if (output[i].ZNm >= overlap.TopNm)
+            {
+                k = i;
+                break;
+            }
+        }
+
+        var a = new PathOwner(OwnerKind.Object, overlap.ObjectA, overlap.InstanceA);
+        var b = new PathOwner(OwnerKind.Object, overlap.ObjectB, overlap.InstanceB);
+        return a.CompareTo(b) <= 0 ? Found(output[k], a, b, objects) : Found(output[k], b, a, objects);
     }
 
     /// <summary>

@@ -76,6 +76,13 @@ public static class ProjectOpen
             file[kv.Key] = kv.Value;
         }
 
+        // 混色定义串取导入的结果：开关关时导入已照原版 GUI 同步丢掉自动行（DocumentImport.WithoutAutoMixRows），组合不再从文件读回自动行。
+        if (file.ContainsKey("mixed_filament_definitions") && state.Config.TryGet("mixed_filament_definitions", out string importedDefs)
+            && PresetSelection.Parse("mixed_filament_definitions", importedDefs) is { } defsValue)
+        {
+            file["mixed_filament_definitions"] = defsValue;
+        }
+
         // Snapmaker Orca 2.4 的流量键先改写成变体列，再数耗材列（照 Lix PresetBundle.cpp）。
         SnapmakerFlowCompat.Normalize(file);
 
@@ -665,8 +672,9 @@ public static class ProjectOpen
             {
                 mine = Expanded(v, Elements(kv.Value).Count);
             }
-            else if (LixDefaults.TryGet(kv.Key, out LixDefaults.Entry e) && e.Load.Variant == "filament" && selfIndex.Count == el.Count)
+            else if (selfIndex.Count == el.Count && ((LixDefaults.TryGet(kv.Key, out LixDefaults.Entry e) && e.Load.Variant == "filament") || selfIndex.Count > slots))
             {
+                // 较新版本按变体分列的键不一定在本引擎的变体键表里（OrcaSlicer 2.5 的 nozzle_temperature_range_high 等）：项数等于逐列 filament_self_index 且多于槽数时同样按列取。
                 var block = new List<string>();
                 for (int c = 0; c < el.Count; c++)
                 {
@@ -674,6 +682,11 @@ public static class ProjectOpen
                     {
                         block.Add(el[c]);
                     }
+                }
+
+                if (block.Count != Elements(kv.Value).Count && ByVariant(file, selfIndex, own, block, system) is { } picked)
+                {
+                    block = picked;
                 }
 
                 mine = ConfigValue.Vector(block);
@@ -711,6 +724,53 @@ public static class ProjectOpen
 
         return out_;
     }
+
+    /// <summary>
+    /// 该槽在工程里的变体列与所选预设的列不一一对应时（OrcaSlicer 2.5 写的 "Generic PLA Matte @System" 每耗材 6 个变体列，内置预设 1–2 列），按变体名取列：所选预设的每一列
+    /// 取工程里同名变体的值，找不到同名时取该耗材的第一列〔OrcaSlicer 2.5.2 <c>PrintConfig.cpp</c>
+    /// <c>update_values_to_printer_extruders_for_multiple_filaments</c>：按头的挤出机类型与喷嘴流量类型找变体列，找不到时用该耗材的第一个变体〕。预设没写变体名时按原版缺省
+    /// "Direct Drive Standard"。工程没有逐列变体名、或列数对不上时为 null（照旧报列数不符）。
+    /// </summary>
+    private static List<string>? ByVariant(Dictionary<string, ConfigValue> file, IReadOnlyList<string> selfIndex, string own, List<string> block,
+        Dictionary<string, ConfigValue> system)
+    {
+        IReadOnlyList<string> fileVariants = Elements(file, ConfigTables.FilamentExtruderVariant);
+        if (fileVariants.Count != selfIndex.Count || block.Count == 0)
+        {
+            return null;
+        }
+
+        var names = new List<string>();
+        for (int c = 0; c < selfIndex.Count; c++)
+        {
+            if (selfIndex[c] == own)
+            {
+                names.Add(fileVariants[c]);
+            }
+        }
+
+        if (names.Count != block.Count)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> wanted = system.TryGetValue(ConfigTables.FilamentExtruderVariant, out ConfigValue? sv) ? Elements(sv) : [];
+        if (wanted.Count == 0)
+        {
+            wanted = [DefaultVariant];
+        }
+
+        var picked = new List<string>(wanted.Count);
+        foreach (string w in wanted)
+        {
+            int at = names.IndexOf(w);
+            picked.Add(block[at >= 0 ? at : 0]);
+        }
+
+        return picked;
+    }
+
+    private const string DefaultVariant = "Direct Drive Standard";
 
     private static bool Uniform(IReadOnlyList<string> items)
     {

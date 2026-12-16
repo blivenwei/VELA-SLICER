@@ -919,9 +919,18 @@ internal sealed class GcodeSupportRules : ISupportRules, ISupportWarnings
     /// 同头多耗材（<c>FILAMENT_MAP_SAME_HEAD</c>，B 类）：按 P1 生效映射，U_all 中有两个以上耗材映射到同一物理头时判不支持，每个这样的头一条，值为生效映射文本。
     /// U1 一个头只装一卷料，同头即按别的耗材的温度与回抽挤出头里那卷料；换刀模型也以一头一料为前提。原版照切（单头换料机型上的正常用法）。没用到的耗材同头不判。
     /// 耗材数不多于头数时 P1 已把同头映射换成按耗材号的物理头（照原版），本条只剩耗材多于头数的映射。
+    /// 本盘所用耗材多于头数时不判（D-CFG-003 0.5 第 9 节，负责人 12-15"照原版照切"）：Snapmaker Orca 2.4.1 照耗材号写 T 号、温度与换刀，
+    /// 开打时两个耗材共用一头；用户无从"给每个耗材各派一头"。自动分配也不判（原版不看映射，物理头由开打时定；P1 已尽量各派一头）。
+    /// 本条只剩手动分配、所用耗材不多于头数、却把其中两个分到同一头的情形（用户可改分配或改用自动分配）。
     /// </summary>
     private static void JudgeSameHead(SupportJudgeContext context, FilamentMap fmap, List<SupportReason> r)
     {
+        if (context.Inputs.UsedFilamentsAll.Where(f => f >= 0 && f < fmap.Count).Distinct().Count() > context.View.HeadCount
+            || context.View.GetText("filament_map_mode") is not { IsOk: true, Value: "Manual" })
+        {
+            return;
+        }
+
         var byHead = new SortedDictionary<int, SortedSet<int>>();
         foreach (int f in context.Inputs.UsedFilamentsAll)
         {

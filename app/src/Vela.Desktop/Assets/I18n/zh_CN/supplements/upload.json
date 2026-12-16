@@ -21,6 +21,7 @@
     "Printer address": "打印机地址",
     "Enter the printer's Moonraker address; the default port is 7125. Uploading only transfers the file and never starts a print automatically.": "填写打印机 Moonraker 的地址，默认端口 7125。上传只传文件，不会自动开始打印。",
     "The API key is stored encrypted with Windows Data Protection (only the current user can decrypt it).": "API 密钥使用 Windows 数据保护（仅当前用户可解密）加密保存。",
+    "The API key is stored encrypted with a key that only your macOS user account can read.": "API 密钥加密保存，解密用的密钥只有当前 macOS 用户能读取。",
     "On this system the API key is kept in memory only; enter it again after restarting the program.": "此系统上 API 密钥只保存在内存中，重启程序后需要重新填写。",
     "The port must be a number from 1 to 65535": "端口应为 1–65535 的数字",
     "The API key may contain only printable ASCII characters": "API 密钥只能包含可打印的英文字符",

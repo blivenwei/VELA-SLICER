@@ -24,6 +24,26 @@ internal static class AppTextMetrics
 {
     /// <summary>Ascent of the line's tallest font (em): Segoe UI 2210 / 2048, Noto Sans SC 1160 / 1000 (hhea).</summary>
     internal const double SegoeAscent = 2210 / 2048.0, NotoAscent = 1.16;
+
+    private static double? latinAscent;
+    /// <summary>Ascent (em) of the app font as Avalonia places its baseline: Segoe UI's on Windows; elsewhere measured from the font
+    /// actually used (macOS: the system font, 1980 / 2048; owner 12-15: with Segoe UI's ascent assumed for it every line was drawn
+    /// a sixth of its size too high).</summary>
+    internal static double LatinAscent => latinAscent ?? (OperatingSystem.IsWindows() ? SegoeAscent
+        : (latinAscent = MeasureAscent(ShellStyles.SourceFont)) ?? SegoeAscent);
+
+    internal static double? MeasureAscent(FontFamily family)
+    {
+        try
+        {
+            // an unknown family is drawn in the default one
+            if (!FontManager.Current.TryGetGlyphTypeface(new Typeface(family), out var glyphs)
+                && !FontManager.Current.TryGetGlyphTypeface(new Typeface(FontManager.Current.DefaultFontFamily), out glyphs)) return null;
+            var metrics = glyphs.Metrics;
+            return metrics.DesignEmHeight > 0 && metrics.Ascent < 0 ? -metrics.Ascent / (double)metrics.DesignEmHeight : null;
+        }
+        catch (InvalidOperationException) { return null; }   // no font manager yet (before the platform is up)
+    }
     /// <summary>Where the baseline is drawn, em below the line top: 0.95 centres Chinese characters; a line with Latin text uses 0.915, because
     /// Segoe UI's descenders (g, p, y: 0.22 em) under a 0.95 baseline ended exactly at the line bottom and were clipped (owner 12-10, "Sign out").</summary>
     internal const double TargetBaseline = 0.95, LatinBaseline = 0.915;
@@ -51,7 +71,7 @@ internal static class AppTextMetrics
 
     /// <summary>How far the text is drawn up (DIP) for a line of <paramref name="size"/> holding <paramref name="text"/>.</summary>
     internal static double Lift(string? text, double size) =>
-        size * ((UsesNoto(text) ? NotoAscent : SegoeAscent) - (HasLatin(text) ? LatinBaseline : TargetBaseline));
+        size * ((UsesNoto(text) ? NotoAscent : LatinAscent) - (HasLatin(text) ? LatinBaseline : TargetBaseline));
 
     internal static void AddStyles(Styles styles)
     {
@@ -95,7 +115,7 @@ internal static class AppTextMetrics
     {
         if (values.Count != 4 || values[1] is not double size || size <= 0 || !IsAppFont(values[2]) || values[3] is not double line || !(line > 0)) return null;
         var text = values[0] as string;
-        var ascent = UsesNoto(text) ? NotoAscent : SegoeAscent;
+        var ascent = UsesNoto(text) ? NotoAscent : LatinAscent;
         var descent = HasLatin(text) ? LatinDescent : CjkDescent;
         var lift = Math.Round(size * (ascent + descent) - line, 2);
         return lift > 0 ? lift : null;

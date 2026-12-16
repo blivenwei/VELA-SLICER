@@ -15,7 +15,11 @@ public sealed record MeshData
 /// <summary>Versioned little-endian copy-out snapshot; file ownership belongs to the requesting client.</summary>
 public static class MeshExchange
 {
-    public const int MaximumBytes = 128 * 1024 * 1024;
+    /// <summary>Snapshot cap, 1 GiB (was 128 MiB, which refused parts the original opens; engine D-WRK-002). The engine admits at most
+    /// 20 M scene triangles and a part keeps only the vertices it uses (V &lt;= 3T), so any importable part is at most
+    /// 16 + 12 * 60 M + 12 * 20 M = 960 000 016 bytes; the cap only guards corrupt counts. Each array's byte count (12V, 12T) stays
+    /// below 2 GiB, so the byte spans over float[3V] / uint[3T] cannot overflow. Same value as the engine's OmshWriter.MaximumBytes.</summary>
+    public const int MaximumBytes = 1 << 30;
     private const uint Magic = 0x48534D4F;
 
     public static void Write(string path, MeshData mesh)

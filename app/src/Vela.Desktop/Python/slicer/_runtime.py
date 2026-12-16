@@ -379,7 +379,7 @@ class Http:
 
 
 class AccountStore:
-    """ctx.account: the sign-in of this plugin, kept by the app (encrypted for the Windows user in plugin-data/<id>/account.bin)."""
+    """ctx.account: the sign-in of this plugin, kept by the app (encrypted for the Windows user, on macOS readable only by the user, in plugin-data/<id>/account.bin)."""
 
     def __init__(self, ctx):
         self._ctx = ctx
@@ -441,7 +441,7 @@ class App:
         self._ctx = ctx
 
     def info(self):
-        """{"data_root", "app_dir", "slicer_cli" (path of slicer-cli.exe), "pid", "language", "workspace" (the project tab of
+        """{"data_root", "app_dir", "slicer_cli" (path of slicer-cli.exe; slicer-cli on macOS), "pid", "language", "workspace" (the project tab of
         the call, or the one in front), "cli_enabled"}: what a plugin needs to drive this app with slicer-cli."""
         return _answer(self._ctx._bridge.AppInfo())
 

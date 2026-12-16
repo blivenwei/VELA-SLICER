@@ -45,6 +45,8 @@ internal sealed class PluginManagerWindow : Window
     private ScrollViewer? logScroll;
     private PluginEntry? logEntry;
     private Button? logTab;
+    // Release notes (D-PLG-007 10): which "What's new" panels are open and which show everything, kept across redraws.
+    private readonly HashSet<string> notesOpen = new(StringComparer.Ordinal), notesMore = new(StringComparer.Ordinal);
 
     /// <param name="onlinePage">Opens on the Online plugins page (Home's hint when no plugin gives an online source, owner 12-14).</param>
     internal PluginManagerWindow(PluginHost host, bool onlinePage = false)
@@ -298,8 +300,14 @@ internal sealed class PluginManagerWindow : Window
                 var update = new Button { Name = "PluginUpdateFromBanner", Content = T("Update plugin"), Padding = new Thickness(10, 2), VerticalAlignment = VerticalAlignment.Center, IsEnabled = !working };
                 update.Click += async (_, _) => await StoreInstallAsync(newer);
                 DockPanel.SetDock(update, Dock.Right); dock.Children.Insert(0, update);
+                var (toggle, notesPanel) = WhatsNew(newer, InstalledVersion(e.Id), "detail:" + e.Id);
+                toggle.Margin = new Thickness(0, 0, 12, 0);
+                DockPanel.SetDock(toggle, Dock.Right); dock.Children.Insert(1, toggle);
+                top.Children.Add(bar);
+                notesPanel.Margin = new Thickness(16, 0, 16, 4);
+                top.Children.Add(notesPanel);
             }
-            top.Children.Add(bar);
+            else top.Children.Add(bar);
         }
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         var enabled = new CheckBox { Name = "PluginEnabled", Content = C("Enabled"), IsChecked = e.Enabled, IsEnabled = !host.SafeMode && !working && e.Manifest is not null, VerticalAlignment = VerticalAlignment.Center };
@@ -487,7 +495,7 @@ internal sealed class PluginManagerWindow : Window
                 F("The package is {0} {1}, not the version listed on GitHub.", candidate.Manifest.Id, candidate.Manifest.Version)) };
         }
         if (!candidate.CanInstall) { ShowCard(RefusedCard(candidate, origin), dim: true); return; }
-        var install = await ShowInstallCardAsync(candidate, origin);
+        var install = await ShowInstallCardAsync(candidate, origin, from);
         if (!install) { PluginHost.Discard(candidate); HideCard(); return; }
         working = true;
         var withDependencies = candidate.Manifest!.Dependencies.Count > 0;
@@ -585,7 +593,11 @@ internal sealed class PluginManagerWindow : Window
 
     private Control RefusedCard(PluginInstallCandidate candidate, string origin)
     {
-        var reason = candidate.Check.ErrorCode switch
+        // Not for this system: platforms say so, or (a release before platforms) the package carries Windows program files (PluginHost.RunsHere).
+        var reason = candidate.Manifest is { } wanted && (!wanted.RunsOn(host.Platform)
+                || candidate.Check.ErrorCode == ErrorCode.Unsupported && candidate.Check.Message?.StartsWith("plugin.json ", StringComparison.Ordinal) == true)
+            ? F("This plugin is not available on {0}.", PluginRuntime.SystemName(host.Platform))
+            : candidate.Check.ErrorCode switch
         {
             ErrorCode.Unsupported => T("This plugin needs a newer version of the app."),
             ErrorCode.ConfigurationInvalid => T("The plugin's plugin.json is not valid."),
@@ -602,7 +614,7 @@ internal sealed class PluginManagerWindow : Window
         } }, close);
     }
 
-    private Task<bool> ShowInstallCardAsync(PluginInstallCandidate c, string origin)
+    private Task<bool> ShowInstallCardAsync(PluginInstallCandidate c, string origin, StoreItem? from = null)
     {
         // Closed while the check ran: nobody can answer the card.
         if (closed) return Task.FromResult(false);
@@ -639,11 +651,17 @@ internal sealed class PluginManagerWindow : Window
         cancel.Click += (_, _) => done.TrySetResult(false);
         install.Click += (_, _) => done.TrySetResult(true);
         Closed += (_, _) => done.TrySetResult(false);
-        ShowCard(Card(title, new StackPanel { Spacing = 12, Children =
+        var cardBody = new StackPanel { Spacing = 12, Children = { head, new Border { Height = 1, Background = ShellStyles.Outline } } };
+        // An update from the online list: the first lines of what it brings (D-PLG-007 10.4).
+        if (from is not null && c.IsUpdate && !c.IsDowngrade)
         {
-            head, new Border { Height = 1, Background = ShellStyles.Outline }, facts, new Border { Height = 1, Background = ShellStyles.Outline },
-            new TextBlock { Text = "⚠ " + T("Plugins have the same rights as the app. Only install plugins you trust."), TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText },
-        } }, cancel, install), dim: true);
+            cardBody.Children.Add(CardNotes(from, c.InstalledVersion!, m.Version));
+            cardBody.Children.Add(new Border { Height = 1, Background = ShellStyles.Outline });
+        }
+        cardBody.Children.Add(facts);
+        cardBody.Children.Add(new Border { Height = 1, Background = ShellStyles.Outline });
+        cardBody.Children.Add(new TextBlock { Text = "⚠ " + T("Plugins have the same rights as the app. Only install plugins you trust."), TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText });
+        ShowCard(Card(title, cardBody, cancel, install), dim: true);
         return done.Task;
     }
 
@@ -784,12 +802,21 @@ internal sealed class PluginManagerWindow : Window
             new TextBlock { Name = "StoreFacts", Text = facts, FontSize = 12, Foreground = ShellStyles.MutedInk, TextWrapping = TextWrapping.Wrap },
         } };
         if (item.Description.Length > 0) lines.Children.Add(new TextBlock { Text = item.Description, Foreground = ShellStyles.DialogText, TextWrapping = TextWrapping.Wrap });
-        lines.Children.Add(Link(T("View on GitHub"), "StoreRepo:" + item.Id, () => OpenPage(item.RepoUrl)));
+        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { Link(T("View on GitHub"), "StoreRepo:" + item.Id, () => OpenPage(item.RepoUrl)) } };
+        Control? notesPanel = null;
+        if (action == StoreAction.Update)
+        {
+            var (toggle, panel) = WhatsNew(item, installed, "card:" + item.Id);
+            links.Children.Add(toggle);
+            notesPanel = panel;
+        }
+        lines.Children.Add(links);
         Grid.SetColumn(lines, 1); grid.Children.Add(lines);
         Control right;
-        if (action == StoreAction.Incompatible)
+        if (action is StoreAction.Incompatible or StoreAction.NotAvailable)
             right = new TextBlock { Name = "StoreReason:" + item.Id, MaxWidth = 180, TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.MutedInk, FontSize = 12,
-                Text = item.Compatibility.ErrorCode == ErrorCode.Unsupported ? T("This plugin needs a newer version of the app.") : T("This version of the app cannot read its plugin.json.") };
+                Text = action == StoreAction.NotAvailable ? F("Not available on {0}", PluginRuntime.SystemName(store.Platform))
+                    : item.Compatibility.ErrorCode == ErrorCode.Unsupported ? T("This plugin needs a newer version of the app.") : T("This version of the app cannot read its plugin.json.") };
         else
         {
             var button = new Button { Name = "StoreAction:" + item.Id, MinWidth = 84, HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -800,7 +827,9 @@ internal sealed class PluginManagerWindow : Window
         }
         right.VerticalAlignment = VerticalAlignment.Top;
         Grid.SetColumn(right, 2); grid.Children.Add(right);
-        return new Border { Name = "StoreCard:" + item.Id, Child = grid, Padding = new Thickness(14, 12), CornerRadius = new CornerRadius(6),
+        // The notes open under the card's text (left edge of the name), across the button column.
+        if (notesPanel is not null) { notesPanel.Margin = new Thickness(44, 8, 0, 0); }
+        return new Border { Name = "StoreCard:" + item.Id, Child = notesPanel is null ? grid : new StackPanel { Children = { grid, notesPanel } }, Padding = new Thickness(14, 12), CornerRadius = new CornerRadius(6),
             BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(1), Background = ShellStyles.Surface };
     }
 
@@ -809,6 +838,8 @@ internal sealed class PluginManagerWindow : Window
     {
         if (working || host.SafeMode || restarting || closed || CardOpen) return;
         working = true;
+        // The confirmation card shows what the update brings: read it while the package downloads.
+        if (InstalledVersion(item.Id) is { } before && PluginStore.Decide(item, before) == StoreAction.Update) _ = store.ReleaseNotesAsync(item, before);
         using var cancel = new CancellationTokenSource();
         downloadCancel = cancel;
         var (card, line, bar) = DownloadCard(item, cancel);
@@ -867,6 +898,85 @@ internal sealed class PluginManagerWindow : Window
                 Foreground = ShellStyles.MutedInk, FontSize = 12 },
         } }, page, close);
         ShowCard(card, dim: true);
+    }
+
+    // ---- release notes (D-PLG-007 10) ----
+
+    private static string Language => LocalText.Current.Language;
+
+    private static string NotesToggleText(bool open) => (open ? "▾ " : "▸ ") + T("What's new");
+
+    /// <summary>The "What's new" link and the panel it opens with the notes of the releases newer than <paramref name="installed"/> up to
+    /// <paramref name="item"/>'s. The notes are read only when the panel opens; the panel is filled in place when they arrive.</summary>
+    private (Button Toggle, ContentControl Panel) WhatsNew(StoreItem item, string? installed, string key)
+    {
+        var open = notesOpen.Contains(key);
+        var panel = new ContentControl { Name = "NotesPanel:" + key, IsVisible = open };
+        var toggle = Link(NotesToggleText(open), "NotesToggle:" + key, () => { });
+        toggle.Click += (_, _) =>
+        {
+            if (!notesOpen.Remove(key)) notesOpen.Add(key);
+            var nowOpen = notesOpen.Contains(key);
+            toggle.Content = NotesToggleText(nowOpen);
+            panel.IsVisible = nowOpen;
+            if (nowOpen) FillNotes(panel, item, installed, key);
+        };
+        if (open) FillNotes(panel, item, installed, key);
+        return (toggle, panel);
+    }
+
+    private void FillNotes(ContentControl panel, StoreItem item, string? installed, string key)
+    {
+        var task = store.ReleaseNotesAsync(item, installed);
+        if (!task.IsCompleted)
+        {
+            panel.Content = ReleaseNotesView.Muted(T("Reading what's new from GitHub…"));
+            _ = task.ContinueWith(_ => Dispatcher.UIThread.Post(() => { if (!closed && panel.IsVisible) FillNotes(panel, item, installed, key); }), TaskScheduler.Default);
+            return;
+        }
+        var result = task.Result;
+        var stack = new StackPanel { Spacing = 6 };
+        if (result.Notes.Count > 0)
+            stack.Children.Add(ReleaseNotesView.Build(result.Notes, Language, notesMore.Contains(key), () =>
+            {
+                if (!notesMore.Remove(key)) notesMore.Add(key);
+                FillNotes(panel, item, installed, key);
+            }, "Notes:" + key));
+        if (result.Problem != StoreProblem.None)
+        {
+            var why = ProblemText(result.Problem, result.Status, result.RetryAfter);
+            stack.Children.Add(ReleaseNotesView.Muted(result.OnlyLatest ? F("Only the notes of version {0} could be read. {1}", item.Version, why)
+                : F("What's new could not be read. {0} You can still update.", why)));
+            stack.Children.Add(Link(T("Open the release page"), "NotesRelease:" + key, () => OpenPage(item.ReleaseUrl)));
+        }
+        else if (result.Notes.Count == 0) stack.Children.Add(ReleaseNotesView.Muted(T("No release notes were found for this update.")));
+        panel.Content = stack;
+    }
+
+    /// <summary>The confirmation card's short summary: the version range and the first lines of the notes (newest release first).</summary>
+    private Control CardNotes(StoreItem from, string shownFrom, string shownTo)
+    {
+        var line = new TextBlock { Name = "PluginCardNotes", TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.DialogText, MaxHeight = 120 };
+        void Fill(ReleaseNotesResult result)
+        {
+            var blocks = result.Notes.SelectMany(n => ReleaseNotesText.Parse(ReleaseNotesText.Section(n.Body, Language))).ToList();
+            line.Foreground = blocks.Count > 0 ? ShellStyles.DialogText : ShellStyles.MutedInk;
+            line.Text = blocks.Count > 0 ? ReleaseNotesText.Summary(blocks, 4)
+                : result.Problem != StoreProblem.None ? T("What's new could not be read.") : T("No release notes were found for this update.");
+        }
+        var task = store.ReleaseNotesAsync(from, InstalledVersion(from.Id));
+        if (task.IsCompleted) Fill(task.Result);
+        else
+        {
+            line.Text = T("Reading what's new from GitHub…");
+            line.Foreground = ShellStyles.MutedInk;
+            _ = task.ContinueWith(t => Dispatcher.UIThread.Post(() => { if (!closed) Fill(t.Result); }), TaskScheduler.Default);
+        }
+        return new StackPanel { Spacing = 4, Children =
+        {
+            new TextBlock { Name = "PluginCardNotesTitle", Text = F("What's new ({0} → {1})", shownFrom, shownTo), FontWeight = FontWeight.SemiBold, Foreground = ShellStyles.Ink },
+            line,
+        } };
     }
 
     // ---- cards ----

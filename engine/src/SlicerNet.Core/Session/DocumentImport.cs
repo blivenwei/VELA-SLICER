@@ -146,6 +146,13 @@ public static class DocumentImport
             return SessionOutcome.Fail("ImportFailed", "Project settings could not be read");
         }
 
+        // 宿主开关"自动生成混色渐变"关时，照原版 GUI 读入工程后的侧栏同步把定义串换成管理器的序列化：auto_generate（关）+ load_custom_entries 只留自定义行，
+        // 自动行（custom = 0）丢掉〔Snapmaker Orca 2.4.1 Plater.cpp 7397–7427、MixedFilament.cpp 1714–1745 与 load_custom_entries 2410–2480〕。之后选盘、切片、场景检查都见不到自动行。
+        if (projectConfig is not null && !(request.AutoGenerateGradients || SceneValidation.AutoGenerateOn(current.Config)))
+        {
+            projectConfig = WithoutAutoMixRows(projectConfig);
+        }
+
         read = new ImportSource(scene, projectConfig);
 
         // 文件自己的盘只看盘 metadata（model_settings 中的 plate）；网格文件与没有盘记录的 3MF，读入器合成的那块盘不算。
@@ -1116,6 +1123,46 @@ public static class DocumentImport
         }
 
         return text;
+    }
+
+    /// <summary>
+    /// 开关关时的定义串（D-MIX-002 第 9 节补 0.2）：定义串带自动行（第 4 个字段为 0）且物理料不少于 2 时，换成 <c>AutoGenerate(关)</c> + <c>LoadCustomEntries</c> 后的
+    /// <c>SerializeCustomEntries</c>，同原版 GUI 读入工程后的同步〔Snapmaker Orca 2.4.1 Plater.cpp 7397–7427〕。没有自动行时原样返回。
+    /// </summary>
+    internal static List<KeyValuePair<string, string>> WithoutAutoMixRows(List<KeyValuePair<string, string>> config)
+    {
+        string? defs = LastValue(config, "mixed_filament_definitions");
+        if (defs is null || !HasAutoRow(defs) || PhysicalFilaments(config, out string[] colours) < 2)
+        {
+            return config;
+        }
+
+        var manager = new Mixed.MixedFilamentManager();
+        manager.AutoGenerate(colours, false);
+        manager.LoadCustomEntries(defs, colours);
+        string kept = manager.SerializeCustomEntries();
+        var result = new List<KeyValuePair<string, string>>(config.Count);
+        foreach (KeyValuePair<string, string> kv in config)
+        {
+            result.Add(kv.Key == "mixed_filament_definitions" ? new KeyValuePair<string, string>(kv.Key, kept) : kv);
+        }
+
+        return result;
+    }
+
+    /// <summary>定义串有一行的第 4 个逗号字段为 0（非自定义行；同 <see cref="SceneValidation.HasAutoMixRecipe"/> 的判法）。</summary>
+    private static bool HasAutoRow(string defs)
+    {
+        foreach (string row in defs.Trim('"').Split(';'))
+        {
+            string[] f = row.Split(',');
+            if (f.Length >= 5 && f[3].Trim() == "0")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static int MaxFilamentId(IReadOnlyList<KeyValuePair<string, string>>? config, bool autoGenerateGradients = false)

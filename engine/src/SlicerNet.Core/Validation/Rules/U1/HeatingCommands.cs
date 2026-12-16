@@ -40,6 +40,11 @@ internal sealed class HeatingCommands
             return true;
         }
 
+        if (CommandSet.IsFirmwareIgnoredWord(line))
+        {
+            return false; // 固件只回 Unknown command（D-VAL-004 第 8 节）
+        }
+
         return !known.Contains(line.CommandName);
     }
 }

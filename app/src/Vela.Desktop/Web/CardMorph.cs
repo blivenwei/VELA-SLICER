@@ -94,6 +94,11 @@ internal static class CardMorph
             if (body is not null) body.Opacity = 0;
             var drawn = new TaskCompletionSource();
             dialog.Opened += (_, _) => dialog.RequestAnimationFrame(_ => drawn.TrySetResult());
+            // Where the window's card is on the layer now: the user may drag the window, and a system frame (macOS) puts the client
+            // area below its title bar, away from the position set above.
+            Point? CardOnLayer() => dialog.IsVisible
+                && owner.TranslatePoint(owner.PointToClient(dialog.PointToScreen(new Point(shadow, shadow))), layer) is { } p ? p : null;
+            var last = to;
 
             // Close: the window's last picture rides the panel back to the card. The first close is held for one frame so the picture is on
             // the panel before the window goes; the second goes through. Window.Close(result) keeps its result across the hold.
@@ -104,6 +109,7 @@ internal static class CardMorph
                 if (held || e.Cancel || body is null || e.CloseReason is not (WindowCloseReason.WindowClosing or WindowCloseReason.Undefined)) return;
                 held = true;
                 e.Cancel = true;
+                if (CardOnLayer() is { } now) last = new Rect(now, to.Size);
                 (shot.Source as IDisposable)?.Dispose();
                 shot.Source = Snapshot(body);
                 stage.UpdateLayout();
@@ -118,10 +124,11 @@ internal static class CardMorph
             Task ShrinkBack()
             {
                 var home = card.IsEffectivelyVisible ? Drawn(card, layer) : null; // null: list reloaded or hidden meanwhile
-                var back = home ?? new Rect(to.Center - new Point(from.Width / 2, from.Height / 2), from.Size);
+                var back = home ?? new Rect(last.Center - new Point(from.Width / 2, from.Height / 2), from.Size);
                 picture.IsVisible = true;
-                Fly(vPanel, to.TopLeft, back.TopLeft, new Vector3D(1, 1, 1), new Vector3D(back.Width / to.Width, back.Height / to.Height, 1), CloseTime, Accelerate);
-                Fly(vPicture, to.TopLeft, back.TopLeft, grow, new Vector3D(back.Width / from.Width, back.Height / from.Height, 1), CloseTime, Accelerate);
+                panel.IsVisible = true;
+                Fly(vPanel, last.TopLeft, back.TopLeft, new Vector3D(1, 1, 1), new Vector3D(back.Width / to.Width, back.Height / to.Height, 1), CloseTime, Accelerate);
+                Fly(vPicture, last.TopLeft, back.TopLeft, grow, new Vector3D(back.Width / from.Width, back.Height / from.Height, 1), CloseTime, Accelerate);
                 Fade(vPicture, [(0f, 0f), (0.55f, 0f), (1f, 1f)], CloseTime, Accelerate);
                 Fade(vScrim, [(0f, (float)ScrimOpacity), (1f, 0f)], CloseTime, Accelerate);
                 Fade(vPanel, home is not null ? [(0f, 1f), (1f, 1f)] : [(0f, 1f), (1f, 0f)], CloseTime, Accelerate);
@@ -135,6 +142,14 @@ internal static class CardMorph
             if (!showing.IsCompleted && body is not null && ElementComposition.GetElementVisual(body) is { } vBody)
                 for (var i = 0; i < 2; i++) await vBody.Compositor.RequestCommitAsync();
             if (!showing.IsCompleted && body is not null) { shot.Source = Snapshot(body); stage.UpdateLayout(); }
+            // A system frame (macOS) moved the client area below its title bar: the window goes up by that much so its card lands
+            // on the panel.
+            if (!showing.IsCompleted && CardOnLayer() is { } opened && (Math.Abs(opened.X - to.X) > 0.5 || Math.Abs(opened.Y - to.Y) > 0.5))
+            {
+                var scaling = dialog.RenderScaling;
+                dialog.Position = new PixelPoint(dialog.Position.X - (int)Math.Round((opened.X - to.X) * scaling),
+                    dialog.Position.Y - (int)Math.Round((opened.Y - to.Y) * scaling));
+            }
             // The stand-in shows on the card first and is rendered once before the clock starts, so its first render does not eat the
             // flight's opening frames.
             Place(vPanel, from.TopLeft, new Vector3D(from.Width / to.Width, from.Height / to.Height, 1));
@@ -153,6 +168,9 @@ internal static class CardMorph
                 await landed;
                 if (body is not null) body.Opacity = 1;
                 picture.IsVisible = false;
+                // The panel stays under the window for the way back; once the window is dragged away it would show as a second,
+                // frozen copy of the dialog (owner 12-15), so it goes until the close puts it where the window is then.
+                dialog.PositionChanged += (_, _) => { if (!held) panel.IsVisible = false; };
             }
 
             var result = await showing;

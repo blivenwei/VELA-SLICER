@@ -1,0 +1,13 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "device-speed",
+  "messages": {
+    "Choose a print speed level": "選擇列印速度檔位",
+    "Faster than sliced: may exceed the filament's maximum flow and under-extrude; acceleration does not change.": "比切片設定更快：可能超過線材的最大流量而擠出不足；加速度不變。"
+  },
+  "contexts": {
+    "speed-level": {
+      "Standard": "標準"
+    }
+  }
+}

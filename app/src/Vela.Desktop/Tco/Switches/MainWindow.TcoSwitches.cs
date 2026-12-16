@@ -37,7 +37,7 @@ public sealed partial class MainWindow
     });
 
     // Debug mode shows and applies the shelved lane tower; turning it on or off re-evaluates the switches at once.
-    private void OnDebugModeChanged(bool enabled) => Dispatcher.UIThread.Post(() => { if (closing) return; editor.TcoSwitches.DebugMode = enabled; tcoResultsView?.RefreshLaneComparisonVisibility(); });
+    private void OnDebugModeChanged(bool enabled) => Dispatcher.UIThread.Post(() => { if (closing) return; editor.TcoSwitches.DebugMode = enabled; tcoResultsView?.RefreshLaneComparisonVisibility(); Notifications.DebugModeChanged(); });
 
     private void DisposeTcoSwitchesPanel()
     {

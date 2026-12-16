@@ -6,7 +6,6 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Microsoft.Web.WebView2.Core;
 using Vela.Application.Device.Cloud;
 using Vela.Desktop.Web;
 
@@ -21,7 +20,7 @@ namespace Vela.Desktop.Device;
 internal sealed class SnapmakerSignInWindow : Window
 {
     internal const int MaxBodyReads = 60;
-    private readonly WebView2Host browser;
+    private readonly WebHost browser;
     private readonly ComboBox region;
     private readonly TextBlock message = new() { Name = "SnapmakerSignInMessage", IsVisible = false, Margin = new Thickness(24), TextWrapping = TextWrapping.Wrap };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -48,7 +47,7 @@ internal sealed class SnapmakerSignInWindow : Window
             Children = { new TextBlock { Text = LocalText.Get("Region") + ":", VerticalAlignment = VerticalAlignment.Center }, region },
         };
         ToolTip.SetTip(region, LocalText.Get("The Snapmaker account service of this region. Sign out first to change it."));
-        browser = new WebView2Host(profileFolder) { Name = "SnapmakerSignInBrowser" };
+        browser = WebHost.Create(profileFolder); browser.Name = "SnapmakerSignInBrowser";
         var body = new Grid { Children = { browser, message } };
         var root = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);

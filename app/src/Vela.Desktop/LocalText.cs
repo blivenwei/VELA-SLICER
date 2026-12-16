@@ -10,7 +10,7 @@ internal static class LocalText
     {
         var directory = Vela.Application.DataRoot.Root;
         var store = new LanguagePreferenceStore(Path.Combine(directory, "preferences.json"));
-        current = new(Path.Combine(AppContext.BaseDirectory, "I18n"), store, CultureInfo.CurrentUICulture);
+        current = new(Vela.Contracts.PlatformFileNames.DataFolder(AppContext.BaseDirectory, "I18n"), store, CultureInfo.CurrentUICulture);
     }
     public static string Get(string source, string? context = null) => Current.Get(source, context);
     public static string GetPlural(string singular, string plural, long count, string? context = null) => Current.GetPlural(singular, plural, count, context);

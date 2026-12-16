@@ -126,7 +126,7 @@ internal static class GridMath
 }
 
 /// <summary>
-/// 塔挤出与另一类挤出同格即拦截的公共部分（X-OVERLAP.1 / .2）：逐层区内、给出 XY 的挤出沿路径每 <c>sample_mm</c> 取样（圆弧取包围盒内全部格），
+/// 塔挤出与另一类挤出同格即报的公共部分（X-OVERLAP.1 / .2；D-VAL-004 起都只警告）：逐层区内、给出 XY 的挤出沿路径每 <c>sample_mm</c> 取样（圆弧取包围盒内全部格），
 /// 记"塔"或"另一类"占用；同一格两类都有即报，全文件报第一处。只含 E 的运动不计占用。
 /// </summary>
 public abstract class TowerOverlapRuleBase : ValidationRule
@@ -139,11 +139,13 @@ public abstract class TowerOverlapRuleBase : ValidationRule
     private long sample;
     private bool reported;
     private bool warned;
+    private bool arcWarned;
 
     public override RuleScope Scope => RuleScope.Safety;
 
-    /// <summary>同格命中的级别。缺省拦截；X-OVERLAP.1 塔对零件为警告（对齐原版：原版切后只报路径冲突严重警告，不拦导出）。警告只报第一处，此后照常记格、判圆弧。</summary>
-    protected virtual Severity OverlapSeverity => Severity.Block;
+    /// <summary>同格命中的级别。X-OVERLAP.1 塔对零件、X-OVERLAP.2 裙边对塔都为警告（.1 对齐原版：原版切后只报路径冲突严重警告，不拦导出；
+    /// .2 负责人 12-15 批准（D-VAL-004 第 5 项）：只警告，测试也不拦）。警告只报第一处，此后照常记格、判圆弧。</summary>
+    protected virtual Severity OverlapSeverity => Severity.Warn;
 
     /// <summary>另一类挤出的名称（消息用）。</summary>
     protected abstract string OtherName { get; }
@@ -159,6 +161,7 @@ public abstract class TowerOverlapRuleBase : ValidationRule
         occupied = new CellMap<byte>(area.MinX, area.MinY, area.MaxX, area.MaxY, cell);
         reported = false;
         warned = false;
+        arcWarned = false;
     }
 
     public override void OnMove(RuleContext context, in MoveEvent move)
@@ -191,8 +194,13 @@ public abstract class TowerOverlapRuleBase : ValidationRule
         {
             if (!GridMath.TryArcCells(sx, sy, ex, ey, arc, cell, out long cx0, out long cy0, out long cx1, out long cy1, out _))
             {
-                reported = true;
-                context.Report(Id, Severity.Block, move.Line, Id + (tower ? ".arc_tower" : ".arc_other"));
+                // 圆弧格判不了：只警告（负责人 12-15 批准，D-VAL-004 第 5 项），报第一处，其余运动照常判。
+                if (!arcWarned)
+                {
+                    arcWarned = true;
+                    context.Report(Id, Severity.Warn, move.Line, Id + (tower ? ".arc_tower" : ".arc_other"));
+                }
+
                 return;
             }
 
@@ -257,7 +265,7 @@ public abstract class TowerOverlapRuleBase : ValidationRule
 /// <summary>
 /// X-OVERLAP.1（【安全】，两种模式）：逐层区内，同一格既有塔挤出占用又有零件挤出占用（不分高度；角色在 <c>rules.overlap_exempt_roles</c> 中的挤出不计零件占用；
 /// 只含 E 的运动不计占用）；全文件报第一处。同格命中为**严重警告**（对齐原版：塔压物体原版照常出件，切后只报路径冲突严重警告〔Lix GCodeViewer / GLCanvas3D〕），
-/// 不拦打印；圆弧格判不了仍拦截。
+/// 不拦打印；圆弧格判不了也只警告（D-VAL-004 第 5 项，负责人 12-15）。
 /// </summary>
 public sealed class OverlapRule : TowerOverlapRuleBase
 {
@@ -279,7 +287,7 @@ public sealed class OverlapRule : TowerOverlapRuleBase
 }
 
 /// <summary>
-/// X-OVERLAP.2（拦截【安全】，两种模式）：逐层区内，角色为 <c>Skirt</c>（及其占位名 <c>PH_SKIRT</c>）的挤出与塔挤出在同一格网格上即拦截（不分高度）；全文件报第一处。
+/// X-OVERLAP.2（警告【安全】，两种模式；D-VAL-004 第 5 项起只警告，原为拦截）：逐层区内，角色为 <c>Skirt</c>（及其占位名 <c>PH_SKIRT</c>）的挤出与塔挤出在同一格网格上即报（不分高度）；全文件报第一处。
 /// 裙边在 X-OVERLAP.1 中不计零件占用，裙边对塔由本条判。
 /// </summary>
 public sealed class SkirtTowerOverlapRule : TowerOverlapRuleBase
@@ -292,10 +300,10 @@ public sealed class SkirtTowerOverlapRule : TowerOverlapRuleBase
 }
 
 /// <summary>
-/// X-OVERLAP.3（拦截【安全】，两种模式）：同原版 X-OVERLAP（OwnerGrid / mark_owner），与 X-OVERLAP.1 / .2 并行。格边 <c>owner_cell_mm</c>（0.5 mm），
+/// X-OVERLAP.3（警告【安全】，两种模式）：同原版 X-OVERLAP（OwnerGrid / mark_owner），与 X-OVERLAP.1 / .2 并行。格边 <c>owner_cell_mm</c>（0.5 mm），
 /// 原点 = 可打印区包围盒最小角 − <c>reach_origin_mm</c>（2 mm）；逐层区内、给出 XY 的挤出沿路径每 ½ 格边取样（圆弧取包围盒内全部格，偏严），
 /// 取样点所在格记"塔"或"零件"（其余全部角色，含 <c>rules.overlap_exempt_roles</c> 中的 <c>Custom</c>；只有裙边不记，同原版）。
-/// 同一格两类都有即报，全文件报第一处；同格命中为**严重警告**（同 X-OVERLAP.1），不拦打印；圆弧包围盒判不了仍拦截。
+/// 同一格两类都有即报，全文件报第一处；同格命中为**严重警告**（同 X-OVERLAP.1），不拦打印；圆弧包围盒判不了也只警告（D-VAL-004 第 5 项）。
 /// </summary>
 public sealed class OwnerOverlapRule : ValidationRule
 {
@@ -308,6 +316,7 @@ public sealed class OwnerOverlapRule : ValidationRule
     private long cell;
     private bool reported;
     private bool warned;
+    private bool arcWarned;
 
     public override string Id => "X-OVERLAP.3";
 
@@ -328,6 +337,7 @@ public sealed class OwnerOverlapRule : ValidationRule
         owners = new CellMap<byte>(0, 0, area.MaxX - ox, area.MaxY - oy, cell);
         reported = false;
         warned = false;
+        arcWarned = false;
     }
 
     public override void OnMove(RuleContext context, in MoveEvent move)
@@ -351,8 +361,13 @@ public sealed class OwnerOverlapRule : ValidationRule
             if (!BoundsRule.TryArcBox(sx, sy, ex, ey, arc, out long x0, out long y0, out long x1, out long y1)
                 || !GridMath.InGrid(x0) || !GridMath.InGrid(y0) || !GridMath.InGrid(x1) || !GridMath.InGrid(y1))
             {
-                reported = true;
-                context.Report(Id, Severity.Block, move.Line, "X-OVERLAP.3.arc");
+                // 圆弧包围盒判不了：只警告（负责人 12-15 批准，D-VAL-004 第 5 项），报第一处，其余运动照常判。
+                if (!arcWarned)
+                {
+                    arcWarned = true;
+                    context.Report(Id, Severity.Warn, move.Line, "X-OVERLAP.3.arc");
+                }
+
                 return;
             }
 
@@ -401,7 +416,7 @@ public sealed class OwnerOverlapRule : ValidationRule
 
 /// <summary>
 /// <para>塔挤出的悬空命中（X-AIR.0、X-AIR.2）为黄色警告，不拦打印——原版照写这类塔挤出；判不了的情形（层高、坐标、首层 Z、喷嘴直径未知，圆弧格不可确定，层标记缺失）
-/// 照旧拦截，且拦截后本规则停查。黄色不停查：每个塔层每个消息号只报一条，行与参数取本层第一次命中，另带命中次数 count 与最大值 worst。下文“拦截”对悬空命中一律读作“黄色警告”。</para>
+/// D-VAL-004 第 5 项（负责人 12-15：只警告，测试也不拦）起也只警告，报出后本规则照旧停查。黄色不停查：每个塔层每个消息号只报一条，行与参数取本层第一次命中，另带命中次数 count 与最大值 worst。下文“拦截”对悬空命中一律读作“黄色警告”。</para>
 /// X-AIR.0（【安全】，两种模式）：逐层区内、首层以上的塔挤出沿路径每 0.5 mm 取样，取样点所在格及相邻 8 格中，只认严格低于"喷嘴 Z − <c>z_same_mm</c>"的已打印顶高
 /// （先看该格顶高，不满足再看其下一层的顶高）；候选最大值 s ≥ 喷嘴 Z − 当前 <c>;HEIGHT:</c> − <c>air_mm</c> 为有支撑。连续无支撑长度 &gt; <c>air0_run_mm</c> → 拦截。
 /// 有塔段而没有逐层标记 → 拦截。已知保守：某格被两层以上更高的料盖住时，真实的下层支撑会被当成无支撑，只会误拦。所有给出 XY 的挤出都记入格网；本条运动先判后记，不自我支撑。
@@ -587,7 +602,7 @@ public sealed class TowerAirRule : ValidationRule
             if (!reported && context.State.Layer == 0 && !PrimingOnBed(context, move))
             {
                 reported = true;
-                context.Report(Id, Severity.Block, move.Line, "X-AIR.0.before_layer");
+                context.Report(Id, Severity.Warn /* 判不了只警告：负责人 12-15 批准（D-VAL-004 第 5 项） */, move.Line, "X-AIR.0.before_layer");
             }
         }
 
@@ -653,7 +668,7 @@ public sealed class TowerAirRule : ValidationRule
         if (why is not null)
         {
             pointReported = true;
-            context.Report("X-AIR.2", Severity.Block, move.Line, why);
+            context.Report("X-AIR.2", Severity.Warn /* 判不了只警告：负责人 12-15 批准（D-VAL-004 第 5 项） */, move.Line, why);
             return;
         }
 
@@ -664,7 +679,7 @@ public sealed class TowerAirRule : ValidationRule
                 || !GridMath.InGrid(x0) || !GridMath.InGrid(y0) || !GridMath.InGrid(x1) || !GridMath.InGrid(y1))
             {
                 pointReported = true;
-                context.Report("X-AIR.2", Severity.Block, move.Line, "X-AIR.2.arc_cells");
+                context.Report("X-AIR.2", Severity.Warn /* 判不了只警告：负责人 12-15 批准（D-VAL-004 第 5 项） */, move.Line, "X-AIR.2.arc_cells");
                 return;
             }
 
@@ -867,7 +882,7 @@ public sealed class TowerAirRule : ValidationRule
         FlushLayerHits(context);
         if (!reported && (context.Structure.TowerSections.Count > 0 || sawTowerExtrusion) && context.State.Layer == 0)
         {
-            context.Report(Id, Severity.Block, 0, "X-AIR.0.no_layer");
+            context.Report(Id, Severity.Warn /* 判不了只警告：负责人 12-15 批准（D-VAL-004 第 5 项） */, 0, "X-AIR.0.no_layer");
         }
     }
 
@@ -915,7 +930,7 @@ public sealed class TowerAirRule : ValidationRule
         }
 
         reported = true;
-        context.Report(Id, Severity.Block, move.Line, why);
+        context.Report(Id, Severity.Warn /* 判不了只警告：负责人 12-15 批准（D-VAL-004 第 5 项） */, move.Line, why);
     }
 
     /// <summary>H_eff = min(当前 ;HEIGHT:, 该头 max_layer_height, 0.75 × 该头喷嘴直径)；当前头未知时取全部头的最小值。没有喷嘴直径数据时为 null（拦截）。</summary>
@@ -974,7 +989,7 @@ public sealed class TowerAirRule : ValidationRule
         if (!GridMath.TryArcCells(sx, sy, ex, ey, arc, cell, out long cx0, out long cy0, out long cx1, out long cy1, out long lengthUpper))
         {
             reported = true;
-            context.Report(Id, Severity.Block, move.Line, "X-AIR.0.arc_cells");
+            context.Report(Id, Severity.Warn /* 判不了只警告：负责人 12-15 批准（D-VAL-004 第 5 项） */, move.Line, "X-AIR.0.arc_cells");
             return;
         }
 

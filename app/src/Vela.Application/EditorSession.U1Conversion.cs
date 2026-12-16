@@ -35,10 +35,12 @@ public sealed partial class EditorSession
     /// <param name="ExtruderVariants">print_extruder_variant of each process column (Standard / High Flow).</param>
     /// <param name="FilamentNozzles">filament_map: the 1-based nozzle each filament printed with.</param>
     /// <param name="Bed">The source printer's printable_area bounds: its plate grid.</param>
+    /// <param name="TowerX">wipe_tower_x: the tower corner of each source plate (plate coordinates).</param>
+    /// <param name="TowerY">wipe_tower_y, as <paramref name="TowerX"/>.</param>
     public sealed record ForeignProjectSettings(string Printer, string Process, string Nozzle, string LayerHeight,
         string[] Filaments, string[] Types, string[] Colours, int Plates,
         IReadOnlyDictionary<string, string[]>? ProcessEdits = null, string[]? ExtruderIds = null, string[]? ExtruderVariants = null,
-        string[]? FilamentNozzles = null, BedRect? Bed = null)
+        string[]? FilamentNozzles = null, BedRect? Bed = null, string[]? TowerX = null, string[]? TowerY = null)
     {
         /// <summary>The source value of <paramref name="key"/> for nozzle <paramref name="nozzle"/> (1-based): its Standard column
         /// when the value is laid out per print_extruder_id column, else the single value.</summary>
@@ -91,7 +93,7 @@ public sealed partial class EditorSession
             ? printable.GetString()! : string.Join(',', A("printable_area"));
         return new(S("printer_settings_id"), S("print_settings_id"), S("nozzle_diameter"), S("layer_height"),
             A("filament_settings_id"), A("filament_type"), A("filament_colour"), Math.Max(1, plates),
-            edits, A("print_extruder_id"), A("print_extruder_variant"), A("filament_map"), AreaBounds(area));
+            edits, A("print_extruder_id"), A("print_extruder_variant"), A("filament_map"), AreaBounds(area), A("wipe_tower_x"), A("wipe_tower_y"));
     }
 
     // WriteRemapped changes geometry material IDs, not the source project presets. Keep the reference identities in the same
@@ -351,14 +353,8 @@ public sealed partial class EditorSession
     {
         var source = plan.Source;
         var edits = new Dictionary<string, string>();
-        // The source plates' tower positions are on the other printer's bed; the tower goes back to its default after a machine
-        // change (x 13, y half the bed depth), one value per plate (wipe_tower_x/y are per-plate vectors).
         if (BedDepth(Document.Snapshot().ConfigurationJson) is { } depth)
-        {
-            var plates = Math.Max(1, placements?.Count ?? 1);
-            edits["wipe_tower_x"] = string.Join(',', Enumerable.Repeat("13", plates));
-            edits["wipe_tower_y"] = string.Join(',', Enumerable.Repeat((depth * 0.5).ToString("0.###", CultureInfo.InvariantCulture), plates));
-        }
+            (edits["wipe_tower_x"], edits["wipe_tower_y"]) = U1TowerPositions(source, placements, depth);
         var layerEdited = !plan.LayerMatched && source.LayerHeight.Length > 0;
         if (layerEdited) edits["layer_height"] = source.LayerHeight;
         var refused = new List<string>();
@@ -371,6 +367,38 @@ public sealed partial class EditorSession
         return new(ErrorCode.Success, new U1ConversionReport(source.Printer, plan.Printer, source.Process, plan.Process, source.LayerHeight,
             layerEdited, plan.Slots, source.Plates, carried, refused.Count == 0 ? skipped : skipped.Concat(refused).Distinct().Order(StringComparer.Ordinal).ToArray(),
             placements, plan.Merges, solidShellAdjustments), null);
+    }
+
+    /// <summary>The converted project's wipe_tower_x / wipe_tower_y, one value per U1 plate (D-TWC-008). Like the original after a
+    /// machine change [Snapmaker-Orca v2.4.1 PartPlate.cpp update_all_plates_pos_and_size / set_default_wipe_tower_pos_for_plate;
+    /// Plater.cpp keeps the file's wipe_tower_x/y on load], a plate with objects keeps the source plate's tower corner (plate
+    /// coordinates), moved with the plate when the conversion moved its parts; an empty plate, or one without a readable source
+    /// value, takes the default spot (x 13, y half the bed depth). The engine moves a tower outside the U1 tower area on its own.</summary>
+    public static (string X, string Y) U1TowerPositions(ForeignProjectSettings source, IReadOnlyList<U1PlatePlacement>? placements, double bedDepth)
+    {
+        static double? At(string[]? items, int index) => items is { } a && index >= 0 && index < a.Length
+            && double.TryParse(a[index], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;
+        static string F(double v) => Math.Round(v, 3).ToString("0.###", CultureInfo.InvariantCulture);
+        var plates = Math.Max(1, placements?.Count ?? 1);
+        var xs = new string[plates];
+        var ys = new string[plates];
+        for (var i = 0; i < plates; i++)
+        {
+            var placement = placements is { } list ? list[i] : null;
+            var plate = (placement?.Plate ?? i + 1) - 1;
+            if (placement is not { HasObjects: false } && At(source.TowerX, plate) is { } x && At(source.TowerY, plate) is { } y)
+            {
+                var moved = placement?.Placement is { Kind: U1PlacementKind.Moved } m ? m : null;
+                xs[i] = F(x + (moved?.Dx ?? 0));
+                ys[i] = F(y + (moved?.Dy ?? 0));
+            }
+            else
+            {
+                xs[i] = "13";
+                ys[i] = F(bedDepth * 0.5);
+            }
+        }
+        return (string.Join(',', xs), string.Join(',', ys));
     }
 
     // U1 conversion compatibility, not an engine-validation exception: a shell count larger than the whole model means

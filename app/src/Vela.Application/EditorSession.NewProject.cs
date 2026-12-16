@@ -22,6 +22,7 @@ public sealed partial class EditorSession
             var cleared=await worker.RequestAsync(ProjectSaveProtocol.ClearModel,new{},linked.Token);
             if(cleared.ErrorCode!=ErrorCode.Success)return new(cleared.ErrorCode,cleared.Message);
             Document.NewProject();
+            convertedTower.Clear();
             nativeKernelInputPath=null;nativeObjectFilaments=null;nativePaint=null;nativePaintCurrent=true;
             Volatile.Write(ref nativeModelDiverged,false);
             if(scene.ProjectAuthority is{} authority)await CloseAuthoritySafely(authority.AuthorityId,authority.NativeRevision);

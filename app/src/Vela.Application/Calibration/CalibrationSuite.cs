@@ -42,7 +42,7 @@ public sealed record CalibrationOutcome(KernelResult Result, bool TabKept, strin
 /// (<see cref="EditorSession.CalibrationParameters"/>, host key <c>u1tco_calib</c>; not saved, as in the original).</summary>
 public static class CalibrationSuite
 {
-    public static string ModelDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "calibration");
+    public static string ModelDirectory { get; set; } = Vela.Contracts.PlatformFileNames.DataFolder(AppContext.BaseDirectory, "calibration");
 
     /// <summary>Heights of the bundled models (mm, decoded from the .drc), for the original's "cut only if lower than the model".</summary>
     private const double TemperatureTowerHeight = 700, PaTowerHeight = 60, SpeedTestHeight = 280, RetractionTowerHeight = 80.4, VfaHeight = 300;

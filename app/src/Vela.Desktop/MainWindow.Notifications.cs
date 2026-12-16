@@ -13,7 +13,8 @@ namespace Vela.Desktop;
 // keeps its short text; real failures keep their dialog.
 public sealed partial class MainWindow
 {
-    internal NotificationCenter Notifications { get; } = new();
+    // Debug-only cards (D-UI-029) are drawn while debug mode is on.
+    internal NotificationCenter Notifications { get; } = new() { ShowDebugOnly = () => DebugSettings.Enabled };
     internal SlicingProgress SlicingProgressCard { get; } = new();
     internal DailyTips? Tips { get; private set; }
     internal NotificationStackView? NotificationStack { get; private set; }
@@ -168,6 +169,7 @@ public sealed partial class MainWindow
             NotificationSources.Objects(editor.Document.Snapshot().Geometry?.Json), JumpToObject,
             preview is null ? null : NotificationSources.LayerLookup(viewport.PreviewSummary));
         foreach (var card in slicing) Notifications.Push(card);
+        LogDebugOnly(slicing.Concat(validation));
         // Dimension calibration: objects that did not take it, the plate's shrinkage outcome, notes.
         var sceneObjects = editor.Document.Snapshot().Geometry?.Json;
         foreach (var card in DimensionCalibrationCards(preview?.DimensionCalibration, index => ObjectDisplayName(sceneObjects, index)))
@@ -196,6 +198,15 @@ public sealed partial class MainWindow
         if (preview?.Warnings is not null) Notifications.Replace(NotificationKind.ValidateWarning, validation);
         // The TCO safety check's warnings stay in the TCO results card and the upload check, not in this stack: one card per finding
         // flooded the view.
+    }
+
+    /// <summary>D-UI-029: the warnings no user can act on are in the log (and so in the diagnostics bundle) whether or not debug mode
+    /// shows them.</summary>
+    private static void LogDebugOnly(IEnumerable<Notification> cards)
+    {
+        foreach (var card in cards.Where(c => c.DebugOnly))
+            Vela.Application.Diagnostics.AppLog.Info("notifications", "debug-only warning (" + card.ToolTip + "): " + card.Text.Replace('\n', ' ')
+                + (card.Details.Length == 0 ? "" : " | " + card.Details.Replace('\n', ' ')));
     }
 
     /// <summary>The lane tower option is on but the file has another tower: one warning card with the reason from the job's lane plan.

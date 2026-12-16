@@ -3,8 +3,9 @@ using SlicerNet.Core.Validation.State;
 
 namespace SlicerNet.Core.Validation.Rules.U1;
 
-/// <summary>X-STRUCTURE.5（拦截【安全】）：没有指令部分恰为 <c>PRINT_END</c> 的行，且文件中有加热指令（<c>M104/M109/M140/M190</c> 的 S &gt; 0）或挤出运动 →
-/// 文件级拦截；既无加热也无挤出的空跑件不适用，按物理条件判定。</summary>
+/// <summary>X-STRUCTURE.5（警告【安全】）：没有指令部分恰为 <c>PRINT_END</c> 的行，且文件中有加热指令（<c>M104/M109/M140/M190</c> 的 S &gt; 0）或挤出运动 →
+/// 文件级警告；既无加热也无挤出的空跑件不适用，按物理条件判定。原为拦截；负责人 12-15 批准（D-VAL-004 第 7 项）降为警告：缺这一行时固件 300 s 后关加热器
+/// 〔u1-klipper lava/printer.cfg 1331–1333〕，我方写出器在结束模板缺这一行时自动补写（不提示用户，只记日志）。</summary>
 public sealed class PrintEndRule : ValidationRule
 {
     private bool seen;
@@ -50,7 +51,7 @@ public sealed class PrintEndRule : ValidationRule
     {
         if (!seen && heatedOrExtruded)
         {
-            context.Report("X-STRUCTURE.5", Severity.Block, 0, "X-STRUCTURE.5");
+            context.Report("X-STRUCTURE.5", Severity.Warn, 0, "X-STRUCTURE.5");
         }
     }
 }

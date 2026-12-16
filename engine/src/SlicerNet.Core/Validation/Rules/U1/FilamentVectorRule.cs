@@ -45,7 +45,8 @@ public sealed class FilamentVectorRule : ValidationRule
             }
 
             int count = Count(v, ',');
-            if (count != n)
+            // 只有 1 个元素的 filament_max_volumetric_speed 不补齐、按耗材 1 的值读（D-VAL-004 第 3 项），个数 1 合规，与补齐前的结论相同。
+            if (count != n && !(count == 1 && key == U1Validator.SingleElementFirstOnlyKey))
             {
                 context.Report("X-STRUCTURE.17", Severity.Block, 0, "X-STRUCTURE.17.count", ("key", key), ("count", RuleText.Int(count)), ("filaments", RuleText.Int(n)));
             }

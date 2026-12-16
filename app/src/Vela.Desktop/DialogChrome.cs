@@ -16,6 +16,10 @@ namespace Vela.Desktop;
 internal static class DialogChrome
 {
     internal const double TitleBarHeight = 38;
+    /// <summary>macOS: dialogs keep the system's own window (title bar with the traffic lights, square shadow drawn by the window
+    /// server), as OrcaSlicer's and Bambu Studio's dialogs on the Mac (wxDialog with the native frame). The custom card needs a
+    /// borderless transparent window there, whose old image stayed on screen when the dialog was dragged (owner 12-15).</summary>
+    internal static readonly bool NativeFrame = OperatingSystem.IsMacOS();
 
     /// <summary>Replaces the system frame of <paramref name="window"/> with the shared look: its content goes under <see
     /// cref="TitleBar"/> inside <see cref="Frame"/> (<see cref="ResizableFrame"/> when resizable). Call it once the window is built
@@ -24,7 +28,7 @@ internal static class DialogChrome
     /// resizable non-modal window of fixed size keeps its minimize and maximize buttons; dialogs get only the close button.</summary>
     internal static void Apply(Window window, bool modeless = false, double resizeInside = ResizeInside)
     {
-        if (window.SystemDecorations != SystemDecorations.Full) return;
+        if (window.SystemDecorations != SystemDecorations.Full || NativeFrame) return;
         // the card takes the dialogs' background (the dialog style's, which every dialog uses); the window's own value is not
         // read: before the window is shown it can still be the base theme's white, which ignores dark mode
         var background = ShellStyles.Surface;
@@ -48,6 +52,18 @@ internal static class DialogChrome
     /// restore, and a double click on the bar toggles maximize.</summary>
     internal static Grid TitleBar(Window window, Action closeWindow, bool windowButtons = false)
     {
+        if (NativeFrame)
+        {
+            // The system title bar shows the title and the window buttons. Its close button goes through the dialog's own close action
+            // (some refuse while saving), as the custom close button did.
+            window.Closing += (_, e) =>
+            {
+                if (e.IsProgrammatic || e.CloseReason != WindowCloseReason.WindowClosing) return;
+                e.Cancel = true;
+                Avalonia.Threading.Dispatcher.UIThread.Post(closeWindow);
+            };
+            return new Grid { Name = "FilamentDialogTitleBar", IsVisible = false };
+        }
         var bar = new Grid { Name = "FilamentDialogTitleBar", ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             Background = Brush.Parse("#24282B"), Height = 38 };
         var title = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8,
@@ -109,8 +125,9 @@ internal static class DialogChrome
     internal static void ToggleMaximized(Window window) =>
         window.WindowState = window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
-    /// <summary>The transparent margin around the card that holds its shadow (window size = card size + 2 × this).</summary>
-    internal const double ShadowMargin = 24;
+    /// <summary>The transparent margin around the card that holds its shadow (window size = card size + 2 × this); none with the
+    /// system's frame (<see cref="NativeFrame"/>).</summary>
+    internal static readonly double ShadowMargin = NativeFrame ? 0 : 24;
     /// <summary>The soft shadow of every custom-framed dialog.</summary>
     internal const string Shadow = "0 6 28 0 #38000000";
 
@@ -120,6 +137,7 @@ internal static class DialogChrome
     /// cref="Grow"/> themselves. All these dialogs are modal: a click in the margin lands on the dialog.</summary>
     internal static Border Frame(Window window, Control content, IBrush background)
     {
+        if (NativeFrame) return new Border { Name = "FilamentDialogFrame", Background = background, Child = content };
         window.SystemDecorations = SystemDecorations.None;
         window.Background = Brushes.Transparent;
         window.TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
@@ -149,10 +167,12 @@ internal static class DialogChrome
     /// here.</summary>
     internal static Panel ResizableFrame(Window window, Control content, IBrush background, double inside = ResizeInside)
     {
+        if (NativeFrame) return new Panel { Name = "FilamentDialogResizableFrame", Children = { Frame(window, content, background) } };
         var shadow = Frame(window, content, background);
         var card = (Border)shadow.Child!;
         var edges = new Panel { Name = "FilamentDialogResizeEdges" };
-        const double o = ShadowMargin - ResizeOutside, t = ResizeOutside + ResizeInside, c = ResizeCorner + ResizeOutside;
+        var o = ShadowMargin - ResizeOutside;
+        const double t = ResizeOutside + ResizeInside, c = ResizeCorner + ResizeOutside;
         var ti = ResizeOutside + Math.Max(ResizeInside, inside);   // the band's thickness on the left, right and lower edges
         void Edge(WindowEdge edge, StandardCursorType cursor, HorizontalAlignment h, VerticalAlignment v, double width, double height, Thickness margin)
         {
@@ -198,7 +218,7 @@ internal static class DialogChrome
         return new Panel { Name = "FilamentDialogResizableFrame", Children = { shadow, edges } };
     }
 
-    internal const double Grow = 2 * ShadowMargin;
+    internal static readonly double Grow = 2 * ShadowMargin;
 }
 
 /// <summary>The old name of <see cref="DialogChrome"/>; remove once nothing uses it.</summary>

@@ -17045,7 +17045,7 @@
   {
    "code": "V-B.7",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "T{tool} was set to S > 0, but that tool never extrudes anywhere in the file",
    "params": [
@@ -21652,7 +21652,7 @@
   {
    "code": "X-AIR.0.arc_cells",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "the cells passed by the tower arc extrusion cannot be determined: the support of the tower extrusion cannot be judged",
    "params": [],
@@ -21695,7 +21695,7 @@
   {
    "code": "X-AIR.0.before_layer",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "tower extrusion occurs before any ;LAYER_CHANGE (the per-layer region has not started): the support of the tower extrusion cannot be judged",
    "params": [],
@@ -21708,7 +21708,7 @@
   {
    "code": "X-AIR.0.first_z",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "first-layer Z unknown (no parsable ;Z: marker), so whether the tower extrusion is above the first layer cannot be decided: the support of the tower extrusion cannot be judged",
    "params": [],
@@ -21721,7 +21721,7 @@
   {
    "code": "X-AIR.0.height",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "no valid ;HEIGHT: on this layer (missing, unparsable or ≤ 0), layer height unknown: the support of the tower extrusion cannot be judged",
    "params": [],
@@ -21734,7 +21734,7 @@
   {
    "code": "X-AIR.0.no_layer",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "the file has tower blocks or tower extrusion but no ;LAYER_CHANGE (the per-layer region cannot be delimited): the support of the tower extrusion cannot be judged",
    "params": [],
@@ -21747,7 +21747,7 @@
   {
    "code": "X-AIR.0.nozzle",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "no usable nozzle_diameter in the configuration, H_eff cannot be capped: the support of the tower extrusion cannot be judged",
    "params": [],
@@ -21850,7 +21850,7 @@
   {
    "code": "X-AIR.0.xy_unknown",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "start or end XY of the tower extrusion unknown: the support of the tower extrusion cannot be judged",
    "params": [],
@@ -21863,7 +21863,7 @@
   {
    "code": "X-AIR.0.z_unknown",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "nozzle Z unknown during tower extrusion: the support of the tower extrusion cannot be judged",
    "params": [],
@@ -21976,7 +21976,7 @@
   {
    "code": "X-AIR.2.arc_cells",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "the cells passed by the tower arc extrusion cannot be determined: per-point tower support cannot be judged",
    "params": [],
@@ -21989,7 +21989,7 @@
   {
    "code": "X-AIR.2.height",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "layer height unknown (no valid ;HEIGHT: or no nozzle_diameter): per-point tower support cannot be judged",
    "params": [],
@@ -22002,7 +22002,7 @@
   {
    "code": "X-AIR.2.xyz_unknown",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "start or end XY or Z of the tower extrusion unknown: per-point tower support cannot be judged",
    "params": [],
@@ -22540,7 +22540,7 @@
   {
    "code": "X-FLOW.1.block",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "volumetric flow {flow} mm³/s > {ratio} × {max} mm³/s ({who}, blocking tier)",
    "params": [
@@ -22857,7 +22857,7 @@
   {
    "code": "X-OVERLAP.1.arc_other",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "the cells passed by the part arc extrusion cannot be determined: whether the tower overlaps the part cannot be judged",
    "params": [],
@@ -22870,7 +22870,7 @@
   {
    "code": "X-OVERLAP.1.arc_tower",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "the cells passed by the tower arc extrusion cannot be determined: whether the tower overlaps the part cannot be judged",
    "params": [],
@@ -22927,7 +22927,7 @@
   {
    "code": "X-OVERLAP.2.arc_other",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "the cells passed by the skirt arc extrusion cannot be determined: whether the tower overlaps the skirt cannot be judged",
    "params": [],
@@ -22940,7 +22940,7 @@
   {
    "code": "X-OVERLAP.2.arc_tower",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "the cells passed by the tower arc extrusion cannot be determined: whether the tower overlaps the skirt cannot be judged",
    "params": [],
@@ -22953,7 +22953,7 @@
   {
    "code": "X-OVERLAP.2.overlap_other",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "skirt extrusion lands in a cell already holding tower extrusion (cell {x}, {y}): the tower overlaps the skirt",
    "params": [
@@ -22975,7 +22975,7 @@
   {
    "code": "X-OVERLAP.2.overlap_tower",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "tower extrusion lands in a cell already holding skirt extrusion (cell {x}, {y}): the tower overlaps the skirt",
    "params": [
@@ -22997,7 +22997,7 @@
   {
    "code": "X-OVERLAP.3.arc",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "the cells passed by the arc extrusion cannot be determined: whether the tower overlaps the part cannot be judged",
    "params": [],
@@ -23926,7 +23926,7 @@
   {
    "code": "X-STRUCTURE.22.a",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "excluding the object would accumulate retraction: (a) the object segment (from line {line}) ends on a retraction: its final value is {depth} mm below the E peak inside the segment",
    "params": [
@@ -23948,7 +23948,7 @@
   {
    "code": "X-STRUCTURE.22.b_after_xy",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "excluding the object would accumulate retraction: (b) the retraction after the object segment (from line {line}) comes after an X / Y move",
    "params": [
@@ -23966,7 +23966,7 @@
   {
    "code": "X-STRUCTURE.22.b_not_first",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "excluding the object would accumulate retraction: (b) the retraction after the object segment (from line {line}) is not the first move after END that changes E",
    "params": [
@@ -23984,7 +23984,7 @@
   {
    "code": "X-STRUCTURE.22.b_with_xy",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "excluding the object would accumulate retraction: (b) the retraction after the object segment (from line {line}) carries X / Y",
    "params": [
@@ -24002,7 +24002,7 @@
   {
    "code": "X-STRUCTURE.22.c",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "excluding the object would accumulate retraction: (c) the lift at the exit of the object segment (from line {line}) changes Z together with X / Y",
    "params": [
@@ -24328,7 +24328,7 @@
   {
    "code": "X-STRUCTURE.5",
    "channel": "validation",
-   "severity": "error",
+   "severity": "warning",
    "syntax": "named",
    "template": "the file heats or extrudes but has no PRINT_END line: heaters and motors are not switched off after the print, or the file is truncated",
    "params": [],

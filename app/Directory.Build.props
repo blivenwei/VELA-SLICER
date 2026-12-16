@@ -7,7 +7,12 @@
     <Deterministic>true</Deterministic>
     <AnalysisLevel>latest</AnalysisLevel>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <!-- Product version, shared with the engine (engine repo ADR-061): raised only when an installer / portable release is published. -->
-    <Version>1.0.0</Version>
+    <!-- Product version, shared with the engine (engine repo ADR-061, ADR-062): raised with every release (each one ships installer, portable zip and update manifest). -->
+    <Version>1.0.1</Version>
+  </PropertyGroup>
+  <!-- D-PKG-003: test builds of the in-app update only (packaging/build-packages.ps1 -UpdateTestHooks): a local release feed, an extra
+       trusted key and a simulated broken start, all read from the environment. Release builds never define it. -->
+  <PropertyGroup Condition="'$(VelaUpdateTestHooks)' == 'true'">
+    <DefineConstants>$(DefineConstants);VELA_UPDATE_TEST_HOOKS</DefineConstants>
   </PropertyGroup>
 </Project>

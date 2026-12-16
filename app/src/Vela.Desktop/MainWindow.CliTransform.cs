@@ -68,6 +68,34 @@ public sealed partial class MainWindow
         return CliSelected(obj, part) ? new(ErrorCode.Success) : new(ErrorCode.Busy, "The selection could not be changed.");
     }
 
+    /// <summary>Several objects, or several parts of one object (<paramref name="parts"/> with one object), like Ctrl+clicks on their
+    /// object list rows (the same queue as <see cref="CliSelectAsync"/>).</summary>
+    internal async Task<KernelResult> CliSelectManyAsync(IReadOnlyList<int> objects, IReadOnlyList<int>? parts)
+    {
+        bool Done()
+        {
+            var s = editor.Selection;
+            return parts is null
+                ? s.Mode == Vela.Application.SelectionMode.Instance && s.Items.Length == objects.Count
+                    && s.Items.All(x => x.InstanceIndex < 0 && x.VolumeIndex < 0) && s.Items.Select(x => x.ObjectIndex).ToHashSet().SetEquals(objects)
+                : s.Mode == Vela.Application.SelectionMode.Volume && s.Items.Length == parts.Count
+                    && s.Items.All(x => x.ObjectIndex == objects[0]) && s.Items.Select(x => x.VolumeIndex).ToHashSet().SetEquals(parts);
+        }
+        for (var attempt = 0; attempt < 3 && !Done(); attempt++)
+        {
+            if (processObjectSelection is { IsCompleted: false } running) await running;
+            QueueProcessObjectSelection(() =>
+            {
+                layerRangeSelection = null;
+                if (parts is not null) editor.SelectParts(objects[0], parts); else editor.SelectObjects(objects);
+            });
+            if (processObjectSelection is { } selecting) await selecting;
+            if (Cli.CliCall.Current?.NeedsAnswer is not null) return new(ErrorCode.Cancelled, "pending_edits");
+            if (closing) return new(ErrorCode.Cancelled, "closing");
+        }
+        return Done() ? new(ErrorCode.Success) : new(ErrorCode.Busy, "The selection could not be changed.");
+    }
+
     internal async Task<KernelResult> CliOpenGizmoAsync(GizmoKind kind)
     {
         if (ActiveGizmo == kind) return new(ErrorCode.Success);
@@ -118,6 +146,22 @@ public sealed partial class MainWindow
         var text = status.Text;
         return (false, text is { Length: > 0 } && (text == LocalText.Get(TransformRevertedText) || text == LocalText.Get(TransformLockedText)
             || text == LocalText.Get(TransformEngineStoppedText)) ? text : null);
+    }
+
+    /// <summary>A batch of transform edits (absolute targets on the shown scene) applied as one gesture: one undo step, the bed rule of a
+    /// move (the panel's ensure-not-below-bed lift, then the drop of an object above the bed). Changed: the document moved; Refused:
+    /// the status line's reason when the application refused the whole batch.</summary>
+    internal (bool Changed, string? Refused) CliApplyTransforms(IReadOnlyList<TransformEdit> edits)
+    {
+        if (ShownSceneJson is not { } scene) return (false, "No model is loaded.");
+        if (!GizmoLegacy) edits = TransformGizmoGeometry.KeepAboveBed(scene, ShownMeshes, edits);
+        var before = editor.Document.Snapshot().Transforms;
+        var revision = editor.Document.Revision;
+        status.Text = "";
+        _ = QueueTransforms(edits, TransformDrop.Move);
+        var snapshot = editor.Document.Snapshot();
+        if (!ReferenceEquals(before, snapshot.Transforms) || snapshot.Revision != revision) return (true, null);
+        return (false, status.Text is { Length: > 0 } text ? text : null);
     }
 
     internal async Task<KernelResult> CliMirrorAsync(int axis)

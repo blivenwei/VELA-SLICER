@@ -17,6 +17,7 @@ namespace SlicerNet.Core.Validation.Rules.U1;
 /// (g) 本层下沉（斜接缝）：顶高分"本层之前"与"本层"两张表；本层的格只对挤出运动与纯 Z 下降放宽：本层 <c>;HEIGHT:</c> 有效时（按 H_eff 封顶），
 /// 路径最低 Z ≥ 该格本层顶高 − 层高 − 容差即不判（喷嘴至多压入本层刚挤出的线一个层高，原版斜接缝即如此）。
 /// (h) 斜坡起点：空驶、零 E 段按 (a) 命中、但按 (g) 不命中时先暂存；其后第一条带 XY 的挤出运动若是斜坡挤出（终点 Z 高于起点且升幅不超过层高）即撤销，否则照 (a) 报出。
+/// 其间首尾相接、Z 不降、累计升幅不超过层高的零 E 段不了结（条数不限，0.5r；此前至多一条）。
 /// 只限斜坡起点〔Lix GCode.cpp：原版空驶到斜坡起点时斜线降到起点 Z，起点前的短段写 E0〕。
 /// (i) 空驶净空（V-GAP）：另一张按原版对齐的顶高表，ΔE ≤ 0 的运动按喷嘴周围半径与 0.01 mm 判定，见 <see cref="ClearanceGrid"/>；任一命中即拦截。
 /// 斜坡起点豁免（把 (h) 延伸到 (i)；已知差异，比原版 validator 松）：直线非挤出运动按 (i) 命中、而按"格顶高 ≤ 取样点 Z + H_eff + collision_mm"复查不命中的，作 (h) 的候选暂存。
@@ -62,7 +63,9 @@ public sealed class CollisionRule : ValidationRule
 
     /// <summary>(h) 暂存的斜坡起点候选：(行号, 写法, 最低 Z, 所经格顶高)。</summary>
     private readonly List<(long Line, string What, long MinZ, long Top)> pendingScarf = [];
-    private bool scarfKept; // (h)：本组候选已放过一条暂不了结的直线段（至多一条）
+    // (h)：本组候选已放过的暂不了结直线段链（D-VAL-004 第 8 节，0.5r）：链尾终点 Z（null 为尚未放过）与链起点（候选最低 Z）。
+    private long? scarfChainZ;
+    private long scarfChainBase;
 
     /// <summary>(k) 本层、上一层、上上层的 <c>;Z:</c>（不一致即 null）与已见 <c>;LAYER_CHANGE</c> 个数。</summary>
     private long? layerZ;
@@ -178,6 +181,12 @@ public sealed class CollisionRule : ValidationRule
     private long hmaxBefore;
     private bool uncertainBefore;
 
+    /// <summary>(c) 首层下探：至今的挤出都在第一个 <c>;LAYER_CHANGE</c> 之前（起始模板的起始线），本条运动之前尚无层内挤出。</summary>
+    private bool startOnly;
+
+    /// <summary>(c) 首层下探的下限：配置块 <c>initial_layer_print_height</c>；读不到为 null（不放行）。</summary>
+    private long? firstLayerNm;
+
     public override string Id => "V-A.9";
 
     public override RuleScope Scope => RuleScope.Safety;
@@ -185,7 +194,7 @@ public sealed class CollisionRule : ValidationRule
     public override void OnBegin(RuleContext context)
     {
         pendingScarf.Clear();
-        scarfKept = false;
+        scarfChainZ = null;
         held.Clear();
         runZ = null;
         runObject = null;
@@ -197,6 +206,9 @@ public sealed class CollisionRule : ValidationRule
         layerZSeen = false;
         layerMarks = 0;
         clearLayer = 0;
+        startOnly = true;
+        firstLayerNm = context.Config is { } fc && fc.TryGetNumbers("initial_layer_print_height", out GcodeNumber[] ilh) && ilh.Length == 1 && ilh[0].Micros > 0
+            ? ilh[0].Micros : null;
         lzOn = context.Limits.LocalZSublayer;
         kOn = context.Limits.MixedSublayer || lzOn;
         inPassBlock = inCp = inWt = false;
@@ -326,6 +338,10 @@ public sealed class CollisionRule : ValidationRule
         {
             hmaxBefore = context.State.Hmax ?? 0;
             uncertainBefore = context.State.HmaxUncertain;
+            if (move.IsExtrusion && layerMarks > 0)
+            {
+                startOnly = false;
+            }
         }
     }
 
@@ -395,19 +411,24 @@ public sealed class CollisionRule : ValidationRule
         zaaCap = straightZ ? ZaaCap(context, zLow) : null;
         zaaPrevCap = straightZ ? ZaaPrevCap(zLow) : null;
 
-        // (h)：暂存的斜坡起点候选由紧随的运动了结——斜坡挤出（Z 升且不超层厚）即撤销；从候选落点 Z 起、不降且升幅不超层厚的
-        // 其余直线段（零 E 段，或升幅量化为 0 的斜坡首段）至多一条暂不了结；其余运动照报。
+        // (h)：暂存的斜坡起点候选由紧随的运动了结——斜坡挤出（Z 升且不超层厚）即撤销；从候选落点 Z 起首尾相接、Z 不降、
+        // 自落点 Z 起累计升幅不超层厚的其余直线段（零 E 段，或升幅量化为 0 的斜坡首段）暂不了结，条数不限（原版斜坡首段按细分点
+        // 逐段写，E = dE × e_ratio，起点附近的几段都可能写成 E0〔Snapmaker Orca 2.4.1 GCode.cpp 8623–8631；D-VAL-004 第 8 节〕）；其余运动照报。
         if (pendingScarf.Count > 0 && (move.IsExtrusion || move.Arc is not null || sx != ex || sy != ey))
         {
             bool rise = move.Arc is null && a.Z is long za && b.Z is long zb && zb >= za && layerHeight is long lh && zb - za <= lh;
-            if (rise && move.IsExtrusion && b.Z > a.Z)
+            long chainBase = scarfChainZ is null ? pendingScarf[^1].MinZ : scarfChainBase;
+            // 已放过链段时，斜坡须从链尾接上（其间的纯 Z 下降等使链断开，照报）；链的第一段照旧可以是任何直线段（零 E 段或升幅量化为 0 的斜坡首段），
+            // 之后的链段只认零 E 段与升幅量化为 0 的斜坡段（正 E），回抽 / 擦嘴（负 E）不认（Codex 审；42125 雪人斜坡中段有连续两条平的正 E 段）。
+            if (rise && move.IsExtrusion && b.Z > a.Z && (scarfChainZ is null || a.Z == scarfChainZ))
             {
                 pendingScarf.Clear();
-                scarfKept = false;
+                scarfChainZ = null;
             }
-            else if (rise && !scarfKept && a.Z == pendingScarf[^1].MinZ)
+            else if (rise && a.Z == (scarfChainZ ?? pendingScarf[^1].MinZ) && b.Z - chainBase <= layerHeight && (scarfChainZ is null || move.EDelta >= 0))
             {
-                scarfKept = true;
+                scarfChainBase = chainBase;
+                scarfChainZ = b.Z;
             }
             else
             {
@@ -881,7 +902,7 @@ public sealed class CollisionRule : ValidationRule
         }
 
         pendingScarf.Clear();
-        scarfKept = false;
+        scarfChainZ = null;
     }
 
     private static long? MinKnown(long? za, long? zb) => (za, zb) switch
@@ -917,7 +938,13 @@ public sealed class CollisionRule : ValidationRule
 
         if (MinKnown(move.Start.Z, move.End.Z) is long m)
         {
-            if (hm > 0 && m < hm - tol)
+            // 首层下探（负责人 12-15 决定"对齐原版"，S-VAL-001 0.5s）：已打的只有起始模板的起始线（如 Z 0.2）、层内尚未挤出时，
+            // 换刀宏后位置未知、降到首层高度（如 0.1）照原版放行〔Snapmaker Orca 2.4.1 54507 第 1 盘同写，撞头仿真 0 命中〕；低于首层高度、
+            // 层内已有挤出、H_max 不确定、读不到 initial_layer_print_height 照拦。文件没有 ;LAYER_CHANGE / ;Z:（首层层顶不可知）时"层内已有挤出"判不出，
+            // 不放行（Codex 审）；落点也不得低于文件首层层顶。
+            bool firstLayerDescent = startOnly && !uncertainBefore && firstLayerNm is long fl && m >= fl - tol
+                && context.Structure.FirstLayerZ is long fz && m >= fz - tol;
+            if (hm > 0 && m < hm - tol && !firstLayerDescent)
             {
                 context.Report("V-A.9", Severity.Block, move.Line, "V-A.9.c_low", ("z", RuleText.Mm(m)), ("hmax", RuleText.Mm(hm)), ("tolerance", RuleText.Mm(tol)));
             }

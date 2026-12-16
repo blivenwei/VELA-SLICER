@@ -8,7 +8,7 @@ Vela Slicer.NET 是面向 Snapmaker U1 多头 FDM 3D 打印机的切片软件。
 
 ## 下载
 
-Windows 安装包和绿色包：[Releases](https://github.com/blivenwei/VELA-SLICER/releases)。两个包都带齐运行所需的一切（包括 Visual C++ 运行库）。电脑缺微软 WebView2 运行时的话，安装包会顺带装上，绿色版会提示一键安装。只针对 Snapmaker U1 开发和实测，其他机型不保证。
+Windows 安装包和绿色包：[Releases](https://github.com/blivenwei/VELA-SLICER/releases)。两个包都带齐运行所需的一切（包括 Visual C++ 运行库）。电脑缺微软 WebView2 运行时的话，安装包会顺带装上，绿色版会提示一键安装。只针对 Snapmaker U1 开发和实测，其他机型不保证。Apple 芯片 Mac 的测试版（`.dmg`）正在准备，见 [macOS 测试版](#macos-测试版)。
 
 ## 插件
 
@@ -62,7 +62,7 @@ slicer-cli --data-dir D:\vela-script project close --discard   # 关掉最后一
 | `engine/` | 切片引擎：`SlicerNet.Core`（引擎库）、`SlicerNet.Cli`（引擎命令行 `slicecore`）、引擎用到的数据和第三方代码 |
 | `engine/native/` | 引擎用的原生库（几何裁剪、网格布尔、Draco 解码、SVG 解析）。Windows x64 的 DLL 已预先编译好并随仓库提供，构建时直接复制，不需要 C++ 编译器；源码与编译脚本也在仓库中（`engine/native/`、`engine/third_party/`、`engine/scripts/build-native-*.ps1`），来源提交见 `engine/native/build/win-x64/PROVENANCE.txt`。DLL 旁的 `.lib` 只在引擎用 NativeAOT 发布时用到，普通构建和发布包都不用、也不带 |
 | `bundle/` | 把编译结果组装成可直接运行的目录 |
-| `packaging/` | 生成 Windows 发布包：绿色版压缩包和安装程序 |
+| `packaging/` | 生成 Windows 发布包（绿色版压缩包和安装程序）和 macOS 测试版磁盘映像（`build-macos.sh`） |
 
 ### 环境要求
 
@@ -116,3 +116,13 @@ pwsh packaging\build-packages.ps1 -Nsis <makensis.exe 所在目录>
 - 每个文件各一个 `.sha256`
 
 `<版本>` 取桌面程序的版本号。只有安装程序需要 [NSIS](https://nsis.sourceforge.io/) 3（只要绿色版时加 `-PortableOnly`）。不必安装 NSIS：官方压缩包 `nsis-3.13.zip` 解压到任意目录即可（OrcaSlicer 的发布构建用 SHA-256 `ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8` 固定它）。和 OrcaSlicer 一样，发布包把 Microsoft Visual C++ 运行库的 DLL 放在程序旁，目标电脑不必安装 Visual C++ 可再发行组件：脚本从 Microsoft 下载 Visual Studio 组件 `Microsoft.VC.14.52.CRT.Redist.X64.base.vsix`（即再发行目录 `VC\Redist\MSVC\14.52.37025\x64\Microsoft.VC145.CRT`，脚本里用 SHA-256 固定；已下载的可用 `-VcRuntime <文件>` 指定），逐个核对 DLL 的哈希和 Microsoft 签名，把与 OrcaSlicer 相同的 8 个 DLL 放在 `Vela.Desktop.exe` 旁（`vcruntime140.dll`、`vcruntime140_1.dll`、`msvcp140.dll`、`msvcp140_1.dll`、`msvcp140_2.dll`、`msvcp140_atomic_wait.dll`、`msvcp140_codecvt_ids.dll`、`concrt140.dll`）；有程序文件需要这 8 个以外的运行库 DLL 时不出包。在线模型页面和登录窗口需要微软 WebView2 运行时（Windows 11 和多数 Windows 10 自带）：安装程序带微软的 WebView2 Evergreen Bootstrapper（脚本用 SHA-256 固定并核对微软签名；已下载的可用 `-WebView2Setup <文件>` 指定），缺时运行它装上；绿色版由软件提示一键下载安装，压缩包里另有 `WebView2-说明.txt`。发布包不带插件：用户在软件插件管理器的「在线插件」页安装（[velaslicer-plugins](https://github.com/velaslicer-plugins)）。构建输出和发布包只针对 Windows x64，其它平台的原生文件不带。
+
+### macOS 测试版
+
+在 Apple 芯片的 Mac 上（macOS 12 或更新；需要 Xcode 命令行工具、`global.json` 指定的 .NET SDK，生成许可说明需要 PowerShell 7）运行：
+
+```
+bash packaging/build-macos.sh
+```
+
+输出 `out/macos/Vela-Slicer.NET_macOS_arm64_<版本>.dmg`：里面是程序包 `Vela Slicer.NET.app`（软件和引擎按 osx-arm64 自带运行时发布，引擎的原生库取 `engine/native/build/osx-arm64/`，插件运行时在 `Contents/Resources/python`）、"应用程序"快捷方式和首次打开说明。网页用系统自带的 WKWebView。程序包只有临时（ad-hoc）签名、没有经过苹果公证（没有苹果开发者账号），所以从网上下载的副本第一次打开会被 macOS 拦下：先打开一次，再到"系统设置 → 隐私与安全性"点"仍要打开"（或在终端执行 `xattr -dr com.apple.quarantine "/Applications/Vela Slicer.NET.app"`）。软件第一次查找打印机时，系统会问是否允许它访问本地网络：请点"允许"，否则连不上打印机。

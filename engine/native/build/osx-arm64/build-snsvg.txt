@@ -1,0 +1,6 @@
+commit: c6382023379fbf4b12c43978e8764adb5d82bb95
+clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
+macos sdk: 27.3
+libsnsvg.a sha256: 7ca44ca3f307e7cd7084d52f53e107e8f0fdf779f9465f019f24c1a7ed517d28
+libsnsvg.dylib sha256: b5a1c1462c2b01ea4efd08dc0c11207f50e4b606826b3fc19e4e12809d415c94
+abi: snsvg 1: nanosvg lix-3bd21e04

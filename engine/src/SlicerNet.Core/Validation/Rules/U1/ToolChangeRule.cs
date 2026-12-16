@@ -80,8 +80,12 @@ public sealed class ToolChangeRule : ValidationRule
             context.Report("V-A.5", Severity.Block, change.Line, "V-A.5.physical", ("command", word));
         }
 
+        // 号 ≥ 头数（T4 及以上，U1 宏 SWITCH_OF_EXTENDED_EXTRUDER）：配置块有生效映射、且号在映射之内时照原版放行，物理头按映射换算
+        // （负责人 12-15 决定对齐原版，D-CFG-003 0.4 第 8 节；S-VAL-001 0.5r V-A.5）；没有映射、或映射到的物理头不在头数之内时仍拦（打印时无法换算）。
         int heads = context.Limits.HeadCount;
-        if (change.Executes && change.Number >= heads)
+        bool mappedToHead = context.Interpreter.MappedFilamentCount is not null
+            && context.Interpreter.PhysicalOf(new ToolSelection(change.Number, false)) is int physical && physical < heads;
+        if (change.Executes && change.Number >= heads && !mappedToHead && (context.Interpreter.MappedFilamentCount is null || change.Number < context.Interpreter.MappedFilamentCount))
         {
             context.Report("V-A.5", Severity.Block, change.Line, "V-A.5.heads", ("command", word), ("heads", RuleText.Int(heads)));
         }

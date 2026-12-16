@@ -388,6 +388,45 @@ internal static class DocumentSessionHost
     }
 
     /// <summary>登记长操作的后台任务，供 <see cref="CancelAll"/> 等待。</summary>
+    /// <summary>在途的切片前检查数（<see cref="BeginPreSliceCheck"/> / <see cref="EndPreSliceCheck"/>，同 <see cref="Gate"/> 锁）。</summary>
+    private static int preSliceChecks;
+
+    /// <summary>切片前检查开始（后台任务里调用，与 <see cref="EndPreSliceCheck"/> 成对）。</summary>
+    public static void BeginPreSliceCheck()
+    {
+        lock (Gate)
+        {
+            preSliceChecks++;
+        }
+    }
+
+    /// <summary>切片前检查结束。</summary>
+    public static void EndPreSliceCheck()
+    {
+        lock (Gate)
+        {
+            preSliceChecks--;
+            Monitor.PulseAll(Gate);
+        }
+    }
+
+    /// <summary>
+    /// 等在途的切片前检查做完再开始切片（D-PERF-009）：检查不占会话长操作槽，切片受理时可能还有一次检查在后台跑；两者各自导入整个工程、
+    /// 同时在同一进程里会把重涂色工程的内存峰值叠加（59965 海龟：检查在 P0 规范化、切片在 P4 涂色分割时 OutOfMemory）。切片开始后到达的检查照旧回 Busy。
+    /// 只等不取消，检查结果照常应答；切片取消时停止等待。
+    /// </summary>
+    public static void WaitPreSliceChecks(CancellationToken cancel)
+    {
+        lock (Gate)
+        {
+            while (preSliceChecks > 0)
+            {
+                cancel.ThrowIfCancellationRequested();
+                Monitor.Wait(Gate, 200);
+            }
+        }
+    }
+
     public static void Track(Task task)
     {
         lock (Gate)

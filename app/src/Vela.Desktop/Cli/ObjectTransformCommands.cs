@@ -25,11 +25,15 @@ internal static class ObjectTransformCommands
     private static Task<CliReply> Scale(CliContext c) => OnWorkspace(c, ScaleOn);
 
     [CliCommand("object", Description = "Move like the Move panel: select the object (or part), open the Move tool, type the position "
-        + "(--to X,Y,Z) or the position plus an offset (--by DX,DY,DZ) into its fields and press Enter, X, Y, Z. "
-        + "Empty entries are skipped." + Applied, Tags = ["mutating"])]
+        + "plus an offset into its fields and press Enter, X, Y, Z: --by DX,DY,DZ moves by that much, --to X,Y,Z moves the bounding box "
+        + "centre (the min / max the reply reports) to that point. Empty entries are skipped. Objects stay on the bed as in the original: "
+        + "an object lifted above the bed drops back onto it and one cannot sink completely (its top stays 0.05 mm above the bed); the "
+        + "reply's \"adjusted\" then says how far it ended up from where it was asked to go (to stack objects, assemble them into one object "
+        + "and move its parts)." + Applied, Tags = ["mutating"])]
     [CliArg("object", "Object index (object.list).", Required = true)]
     [CliArg("part", "Part index within the object.")]
-    [CliArg("to", "Position X,Y,Z in mm as the panel shows it (empty entries skipped).")]
+    [CliArg("to", "Where the bounding box centre goes, X,Y,Z in mm (empty entries skipped). World coordinates only. The panel's own "
+        + "Position of a whole object is its origin, which is not the box centre for a cut half or a model whose origin is off centre.")]
     [CliArg("by", "Offset DX,DY,DZ in mm added to the position the panel shows.")]
     [CliArg("coords", "The panel's coordinate system: world | object | part.")]
     [CliArg("wait", "Synchronise with the engine before replying.", Flag = true)]
@@ -41,7 +45,8 @@ internal static class ObjectTransformCommands
     [CliArg("object", "Object index (object.list).", Required = true)]
     [CliArg("part", "Part index within the object.")]
     [CliArg("deg", "Relative rotation X,Y,Z in degrees.")]
-    [CliArg("absolute", "Absolute rotation X,Y,Z in degrees.")]
+    [CliArg("absolute", "Absolute rotation X,Y,Z in degrees: one object or part ends exactly at these angles (X turned first, then Y, then Z, "
+        + "about the world axes), whatever its rotation was; the panel then shows them.")]
     [CliArg("coords", "The panel's coordinate system: world | object | part.")]
     [CliArg("wait", "Synchronise with the engine before replying.", Flag = true)]
     private static Task<CliReply> Rotate(CliContext c) => OnWorkspace(c, RotateOn);
@@ -132,8 +137,19 @@ internal static class ObjectTransformCommands
         var to = Triple(c, "to"); var by = Triple(c, "by");
         if ((to.Message ?? by.Message) is { } message) return Task.FromResult(CliContext.Usage(message));
         if ((to.Value is null) == (by.Value is null)) return Task.FromResult(CliContext.Usage("Give one of --to, --by."));
-        var fields = to.Value is { } target ? Fields(0, target).ToList() : Fields(0, by.Value!, byPosition: true).ToList();
-        return TransformAsync(c, w, GizmoKind.Move, o, p, fields, null);
+        var offset = by.Value;
+        if (to.Value is { } target)
+        {
+            if (c.Arg("coords") is { } coords && coords != "world")
+                return Task.FromResult(CliContext.Usage("--to is a world point; with --coords " + coords + " give --by."));
+            // The box centre, not the panel's Position: a whole object's Position is its origin (Bambu's instance offset), which a cut
+            // half keeps from the uncut object. The difference is typed as the panel's position plus it, like --by.
+            if (CentreOf(w.CliShownBounds(o, p)) is not { } centre)
+                return Task.FromResult(w.CliCheckTarget(o, p) is { IsSuccess: false } missing ? CliContext.Failed(missing.ErrorCode, "not_found", missing.Message!)
+                    : CliContext.Failed(ErrorCode.InvalidArgument, "not_found", "Object " + o + " is not drawn."));
+            offset = [.. target.Select((v, a) => v is { } x ? x - centre[a] : (double?)null)];
+        }
+        return TransformAsync(c, w, GizmoKind.Move, o, p, Fields(0, offset!, byPosition: true).ToList(), null, offset, worldOnly: to.Value is not null);
     }
 
     internal static Task<CliReply> RotateOn(CliContext c, MainWindow w)
@@ -190,9 +206,43 @@ internal static class ObjectTransformCommands
         return selected.ErrorCode == ErrorCode.Busy ? CliContext.Busy(selected.Message!) : CliContext.Failed(selected);
     }
 
-    private static async Task<CliReply> TransformAsync(CliContext c, MainWindow w, GizmoKind kind, int o, int? p, IReadOnlyList<MainWindow.CliGizmoField> fields, bool? uniform)
+    internal static double[]? CentreOf(JsonObject bounds) =>
+        bounds["min"] is JsonArray min && bounds["max"] is JsonArray max
+            ? [.. Enumerable.Range(0, 3).Select(a => (min[a]!.GetValue<double>() + max[a]!.GetValue<double>()) / 2)] : null;
+
+    /// <summary>Where the bed rule put the target compared with where the move asked it to go (world box minimum before + the asked
+    /// offset): null when it is there (within 0.01 mm).</summary>
+    internal static JsonObject? Adjusted(JsonObject before, JsonObject after, IReadOnlyList<double?> asked)
     {
-        var coords = c.Arg("coords");
+        if (before["min"] is not JsonArray from || after["min"] is not JsonArray to) return null;
+        var by = new double[3];
+        for (var a = 0; a < 3; a++) by[a] = to[a]!.GetValue<double>() - (from[a]!.GetValue<double>() + (asked[a] ?? 0));
+        return AdjustedBy(by);
+    }
+
+    /// <summary>The "adjusted" reply of a move the application put elsewhere than asked by <paramref name="by"/> (actual minus asked
+    /// box minimum); null within 0.01 mm (the shown box is rounded to 0.001 mm).</summary>
+    internal static JsonObject? AdjustedBy(double[] by)
+    {
+        if (by.All(d => Math.Abs(d) <= 0.01)) return null;
+        string reason = by[2] < -0.01 ? "dropped_to_bed" : by[2] > 0.01 ? "kept_above_bed" : "moved";
+        return new JsonObject
+        {
+            ["reason"] = reason,
+            ["by"] = new JsonArray(by.Select(d => (JsonNode?)Math.Round(d, 3)).ToArray()),
+            ["message"] = reason switch
+            {
+                "dropped_to_bed" => "An object above the bed drops onto it (as in the original); to place parts above each other, assemble them into one object and move its parts.",
+                "kept_above_bed" => "An object cannot sink completely below the bed: its top stays 0.05 mm above it (as in the original).",
+                _ => "The application moved the object from where it was asked to go.",
+            },
+        };
+    }
+
+    private static async Task<CliReply> TransformAsync(CliContext c, MainWindow w, GizmoKind kind, int o, int? p, IReadOnlyList<MainWindow.CliGizmoField> fields, bool? uniform,
+        IReadOnlyList<double?>? moveOffset = null, bool worldOnly = false)
+    {
+        var coords = c.Arg("coords") ?? (worldOnly ? "world" : null);
         if (coords is not null and not ("world" or "object" or "part")) return CliContext.Usage("--coords takes world, object or part.");
         if (Prepare(w, o, p) is { } refused) return refused;
         var selected = await Select(w, o, p);
@@ -205,6 +255,7 @@ internal static class ObjectTransformCommands
             return chosen.ErrorCode == ErrorCode.InvalidArgument ? CliContext.Usage(chosen.Message!) : CliContext.Busy(chosen.Message!);
         if (uniform is { } on) w.CliSetUniformScale(on);
         var revision = w.CliEditor.Document.Revision;
+        var boundsBefore = w.CliShownBounds(o, p);
         var steps = 0;
         foreach (var field in fields)
         {
@@ -229,6 +280,10 @@ internal static class ObjectTransformCommands
         reply["synced"] = synced;
         reply["revision_before"] = revision;
         reply["panel"] = w.CliGizmoPanel();
+        // A world move the bed rule changed (Bambu's do_move drop / ensure_not_below_bed): said, never silent. Also when nothing changed
+        // at all: a lift that drops straight back leaves the object where it was, no undo step.
+        if (moveOffset is not null && moveOffset.Any(d => d is { } x && Math.Abs(x) >= 0.005) && w.CliCoordinates == "world")
+            reply["adjusted"] = Adjusted(boundsBefore, w.CliShownBounds(o, p), moveOffset);
         return CliContext.Ok(reply);
     }
 

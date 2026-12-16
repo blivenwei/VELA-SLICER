@@ -1135,7 +1135,8 @@ public static class M4Inputs
             // 物体的逻辑耗材表（各头范围预查）仍按槽号，预查时再展开。
             IReadOnlyList<FilamentId> Components(FilamentId f) => WithSlotComponents(Logical(f), mixedSlots);
 
-            FilamentMap? filaments = BuildFilamentMap(config, dimensions, plateContext, heads => SupportFilamentSets.UsedAll(scene, effective, config.FilamentCount, heads, mixed).All, out bool sameHeadIdentity, out Messages.MessageText? mapError);
+            bool autoMapMode = effective.Get("filament_map_mode") is { IsUnparsed: false, Count: 1 } autoMode && autoMode.Texts[0].Trim() is "Auto For Flush" or "Auto For Match";
+            FilamentMap? filaments = BuildFilamentMap(config, dimensions, plateContext, heads => SupportFilamentSets.UsedAll(scene, effective, config.FilamentCount, heads, mixed).All, autoMapMode, out string? remapText, out Messages.MessageText? mapError);
             if (filaments is null)
             {
                 var errors = new List<(string, Messages.MessageText)> { (FilamentMapCode, mapError!) };
@@ -1151,11 +1152,11 @@ public static class M4Inputs
                 return SafetyFirst(M4InputsResult.Fail(3, WithProjectPresetLoad(errors), diagnostics, importReport));
             }
 
-            // 同头映射规整为恒等后（R1 FILAMENT_MAP_SAME_HEAD），两组层最上面各叠一层 filament_map = 1…N，重求生效配置与展开配置：
+            // 同头映射规整为恒等后（R1 FILAMENT_MAP_SAME_HEAD），或自动模式下本盘用到号不小于喷头数的耗材而改派空头后（D-CFG-003 0.4 第 8 节），
+            // 两组层最上面各叠一层 filament_map = 改写后的映射，重求生效配置与展开配置：
             // 读 filament_map 的各处（写出器逐头设置、塔设置、宏的 current_head、配置块、校验器、估算）一律看到同一个物理映射。
-            if (sameHeadIdentity)
+            if (remapText is { } identityMap)
             {
-                string identityMap = string.Join(',', Enumerable.Range(1, config.FilamentCount).Select(i => i.ToString(CultureInfo.InvariantCulture)));
                 if (MapLayer(identityMap, layers[^1]) is not { } sameHeadLayer || MapLayer(identityMap, projectLayers[^1]) is not { } projectSameHeadLayer)
                 {
                     throw new InvalidOperationException("same-head identity map layer could not be built");
@@ -1234,7 +1235,7 @@ public static class M4Inputs
             }
 
             // 生效模式与映射照原版逐层叠加：盘上没写 filament_map_mode 时盘级层带盘的缺省模式 Auto For Flush（不落回工程级），--set 给了模式时 --set 胜；
-            // 盘级 Manual 而没有 filament_maps 时取工程级映射。生效模式由 P2 的 FILAMENT_MAP_AUTO 行判（自动模式且耗材不多于喷头时 P1 已在最上层写恒等映射）。
+            // 盘级 Manual 而没有 filament_maps 时取工程级映射。生效模式由 P2 的 FILAMENT_MAP_AUTO 行判（自动模式下 P1 已在最上层写恒等映射，耗材多于喷头时多出的取主喷头；P2 按本盘所用耗材判）。
             // 区域配置表：配置组合静态枚举、按 A 类键去重编号；修饰体上的物体级键记 I-MT2-MODIFIER-OBJKEY。
             ProductionDeclarationKeys readKeys = ProductionDeclarationKeys.Of(dimensions);
             // 逐零件渐变的槽：区域表给用到它的零件另建区域。
@@ -1670,6 +1671,8 @@ public static class M4Inputs
                 TowerAvoidSearch = avoidTower && towerRelocation is null && towerObjectAvoid,
                 TowerHeadAvoidSearch = avoidTower && towerRelocation is null,
                 TowerObjectAvoid = towerObjectAvoid,
+                // 转换工程的一次性挪塔（D-TWC-008 0.2 第 3 节）：挪过一次（towerRelocation 非空）之后不再挪。
+                TowerAvoidOnce = avoidTower && towerRelocation is null && SwitchOn(effective, Stages.TowerPreCheck.AvoidOnceKey),
                 // P7t 按实际塔移进可打印区：缺省随 avoidTower；P2 避让过物体的那次仍可再移一次。
                 TowerFitSearch = (fitTower ?? avoidTower) && (towerRelocation is null || towerRelocation.AllowsFitFollowUp),
                 TowerEstimate = towerRelocation is not null && towerClamp is not null ? towerClamp with { ToX = towerRelocation.ToX, ToY = towerRelocation.ToY } : towerClamp, // 缠绕检测按实际塔位
@@ -2570,10 +2573,12 @@ public static class M4Inputs
     }
 
     /// <param name="usedOf">按给定的各耗材头求所用耗材（U_all，0 起）；同头映射规整用。</param>
-    private static FilamentMap? BuildFilamentMap(ExpandedConfig config, ConfirmedDimensions dimensions, PlateContext plate, Func<int[], int[]> usedOf, out bool sameHeadIdentity, out Messages.MessageText? error)
+    /// <param name="autoMapMode">生效 <c>filament_map_mode</c> 为 <c>Auto For Flush</c> / <c>Auto For Match</c>。</param>
+    /// <param name="remapText">要叠加的改写映射（1 起，逗号分隔）；不改写时为 null。</param>
+    private static FilamentMap? BuildFilamentMap(ExpandedConfig config, ConfirmedDimensions dimensions, PlateContext plate, Func<int[], int[]> usedOf, bool autoMapMode, out string? remapText, out Messages.MessageText? error)
     {
         error = null;
-        sameHeadIdentity = false;
+        remapText = null;
         if (config.HeadCount < 1)
         {
             error = Messages.MessageTable.Text("E-SUP-CONFIG.head_count");
@@ -2624,10 +2629,97 @@ public static class M4Inputs
                 tools[f] = ToolId.FromFilamentMap(f + 1);
             }
 
-            sameHeadIdentity = true;
+            remapText = string.Join(',', Enumerable.Range(1, tools.Length).Select(i => i.ToString(CultureInfo.InvariantCulture)));
+        }
+        else if (autoMapMode && config.FilamentCount > config.HeadCount && ExtendedHeads(heads, config.HeadCount, usedOf) is { } extended)
+        {
+            for (int f = 0; f < tools.Length; f++)
+            {
+                tools[f] = new ToolId(extended[f]);
+            }
+
+            remapText = string.Join(',', extended.Select(h => (h + 1).ToString(CultureInfo.InvariantCulture)));
         }
 
         return new FilamentMap(tools, config.HeadCount);
+    }
+
+    /// <summary>
+    /// 自动模式、耗材多于喷头（D-CFG-003 0.4 第 8 节，负责人 12-15 决定"对齐原版"）：P1 恒等层已写耗材 i &lt; H → 头 i、其余 → 主喷头。
+    /// 本盘用到号不小于 H 的耗材、且它与本盘另一个所用耗材同头时，按耗材号升序改派到本盘没用到的头里号最小的一个；
+    /// 所用耗材号小于 H 的保持头 i，没用到的耗材不动。原版 Snapmaker Orca 2.4.1 照写 T4 及以上，物理头由开打时的映射表定
+    /// 〔u1-klipper 2.0.0 lava/fluidd.cfg T4–T13 宏、toolhead.py 694–712、print_task_config.py 1143–1178〕；我方在切片时先定一个各头互不相同的映射，
+    /// 写进配置块，应用开打时照所用耗材逐个下发映射表。改派后仍同头、或无需改派时返回 null（照旧由 P2 判）。
+    /// 所用耗材多于 H 时（D-CFG-003 0.5 第 9 节，负责人 12-15"照原版照切"）：空头按号升序先派完，派不到空头的耗材留在 P1 所写的头（主喷头），
+    /// 即两个耗材共用一头，与原版开打时合色同一情形；原版 T 号、温度与换刀照耗材号写，物理头由开打映射表定。
+    /// </summary>
+    /// <param name="heads">当前各耗材的头（0 起）。</param>
+    internal static int[]? ExtendedHeads(int[] heads, int headCount, Func<int[], int[]> usedOf)
+    {
+        int[] used = [.. usedOf(heads).Where(f => f >= 0 && f < heads.Length).Distinct().Order()];
+        if (!used.Any(f => f >= headCount))
+        {
+            return null;
+        }
+
+        bool shared = used.Length > headCount; // 头装不下所用耗材：必有共头，照原版照切
+
+        int[] result = (int[])heads.Clone();
+        var taken = new HashSet<int>();
+        foreach (int f in used)
+        {
+            if (f < headCount)
+            {
+                taken.Add(result[f]);
+            }
+        }
+
+        bool changed = false;
+        foreach (int f in used)
+        {
+            if (f < headCount)
+            {
+                continue;
+            }
+
+            if (taken.Add(result[f]))
+            {
+                continue;
+            }
+
+            int free = Enumerable.Range(0, headCount).FirstOrDefault(h => !taken.Contains(h), -1);
+            if (free < 0)
+            {
+                continue; // 空头已派完（只在 shared 时）：留在 P1 的头上共用
+            }
+
+            result[f] = free;
+            taken.Add(free);
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return null;
+        }
+
+        if (shared)
+        {
+            return result;
+        }
+
+        // 所用集合可能随头变化（按头取值的键）：改派后重求一次，仍有同头就不改写，由 P2 FILAMENT_MAP_SAME_HEAD 照旧拒。
+        int[] after = [.. usedOf(result).Where(f => f >= 0 && f < result.Length).Distinct()];
+        var seen = new HashSet<int>();
+        foreach (int f in after)
+        {
+            if (!seen.Add(result[f]))
+            {
+                return null;
+            }
+        }
+
+        return result;
     }
 
     private static List<ConfigUnsupportedReason> PerPartDifferences(Scene scene, List<ConfigLayer> baseLayers, EffectiveConfig baseEffective, ImportReport report, SortedSet<string> differing, List<(string, Messages.MessageText)> diagnostics,
@@ -2938,7 +3030,8 @@ public static class M4Inputs
     /// 自动映射的恒等层：生效 <c>filament_map_mode</c> 为 <c>Auto For Flush</c> / <c>Auto For Match</c>、
     /// 耗材数 N（取 <c>filament_colour</c> 的元素数，读不出时取 <c>filament_map</c> 的元素数）不多于喷头数、而 <c>filament_map</c> 不是 1…N 时，返回映射文本
     /// <c>1,…,N</c>（由调用方按两组层各建一层）；否则 null
-    /// （<c>Manual</c>、<c>Nozzle Manual</c>、耗材多于喷头、读不出时不改，仍由 P2 的 FILAMENT_MAP_AUTO 行判）。
+    /// （<c>Manual</c>、<c>Nozzle Manual</c>、读不出时不改，仍由 P2 的 FILAMENT_MAP_AUTO 行判）。
+    /// 耗材多于喷头时号不小于喷头数的耗材写 <c>master_extruder_id</c>（照原版非 BBL 分组）；盘上所用耗材都小于喷头数才接受，由 P2 判（D-CFG-003 0.3 第 7 节）。
     /// 原版只改写"用到的"耗材、未用的保留配置值；本层把 N 个全改为恒等。
     /// 喷嘴簇：<c>extruder_max_nozzle_count</c> 某元素大于 1（nil 照原版算大于 1）时 <c>Manual</c> 同样改写——非 BBL 多头机的分组
     /// 跳过手动分支、取耗材号 = 喷头号，号不小于喷头数的耗材取 <c>master_extruder_id</c>，结果写回 <c>filament_map</c>〔Lix 3bd21e04 ToolOrdering.cpp〕；
@@ -2972,16 +3065,30 @@ public static class M4Inputs
             n = 0;
         }
 
-        if (n < 1 || effective.Get(ConfigTables.NozzleDiameter) is not { IsUnparsed: false } nozzles || n > nozzles.Count)
+        if (n < 1 || effective.Get(ConfigTables.NozzleDiameter) is not { IsUnparsed: false } nozzles)
         {
             return null;
+        }
+
+        // 耗材多于喷头（D-CFG-003 0.3 第 7 节）：照原版非 BBL 分组，号不小于喷头数的耗材取主喷头（ret 初值 master_extruder_id − 1）
+        // 〔Lix 3bd21e04 ToolOrdering.cpp 2323–2329；OrcaSlicer 2.5.2 ToolOrdering.cpp 1841–1847〕。盘上真用到这些耗材时由 P2 FILAMENT_MAP_AUTO 判。
+        // master_extruder_id 读不出时不改写，照旧判。
+        string? master = null;
+        if (n > nozzles.Count)
+        {
+            if (effective.Get("master_extruder_id") is not { IsUnparsed: false, Count: > 0 } m)
+            {
+                return null;
+            }
+
+            master = m.Texts[0].Trim();
         }
 
         var text = new System.Text.StringBuilder();
         bool identity = map is not null && map.Count == n;
         for (int i = 0; i < n; i++)
         {
-            string want = (i + 1).ToString(CultureInfo.InvariantCulture);
+            string want = i < nozzles.Count ? (i + 1).ToString(CultureInfo.InvariantCulture) : master!;
             identity &= map is not null && i < map.Count && map.Texts[i].Trim() == want;
             text.Append(i == 0 ? string.Empty : ",").Append(want);
         }

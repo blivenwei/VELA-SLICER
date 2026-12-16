@@ -14,6 +14,9 @@ namespace SlicerNet.Core.Validation.Rules.U1;
 /// 放行：宏执行时 Z 已知、门限确定、Z ≥ 门限，宏之后没有带 Z 的运动、这条给出 X / Y 的运动本身也不带 Z 时，这条运动代替纯 Z 重申（喷嘴仍在宏执行时的高度，已高于全部已打件 + 1 mm）。
 /// 依据：官方 2.4.1 每次换头都在宏后直接走 XY、不补纯 Z，已在本机实打无故障；U1 固件起挤宏全程不动 Z。宏后的路径另由 V-A.9 与机头碰撞仿真把关。
 /// 开打区放行（照原版）：宏执行时床上还没有挤出过（H_max 尚无且不是不确定），本条不判、不报〔官方 2.4.1 开打模板：<c>G28 X Y</c> 后首头起挤，再粗回零〕。
+/// 宏后纯 Z 放行（对齐原版，负责人 12-15 批准，D-VAL-004 第 2 项）：H_max 确定时，宏后一条终点 Z 已知的纯 Z 运动即算重申，不再要求到 H_max + 1 mm。
+/// 官方 2.4.1 无塔多色件每次换头都在宏后纯 Z 降到 H_max + 0.85 mm 再走 XY；纯 Z 已把床网补偿重新定准，其后的空驶由路径碰撞（V-A.9）与机头碰撞仿真把关，
+/// 喷嘴低于已打件时由它们拦。Z 未知、H_max 不确定、宏后没有纯 Z 就给 X / Y 或执行会移动的命令照拦。
 /// </summary>
 public sealed class PreExtrudeLiftRule : ValidationRule
 {
@@ -99,9 +102,9 @@ public sealed class PreExtrudeLiftRule : ValidationRule
 
     public override void OnMove(RuleContext context, in MoveEvent move)
     {
-        if (pending.Count > 0 && move.Line == candidateLine && move.End.Z is long z)
+        if (pending.Count > 0 && move.Line == candidateLine && move.End.Z is long)
         {
-            pending.RemoveAll(p => p.Known && z >= p.Threshold);
+            pending.RemoveAll(p => p.Known);
         }
     }
 }

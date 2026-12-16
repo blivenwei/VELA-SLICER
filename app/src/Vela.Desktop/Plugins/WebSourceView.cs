@@ -5,7 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Microsoft.Web.WebView2.Core;
 using Vela.Application.OnlineModels;
 using Vela.Contracts;
 using Vela.Desktop.Web;
@@ -45,7 +44,7 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
     {
         internal required string Directory, Name, Url, Mime;
         internal string Path => System.IO.Path.Combine(Directory, Name);
-        internal CoreWebView2DownloadOperation? Operation;
+        internal IWebDownload? Operation;
         internal CancellationTokenSource? HttpCancel;
         internal IPluginProgress? Progress;
         internal readonly TaskCompletionSource Finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -72,7 +71,7 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
     private readonly HashSet<Task> processing = [];
     private readonly SemaphoreSlim navigationGate = new(1, 1);
     private readonly HashSet<CancellationTokenSource> linkCalls = [];
-    private WebView2Host? browser;
+    private WebHost? browser;
     private Expected? expected;
     private string? ownNavigation;
     private bool pageLoaded, covered;
@@ -119,7 +118,7 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
     private bool Stopping => Retiring || Instance.Retired;
     internal string DataDirectory => Source.DataDirectory(host.UserData);
     internal int ActiveDownloads => downloads.Count;
-    internal CoreWebView2? Core => browser?.Core;
+    internal IWebCore? Core => browser?.Core;
 
     private static string Language => LocalText.Current.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh" : "en";
 
@@ -128,7 +127,7 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
     internal void EnsureBrowser()
     {
         if (browser is not null || Retiring) return;
-        browser = new WebView2Host(profileFolder) { Name = "PluginBrowser" };
+        browser = WebHost.Create(profileFolder); browser.Name = "PluginBrowser";
         browser.Failed += reason => { Fail(reason); browserReady.TrySetResult(new(ErrorCode.NativeUnavailable, reason)); };
         browser.Ready += Attach;
         // A retiring view whose page left the tree (replaced page, closed window) has lost its browser: the cancelled downloads
@@ -158,7 +157,7 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
         if (browser is not null) browser.IsVisible = false;
     }
 
-    private void Attach(CoreWebView2 core)
+    private void Attach(IWebCore core)
     {
         // A new browser (the page re-entered the tree) has none of the old one's downloads: end them as cancelled (their
         // folders go) instead of waiting for events that will never come.
@@ -198,8 +197,8 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
                 if (expected is { } wait && (wait.NavigationId == e.NavigationId || string.Equals(core.Source, wait.Url, StringComparison.Ordinal)))
                     wait.Started.TrySetResult(new(ErrorCode.InvalidArgument, "The address opened a page, not a file."));
             }
-            else if (e.WebErrorStatus is not CoreWebView2WebErrorStatus.OperationCanceled
-                && !(pageLoaded && e.WebErrorStatus is CoreWebView2WebErrorStatus.ConnectionAborted or CoreWebView2WebErrorStatus.Unknown))
+            else if (e.WebErrorStatus is not WebErrorStatus.OperationCanceled
+                && !(pageLoaded && e.WebErrorStatus is WebErrorStatus.ConnectionAborted or WebErrorStatus.Unknown))
                 Fail(string.Format(CultureInfo.CurrentCulture, LocalText.Get("{0} could not be loaded. Check the network connection."), Source.Title) + " (" + e.WebErrorStatus + ")");
         };
         core.DownloadStarting += OnDownloadStarting;
@@ -396,7 +395,7 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
         return safe.Length == 0 ? "download" : safe.Length > 120 ? safe[..80] + Path.GetExtension(safe)[..Math.Min(20, Path.GetExtension(safe).Length)] : safe;
     }
 
-    private void OnDownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
+    private void OnDownloadStarting(object? sender, WebDownloadStartingEventArgs e)
     {
         var operation = e.DownloadOperation;
         var name = Path.GetFileName(e.ResultFilePath);
@@ -431,14 +430,14 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
         };
         operation.StateChanged += (_, _) =>
         {
-            if (download.Finished.Task.IsCompleted || operation.State == CoreWebView2DownloadState.InProgress) return;
-            if (operation.State == CoreWebView2DownloadState.Interrupted && operation.CanResume && resumes++ < 2 && !Retiring) { operation.Resume(); return; }
-            var completed = operation.State == CoreWebView2DownloadState.Completed;
+            if (download.Finished.Task.IsCompleted || operation.State == WebDownloadState.InProgress) return;
+            if (operation.State == WebDownloadState.Interrupted && operation.CanResume && resumes++ < 2 && !Retiring) { operation.Resume(); return; }
+            var completed = operation.State == WebDownloadState.Completed;
             if (!completed)
             {
                 var reason = operation.InterruptReason;
                 Instance.Entry.Log.Warning(PluginLog.L("The download of {0} stopped.", download.Name), reason.ToString());
-                Finish(download, reason == CoreWebView2DownloadInterruptReason.UserCanceled || Retiring ? null
+                Finish(download, reason == "UserCanceled" || Retiring ? null
                     : reason.ToString().StartsWith("Network", StringComparison.Ordinal) ? "[" + OnlineModelHelpers.NetworkReason + "] " + reason : reason.ToString());
             }
             else Finish(download, "");
@@ -500,7 +499,7 @@ internal sealed class WebSourceView : Grid, IPluginCallServices, IPluginSourceVi
     /// <summary>True when an operation whose browser is gone had already completed (its file is then kept, not deleted).</summary>
     private static bool CompletedQuietly(Download d)
     {
-        try { return d.Operation?.State == CoreWebView2DownloadState.Completed; }
+        try { return d.Operation?.State == WebDownloadState.Completed; }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or ObjectDisposedException)
         { return File.Exists(d.Path) && !File.Exists(d.Path + ".crdownload"); }
     }

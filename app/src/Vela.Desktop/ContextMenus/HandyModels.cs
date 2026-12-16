@@ -33,5 +33,5 @@ public static class HandyModels
         new("Orca String Hell", "Orca_stringhell.3mf", Bundled: false, StringHell: true),
     ];
 
-    public static string PathOf(HandyModel model) => Path.Combine(AppContext.BaseDirectory, Folder, model.File);
+    public static string PathOf(HandyModel model) => Path.Combine(Vela.Contracts.PlatformFileNames.DataFolder(AppContext.BaseDirectory, Folder), model.File);
 }

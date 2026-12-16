@@ -56,10 +56,11 @@ internal static class PluginPython
     {
         try
         {
-            var dll = Path.Combine(home, "python312.dll");
-            var zip = Path.Combine(home, "python312.zip");
-            var lib = Path.Combine(home, "Lib");
-            if (!File.Exists(dll) || !File.Exists(zip)) return new(ErrorCode.NativeUnavailable, "The Python runtime is missing (" + home + ").");
+            // Windows: python312.dll + python312.zip; macOS: lib/libpython3.12.dylib + lib/python3.12/ (PluginRuntime).
+            var dll = PluginRuntime.PythonLibrary(home);
+            var stdlib = PluginRuntime.StandardLibrary(home);
+            var lib = PluginRuntime.SlicerLib(home);
+            if (!File.Exists(dll) || !(File.Exists(stdlib) || Directory.Exists(stdlib))) return new(ErrorCode.NativeUnavailable, "The Python runtime is missing (" + home + ").");
             if (!File.Exists(Path.Combine(lib, "slicer", "__init__.py"))) return new(ErrorCode.NativeUnavailable, "The slicer package is missing (" + Path.Combine(lib, "slicer") + ").");
             // Only the app decides where Python looks: drop the user's settings before the interpreter reads them.
             foreach (var name in new[] { "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE", "PYTHONSAFEPATH", "PYTHONPLATLIBDIR" })
@@ -67,8 +68,11 @@ internal static class PluginPython
             Environment.SetEnvironmentVariable("PYTHONNOUSERSITE", "1");
             Environment.SetEnvironmentVariable("PYTHONDONTWRITEBYTECODE", "1");
             Runtime.PythonDLL = dll;
+            // sys.executable: the bundled interpreter program (plugins start helpers with it). Windows derives python.exe from the home
+            // already; elsewhere it must be named, or CPython guesses <home>/python.exe.
+            if (!OperatingSystem.IsWindows()) PythonEngine.ProgramName = PluginRuntime.PythonProgram(home);
             PythonEngine.PythonHome = home;
-            PythonEngine.PythonPath = string.Join(Path.PathSeparator, zip, home, lib);
+            PythonEngine.PythonPath = string.Join(Path.PathSeparator, PluginRuntime.SearchPath(home));
             PythonEngine.Initialize(setSysArgv: false, initSigs: false);
             DetachExitHandlers();
             using (Py.GIL())

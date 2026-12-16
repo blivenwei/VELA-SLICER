@@ -135,6 +135,9 @@ public sealed record SupportInputs
     /// <summary>P1：宿主开关 <c>u1tco_tower_object_avoid</c> 为 1：P2 上界压物体照旧作为 E-TC-001 错误、可自动避让。缺省 false 照官方 2.4.1：不拒切、不避让，P7t 按实际塔终判 E-TC-001。</summary>
     internal bool TowerObjectAvoid { get; init; }
 
+    /// <summary>P1：宿主开关 <c>u1tco_tower_avoid_once</c> 开着、本次还没挪过塔（转换工程的一次性挪塔，D-TWC-008 0.2 第 3 节）：P2 上界压物体即选新塔位，找不到不拒切。</summary>
+    internal bool TowerAvoidOnce { get; init; }
+
     /// <summary>P1：本次运行允许 P7t 在实际塔出可打印区时选新塔位（调用方会以塔位覆盖重准备）。第一次运行与 <see cref="TowerAvoidSearch"/> 相同；P2 避让物体挪过塔位后的那次也允许。</summary>
     internal bool TowerFitSearch { get; init; }
 
@@ -618,11 +621,12 @@ internal sealed class SlicingSupportRules : ISupportRules
     public string ModuleId => SupportRuleModules.Slicing;
 
     /// <summary>
-    /// <c>filament_map_mode</c>：<c>Manual</c> 照旧接受。自动模式（<c>Auto For Flush</c> 等）在 U1 上每个喷头装一卷料、耗材数不多于喷头数、
-    /// 且生效映射为一一对应（耗材 i → 喷头 i）时接受：自动分组在各喷头互不冲刷时不改变一一对应〔Lix ToolOrdering.cpp 分组〕。
-    /// 耗材不多于喷头的自动模式由 P1 把生效映射改写为 1…N；耗材多于喷头、或读不出时仍判 FILAMENT_MAP_AUTO。
+    /// <c>filament_map_mode</c>：<c>Manual</c> 照旧接受。自动模式（<c>Auto For Flush</c> 等）在 U1 上每个喷头装一卷料、
+    /// 生效映射对本盘所用耗材（U_all）为一一对应（耗材 i → 喷头 i）且所用耗材号都小于喷头数时接受：非 BBL 多头机的自动分组取耗材 i → 喷头 i〔Lix ToolOrdering.cpp 分组〕。
+    /// 自动模式由 P1 把生效映射改写为 1…喷头数（耗材多于喷头时多出的取主喷头，本盘用到时改派空头，D-CFG-003 0.4 第 8 节）；盘上用到号不小于喷头数的耗材照原版接受
+    /// （原版写 T4+，固件按开打映射表换到物理头；负责人 12-15 决定对齐原版），同头由 FILAMENT_MAP_SAME_HEAD 判；映射读不出或不覆盖所用耗材时仍判 FILAMENT_MAP_AUTO。
     /// </summary>
-    private static void JudgeFilamentMapMode(ConfigView view, List<SupportReason> r)
+    private static void JudgeFilamentMapMode(ConfigView view, IReadOnlyList<int> usedAll, List<SupportReason> r)
     {
         ConfigRead<string> mode = view.GetText("filament_map_mode");
         if (!mode.IsOk)
@@ -633,7 +637,7 @@ internal sealed class SlicingSupportRules : ISupportRules
 
         // Nozzle Manual：原版在无喷嘴簇的机型上拒（"Nozzle Manual mode not supported"，CLI_INVALID_PARAMS 退出 254〔Lix Snapmaker_Orca.cpp〕），
         // 喷嘴簇下要逐喷嘴映射且缺图即拒，本引擎未实现，一律判。Default 与其他原版不认的取值读入时已照原版替换为 Auto For Flush，按自动模式判。
-        if (SupportRuleEval.Accepts(FilamentMapModeRow, mode.Value) || (AutoMapIsIdentity(view) && mode.Value.Trim() != "Nozzle Manual"))
+        if (SupportRuleEval.Accepts(FilamentMapModeRow, mode.Value) || (AutoMapIsIdentity(view, usedAll) && mode.Value.Trim() != "Nozzle Manual"))
         {
             return;
         }
@@ -641,9 +645,13 @@ internal sealed class SlicingSupportRules : ISupportRules
         r.Add(SupportRuleEval.Config("filament_map_mode", mode.Value, "FILAMENT_MAP_AUTO"));
     }
 
-    /// <summary>生效 <c>filament_map</c> 为 1, 2, …, N 且 N 不多于喷头数（<c>nozzle_diameter</c> 元素数）。</summary>
-    internal static bool AutoMapIsIdentity(ConfigView view)
+    /// <summary>
+    /// 生效 <c>filament_map</c> 的前 min(N, 喷头数) 个元素为 1, 2, …（喷头数取 <c>nozzle_diameter</c> 元素数），且 <paramref name="usedAll"/>（U_all，0 起）
+    /// 的每个耗材号都在映射之内。耗材多于喷头时多出的元素（P1 写为主喷头或改派的空头）照原版接受（D-CFG-003 0.4 第 8 节），所用耗材是否同头由 FILAMENT_MAP_SAME_HEAD 判。
+    /// </summary>
+    internal static bool AutoMapIsIdentity(ConfigView view, IReadOnlyList<int> usedAll)
     {
+        ArgumentNullException.ThrowIfNull(usedAll);
         ConfigRead<string> map = view.GetText("filament_map");
         ConfigRead<string> nozzles = view.GetText("nozzle_diameter");
         if (!map.IsOk || !nozzles.IsOk)
@@ -653,14 +661,22 @@ internal sealed class SlicingSupportRules : ISupportRules
 
         string[] parts = map.Value.Split(',', StringSplitOptions.TrimEntries);
         int heads = nozzles.Value.Split(',').Length;
-        if (parts.Length == 0 || parts.Length > heads)
+        if (parts.Length == 0)
         {
             return false;
         }
 
-        for (int i = 0; i < parts.Length; i++)
+        for (int i = 0; i < parts.Length && i < heads; i++)
         {
             if (parts[i] != (i + 1).ToString(CultureInfo.InvariantCulture))
+            {
+                return false;
+            }
+        }
+
+        foreach (int f in usedAll)
+        {
+            if (f < 0 || f >= parts.Length)
             {
                 return false;
             }
@@ -717,7 +733,7 @@ internal sealed class SlicingSupportRules : ISupportRules
             r.Add(SupportRuleEval.Model("negative_volume_only", "NEGATIVE_VOLUME_ONLY"));
         }
 
-        JudgeFilamentMapMode(view, r);
+        JudgeFilamentMapMode(view, inputs.UsedFilamentsAll, r);
         // 写出器不调用的插入点已无判定行（最远点延时摄影、暂停、模板条目、角色变化都照原版写出）。
 
         // 逐零件设置不同（按生效值，extruder 除外；层高见上）。

@@ -288,7 +288,7 @@ public sealed class PluginCallBridge
         {
             ["data_root"] = Vela.Application.DataRoot.Root,
             ["app_dir"] = AppContext.BaseDirectory,
-            ["slicer_cli"] = Path.Combine(AppContext.BaseDirectory, "slicer-cli.exe"),
+            ["slicer_cli"] = PluginRuntime.SlicerCli(AppContext.BaseDirectory),
             ["pid"] = Environment.ProcessId,
             ["language"] = PluginSourceContext.Language,
             ["workspace"] = workspace?.ToString(),

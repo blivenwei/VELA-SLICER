@@ -6,7 +6,6 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Microsoft.Web.WebView2.Core;
 using Vela.Application.OnlineModels;
 using Vela.Contracts;
 using Vela.Desktop.Plugins;
@@ -166,7 +165,7 @@ internal static class SignInTemplates
 internal sealed class WebSignInWindow : Window
 {
     private readonly WebSignIn signIn;
-    private readonly WebView2Host browser;
+    private readonly WebHost browser;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly Queue<string> addresses = new();
     private bool judging;
@@ -178,7 +177,7 @@ internal sealed class WebSignInWindow : Window
         Name = "PluginWebSignIn";
         Width = 560; Height = 760; CanResize = true;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        browser = new WebView2Host(profileFolder);
+        browser = WebHost.Create(profileFolder);
         var message = new TextBlock { Name = "PluginSignInMessage", IsVisible = false, Margin = new Thickness(24), TextWrapping = TextWrapping.Wrap };
         Content = new Grid { Children = { browser, message } };
         browser.Failed += reason => { message.Text = reason; message.IsVisible = true; browser.IsVisible = false; };
@@ -196,7 +195,7 @@ internal sealed class WebSignInWindow : Window
     }
 
     /// <summary>Deletes the cookies of <paramref name="sites"/> (and their subdomains) in this profile, then opens the sign-in page.</summary>
-    private static async Task ForgetThenOpenAsync(CoreWebView2 core, Uri start, IReadOnlyList<string> sites)
+    private static async Task ForgetThenOpenAsync(IWebCore core, Uri start, IReadOnlyList<string> sites)
     {
         try
         {
@@ -237,9 +236,9 @@ internal sealed class WebSignInWindow : Window
         if (addresses.Count > 0 && Token is null) _ = PollAsync(null);
     }
 
-    private readonly Dictionary<string, CoreWebView2Cookie> cookies = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, WebCookie> cookies = new(StringComparer.Ordinal);
 
-    private async Task<JsonObject> TakeAsync(CoreWebView2 core)
+    private async Task<JsonObject> TakeAsync(IWebCore core)
     {
         cookies.Clear();
         var list = new JsonArray();

@@ -261,7 +261,7 @@ public sealed partial class MainWindow : Window
         var dropdown = Tool("topbar_dropdown", "File", enabled: true);
         var preferences = localized.Bind(new MenuItem { InputGesture = new KeyGesture(Key.P, KeyModifiers.Control) }, "Preferences", LocalizedTarget.Header);
         preferences.Click += async (_, _) => await ShowPreferences();
-        var topMenu = new ContextMenu { ItemsSource = new object[] { preferences, CreateSetupGuideMenuItem(), CreateAboutMenuItem(), CreateDiagnosticsMenuItem() } };
+        var topMenu = new ContextMenu { ItemsSource = new object[] { preferences, CreateSetupGuideMenuItem(), CreateAboutMenuItem(), CreateCheckUpdatesMenuItem(), CreateDiagnosticsMenuItem() } };
         dropdown.ContextMenu = topMenu;
         dropdown.Click += (_, _) => topMenu.Open(dropdown);
         importButtons.Add(dropdown);
@@ -283,7 +283,7 @@ public sealed partial class MainWindow : Window
         var redo = localized.Bind(new MenuItem(), "Redo", LocalizedTarget.Header);
         redo.Bind(MenuItem.IsEnabledProperty, redoButton.GetObservable(IsEnabledProperty));
         redo.Click += (_, _) => HistoryOperation = RunHistoryAsync(SceneHistoryCommand.Redo);
-        fileMenu.ItemsSource = ((IEnumerable<object>)fileMenu.ItemsSource!).Concat(new object[] { new Separator(), undo, redo, new Separator(), preferences, CreateSetupGuideMenuItem(), CreateAboutMenuItem(), CreateDiagnosticsMenuItem() }).ToArray();
+        fileMenu.ItemsSource = ((IEnumerable<object>)fileMenu.ItemsSource!).Concat(new object[] { new Separator(), undo, redo, new Separator(), preferences, CreateSetupGuideMenuItem(), CreateAboutMenuItem(), CreateCheckUpdatesMenuItem(), CreateDiagnosticsMenuItem() }).ToArray();
         tools.HorizontalAlignment = HorizontalAlignment.Center;
         projectStripTools = tools;
         AddAt(root, CreateNotebook(), column: 1);
@@ -1342,7 +1342,21 @@ public sealed partial class MainWindow : Window
         return about;
     }
 
-    internal AboutWindow CreateAboutWindow() => new(ProductRelease.Current, editor.TcoDiagnosticIdentity, editor.SliceCore);
+    internal AboutWindow CreateAboutWindow() => new(ProductRelease.Current, editor.TcoDiagnosticIdentity, editor.SliceCore, Updates.UpdateCoordinator.CheckManuallyAsync);
+
+    /// <summary>"Check for updates" beside "About" (D-PKG-003 5): opens "About", where the check runs and says what it found.</summary>
+    private MenuItem CreateCheckUpdatesMenuItem()
+    {
+        var item = new MenuItem { Name = "CheckUpdatesMenu", Header = LocalText.Get(AboutWindow.CheckUpdatesText) };
+        item.Click += async (_, _) =>
+        {
+            if (closing) return;
+            var about = CreateAboutWindow();
+            about.Opened += (_, _) => _ = about.StartUpdateCheck();
+            await ShowWorkspaceDialogAsync(about);
+        };
+        return item;
+    }
 
     private async Task ShowAbout()
     {

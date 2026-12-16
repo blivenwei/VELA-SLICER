@@ -38,7 +38,7 @@ internal static class WorkspaceCommands
             : pressed.ErrorCode == ErrorCode.InvalidArgument ? CliContext.Usage(pressed.Message!) : CliContext.Refused(pressed.ErrorCode, "unavailable", pressed.Message!));
     }
 
-    [CliCommand("object", Name = "list", Description = "Objects: name, parts (with the box each is drawn in), filament, plate, world bounding box and whether it is inside the bed.", Tags = ["read"])]
+    [CliCommand("object", Name = "list", Description = "Objects: name, parts (type: model_part, negative_volume, modifier, ...; the box each is drawn in), filament, plate (and plate_origin: where its bed sits in world coordinates), world bounding box and whether it is inside the bed.", Tags = ["read"])]
     private static Task<CliReply> ObjectsList(CliContext c) => Task.FromResult(ObjectList(c));
 
     private static CliReply ObjectList(CliContext c)
@@ -87,10 +87,13 @@ internal static class WorkspaceCommands
                 {
                     ["name"] = v.TryGetProperty("name", out var n) ? n.GetString() : null,
                     ["filament"] = v.TryGetProperty("extruder", out var e) && e.ValueKind == JsonValueKind.Number ? e.GetInt32() : null,
+                    ["type"] = ObjectAssembleCommands.VolumeType(v),
                     ["shown"] = window.CliShownBounds(o, k),
                 }).ToArray()) : new JsonArray(),
                 ["instances"] = obj.TryGetProperty("instances", out var instances) ? instances.GetArrayLength() : 0,
                 ["plate"] = plate?.Index,
+                // where the plate's bed sits in world coordinates: the plate's printable area is "bed" moved by this
+                ["plate_origin"] = plate is { } owner ? new JsonArray(Math.Round(owner.OriginX, 3), Math.Round(owner.OriginY, 3)) : null,
                 ["min"] = hasBox ? Box(min) : null,
                 ["max"] = hasBox ? Box(max) : null,
                 ["inside_bed"] = inside,

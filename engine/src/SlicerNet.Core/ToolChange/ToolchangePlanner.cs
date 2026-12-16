@@ -289,7 +289,7 @@ internal static partial class ToolchangePlanner
                         long retractOut = s.Filament(from).RetractLengthToolchangeNm;
                         long restoreIn = 0;
                         long retractedIn = 0;
-                        if (!firstUse && retractAccum.TryGetValue(toTool.Value, out long acc))
+                        if (!firstUse && retractAccum.TryGetValue(to.Value, out long acc))
                         {
                             retractedIn = acc;
 
@@ -300,13 +300,14 @@ internal static partial class ToolchangePlanner
                             restoreIn = Math.Max(0, checked(acc + s.Filament(to).RetractRestartExtraNm));
                         }
 
-                        // 回抽累计按物理头：换出时置为 R_out；换入写出第 17 步后清零。
-                        if (fromTool is ToolId ft)
+                        // 回抽累计按耗材（照原版：每个耗材一个挤出机状态〔Snapmaker Orca 2.4.1 GCodeWriter m_extruder 按耗材号〕）：换出时置为 R_out；换入写出第 17 步后清零。
+                        // 映射一一对应时与按物理头相同；所用耗材多于头数、两个耗材共用一头时照原版各记各的（D-CFG-003 0.5 第 9 节）。
+                        if (fromTool is not null)
                         {
-                            retractAccum[ft.Value] = retractOut;
+                            retractAccum[from.Value] = retractOut;
                         }
 
-                        retractAccum[toTool.Value] = 0;
+                        retractAccum[to.Value] = 0;
                         (double vw, double vu) = PurgeVolumes(s, from, to);
                         drafts.Add(new EventDraft
                         {
@@ -1941,8 +1942,8 @@ internal static partial class ToolchangePlanner
             ToolId fromTool = heads[from.Value] ?? throw new InvalidOperationException("primed filament without a head");
             ToolId toTool = heads[to.Value] ?? throw new InvalidOperationException("primed filament without a head");
             long retractOut = s.Filament(from).RetractLengthToolchangeNm;
-            retractAccum[fromTool.Value] = retractOut;
-            retractAccum[toTool.Value] = 0;
+            retractAccum[from.Value] = retractOut;   // 按耗材记（见主循环）
+            retractAccum[to.Value] = 0;
             (double tw, double vu) = PurgeVolumes(s, from, to);
             double vw = i == tools.Length - 1 ? tw : PrimeWipeMm3;
             drafts.Add(new EventDraft

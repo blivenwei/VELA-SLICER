@@ -306,7 +306,7 @@ public sealed class PipelineRun
             throw new InvalidOperationException("no stage is running");
         }
 
-        _outputs[_currentStage] = output;
+        SetOutput(_currentStage, output);
     }
 
     /// <summary>读取上游阶段的输出；只允许已登记为数据边的上游，所有构建生效。</summary>
@@ -511,7 +511,7 @@ public sealed class PipelineRun
     {
         foreach (KeyValuePair<int, object> kv in state.Outputs)
         {
-            _outputs[kv.Key] = kv.Value;
+            SetOutput(kv.Key, kv.Value);
         }
 
         _plan = state.Plan;
@@ -608,7 +608,7 @@ public sealed class PipelineRun
         });
 
         AnnounceStage(stage.Id);
-        _outputs[stage.Id] = capture.Output;
+        SetOutput(stage.Id, capture.Output);
         _warnings.AddRange(capture.Warnings);
         SupportSpeculated = true;
         return true;
@@ -1142,11 +1142,26 @@ public sealed class PipelineRun
             throw new ArgumentException("unknown stage", nameof(stageId));
         }
 
-        _outputs[stageId] = output;
+        SetOutput(stageId, output);
     }
 
     /// <summary>P7c 写下的第一处路径冲突，成功结果原样带出（<see cref="RunResult.PathConflict"/>）。</summary>
     public PathConflictReport? PathConflict { get; internal set; }
+
+    /// <summary>
+    /// P6s 输出中记下的支撑 / 筏跨实例压叠（<see cref="Support.SupportPlan.CrossSupportOverlap"/>，Q-0361 选 A）：发布 P6s 输出（执行、续切恢复、先用旧结果）时一并记下，
+    /// P7c 在没有更早的路径冲突时据此发路径冲突严重警告。不经阶段图的数据边，免得 P6s 的大输出为此留到 P7c 之后才释放。
+    /// </summary>
+    internal Support.CrossSupportOverlapAt? SupportOverlap { get; private set; }
+
+    private void SetOutput(int stageId, object output)
+    {
+        _outputs[stageId] = output;
+        if (stageId == StageIds.Support)
+        {
+            SupportOverlap = (output as Support.SupportPlan)?.CrossSupportOverlap;
+        }
+    }
 
     /// <summary>P2 选出的新塔位（擦拭塔自动避让第 1 步）；随失败结果带出，由调用方重准备。</summary>
     internal ToolChange.TowerRelocation? TowerRelocation { get; set; }
@@ -1341,7 +1356,7 @@ public sealed class PipelineRun
         _stageSink = early.Sink;
         if (early.Output is { } output)
         {
-            _outputs[early.Stage] = output;
+            SetOutput(early.Stage, output);
         }
 
         early.Error?.Throw();

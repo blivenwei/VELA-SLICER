@@ -10,13 +10,24 @@ namespace Vela.Desktop.Cli;
 internal static class PaintCommands
 {
     [CliCommand("object", Name = "mesh_export", Description = "Write a model part's mesh as the app holds it to a binary STL: triangle k of the file is "
-        + "paint triangle k (object.paint_set / paint_get). Part coordinates unless --world. Replies with the triangle count and the part's world transform.", Tags = ["read"])]
-    [CliArg("object", "Object index (object.list).", Required = true)]
+        + "paint triangle k (object.paint_set / paint_get). Part coordinates unless --world. Replies with the triangle count and the part's world transform "
+        + "(where it is shown, moves not yet synchronised with the engine included). --all writes every model part of the object(s) in one call into "
+        + "--dir as o<object>_p<part>.stl and lists them.", Tags = ["read"])]
+    [CliArg("object", "Object index (object.list); with --all also several (1,3,5-9) or all.", Required = true)]
     [CliArg("part", "Part index within the object; may be left out when the object has one model part.")]
-    [CliArg("path", "The .stl file to write (replaced if it exists).", Required = true)]
+    [CliArg("path", "The .stl file to write (replaced if it exists); not with --all.")]
     [CliArg("world", "Write world coordinates (instance 0) instead of part coordinates.", Flag = true)]
+    [CliArg("all", "Every model part of the object(s), one file each, into --dir.", Flag = true)]
+    [CliArg("dir", "With --all: the folder the files go to (created if missing; files of the same name replaced).")]
     private static async Task<CliReply> MeshExport(CliContext c)
     {
+        if (c.Flag("all"))
+        {
+            var (all, failed) = c.Workspace();
+            return failed ?? await MeshExportAll(c, all!);
+        }
+        if (c.Arg("dir") is not null) return CliContext.Usage("--dir goes with --all; one part is written to --path.");
+        if (c.Arg("path") is null) return CliContext.Usage("Missing --path for object.mesh_export.");
         var (window, part, error) = Part(c);
         if (error is not null) return error;
         string path;
@@ -24,9 +35,9 @@ internal static class PaintCommands
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return CliContext.Usage("path: " + ex.Message); }
         var world = c.Flag("world");
         var mesh = part!;
-        try { await Task.Run(() => WriteStl(path, mesh, world)); }
+        var t = ShownTransform(window!, mesh);
+        try { await Task.Run(() => WriteStl(path, mesh, world, t)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return CliContext.Failed(ErrorCode.IoError, "write_failed", ex.Message); }
-        var t = mesh.Transform.AsSpan().ToArray();
         return CliContext.Ok(new JsonObject
         {
             ["path"] = path, ["object"] = mesh.ObjectIndex, ["part"] = mesh.VolumeIndex, ["triangles"] = mesh.Mesh.Indices.Length / 3,
@@ -34,6 +45,65 @@ internal static class PaintCommands
             ["transform"] = new JsonArray(t.Select(x => (JsonNode?)Math.Round((double)x, 6)).ToArray()),
             ["revision"] = window!.CliEditor.Document.Snapshot().Revision,
         });
+    }
+
+    internal static async Task<CliReply> MeshExportAll(CliContext c, MainWindow w)
+    {
+        if (c.Arg("path") is not null || c.Arg("part") is not null) return CliContext.Usage("--all writes every part into --dir: leave out --path and --part.");
+        if (c.Arg("dir") is not { } rawDir) return CliContext.Usage("--all needs --dir.");
+        string dir;
+        try { dir = Path.GetFullPath(rawDir); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return CliContext.Usage("dir: " + ex.Message); }
+        var snapshot = w.CliEditor.Document.Snapshot();
+        var scene = snapshot.Geometry?.Json;
+        var count = scene is { } json && json.TryGetProperty("objects", out var objectsJson) ? objectsJson.GetArrayLength() : 0;
+        var objects = IndexList.Parse(c.Arg("object")!, count, "--object");
+        if (!objects.IsSuccess) return CliContext.Usage(objects.Message!);
+        var world = c.Flag("world");
+        var meshes = snapshot.Geometry?.Meshes ?? [];
+        var jobs = new List<(RenderMesh Mesh, float[] Transform, string Path)>();
+        foreach (var o in objects.Value!)
+            foreach (var mesh in meshes.Where(m => m.ObjectIndex == o && m.IsModelPart && m.InstanceIndex == 0).GroupBy(m => m.VolumeIndex).Select(g => g.First()).OrderBy(m => m.VolumeIndex))
+                jobs.Add((mesh, ShownTransform(w, mesh), Path.Combine(dir, "o" + o.ToString(CultureInfo.InvariantCulture) + "_p" + mesh.VolumeIndex.ToString(CultureInfo.InvariantCulture) + ".stl")));
+        if (jobs.Count == 0) return CliContext.Refused(ErrorCode.InvalidArgument, "no_part", "The object(s) have no model part in the scene.");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            await Task.Run(() => Parallel.ForEach(jobs, job => WriteStl(job.Path, job.Mesh, world, job.Transform)));
+        }
+        catch (AggregateException ex) when (ex.InnerExceptions.All(x => x is IOException or UnauthorizedAccessException))
+        { return CliContext.Failed(ErrorCode.IoError, "write_failed", ex.InnerExceptions[0].Message); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return CliContext.Failed(ErrorCode.IoError, "write_failed", ex.Message); }
+        string? Name(int o, int v)
+        {
+            var obj = scene!.Value.GetProperty("objects")[o];
+            if (v < 0) return obj.TryGetProperty("name", out var n) ? n.GetString() : null;
+            return obj.TryGetProperty("volumes", out var vols) && v < vols.GetArrayLength() && vols[v].TryGetProperty("name", out var vn) ? vn.GetString() : null;
+        }
+        return CliContext.Ok(new JsonObject
+        {
+            ["dir"] = dir, ["world"] = world, ["count"] = jobs.Count, ["triangles"] = jobs.Sum(j => j.Mesh.Mesh.Indices.Length / 3),
+            ["files"] = new JsonArray(jobs.Select(j => (JsonNode?)new JsonObject
+            {
+                ["path"] = j.Path, ["object"] = j.Mesh.ObjectIndex, ["part"] = j.Mesh.VolumeIndex,
+                ["object_name"] = Name(j.Mesh.ObjectIndex, -1), ["part_name"] = Name(j.Mesh.ObjectIndex, j.Mesh.VolumeIndex),
+                ["triangles"] = j.Mesh.Mesh.Indices.Length / 3,
+                ["transform"] = new JsonArray(j.Transform.Select(x => (JsonNode?)Math.Round((double)x, 6)).ToArray()),
+            }).ToArray()),
+            ["transforms_pending"] = w.TransformsPending,
+            ["revision"] = snapshot.Revision,
+        });
+    }
+
+    /// <summary>The part's world transform as it is shown (a move held by the application and not yet synchronised included); the
+    /// engine's when it is not among the shown meshes (the assembly view shows other ones).</summary>
+    internal static float[] ShownTransform(MainWindow w, RenderMesh confirmed)
+    {
+        if (!w.AssemblyViewActive)
+            foreach (var shown in w.ShownMeshes)
+                if (shown.ObjectIndex == confirmed.ObjectIndex && shown.VolumeIndex == confirmed.VolumeIndex && shown.InstanceIndex == confirmed.InstanceIndex)
+                    return shown.Transform.AsSpan().ToArray();
+        return confirmed.Transform.AsSpan().ToArray();
     }
 
     [CliCommand("object", Name = "paint_set", Description = "Colour-paint a model part triangle by triangle as one undoable step (like the end of a stroke). "
@@ -132,9 +202,9 @@ internal static class PaintCommands
         return states.ToArray();
     }
 
-    internal static void WriteStl(string path, RenderMesh part, bool world)
+    internal static void WriteStl(string path, RenderMesh part, bool world, float[]? transform = null)
     {
-        var v = part.Mesh.Vertices.AsSpan(); var idx = part.Mesh.Indices.AsSpan(); var t = part.Transform.AsSpan();
+        var v = part.Mesh.Vertices.AsSpan(); var idx = part.Mesh.Indices.AsSpan(); ReadOnlySpan<float> t = transform is not null ? transform : part.Transform.AsSpan();
         var count = idx.Length / 3;
         var bytes = new byte[84 + count * 50];
         Encoding.ASCII.GetBytes("slicer-cli object.mesh_export").CopyTo(bytes, 0);

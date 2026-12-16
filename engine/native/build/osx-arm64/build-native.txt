@@ -1,0 +1,6 @@
+commit: c6382023379fbf4b12c43978e8764adb5d82bb95
+clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
+macos sdk: 27.3
+libsnclipper.a sha256: a8067cae8c3a6896c5af0f55cab148512c5ff22b8ae204827fd0aa753f2ad4be
+libsnclipper.dylib sha256: 0e227ea7d3bc5ad30a77484b6c830cde0a8497ff59b7d44ab5949d8d6c81f4c9
+abi: snclipper 5: clipper2 2.0.1+pc884ba82; clipper1 6.4.2+sn1; voronoi boost.polygon 1.92.0+repair

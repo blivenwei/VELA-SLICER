@@ -433,7 +433,7 @@ public sealed class SupportAndPreSliceStage : StageBody
 
             int errorsBeforeTower = errors.Count;
             TowerAvoidContext? avoid = _tower.Run(_inputs.UsedFilamentsAll, objects, hs.First, TowerLayerNm(objects, objectLayers, hs.Layer), reasons, errors, supportMargin, hints, raftTower,
-                estimateOverlapRefuses: _inputs.TowerObjectAvoid); // 开关 0（缺省）时上界压物体不拒切，交 P7t 按实际塔终判
+                estimateOverlapRefuses: _inputs.TowerObjectAvoid && !_inputs.TowerAvoidOnce); // 开关 0（缺省）时上界压物体不拒切，交 P7t 按实际塔终判；一次性挪塔找不到位置也不拒切（Codex 审）
             foreach (Messages.MessageText h in hints)
             {
                 run.StageWarnings.Warn(ToolChange.TcWarnings.WTc015, default, h); // 只提示、不拒切
@@ -443,7 +443,8 @@ public sealed class SupportAndPreSliceStage : StageBody
             // 记进运行结果并以场景错误结束本次运行，调用方以塔位覆盖重准备。逐件打印与分道塔不做。
             // 跳过稀疏层时机头会碰物体（近处档净空预查不过，D-TCO-005 0.4，负责人 2026-12-09）：与避让物体同一选位，另要求新塔位净空也过；
             // 不看避让物体的开关。挪不开时不拒切：发 W-TC-027，P7t 按实际塔终判，不过则改打整塔（W-TC-026）。
-            bool objectsAvoid = _inputs.TowerAvoidSearch && avoid is { Rejected: true };
+            // 转换工程的一次性挪塔（u1tco_tower_avoid_once，D-TWC-008 0.2 第 3 节）：上界压物体即同一选位；找不到不报错误（不拒切）。
+            bool objectsAvoid = (_inputs.TowerAvoidSearch && avoid is { Rejected: true }) || (_inputs.TowerAvoidOnce && avoid is { BoundOverlap: true });
             bool headAvoid = _inputs.TowerHeadAvoidSearch && avoid is { HeadConflict: true };
             bool relocated = false;
             if ((objectsAvoid || headAvoid) && errorsBeforeTower == 0 && reasons.Count == 0

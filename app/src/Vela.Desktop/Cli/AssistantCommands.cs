@@ -13,8 +13,11 @@ internal static class AssistantCommands
     private static Task<CliReply> SelectionGet(CliContext c)
     {
         var (window, error) = c.Workspace();
-        if (error is not null) return Task.FromResult(error);
-        var w = window!;
+        return Task.FromResult(error ?? SelectionReply(window!));
+    }
+
+    internal static CliReply SelectionReply(MainWindow w)
+    {
         var objects = w.CliEditor.Document.Snapshot().Geometry is { } g && g.Json.TryGetProperty("objects", out var list) ? list : default;
         string? Name(int o, int v)
         {
@@ -28,24 +31,28 @@ internal static class AssistantCommands
             ["object"] = x.ObjectIndex, ["instance"] = x.InstanceIndex, ["part"] = x.VolumeIndex,
             ["object_name"] = Name(x.ObjectIndex, -1), ["part_name"] = x.VolumeIndex >= 0 ? Name(x.ObjectIndex, x.VolumeIndex) : null,
         }).ToArray());
-        return Task.FromResult(CliContext.Ok(new JsonObject
+        return CliContext.Ok(new JsonObject
         {
             ["selection"] = items, ["count"] = items.Count, ["active_plate"] = w.CliEditor.ActivePlateIndex, ["tab"] = w.CliTab,
             ["session"] = w.WorkspaceSessionId.ToString(),
-        }));
+        });
     }
 
     [CliCommand("selection", Name = "set", Description = "Select an object (or one of its parts) in the project tab like a click on its row in the object list; "
-        + "the 3D view shows it selected. Prepare page only. Replies with the selection as selection.get does.", Tags = ["mutating"])]
-    [CliArg("object", "Object index (object.list).", Required = true)]
+        + "several objects (--objects 1,3,5-9 or all) or several parts of one object (--object N --parts 0,2-4) like Ctrl+clicks on their rows. "
+        + "The 3D view shows them selected. Prepare page only. Replies with the selection as selection.get does.", Tags = ["mutating"])]
+    [CliArg("object", "Object index (object.list); with --parts the object whose parts are selected.")]
     [CliArg("part", "Part index within the object: select only this part.")]
+    [CliArg("objects", "Several objects: indices and ranges, e.g. 1,3,5-9, or all.")]
+    [CliArg("parts", "Several parts of --object: indices and ranges, e.g. 0,2-4, or all (parts of one object only, as in the object list).")]
     private static async Task<CliReply> SelectionSet(CliContext c)
     {
         var (window, error) = c.Workspace();
         if (error is not null) return error;
         var w = window!;
+        if (c.Arg("objects") is not null || c.Arg("parts") is not null) return await SelectionSetMany(c, w);
         var o = c.Int("object"); var p = c.Int("part");
-        if (!o.IsSuccess || o.Value is not { } obj) return CliContext.Usage(o.Message ?? "--object is required.");
+        if (!o.IsSuccess || o.Value is not { } obj) return CliContext.Usage(o.Message ?? "Give --object (or --objects).");
         if (!p.IsSuccess) return CliContext.Usage(p.Message!);
         if (w.CliTab != "prepare") return CliContext.Refused(ErrorCode.Unsupported, "not_in_prepare", "Objects are selected in the Prepare view (view tab prepare).");
         if (CliContext.Admit(w) is { } refused) return refused;
@@ -53,6 +60,39 @@ internal static class AssistantCommands
         if (!target.IsSuccess && target.ErrorCode == ErrorCode.InvalidArgument) return CliContext.Failed(target.ErrorCode, "not_found", target.Message!);
         if (await ObjectTransformCommands.Select(w, obj, p.Value) is { } notSelected) return notSelected;
         return await SelectionGet(c);
+    }
+
+    internal static async Task<CliReply> SelectionSetMany(CliContext c, MainWindow w)
+    {
+        if (c.Arg("objects") is not null && (c.Arg("parts") is not null || c.Arg("object") is not null || c.Arg("part") is not null))
+            return CliContext.Usage("--objects selects whole objects: give it alone, or --object N --parts ... for parts.");
+        if (c.Arg("parts") is not null && c.Arg("part") is not null) return CliContext.Usage("Give --part or --parts, not both.");
+        if (w.CliTab != "prepare") return CliContext.Refused(ErrorCode.Unsupported, "not_in_prepare", "Objects are selected in the Prepare view (view tab prepare).");
+        var scene = w.CliEditor.Document.Snapshot().Geometry?.Json;
+        var objectCount = scene is { } json && json.TryGetProperty("objects", out var all) ? all.GetArrayLength() : 0;
+        IReadOnlyList<int> objects; IReadOnlyList<int>? parts = null;
+        if (c.Arg("objects") is { } list)
+        {
+            var parsed = IndexList.Parse(list, objectCount, "--objects");
+            if (!parsed.IsSuccess) return CliContext.Usage(parsed.Message!);
+            objects = parsed.Value!;
+        }
+        else
+        {
+            var o = c.Int("object");
+            if (!o.IsSuccess || o.Value is not { } obj) return CliContext.Usage(o.Message ?? "--parts needs --object.");
+            if (obj < 0 || obj >= objectCount) return CliContext.Failed(ErrorCode.InvalidArgument, "not_found", "No object " + obj + ".");
+            var volumeCount = scene!.Value.GetProperty("objects")[obj].TryGetProperty("volumes", out var volumes) ? volumes.GetArrayLength() : 0;
+            var parsed = IndexList.Parse(c.Arg("parts")!, volumeCount, "--parts");
+            if (!parsed.IsSuccess) return CliContext.Usage(parsed.Message!);
+            objects = [obj]; parts = parsed.Value!;
+        }
+        foreach (var obj in objects)
+            if (w.CliCheckTarget(obj, null) is { IsSuccess: false, ErrorCode: ErrorCode.InvalidArgument } missing) return CliContext.Failed(missing.ErrorCode, "not_found", missing.Message!);
+        if (CliContext.Admit(w) is { } refused) return refused;
+        var selected = await w.CliSelectManyAsync(objects, parts);
+        if (!selected.IsSuccess) return selected.ErrorCode == ErrorCode.Busy ? CliContext.Busy(selected.Message!) : CliContext.Failed(selected);
+        return SelectionReply(w);
     }
 
     [CliCommand("filament", Name = "colors", Description = "The filaments of the project tab: number (as object.paint_set uses it), colour (#RRGGBB), type "

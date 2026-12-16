@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- D-PKG-003: the in-app update's shared part (release manifest, signature, program-folder plan, zip ranges, apply / roll back).
+       Used by Vela.Desktop and by the separate Vela.Updater.exe (published self-contained and trimmed), so: no dependencies, trimmable. -->
+  <PropertyGroup>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vela.Update.Tests" />
+  </ItemGroup>
+</Project>

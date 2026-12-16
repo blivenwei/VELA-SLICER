@@ -103,7 +103,7 @@ internal static class DataRootStartup
         try
         {
             var target = Directory.Exists(folder) ? folder : Path.GetDirectoryName(folder) ?? folder;
-            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { target }, UseShellExecute = false });
+            Vela.Desktop.Platform.ShellFolders.Open(target);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { System.Diagnostics.Trace.WriteLine("open folder: " + ex.Message); }
     }

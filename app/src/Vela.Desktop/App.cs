@@ -30,6 +30,11 @@ public sealed class App : Avalonia.Application
     }
     public override void Initialize()
     {
+        // macOS: font sizes on the Mac's scale and no window larger than the screen (PlatformUi); before the first element is made.
+        if(PlatformUi.Mac)PlatformUi.InstallFontScale(PlatformUi.MacFontScale);
+        PlatformUi.FitWindowsToScreen();
+        // macOS reads the app menu's title, Hide / Quit items and the crash report's name from here (it was "Avalonia Application").
+        Name=ProductBrand.DisplayName;
         LocalText.Initialize();RequestedThemeVariant=ThemeVariant.Light;
         // Dark mode is read with the language, before the first window, and follows every stored change at once (no restart).
         ThemePalette.FollowNewWindows();
@@ -52,6 +57,7 @@ public sealed class App : Avalonia.Application
         {
             desktop.ShutdownMode=ShutdownMode.OnExplicitShutdown;
             host=new DesktopUiHost(primaryLaunch.Runtime!);
+            if(PlatformUi.Mac)MacAppMenu.Install(this,host);
             // Plugins load in the background; the home page shows the old sources first.
             Vela.Desktop.Plugins.PluginHost.Current??=new Vela.Desktop.Plugins.PluginHost(AppContext.BaseDirectory,DataRoot.Root,Program.NoPlugins);
             _=Vela.Desktop.Plugins.PluginHost.Current.StartAsync();
@@ -81,12 +87,17 @@ public sealed class App : Avalonia.Application
         if(result.IsSuccess)
         {
             desktop.MainWindow=host!.HostWindow;
+            // D-PKG-003: the window is up; a version started after an update tells the updater's watch that it works.
+            _=Task.Run(()=>{try{Vela.Desktop.Updates.AppUpdateService.Current.ConfirmStarted();}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){System.Diagnostics.Trace.WriteLine("update confirmation: "+ex.Message);}});
             cli=Vela.Desktop.Cli.CliHost.StartIfEnabled(host);   // on unless turned off
             var shown=host;
             stallMonitor=new(probe=>Dispatcher.UIThread.Post(probe),shown.DescribeForDiagnostics);
             if(host.ActiveWorkspace is { } primaryWindow)
                 startupGuide=ShowStartupGuideAsync(primaryWindow);
             startupGuide=OfferWebView2Async(startupGuide);
+            // D-PKG-003: after the guide and the WebView2 offer, the update's start-up part (outcome notice, daily check).
+            Vela.Desktop.Updates.UpdateCoordinator.Attach(host);
+            startupGuide=CheckForUpdatesAsync(startupGuide);
             return;
         }
         startupExitCode=1;
@@ -113,6 +124,14 @@ public sealed class App : Avalonia.Application
         try{await Vela.Desktop.Web.WebView2Prompt.OfferAtStartupAsync(window);}
         catch(Exception ex) when (ex is InvalidOperationException)
         {System.Diagnostics.Trace.WriteLine(ErrorCode.InternalError+": WebView2 offer: "+ex.Message);}
+    }
+    private async Task CheckForUpdatesAsync(Task? before)
+    {
+        if(before is not null)await before;
+        if(shutdownRequested||host?.HostWindow is not { IsVisible:true })return;
+        try{await Vela.Desktop.Updates.UpdateCoordinator.StartupAsync();}
+        catch(Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {System.Diagnostics.Trace.WriteLine(ErrorCode.InternalError+": update check: "+ex.Message);}
     }
     private async Task ShowStartupGuideAsync(MainWindow owner)
     {
@@ -156,6 +175,15 @@ public sealed class App : Avalonia.Application
         if(!result.IsSuccess&&result.ErrorCode!=ErrorCode.Cancelled)host?.ReportRestartRefused(result);
         return result;
     }
+    /// <summary>"Restart and update" (D-PKG-003): closes the app as the user would (unsaved work asked first); Program.Main then starts the
+    /// updater (<see cref="Vela.Desktop.Updates.AppUpdateService.PendingApply"/>). Cancelled when the user kept it open; another refusal is
+    /// shown on the main window's message bar and returned.</summary>
+    internal async Task<KernelResult> RequestUpdateRestartAsync()
+    {
+        var result=await RequestUserShutdownAsync();
+        if(!result.IsSuccess&&result.ErrorCode!=ErrorCode.Cancelled)host?.ReportRestartRefused(result);
+        return result;
+    }
     /// <summary>app.quit: runs the refusable part of the close and returns its result; only the final shutdown runs after the command
     /// has answered, so the shutdown (which waits for the reply) never waits for itself.</summary>
     internal async Task<KernelResult> RequestQuitFromCommandAsync()
@@ -186,6 +214,7 @@ public sealed class App : Avalonia.Application
     private async Task CleanupOwnedAsync()
     {
         Exception? failure=null;
+        Vela.Desktop.Updates.UpdateCoordinator.CancelStartupCheck();
         stallMonitor?.Dispose();
         try{if(cli is not null)await cli.DisposeAsync();}
         catch(Exception ex){failure=ex;}

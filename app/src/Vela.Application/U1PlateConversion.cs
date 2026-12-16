@@ -4,8 +4,9 @@ using System.Text;
 using System.Text.RegularExpressions;
 namespace Vela.Application;
 
-/// <summary>Where a conversion put one plate of the source project: number, name and placement on its U1 plate.</summary>
-public sealed record U1PlatePlacement(int Plate, string Name, U1Placement Placement);
+/// <summary>Where a conversion put one plate of the source project: number, name and placement on its U1 plate.
+/// <paramref name="HasObjects"/>: the source plate holds at least one printable part.</summary>
+public sealed record U1PlatePlacement(int Plate, string Name, U1Placement Placement, bool HasObjects = true);
 
 public sealed record U1PlatePlan(int Plate, U1Placement Placement, double Dx, double Dy);
 

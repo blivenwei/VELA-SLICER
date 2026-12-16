@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Vela.Application.Device.Agents;
 
 /// <summary>A printer of a plugin agent the user connected to, with its credential (access code). The credential is stored like the
-/// Moonraker API key (<see cref="Upload.PrinterAddressStore"/>): DPAPI CurrentUser on Windows, memory only elsewhere; never logged,
+/// Moonraker API key (<see cref="Upload.PrinterAddressStore"/>): encrypted for the current user (Windows DPAPI, macOS AES with a key file only the user may read), memory only elsewhere; never logged,
 /// never handed to the plugin except to connect.</summary>
 public sealed record SavedAgentPrinter(string Id, string Name, string Model, string Address, string? Credential);
 
@@ -101,7 +101,12 @@ public sealed class PrinterCredentialStore(string path)
     private static string? Protect(string? code)
     {
         if (string.IsNullOrEmpty(code)) return null;
-        if (OperatingSystem.IsWindows()) return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(code), Entropy, DataProtectionScope.CurrentUser));
+        if (Security.UserSecretProtection.IsAvailable)
+        {
+            try { return Convert.ToBase64String(Security.UserSecretProtection.Protect(Encoding.UTF8.GetBytes(code), Entropy)); }
+            catch (CryptographicException ex) when (!OperatingSystem.IsWindows())
+            { Diagnostics.AppLog.Warning("printers", "access code kept for this session only: " + ex.Message); }
+        }
         var key = "mem:" + Guid.NewGuid().ToString("N");
         lock (MemoryCodes) MemoryCodes[key] = code;
         return key;
@@ -111,8 +116,8 @@ public sealed class PrinterCredentialStore(string path)
     {
         if (string.IsNullOrEmpty(stored)) return null;
         if (stored.StartsWith("mem:", StringComparison.Ordinal)) { lock (MemoryCodes) return MemoryCodes.GetValueOrDefault(stored); }
-        if (!OperatingSystem.IsWindows()) return null;
-        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(stored), Entropy, DataProtectionScope.CurrentUser)); }
+        if (!Security.UserSecretProtection.IsAvailable) return null;
+        try { return Encoding.UTF8.GetString(Security.UserSecretProtection.Unprotect(Convert.FromBase64String(stored), Entropy)); }
         catch (Exception e) when (e is CryptographicException or FormatException) { return null; }
     }
 }

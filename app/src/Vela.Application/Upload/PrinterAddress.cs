@@ -41,9 +41,10 @@ public sealed record PrinterAddress(string Host, int Port, string? ApiKey = null
     }
 }
 
-/// <summary>Single-printer address file in the user data directory. On Windows the API key is encrypted with
-/// DPAPI (CurrentUser scope) and stored as <c>apiKeyProtected</c>; a legacy plaintext <c>apiKey</c> is migrated
-/// on load. On other systems the key is never written to disk and lives only in this process.</summary>
+/// <summary>Single-printer address file in the user data directory. On Windows and macOS the API key is encrypted for the
+/// current user (<see cref="Security.UserSecretProtection"/>: DPAPI CurrentUser scope / AES with a key file only the macOS user may read) and stored
+/// as <c>apiKeyProtected</c>; a legacy plaintext <c>apiKey</c> is migrated on load. On other systems the key is never written to disk
+/// and lives only in this process.</summary>
 public sealed class PrinterAddressStore(string path)
 {
     public const string FileName = "printer-address.json";
@@ -51,7 +52,7 @@ public sealed class PrinterAddressStore(string path)
     private static readonly Dictionary<string, string> MemoryKeys = new(StringComparer.Ordinal);
     public static PrinterAddressStore Default() => new(Path.Combine(DataRoot.Root, FileName));
     public string FilePath { get; } = Path.GetFullPath(path);
-    public static bool PersistsApiKey => OperatingSystem.IsWindows();
+    public static bool PersistsApiKey => Security.UserSecretProtection.IsAvailable;
 
     private sealed record Stored(
         [property: JsonPropertyName("host")] string? Host,
@@ -75,7 +76,7 @@ public sealed class PrinterAddressStore(string path)
             var agent = string.IsNullOrWhiteSpace(stored.Agent) ? null : stored.Agent.Trim();
             if (agent is not null) parsed = new(parsed.ErrorCode, parsed.Value! with { AgentId = agent }, parsed.Message);
             string? key = null, warning = null;
-            if (!OperatingSystem.IsWindows())
+            if (!PersistsApiKey || (!OperatingSystem.IsWindows() && stored.ApiKeyProtected is null && stored.LegacyApiKey is null))
             {
                 lock (MemoryKeys) MemoryKeys.TryGetValue(FilePath, out key);
                 if (stored.ApiKeyProtected is not null || stored.LegacyApiKey is not null)
@@ -83,9 +84,12 @@ public sealed class PrinterAddressStore(string path)
             }
             else if (stored.ApiKeyProtected is { } protectedKey)
             {
-                try { key = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(protectedKey), Entropy, DataProtectionScope.CurrentUser)); }
+                try { key = Encoding.UTF8.GetString(Security.UserSecretProtection.Unprotect(Convert.FromBase64String(protectedKey), Entropy)); }
                 catch (Exception ex) when (ex is CryptographicException or FormatException)
-                { warning = "The stored API key could not be decrypted for this Windows user; enter it again."; }
+                {
+                    warning = OperatingSystem.IsWindows() ? "The stored API key could not be decrypted for this Windows user; enter it again."
+                        : "The stored API key could not be decrypted (key file unusable or another user); enter it again.";
+                }
             }
             else if (stored.LegacyApiKey is { Length: > 0 } legacy)
             {
@@ -118,10 +122,14 @@ public sealed class PrinterAddressStore(string path)
         try
         {
             string? protectedKey = null;
+            if (PersistsApiKey && address.ApiKey is { } key)
+            {
+                try { protectedKey = Convert.ToBase64String(Security.UserSecretProtection.Protect(Encoding.UTF8.GetBytes(key), Entropy)); }
+                catch (CryptographicException ex) when (!OperatingSystem.IsWindows())
+                { Diagnostics.AppLog.Warning("upload", "API key kept for this session only: " + ex.Message); }   // macOS key file unusable
+            }
             if (!OperatingSystem.IsWindows())
-                lock (MemoryKeys) { if (address.ApiKey is { } memory) MemoryKeys[FilePath] = memory; else MemoryKeys.Remove(FilePath); }
-            else if (address.ApiKey is { } key)
-                protectedKey = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key), Entropy, DataProtectionScope.CurrentUser));
+                lock (MemoryKeys) { if (protectedKey is null && address.ApiKey is { } memory) MemoryKeys[FilePath] = memory; else MemoryKeys.Remove(FilePath); }
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(new Stored(address.Host, address.Port, protectedKey, null, address.AgentId), new JsonSerializerOptions { WriteIndented = true }));

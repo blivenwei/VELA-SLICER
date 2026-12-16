@@ -10,10 +10,14 @@ namespace SlicerNet.Core.Validation.Rules.U1;
 /// 流量（<c>full</c>）：X-FLOW.1。体积流量 = ΔE × π d²/4 ÷（L ÷ F），L 为三维长度；只做比较，不进入任何状态或输出数值，所以用 binary64。
 /// <list type="bullet">
 /// <item>警告档：流量 &gt; min(该耗材 <c>filament_max_volumetric_speed</c>, <c>hotend_flow_cap_mm3s</c>) × (1 + <c>flow_rel</c>)。</item>
-/// <item>2.0 倍拦截档：流量 &gt; <c>flow_block_ratio</c> × min(该耗材上限, 喷头上限)。卸料段内、当前耗材为已知的非软料时，基准改为 min(喷头上限, max(该耗材上限,
+/// <item>2.0 倍档（警告）：流量 &gt; <c>flow_block_ratio</c> × min(该耗材上限, 喷头上限)。卸料段内、当前耗材已知且冲压流量已知时，基准改为 min(喷头上限, max(该耗材上限,
 /// <c>filament_multitool_ramming_flow</c>))
-/// （原版卸料线不按耗材上限封顶〔Lix WipeTower2.cpp〕）。</item>
-/// <item>软料卸料拦截档：卸料段内、当前耗材为软料或未知，<c>G1</c> 直线流量 &gt; <c>soft_unload_block_ratio</c> × 该耗材上限 × (1 + <c>flow_rel</c>)，不与喷头上限取较小值。一个卸料段报一条；须有配置。</item>
+/// （原版卸料线不按耗材上限封顶〔Lix WipeTower2.cpp〕）。原为拦截；规格写明只影响挤出质量，负责人 12-15 批准降为警告（D-VAL-004 第 3、5 项：只警告，测试也不拦）。</item>
+/// <item>软料卸料拦截档：卸料段内、当前耗材为软料或未知，<c>G1</c> 直线流量 &gt; 门限即拦截，一个卸料段报一条；须有配置。门限：耗材已知且冲压流量已知时
+/// min(喷头上限, max(该耗材上限, <c>filament_multitool_ramming_flow</c>)) × (1 + <c>flow_rel</c>)，与硬料同式（ADR-057 4.4，负责人 11-17 批准、12-15 确认实施，D-VAL-004 第 1 项；
+/// 官方 <c>TPU 90A @U1</c> 冲压流量 5、上限 3.2，原版按 5 写卸料线）；否则 <c>soft_unload_block_ratio</c> × 该耗材上限 × (1 + <c>flow_rel</c>)，不与喷头上限取较小值。</item>
+/// <item>耗材上限与冲压流量只有 1 个元素时只当作耗材 1 的值（官方 2.4.1 配置块只写第一个耗材的值），其余耗材的上限未知，按 Standard 喷头上限 <c>hotend_flow_cap_mm3s</c> 判
+/// （High Flow 头也取它，不按无穷大放过），冲压流量未知（D-VAL-004 第 3 项）。</item>
 /// <item>X-FLOW.3（塔冲刷）：<c>u1tco_prime_flow</c> 打开时，塔冲刷段内流量 &gt; 该耗材上限 × (1 + <c>flow_rel</c>) 即拦截；原版按 ≥ 0.5 mm 的合并窗口判，本库逐条判（偏严）。</item>
 /// </list>
 /// 耗材未知（工具未知、逻辑号超出耗材数、<c>A0</c> 物理头无映射）时：线径取全部耗材最大值、限值取最小值、按软料处理。
@@ -81,13 +85,13 @@ public sealed class FlowRule : ValidationRule
             types = t.Split(';');
         }
 
-        // 卸料段 2.0 倍档的放宽只在该键为逐耗材 1 元（元素个数等于耗材数）且可解析时生效。config.ini 为槽位布局时此键不在折叠之列，
-        // 元素不能按耗材号取，不放宽；缺键、不可解析或个数不符时同样保持原基准（偏严）。
+        // 卸料段的放宽只在该键为逐耗材 1 元（元素个数等于耗材数）、或只有 1 个元素（只当作耗材 1 的值，D-VAL-004 第 3 项）且可解析时生效。
+        // config.ini 为槽位布局时此键不在折叠之列，元素不能按耗材号取，不放宽；缺键、不可解析或个数不符时同样保持原基准（偏严）。
         rammingFlow = null;
         var cfg = context.Config;
         highFlow = HighFlowHeads(cfg, types.Length);
         bool slotLayout = cfg is not null && string.Equals(cfg.Source, ConfigValues.IniSource, StringComparison.Ordinal) && cfg.Contains("filament_self_index");
-        if (cfg is not null && !slotLayout && cfg.TryGetNumbers("filament_multitool_ramming_flow", out var rf) && rf.Length > 0 && rf.Length == types.Length)
+        if (cfg is not null && !slotLayout && cfg.TryGetNumbers("filament_multitool_ramming_flow", out var rf) && rf.Length > 0 && (rf.Length == types.Length || rf.Length == 1))
         {
             rammingFlow = new double[rf.Length];
             for (int i = 0; i < rf.Length; i++)
@@ -252,7 +256,7 @@ public sealed class FlowRule : ValidationRule
             return;
         }
 
-        double cap = limit is double l ? Math.Min(HotendCap(n), l) : HotendCap(n);
+        double cap = limit is double l ? Math.Min(HotendCap(n), l) : hotendCap;
         if (runLen > 0 && cap != runCap)
         {
             FlushRun(context);
@@ -292,7 +296,7 @@ public sealed class FlowRule : ValidationRule
         if (!flowCalibration && flow > runCap * (1 + rel))
         {
             // 警告：原版只按耗材上限限速，不知道热端能力，也不查；超流量的后果是欠挤、打滑，属打印质量。
-            // 不另留阻止档：窗口平均流量 > 2 倍上限时窗口内必有单条 > 2 倍，X-FLOW.1 的阻止档已拦。
+            // 不另留 2 倍档：窗口平均流量 > 2 倍上限时窗口内必有单条 > 2 倍，X-FLOW.1 的 2 倍档已报（D-VAL-004 起也只警告）。
             context.Report("X-FLOW.2", Severity.Warn, runLast, "X-FLOW.2", ("start", runLine.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 ("length", Text($"{runLen:0.00}")), ("flow", Text($"{flow:0.00}")), ("max", Text($"{runCap * (1 + rel):0.00}")), ("who", runWho));
         }
@@ -318,16 +322,18 @@ public sealed class FlowRule : ValidationRule
 
         string who = (n is int f ? "T" + f.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown filament") + (inChain ? ", zero-length remnants accumulated" : string.Empty);
         double flow = Mm(pushed) * (Math.PI * d * d / 4) / seconds;
-        double cap = limit is double l ? Math.Min(HotendCap(n), l) : HotendCap(n);
+        double cap = limit is double l ? Math.Min(HotendCap(n), l) : hotendCap;
         double blockCap = cap;
-        if (inUnload && !soft && limit is double ul && n is int fu && rammingFlow is not null && fu < rammingFlow.Length)
+        double? ramming = RammingFlow(n);
+        if (inUnload && !soft && limit is double ul && ramming is double rfu)
         {
-            blockCap = Math.Min(HotendCap(n), Math.Max(ul, rammingFlow[fu]));
+            blockCap = Math.Min(HotendCap(n), Math.Max(ul, rfu));
         }
 
         if (!(flowCalibration && !inUnload) && flow > blockRatio * blockCap)
         {
-            context.Report("X-FLOW.1", Severity.Block, move.Line, "X-FLOW.1.block", ("flow", Text($"{flow:0.00}")), ("ratio", Text($"{blockRatio:0.0}")), ("max", Text($"{blockCap:0.00}")), ("who", who));
+            // 2 倍档只警告（D-VAL-004 第 3、5 项，负责人 12-15：只警告，测试也不拦）。
+            context.Report("X-FLOW.1", Severity.Warn, move.Line, "X-FLOW.1.block", ("flow", Text($"{flow:0.00}")), ("ratio", Text($"{blockRatio:0.0}")), ("max", Text($"{blockCap:0.00}")), ("who", who));
         }
         else if (context.Mode == ValidationMode.Full && flow > cap * (1 + rel))
         {
@@ -339,7 +345,8 @@ public sealed class FlowRule : ValidationRule
             context.Report("X-FLOW.3", Severity.Block, move.Line, "X-FLOW.3", ("flow", Text($"{flow:0.00}")), ("max", Text($"{pl * (1 + rel):0.00}")), ("who", who));
         }
 
-        if (inUnload && !unloadReported && soft && limit is double unloadLimit && context.Config is not null)
+        // 该耗材上限未知（配置只写了耗材 1 的值）时，软料卸料按已知上限中最小的判，与改动前同口径、不放过软料卸料。
+        if (inUnload && !unloadReported && soft && (limit ?? KnownMinLimit(context)) is double unloadLimit && context.Config is not null)
         {
             SoftUnload(context, move, flow, unloadLimit, n);
         }
@@ -420,15 +427,44 @@ public sealed class FlowRule : ValidationRule
         return true;
     }
 
+    private static double? KnownMinLimit(RuleContext context)
+    {
+        if (context.Limits.FilamentMaxVolumetricSpeed is not { Length: > 0 } mv)
+        {
+            return null;
+        }
+
+        double min = double.MaxValue;
+        foreach (var x in mv)
+        {
+            min = Math.Min(min, Mm(x.Micros));
+        }
+
+        return min;
+    }
+
     private void SoftUnload(RuleContext context, in MoveEvent move, double flow, double limit, int? known)
     {
-        double threshold = softRatio * limit * (1 + rel);
+        // 冲压流量已知：与硬料同式 min(喷头上限, max(耗材上限, 冲压流量))，倍数 1.0（ADR-057 4.4；D-VAL-004 第 1 项）。原版按冲压流量写软料卸料线。
+        double ratio = softRatio;
+        double basis = limit;
+        if (RammingFlow(known) is double r)
+        {
+            ratio = 1.0;
+            basis = Math.Min(HotendCap(known), Math.Max(limit, r));
+        }
+
+        double threshold = ratio * basis * (1 + rel);
         if (flow > threshold)
         {
             unloadReported = true;
-            context.Report("X-FLOW.1", Severity.Block, move.Line, "X-FLOW.1.soft_unload", ("flow", Text($"{flow:0.00}")), ("ratio", Text($"{softRatio:0.0}")), ("max", Text($"{limit:0.00}")), ("tolerance", Text($"{rel:0.00}")), ("who", known is int k ? "T" + k.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown filament"));
+            context.Report("X-FLOW.1", Severity.Block, move.Line, "X-FLOW.1.soft_unload", ("flow", Text($"{flow:0.00}")), ("ratio", Text($"{ratio:0.0}")), ("max", Text($"{basis:0.00}")), ("tolerance", Text($"{rel:0.00}")), ("who", known is int k ? "T" + k.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown filament"));
         }
     }
+
+    /// <summary>耗材 <paramref name="filament"/> 的冲压流量（mm³/s）：逐耗材向量取该号；只有 1 个元素时只对耗材 1（号 0）有效（D-VAL-004 第 3 项）；其余为 null。</summary>
+    private double? RammingFlow(int? filament) =>
+        filament is int f && f >= 0 && rammingFlow is { } rf && (rf.Length == types.Length ? f < rf.Length : f == 0) ? rf[f] : null;
 
     /// <summary>
     /// 运动的路径长度（mm）：直线为三维长度；可确定的圆弧取弧长（与原版写出时 dE = e_per_mm × 弧长一致），角行程照 U1 固件 planArc

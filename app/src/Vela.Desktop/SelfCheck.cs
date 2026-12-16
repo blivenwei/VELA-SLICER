@@ -112,7 +112,7 @@ internal static class SelfCheck
 
     private static bool SupplementProblems(JsonObject result)
     {
-        var root = Path.Combine(AppContext.BaseDirectory, "I18n");
+        var root = Vela.Contracts.PlatformFileNames.DataFolder(AppContext.BaseDirectory, "I18n");
         var problems = Vela.Localization.SupplementCatalog.ValidateTree(root);
         int files = Directory.Exists(root) ? Directory.GetFiles(root, "*.json", SearchOption.AllDirectories)
             .Count(f => string.Equals(Path.GetFileName(Path.GetDirectoryName(f)), Vela.Localization.SupplementCatalog.DirectoryName, StringComparison.Ordinal)) : 0;

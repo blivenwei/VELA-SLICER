@@ -18,7 +18,8 @@ internal static class ContextMenuCommands
         + "in view DIPs) or on an object list row (--row <Name>, e.g. ObjectRow_0, ObjectRow_0_1, ProcessPlate_0, or --row blank). "
         + "--drag-to X,Y / --drag-object N makes it a right drag ending there. Replies with the menu shown (none when null) and the selection "
         + "after it; --expand <item> opens a submenu, --screenshot <png> saves the window with the menu, --choose <item> clicks a row "
-        + "(item names: ContextMenu_<id>, e.g. ContextMenu_mirror_x). The menu closes afterwards unless --keep-open. "
+        + "(item names: ContextMenu_<id>, e.g. ContextMenu_mirror_x). The menu closes afterwards unless --keep-open. When no menu is shown, "
+        + "\"blocked\" says why (reason tool_open with the open tool, busy, preview, closing; or no_menu: nothing offers one there). "
         + "Refused on the owner's instance unless --allow-owner-instance.", Tags = ["test"])]
     [CliArg("object", "Right-click the top of this object (scene index) in the 3D view.")]
     [CliArg("part", "With --object: that part's top.")]
@@ -42,6 +43,9 @@ internal static class ContextMenuCommands
         if (CliContext.Admit(window!) is { } refused) return refused;
         var w = window!;
         var requests = w.ContextMenuRequests;
+        // Taken before the click: the click itself cannot open a tool, and a tool left open by an earlier command (object.move opens
+        // the Move panel and leaves it open like the user) is the usual reason.
+        var blockedBefore = w.ContextMenuBlockedReason;
         var keys = c.Flag("alt") ? KeyModifiers.Alt : KeyModifiers.None;
         if (c.Arg("row") is { } rowName)
         {
@@ -101,6 +105,7 @@ internal static class ContextMenuCommands
                 { ["object"] = x.ObjectIndex, ["instance"] = x.InstanceIndex, ["part"] = x.VolumeIndex }).ToArray()),
             ["active_plate"] = w.CliEditor.ActivePlateIndex,
         };
+        if (requested && w.LastContextMenuKind is null) reply["blocked"] = Blocked(blockedBefore ?? w.ContextMenuBlockedReason);
         var menu = w.OpenContextMenu;
         try
         {
@@ -148,6 +153,20 @@ internal static class ContextMenuCommands
         await window.RunHistoryFromCli(c.Flag("redo"));
         return CliContext.Ok(new JsonObject { ["revision_before"] = before, ["revision"] = window.CliEditor.Document.Revision });
     }
+
+    internal static JsonObject Blocked((string Reason, string? Tool)? why) => why switch
+    {
+        ("tool_open", var tool) => new JsonObject
+        {
+            ["reason"] = "tool_open", ["tool"] = tool,
+            ["message"] = "The " + tool + " tool is open; a right click shows no menu while a tool is open (as in the original). "
+                + "Close it first: ui.key --key Escape (object.move / rotate / scale leave their panel open like the user does).",
+        },
+        ("busy", _) => new JsonObject { ["reason"] = "busy", ["tool"] = null, ["message"] = "The project is busy; try again when it is idle." },
+        ("preview", _) => new JsonObject { ["reason"] = "preview", ["tool"] = null, ["message"] = "The Preview view shows no model menu; switch to Prepare (view.tab prepare)." },
+        ("closing", _) => new JsonObject { ["reason"] = "closing", ["tool"] = null, ["message"] = "The project tab is closing." },
+        _ => new JsonObject { ["reason"] = "no_menu", ["tool"] = null, ["message"] = "Nothing at that place offers a menu (e.g. the prime tower, a layer or decal row)." },
+    };
 
     private static KernelResult<Point?> Target(CliContext c, Vela.Rendering.SceneViewport viewport, string objectArg, string atArg)
     {

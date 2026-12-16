@@ -104,11 +104,11 @@ public static class ConfigImport
             // S1（u1tco_heater_planner）、S14（u1tco_lane_tower）、S4（u1tco_tower_change_layers_only）、S3、卸料封顶、擦够即止；
             // S5（u1tco_hidden_prime）照 Core 只做影子统计、正文不变。
             // 宿主开关：自动生成混色渐变（u1tco_auto_generate_gradients，照原版 auto_generate）、顶面填充线重排（u1tco_top_infill_reorder，照官方 2.4.2-alpha）、
-            // 擦拭塔避让物体（u1tco_tower_object_avoid）、换头省时两个试验开关（不起擦、换头回抽封顶）、有机树（照 Bambu）、塔宽线快起步、普通塔官方 2.4.1 写法。
+            // 擦拭塔避让物体（u1tco_tower_object_avoid）、转换工程一次性挪塔（u1tco_tower_avoid_once）、换头省时两个试验开关（不起擦、换头回抽封顶）、有机树（照 Bambu）、塔宽线快起步、普通塔官方 2.4.1 写法。
             bool implemented = v.Key is GCode.ProgressMarkers.SwitchKey or GCode.GcodeWriteStage.TimeModelKey or GCode.AdaptiveMesh.SwitchKey or GCode.HeaterPlanner.SwitchKey
                     or ToolChange.ToolchangePlanStage.LaneSwitchKey or ToolChange.TowerS4.SwitchKey or ToolChange.TowerPrime.ByMaterialKey or ToolChange.TowerPrime.UnloadCapKey
                     or ToolChange.ToolchangePlanStage.PurgeExactKey or ToolChange.Report.JobReport.HiddenPrimeKey or Mixed.MixedFilamentManager.AutoGenerateKey or Infill.TopInfillReorder.Key
-                    or Pipeline.Stages.TowerPreCheck.ObjectAvoidKey or U1tcoSwitches.SkipTowerIroningKey or U1tcoSwitches.ShortToolchangeRetractKey
+                    or Pipeline.Stages.TowerPreCheck.ObjectAvoidKey or Pipeline.Stages.TowerPreCheck.AvoidOnceKey or U1tcoSwitches.SkipTowerIroningKey or U1tcoSwitches.ShortToolchangeRetractKey
                     or U1tcoSwitches.BambuTreeSupportKey or U1tcoSwitches.TowerWideFastPurgeKey or U1tcoSwitches.TowerOfficial241Key
                     && !v.IsUnparsed && v.Count == 1
                 && ConfigTypes.TryParseElement(v.Definition, v.Texts[0], false, out TypedElement s8, out _)

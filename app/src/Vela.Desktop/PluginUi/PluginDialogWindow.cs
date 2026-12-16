@@ -16,7 +16,7 @@ internal sealed class PluginDialogWindow : Window, IUiControlHost
 {
     /// <summary>The size without "width" / "height".</summary>
     internal static readonly Size DefaultSize = new(1100, 700);
-    internal const double ShadowMargin = DialogChrome.ShadowMargin;
+    internal static readonly double ShadowMargin = DialogChrome.ShadowMargin;
     private readonly UiPageHost page;
     private readonly Grid overlay = new() { Name = "PluginDialogOverlay" };
     private string? result;

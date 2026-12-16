@@ -2,11 +2,31 @@
 # portable zip of the same program folder):
 #   out\packages\Vela-Slicer.NET_Windows_<version>_portable.zip     the program folder, files at the top level of the zip
 #   out\packages\Vela-Slicer.NET_Windows_Installer_<version>.exe    NSIS installer of the same files (needs NSIS, see -Nsis)
+#   out\packages\Vela-Slicer.NET_Windows_<version>_update.json   the in-app update's manifest (D-PKG-003, ADR-062): every file of the
+#                                                                 program folder with size and SHA-256, the two packages, the notes
+#   out\packages\Vela-Slicer.NET_Windows_<version>_update.json.sig  its signature (only with -UpdateSigningKey; releases are not signed
+#                                                                 while the app trusts no key, D-PKG-003 3)
 #   out\packages\*.sha256
 # <version> is the desktop app's version (Vela.Desktop.exe product version without the "+commit" suffix); the program folder gets a
 # release.json with it (written after the checks of step 5), so the packaged app shows that version, not "dev".
 #
 #   pwsh packaging\build-packages.ps1 [-Nsis <folder with makensis.exe>] [-OutDir <folder>] [-PortableOnly] [-VcRuntime <.vsix>] [-WebView2Setup <.exe>]
+#        [-UpdateSigningKey <key file>] [-PreviousManifest <last release's _update.json>] [-InstallerRequired | -InstallerChangeIsCompatible]
+#        [-MinFrom <x.y.z>] [-NotesFile <notes.md>]
+#
+# In-app update (D-PKG-003, ADR-062): the program folder also gets Vela.Updater.exe (published self-contained as one trimmed file, so a
+# copy runs from the temporary folder), update-manifest.json (this version's file list, so the installed copy knows its own files) and
+# install-files.txt (what the uninstaller deletes; the update keeps it current). The release manifest beside the packages lists the same
+# files plus the packages; it is signed with -UpdateSigningKey <encrypted key file> (password from VELA_UPDATE_KEY_PASSWORD or asked; the
+# key file must be outside the source tree; make keys with update-signing-key.ps1) and the signature is checked at once against the public
+# keys in app\src\Vela.Update\UpdateSignature.cs. Without a key no .sig is written: the owner decided on 12-15 not to sign releases
+# (the program is open source; users who distrust the in-app update download from GitHub), and an app whose UpdateKeys.Release is empty
+# accepts the unsigned manifest of the project's own GitHub release and updates file by file after checking every file's SHA-256. Once a
+# key is written into UpdateKeys.Release, building without -UpdateSigningKey stops (that app would refuse the unsigned manifest).
+# installer_required: needed when the major version rises or the installer script changed since -PreviousManifest; a changed (or unknown)
+# installer stops the build unless -InstallerRequired or -InstallerChangeIsCompatible says which.
+# -UpdateTestHooks (test builds only, never for release): the app and the updater read a local release feed and an extra trusted key from
+# the environment (VELA_UPDATE_TEST_FEED, VELA_UPDATE_TEST_PUBLIC_KEY), see Vela.Update.
 #
 # The program is published self-contained for win-x64 (the .NET runtime is in the package; slicecore\ is the engine published
 # without NativeAOT, so no C++ toolchain is needed). NSIS 3 is needed only for the installer: pass its folder with -Nsis, or set
@@ -50,7 +70,15 @@ param(
     [string]$WebView2Setup = '',
     # Test build only: a per-user installer that writes no registry and no shortcuts (default folder %TEMP%\Vela Slicer.NET), so
     # install and uninstall can be checked with /S /D=<folder> without administrator rights. Not for release.
-    [switch]$SmokeTestInstaller
+    [switch]$SmokeTestInstaller,
+    # In-app update (see the header).
+    [string]$UpdateSigningKey = $env:VELA_UPDATE_SIGNING_KEY,
+    [string]$PreviousManifest = '',
+    [switch]$InstallerRequired,
+    [switch]$InstallerChangeIsCompatible,
+    [string]$MinFrom = '1.0.1',
+    [string]$NotesFile = '',
+    [switch]$UpdateTestHooks
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
@@ -58,6 +86,25 @@ function Fail([string]$msg) { Write-Host "build-packages: $msg" -ForegroundColor
 if (-not $IsWindows) { Fail 'Windows only.' }
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'update-signing.ps1')
+if ($InstallerRequired -and $InstallerChangeIsCompatible) { Fail 'give -InstallerRequired or -InstallerChangeIsCompatible, not both' }
+if ($MinFrom -notmatch '^\d+\.\d+\.\d+$') { Fail "-MinFrom '$MinFrom' is not x.y.z" }
+if ($UpdateSigningKey) {
+    if (-not (Test-Path -LiteralPath $UpdateSigningKey)) { Fail "signing key not found: $UpdateSigningKey" }
+    $UpdateSigningKey = (Resolve-Path -LiteralPath $UpdateSigningKey).Path
+    if ($UpdateSigningKey.StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase)) { Fail 'the signing key must not be inside the source tree' }
+    $signingPassword = Read-UpdateKeyPassword $UpdateSigningKey
+    try { $signingPublic = [VelaUpdateSigning]::PublicKey((Get-Content -Raw -LiteralPath $UpdateSigningKey), $signingPassword) }
+    catch { Fail "the signing key could not be opened (wrong password?): $($_.Exception.InnerException.Message)" }
+    $trustedKeys = @(Get-TrustedUpdateKeys (Join-Path $Root 'app\src\Vela.Update\UpdateSignature.cs'))
+    if ($UpdateTestHooks) { $trustedKeys += $signingPublic[0] }   # test builds trust the test key through VELA_UPDATE_TEST_PUBLIC_KEY
+    if ($trustedKeys -notcontains $signingPublic[0]) { Fail "key $($signingPublic[1]) is not among the keys the app trusts (UpdateKeys.Release in app\src\Vela.Update\UpdateSignature.cs)" }
+}
+elseif (-not $UpdateTestHooks -and (Get-TrustedUpdateKeys (Join-Path $Root 'app\src\Vela.Update\UpdateSignature.cs')).Count -gt 0) {   # the function returns the list as one object
+    Fail 'the app trusts a release key (UpdateKeys.Release in app\src\Vela.Update\UpdateSignature.cs): pass -UpdateSigningKey, an unsigned manifest would be refused'
+}
+if ($PreviousManifest -and -not (Test-Path -LiteralPath $PreviousManifest)) { Fail "previous manifest not found: $PreviousManifest" }
+if ($NotesFile -and -not (Test-Path -LiteralPath $NotesFile)) { Fail "notes file not found: $NotesFile" }
 if ($OutDir -eq '') { $OutDir = Join-Path $Root 'out\packages' }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
@@ -260,9 +307,11 @@ $wv2Readme = Join-Path $PSScriptRoot 'WebView2-说明.txt'
 if (-not (Test-Path -LiteralPath $wv2Readme)) { Fail "missing $wv2Readme" }
 
 $desktop = Join-Path $Root 'app\src\Vela.Desktop\Vela.Desktop.csproj'
+$updater = Join-Path $Root 'app\src\Vela.Updater\Vela.Updater.csproj'
+$testHooks = @(if ($UpdateTestHooks) { '-p:VelaUpdateTestHooks=true' })
 $engine = Join-Path $Root 'engine\src\SlicerNet.Cli\SlicerNet.Cli.csproj'
 $profiles = Join-Path $Root 'app\resources\profiles'
-foreach ($need in @($desktop, $engine, (Join-Path $profiles 'Snapmaker.json'), (Join-Path $Root 'app\contracts'), (Join-Path $Root 'LICENSE'))) {
+foreach ($need in @($desktop, $updater, $engine, (Join-Path $profiles 'Snapmaker.json'), (Join-Path $Root 'app\contracts'), (Join-Path $Root 'LICENSE'))) {
     if (-not (Test-Path -LiteralPath $need)) { Fail "missing $need (run from the open-source tree)" }
 }
 
@@ -279,8 +328,14 @@ foreach ($l in $locks) { $saved[$l.FullName] = [IO.File]::ReadAllBytes($l.FullNa
 try {
     # 1. The desktop app with slicer-cli, self-contained.
     #    Without the repository's plugins (see "Plugins" at the top).
-    & dotnet publish $desktop -c Release -r win-x64 --self-contained true -p:U1BundlePlugins=false -nodeReuse:false -o $stage
+    & dotnet publish $desktop -c Release -r win-x64 --self-contained true -p:U1BundlePlugins=false @testHooks -nodeReuse:false -o $stage
     if ($LASTEXITCODE -ne 0) { Fail 'dotnet publish Vela.Desktop failed' }
+    #    The updater (D-PKG-003 4): one self-contained trimmed file, so a copy of it runs from the temporary folder.
+    $updaterOut = Join-Path $OutDir 'updater'
+    if (Test-Path $updaterOut) { Remove-Item -Recurse -Force $updaterOut }
+    & dotnet publish $updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:DebugType=none @testHooks -nodeReuse:false -o $updaterOut
+    if ($LASTEXITCODE -ne 0) { Fail 'dotnet publish Vela.Updater failed' }
+    Copy-Item -LiteralPath (Join-Path $updaterOut 'Vela.Updater.exe') -Destination (Join-Path $stage 'Vela.Updater.exe') -Force
     # 2. The engine in slicecore\, self-contained, JIT (no NativeAOT), with the printer presets in slicecore\profiles\.
     & dotnet publish $engine -c Release -r win-x64 --self-contained true -p:PublishAot=false "-p:SnProfilesRoot=$profiles" -nodeReuse:false -o (Join-Path $stage 'slicecore')
     if ($LASTEXITCODE -ne 0) { Fail 'dotnet publish SlicerNet.Cli failed' }
@@ -300,7 +355,10 @@ Get-ChildItem $stage -Recurse -Filter *.pdb -File | Remove-Item -Force
 & (Join-Path $PSScriptRoot 'collect-licenses.ps1') -Out $stage -SelfContained
 
 # 5. Checks: the program, the engine and the plugin runtime are there; no plugins, no user data and no portable marker.
-foreach ($need in @('Vela.Desktop.exe', 'slicer-cli.exe', 'hostfxr.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'concrt140.dll',
+# The updater runs from the temporary folder: it must need no DLL of the program folder (no VC++ runtime import).
+$updaterImports = @(Get-PeImports (Join-Path $stage 'Vela.Updater.exe'))
+if ($updaterImports | Where-Object { $_ -match $VcrtName }) { Fail "Vela.Updater.exe imports the VC++ runtime ($($updaterImports -join ', ')); it must run on its own" }
+foreach ($need in @('Vela.Desktop.exe', 'Vela.Updater.exe', 'slicer-cli.exe', 'hostfxr.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'concrt140.dll',
         'slicecore\slicecore.exe', 'slicecore\hostfxr.dll',
         'slicecore\profiles\Snapmaker.json', 'resources\profiles\Snapmaker.json', 'python\Lib\slicer\__init__.py', 'python\uv.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $need))) { Fail "the program folder has no $need" }
@@ -317,7 +375,7 @@ if (Select-String -LiteralPath (Join-Path $stage 'THIRD-PARTY-NOTICES.txt') -Sim
 # Windows x64 only (publish -r win-x64): no other platform's native files.
 $foreign = @(Get-ChildItem -LiteralPath $stage -Recurse -Directory | Where-Object { $_.Parent.Name -eq 'runtimes' -and $_.Name -notin @('win-x64', 'win') })
 if ($foreign.Count) { Fail "the program folder has other platforms' files: $($foreign.FullName -join ', ')" }
-foreach ($never in @('plugins', 'data_dir', 'user-data', 'Vela.Worker.exe')) {
+foreach ($never in @('plugins', 'data_dir', 'user-data', '.update', 'Vela.Worker.exe', 'update-manifest.json', 'install-files.txt')) {
     if (Test-Path -LiteralPath (Join-Path $stage $never)) { Fail "the program folder must not contain $never" }
 }
 $sliceCoreVersion = (& (Join-Path $stage 'slicecore\slicecore.exe') --version).Trim()
@@ -341,6 +399,60 @@ if ($appCommit) { $release.app_commit = $appCommit }
 $release.packaged_utc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
 [IO.File]::WriteAllText((Join-Path $stage 'release.json'), (($release | ConvertTo-Json) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "release.json: $version, engine $engineCommit$(if ($appCommit) { ", app $appCommit" } else { ', no app commit' })"
+
+# 5b. In-app update (D-PKG-003, ADR-062).
+#     installer_required: the installer script's fingerprint against the previous release (see the header).
+$nsiText = ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'installer.nsi'), [Text.Encoding]::UTF8) -replace "`r`n", "`n")
+$installerFingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($nsiText))).ToLowerInvariant()
+$previous = $null
+if ($PreviousManifest) { $previous = Get-Content -Raw -LiteralPath $PreviousManifest | ConvertFrom-Json }
+$needsInstaller = $false
+if ($previous) {
+    if ([int]($version -split '\.')[0] -gt [int](($previous.version) -split '\.')[0]) { $needsInstaller = $true }
+    if ($previous.installer_fingerprint -ne $installerFingerprint) {
+        if (-not ($InstallerRequired -or $InstallerChangeIsCompatible)) { Fail "installer.nsi changed since $($previous.version): pass -InstallerRequired (users reinstall) or -InstallerChangeIsCompatible (a file update is enough)" }
+    }
+} elseif (-not ($InstallerRequired -or $InstallerChangeIsCompatible)) {
+    Fail 'no -PreviousManifest: pass -InstallerRequired or -InstallerChangeIsCompatible (or the last release''s _update.json with -PreviousManifest)'
+}
+if ($InstallerRequired) { $needsInstaller = $true }
+#     The notes, from "## English" / "## 中文" / "## 繁體中文" sections of -NotesFile.
+$notes = [ordered]@{}
+if ($NotesFile) {
+    $section = $null
+    foreach ($line in [IO.File]::ReadAllLines($NotesFile, [Text.Encoding]::UTF8)) {
+        if ($line -match '^##\s+(.+?)\s*$') {
+            $language = switch -regex ($Matches[1]) { '^English' { 'en' } '^(中文|简体)' { 'zh_CN' } '^(繁體|繁体)' { 'zh_TW' } default { $null } }
+            # Another "##" heading inside a language's section ("## Known issues") stays in that section.
+            if ($language) { $section = $language; $notes[$section] = ''; continue }
+        }
+        if ($section) { $notes[$section] += $line + "`n" }
+    }
+    foreach ($k in @($notes.Keys)) { $notes[$k] = $notes[$k].Trim() }
+}
+#     install-files.txt: every file the uninstaller deletes (this list and update-manifest.json included), then the folders, deepest first;
+#     UTF-16LE with a byte order mark (NSIS FileReadUTF16LE).
+$programFiles = @(Get-ChildItem $stage -Recurse -File | ForEach-Object { $_.FullName.Substring($stage.Length + 1) })
+$programDirs = @(Get-ChildItem $stage -Recurse -Directory | ForEach-Object { $_.FullName.Substring($stage.Length + 1) })
+$installList = @($programFiles + 'install-files.txt' + 'update-manifest.json' | Sort-Object -Unique) +
+    @($programDirs | Sort-Object { ($_ -split '\\').Count }, { $_ } -Descending | ForEach-Object { $_ + '\' })
+[IO.File]::WriteAllText((Join-Path $stage 'install-files.txt'), (($installList -join "`r`n") + "`r`n"), (New-Object System.Text.UnicodeEncoding($false, $true)))
+#     The file list: every file of the program folder but update-manifest.json itself, '/' separated, sorted.
+$manifestFiles = @(Get-ChildItem $stage -Recurse -File | ForEach-Object {
+    [ordered]@{ path = $_.FullName.Substring($stage.Length + 1).Replace('\', '/'); size = $_.Length; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant() }
+} | Sort-Object { $_.path } -Culture ([Globalization.CultureInfo]::InvariantCulture))
+function New-UpdateManifest([object]$portable, [object]$installer) {
+    $m = [ordered]@{ schema = 'vela.update/1'; product = 'Vela Slicer.NET'; version = $version
+        released_utc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+        installer_required = $needsInstaller; min_from = $MinFrom; installer_fingerprint = $installerFingerprint; notes = $notes }
+    if ($portable) { $m.portable = $portable }
+    if ($installer) { $m.installer = $installer }
+    $m.files = $manifestFiles
+    return ($m | ConvertTo-Json -Depth 6) + "`n"
+}
+#     update-manifest.json in the program folder: the same list without the packages (it is inside them).
+[IO.File]::WriteAllText((Join-Path $stage 'update-manifest.json'), (New-UpdateManifest $null $null), (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "update manifest: $($manifestFiles.Count) files, installer_required=$needsInstaller, min_from=$MinFrom"
 
 # 6. Portable zip: the folder's contents at the top level, as OrcaSlicer's portable zip.
 $zip = Join-Path $OutDir "${name}_portable.zip"
@@ -383,6 +495,26 @@ if (-not $PortableOnly) {
     & $makensis @nsisArgs (Join-Path $PSScriptRoot 'installer.nsi')
     if ($LASTEXITCODE -ne 0) { Fail "makensis failed ($LASTEXITCODE)" }
     $outputs += $exe
+}
+
+# 8. The release manifest with the two packages, and its signature, checked against the app's own keys.
+function Asset([string]$file) { if (-not $file) { return $null }; [ordered]@{ name = (Split-Path $file -Leaf); size = (Get-Item -LiteralPath $file).Length; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() } }
+$updateJson = Join-Path $OutDir "${name}_update.json"
+$manifestText = New-UpdateManifest (Asset $zip) (Asset $(if ($PortableOnly) { $null } else { $exe }))
+$manifestBytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($manifestText)
+[IO.File]::WriteAllBytes($updateJson, $manifestBytes)
+$outputs += $updateJson
+$sigFile = "$updateJson.sig"
+if (Test-Path -LiteralPath $sigFile) { Remove-Item -Force -LiteralPath $sigFile }
+if ($UpdateSigningKey) {
+    $sigLine = [VelaUpdateSigning]::Sign($manifestBytes, (Get-Content -Raw -LiteralPath $UpdateSigningKey), $signingPassword)
+    $signedBy = [VelaUpdateSigning]::Verify($manifestBytes, $sigLine, [string[]]$trustedKeys)
+    if (-not $signedBy) { Fail 'the new signature does not verify with the keys the app trusts' }
+    [IO.File]::WriteAllText($sigFile, $sigLine, (New-Object System.Text.ASCIIEncoding))
+    $outputs += $sigFile
+    Write-Host "update manifest signed with key $signedBy$(if ($UpdateTestHooks) { ' (test build)' })"
+} else {
+    Write-Host 'update manifest not signed (the app trusts no key: it takes the manifest of the project''s GitHub release unsigned and checks every file''s SHA-256)'
 }
 
 foreach ($o in $outputs) {

@@ -28,7 +28,7 @@ public static class SymbolFontFallback
         FontFallbacks =
         [
             new FontFallback { FontFamily = CjkFont, UnicodeRange = Cjk },
-            new FontFallback { FontFamily = new FontFamily("Segoe UI Symbol"), UnicodeRange = Symbols },
+            new FontFallback { FontFamily = PlatformUi.SymbolFont(), UnicodeRange = Symbols },
         ],
     });
 }

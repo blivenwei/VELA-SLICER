@@ -29,7 +29,8 @@ internal static class SupportPlanEquality
             || !SameRestriction(x.ConfiguredRestriction, y.ConfiguredRestriction) || !SameHeads(x.ConfiguredSmallByHead, y.ConfiguredSmallByHead)
             || !SameMap(x.ObjectGenerators, y.ObjectGenerators, static (p, q) => p == q)
             || !SameMap(x.ObjectInterfaceRules, y.ObjectInterfaceRules, SameRule)
-            || !SameList(x.OrganicTreeGroups, y.OrganicTreeGroups, static (p, q) => p == q))
+            || !SameList(x.OrganicTreeGroups, y.OrganicTreeGroups, static (p, q) => p == q)
+            || x.CrossSupportOverlap != y.CrossSupportOverlap)
         {
             return false;
         }

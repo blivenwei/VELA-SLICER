@@ -18,6 +18,8 @@ internal static class AppPreferences
     // The drop prompt's remembered choice for a 3MF (true: open as project = 替换, false: geometry only = 添加). Bambu has no Preferences
     // row for it and Reset preferences does not touch it.
     internal const string Import3mfAsProjectKey = "import_3mf_as_project";
+    /// <summary>D-PKG-003 5: the update check after start-up (missing = on); the same key Updates.UpdatePreferences reads.</summary>
+    internal const string CheckForUpdatesKey = Vela.Desktop.Updates.UpdatePreferences.CheckKey;
     internal const double GrabberMinimum = 1.0, GrabberMaximum = 3.5, GrabberDefault = 1.5, TooltipOffsetMinimum = 0, TooltipOffsetMaximum = 150;
     internal const int RecentMinimum = 0, RecentMaximum = 999, RecentDefault = 18;
     internal static readonly string[] RotateLevels = ["low", "medium", "high"];
@@ -25,7 +27,7 @@ internal static class AppPreferences
     /// <summary>The stored values; defaults as Bambu AppConfig.cpp.</summary>
     internal sealed record Values(bool ZoomToMouse, bool ReverseWheelZoom, bool DragToMove, string RotateSensitivity, double GrabberSize,
         double TooltipOffsetX, double TooltipOffsetY, bool RememberColorScheme, uint? ColorScheme, bool Use12h, bool AutoTransfer, int MaxRecent,
-        bool DarkMode = false, bool Import3mfAsProject = true)
+        bool DarkMode = false, bool Import3mfAsProject = true, bool CheckForUpdates = true)
     {
         internal static readonly Values Defaults = new(true, false, true, "medium", GrabberDefault, 0, 0, false, null, false, true, RecentDefault);
     }
@@ -37,7 +39,7 @@ internal static class AppPreferences
         GrabberSizeKey, TooltipOffsetXKey, TooltipOffsetYKey, MaxRecentKey, GcodeWarningPreferenceStore.Key, "debug",
         "reduce_motion", NozzleRulePreferenceStore.FilamentKey, NozzleRulePreferenceStore.ProcessKey, AutoGradientPreferenceStore.Key,
         DebugSettings.TopInfillReorderKey, Vela.Application.Decals.DecalCommitMode.Key, DebugSettings.CliDisabledKey,
-        WebView2PromptPreferenceStore.Key,
+        WebView2PromptPreferenceStore.Key, CheckForUpdatesKey, Vela.Desktop.Updates.UpdatePreferences.SkipKey,
     ];
 
     private static readonly object gate = new();
@@ -97,7 +99,7 @@ internal static class AppPreferences
             Number(TooltipOffsetXKey, d.TooltipOffsetX, TooltipOffsetMinimum, TooltipOffsetMaximum),
             Number(TooltipOffsetYKey, d.TooltipOffsetY, TooltipOffsetMinimum, TooltipOffsetMaximum),
             Bool(RememberColorSchemeKey, d.RememberColorScheme), scheme, Bool(Use12hKey, d.Use12h), Bool(AutoTransferKey, d.AutoTransfer), recent,
-            Bool(DarkModeKey, d.DarkMode), Bool(Import3mfAsProjectKey, d.Import3mfAsProject));
+            Bool(DarkModeKey, d.DarkMode), Bool(Import3mfAsProjectKey, d.Import3mfAsProject), Bool(CheckForUpdatesKey, d.CheckForUpdates));
     }
 
     internal static double ClampRange(double value, double min, double max) => Math.Round(Math.Clamp(value, min, max), 1);

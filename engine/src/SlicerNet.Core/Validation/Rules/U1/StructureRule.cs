@@ -32,7 +32,7 @@ public sealed class StructureRule : ValidationRule
         var r = context.Rules;
         forbidden = new CommandSet(r.ForbiddenCommands);
         known = new CommandSet(r.KnownCommands);
-        nonMoving = new CommandSet(r.NonMovingCommands);
+        nonMoving = new CommandSet(r.NonMovingCommands, firmwareIgnoredWords: true);
         lineNumbers = context.Config is { } c && c.TryGet("gcode_add_line_number", out string ln) && ln.Trim() is "1" or "true";
         maxAbs = r.Machine("max_abs_value").Micros;
         r.Machine("max_line_bytes").TryGetInt32(out maxLineBytes);

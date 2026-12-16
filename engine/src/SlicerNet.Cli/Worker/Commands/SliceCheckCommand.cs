@@ -50,6 +50,7 @@ internal sealed class SliceCheckCommand : IWorkerCommand
     internal static void Answer(WorkerRequest request, WorkerCommandContext context, Func<SessionSliceCheck.Outcome> check, bool project)
     {
         SessionSliceCheck.Outcome outcome;
+        DocumentSessionHost.BeginPreSliceCheck();
         try
         {
             outcome = check();
@@ -58,6 +59,10 @@ internal sealed class SliceCheckCommand : IWorkerCommand
         {
             context.Reply(WorkerFrames.Response(request.RequestId, "result", "InternalError", "pre-slice check failed: " + e.Message));
             return;
+        }
+        finally
+        {
+            DocumentSessionHost.EndPreSliceCheck();
         }
 
         context.Reply(WorkerFrames.Response(request.RequestId, "result", SessionOutcome.Success, null, w => SessionSliceCheck.Write(w, outcome, project)));

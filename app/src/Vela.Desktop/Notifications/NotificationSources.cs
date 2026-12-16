@@ -159,7 +159,8 @@ public static class NotificationSources
         foreach (var item in warnings ?? [])
         {
             // SliceCore warnings carry message_id + params: shown in the UI language; others pass through.
-            var warning = item.EngineMessageId is null ? item : item with { Message = EngineText.Render(item.EngineMessageId, item.EngineParams, item.Message) };
+            var warning = item.EngineMessageId is null ? item
+                : item with { Message = PlainText(item.EngineMessageId, item.EngineParams) ?? EngineText.Render(item.EngineMessageId, item.EngineParams, item.Message) };
             var target = warning.ObjectIndex is { } index && index >= 0 && index < objects.Count ? objects[index] : null;
             var red = SliceWarningColours.Of(warning) == SliceWarningColour.Red;
             // SliceCore's own warnings: one summarised card per kind (title + count, one plain sentence, the first places, the raw engine text
@@ -173,6 +174,8 @@ public static class NotificationSources
                     group = engineGroups[groupKey] = new EngineGroup(groupKey, family, red, target, slicing.Count);
                     slicing.Add(null!);   // placeholder, filled below so the card keeps its place in the stack
                 }
+                // D-UI-029: a kind of warning no user can act on is a debug-only card (one shown member shows the card).
+                if (WarningAudience.IsUserVisible(warning)) group.MarkShown();
                 // Level 1 (PrintStateBase CRITICAL): the tower-on-part finding is a serious warning like the original's path conflict; it still
                 // does not block printing.
                 if (warning.Level == 1) group.MarkSerious();
@@ -246,12 +249,15 @@ public static class NotificationSources
     internal const string HighestTemplate = "up to {0} mm above the material below";
     internal const string TowerAirSentence = "In a few places the prime tower has too little below it, which may leave some stringing.";
     internal const string TowerOverlapTitle = "Prime tower prints over a part";
-    internal const string TowerOverlapSentence = "The prime tower and a part are printed in the same place, so they may collide or fuse. The original slicer prints this the same way; move the prime tower away from the models and slice again.";
+    internal const string TowerOverlapSentence = "The prime tower and a model are printed in the same place, so they may knock into each other or stick together. Move the prime tower away from the models and slice again.";
+    internal const string CollideUncheckedSentence = "The sliced file could not be checked, so it is not known whether the toolhead would hit the print. Slice again; if this keeps happening, export the diagnostic bundle (\"Export diagnostic bundle…\" in the menu) and send it to the developers.";
+    internal const string StartGcodeEmptyTitle = "Printer start G-code is empty";
+    internal const string StartGcodeEmptySentence = "Without start G-code the printer would not heat up or home before printing. Choose a system printer preset, or fill in \"Machine start G-code\" in the printer settings, and slice again.";
 
     internal static readonly EngineFamily[] EngineFamilies =
     [
         new("X-COLLIDE.unchecked", "collide-unchecked", "Toolhead collision check failed",
-            "The sliced file could not be read for the toolhead collision check, so it is not known whether the toolhead hits the print."),
+            CollideUncheckedSentence),
         new("X-COLLIDE.", "collide", "Toolhead would hit the print",
             "In the print simulation the toolhead touches parts that are already printed. Move the models, or the models and the prime tower, further apart and slice again."),
         new("X-AIR.0.run", "tower-air", TowerAirTitle, TowerAirSentence, LongestTemplate),   // run, run_sparse, run_type1
@@ -263,13 +269,62 @@ public static class NotificationSources
         new("X-OVERLAP.3.overlap", "tower-overlap", TowerOverlapTitle, TowerOverlapSentence),
         new("X-AIR.", "tower-air-unchecked", "Prime tower support not checked",
             "Some information was missing from the sliced file, so whether the prime tower is supported everywhere was not checked."),
+        // SliceCore self-checks that only warn since D-VAL-004 (owner 12-15: warnings only, never blocking): one yellow card per kind.
+        new("X-OVERLAP.2.overlap", "skirt-tower", "Skirt prints over the prime tower",
+            "The skirt and the prime tower are printed in the same place, which can make the bottom of the tower uneven. Move the prime tower away from the skirt and slice again."),
+        new("X-OVERLAP.", "tower-overlap-unchecked", "Prime tower overlap not fully checked",
+            "Some curved moves could not be checked, so it is not known everywhere whether the prime tower and the parts are printed in the same place."),
+        new("V-B.7", "heated-unused", "A nozzle is heated but never used",
+            "A print head is heated in this file but never extrudes."),
+        new("X-RETRACT.3.excess", "refill-excess", "More filament pushed back than retracted",
+            "After some retractions more filament is pushed back than was pulled in, which may leave a small blob."),
+        new("X-RETRACT.", "retract-long", "Retraction longer than the settings",
+            "Some retractions are longer than the retraction settings explain."),
+        new("X-STRUCTURE.22", "object-exit-retract", "Cancelling an object may under-extrude",
+            "If you cancel an object during the print, a little less filament may be extruded right after it."),
+        new("X-FLOW.1.block", "flow-high", "Flow far above the filament limit",
+            "Some moves extrude more than twice the filament's maximum volumetric speed, which may cause under-extrusion."),
         new("E-SELFCHECK.purge_short", "purge-short", "Less purge at some filament changes",
             "At a few filament changes less material is purged on the prime tower than required; the original slicer purges the same amount here. Colours may mix slightly."),
         new("E-SELFCHECK.region_gap", "region-gap", "Thin gaps between modifier regions",
             "Where modifier regions meet, a very narrow strip got no filament and is not printed. It is usually not visible."),
         new("W-NOTAPPLIED.", "not-applied", "Some settings were not applied",
             "Some settings were not used in this slice; the details list them."),
+        new("W-GC-043", "start-gcode-empty", StartGcodeEmptyTitle, StartGcodeEmptySentence),
     ];
+
+    /// <summary>A blocking warning of no family: the safety check's refusal (the validator) or a new id. Plain words and a way
+    /// forward; the engine text stays under "Details".</summary>
+    internal const string GenericBlockedTitle = "Print check found a problem";
+    internal const string GenericBlockedSentence = "The check of the sliced file found something that could damage the printer or spoil the print; the details say what. Change the models or settings and slice again.";
+    /// <summary>First line of a debug-only card (shown only in debug mode).</summary>
+    internal const string DebugInfoHeading = "Debug info (shown because debug mode is on):";
+
+    /// <summary>SliceCore's own sentences forwarded in the original's place (source "validate") that read as engine notes: plain words
+    /// in the UI language, filled from the warning's params (D-UI-029). Null: not one of them, or a param is missing.</summary>
+    internal static readonly Dictionary<string, string> PlainTemplates = new(StringComparer.Ordinal)
+    {
+        ["W-TC-025"] = "The prime tower is placed at ({to_x}, {to_y}) instead of ({from_x}, {from_y}) so the toolhead does not hit a model.",
+        ["W-TC-026"] = "The prime tower is printed at full size on every layer: with \"No sparse layers\" the toolhead would hit a model, and there was no free place to move the tower. This uses more filament; to save it, move the models and the prime tower further apart and slice again.",
+        ["W-TC-027"] = "With \"No sparse layers\" the toolhead may hit a model on the lowered prime tower, and there is no free place to move the tower. If slicing confirms it, the prime tower is printed at full size on every layer. To avoid that, move the models and the prime tower further apart.",
+    };
+
+    internal static string? PlainText(string messageId, System.Text.Json.JsonElement? parameters)
+    {
+        if (!PlainTemplates.TryGetValue(messageId, out var english)) return null;
+        var text = T(english);
+        var at = 0;
+        while ((at = text.IndexOf('{', at)) >= 0)
+        {
+            var end = text.IndexOf('}', at);
+            if (end < 0) break;
+            var name = text[(at + 1)..end];
+            if (Param(parameters, name) is not { } value) return null;
+            text = text[..at] + value + text[(end + 1)..];
+            at += value.Length;
+        }
+        return text;
+    }
 
     internal const string GenericTitle = "Slicing notice";
     internal const string GenericSentence = "The slicer reported a note about this slice; the details show it.";
@@ -290,10 +345,11 @@ public static class NotificationSources
         // Per message id: the hits counted from the forwarded reports, and the engine's own total when it sends one.
         private readonly Dictionary<string, int> counted = new(StringComparer.Ordinal), engineTotals = new(StringComparer.Ordinal);
         private int? total;
-        private bool serious;
+        private bool serious, shown;
         public int At => at;
 
         public void MarkSerious() => serious = true;
+        public void MarkShown() => shown = true;
 
         public void Add(string id, string? worst, string message, System.Text.Json.JsonElement? parameters, int? idCount, Func<double, int?>? layerAtZ)
         {
@@ -317,17 +373,18 @@ public static class NotificationSources
 
         public Notification Card(Func<int, bool> jumpTo)
         {
-            var title = T(family?.Title ?? GenericTitle);
-            var sentence = Sentence(T(family?.Sentence ?? GenericSentence), T(red ? RedSentence : YellowSentence));
+            var title = T(family?.Title ?? (red ? GenericBlockedTitle : GenericTitle));
+            var sentence = Sentence(T(family?.Sentence ?? (red ? GenericBlockedSentence : GenericSentence)), T(red ? RedSentence : YellowSentence));
             // Per id the engine's total when sent, else the counted hits (older engines); the card shows their sum.
             var count = ids.Sum(id => engineTotals.TryGetValue(id, out var all) ? all : counted.GetValueOrDefault(id));
-            var shown = Math.Max(1, Math.Max(count, total ?? 0));
-            var text = string.Format(CultureInfo.InvariantCulture, T(CountTemplate), title, shown) + "\n" + sentence;
+            var occurrences = Math.Max(1, Math.Max(count, total ?? 0));
+            var text = string.Format(CultureInfo.InvariantCulture, T(CountTemplate), title, occurrences) + "\n" + sentence;
+            if (!this.shown) text = T(DebugInfoHeading) + "\n" + text;
             foreach (var place in places.Take(ShownPlaces)) text += "\n· " + place;
             return new Notification
             {
                 Kind = NotificationKind.SlicingWarning, Level = red ? NotificationLevel.Error : serious ? NotificationLevel.SeriousWarning : NotificationLevel.Warning,
-                Text = text, Details = string.Join("\n", details), ToolTip = string.Join(", ", ids),
+                Text = text, Details = string.Join("\n", details), ToolTip = string.Join(", ", ids), DebugOnly = !shown,
                 Hypertext = target is null ? "" : LocalText.Get("Jump to") + " [" + target.Name + "]",
                 Action = target is null ? null : () => jumpTo(target.Index),
                 Key = key, ObjectKey = target?.Key

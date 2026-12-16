@@ -48,6 +48,8 @@
     "The plugin runtime could not start.": "外掛執行環境無法啟動。",
     "The plugin's plugin.json is not valid.": "外掛的 plugin.json 有錯誤。",
     "This plugin needs a newer version of the app.": "這個外掛需要更新版本的軟體。",
+    "Not available on {0}": "不支援 {0}",
+    "This plugin is not available on {0}.": "這個外掛不能在 {0} 上使用。",
     "Turned off because the app stopped while loading it last time.": "已停用：上次載入它時軟體中斷。",
     "Turning off…": "正在停用…",
     "Turning on…": "正在啟用…",
@@ -115,7 +117,16 @@
     "This version of the app cannot read its plugin.json.": "目前版本的軟體讀不了它的 plugin.json。",
     "Version {0} is available on GitHub.": "GitHub 上有新版本 {0}。",
     "View on GitHub": "在 GitHub 上查看",
-    "You can download the zip from the release page and install it with \"Install plugin from disk…\".": "可以在發佈頁面下載 zip，再用「從磁碟安裝外掛…」安裝。"
+    "You can download the zip from the release page and install it with \"Install plugin from disk…\".": "可以在發佈頁面下載 zip，再用「從磁碟安裝外掛…」安裝。",
+    "Reading what's new from GitHub…": "正在從 GitHub 讀取更新內容…",
+    "Only the notes of version {0} could be read. {1}": "只讀到了 {0} 版的更新內容。{1}",
+    "What's new could not be read. {0} You can still update.": "讀不到更新內容。{0} 仍然可以更新。",
+    "What's new could not be read.": "讀不到更新內容。",
+    "No release notes were found for this update.": "這次更新沒有寫更新內容。",
+    "No notes were written for this version.": "這個版本沒有寫更新內容。",
+    "Show more": "顯示更多",
+    "Show less": "收起",
+    "What's new ({0} → {1})": "更新內容（{0} → {1}）"
   },
   "contexts": {
     "plugins": {
@@ -133,6 +144,7 @@
     "plugin-log": {
       "The app stopped while this plugin was loading last time; it was turned off.": "上次載入時軟體中斷，已自動停用。",
       "The plugin runtime could not start.": "外掛執行環境無法啟動。",
+      "This plugin is not available on {0}.": "這個外掛不能在 {0} 上使用。",
       "plugin.json is not valid.": "plugin.json 無效。",
       "Handlers are registered for a component that plugin.json does not declare.": "註冊了 plugin.json 未宣告的元件的處理函式。",
       "Loaded {0}": "已載入 {0}",

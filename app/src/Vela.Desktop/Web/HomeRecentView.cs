@@ -190,9 +190,9 @@ internal sealed class HomeRecentView : Grid
         try
         {
             if (File.Exists(path))
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"") { UseShellExecute = true });
+                Vela.Desktop.Platform.ShellFolders.Reveal(path);
             else if (Path.GetDirectoryName(path) is { } folder && Directory.Exists(folder))
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true });
+                Vela.Desktop.Platform.ShellFolders.Open(folder);
             else notify(LocalText.Get("The folder no longer exists."));
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)

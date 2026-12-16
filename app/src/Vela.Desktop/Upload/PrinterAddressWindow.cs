@@ -40,8 +40,9 @@ internal sealed class PrinterAddressView : UserControl
         AddRow(advanced, 0, LocalText.Get("Port"), PortBox);
         AddRow(advanced, 1, LocalText.Get("API key (optional)"), ApiKeyBox);
         var storage = new TextBlock { Name = "PrinterApiKeyStorage", FontSize = 11, Foreground = ThemePalette.Brush("#8A8A8A"), TextWrapping = TextWrapping.Wrap,
-            Text = PrinterAddressStore.PersistsApiKey ? LocalText.Get("The API key is stored encrypted with Windows Data Protection (only the current user can decrypt it).")
-                : LocalText.Get("On this system the API key is kept in memory only; enter it again after restarting the program.") };
+            Text = !PrinterAddressStore.PersistsApiKey ? LocalText.Get("On this system the API key is kept in memory only; enter it again after restarting the program.")
+                : OperatingSystem.IsMacOS() ? LocalText.Get("The API key is stored encrypted with a key that only your macOS user account can read.")
+                : LocalText.Get("The API key is stored encrypted with Windows Data Protection (only the current user can decrypt it).") };
         Grid.SetRow(storage, 2); Grid.SetColumnSpan(storage, 2); advanced.Children.Add(storage);
         Advanced.Content = advanced;
         Advanced.IsExpanded = current is not null && (current.Port != PrinterAddress.DefaultPort || !string.IsNullOrEmpty(current.ApiKey));

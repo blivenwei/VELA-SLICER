@@ -11,7 +11,7 @@ namespace Vela.Desktop.Web;
 /// <see cref="CoreWebView2Controller"/> on it, resized with the control. Windows only; the native window always draws above
 /// Avalonia content in its area. <see cref="Failed"/> carries the reason when the runtime is missing or start-up fails.
 /// </summary>
-internal sealed class WebView2Host : NativeControlHost
+internal sealed class WebView2Host : WebHost
 {
     private readonly string userDataFolder;
     private IntPtr window;
@@ -23,12 +23,12 @@ internal sealed class WebView2Host : NativeControlHost
     /// add their dark.css; the preferred colour scheme and the background follow.</summary>
     private void ApplyTheme()
     {
-        if (controller?.CoreWebView2 is not { } core || baseUserAgent is null) return;
+        if (controller?.CoreWebView2 is not { } wv || baseUserAgent is null) return;
         try
         {
             var dark = ThemePalette.Dark;
-            core.Settings.UserAgent = dark ? baseUserAgent + " dark" : baseUserAgent;
-            core.Profile.PreferredColorScheme = dark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
+            wv.Settings.UserAgent = dark ? baseUserAgent + " dark" : baseUserAgent;
+            wv.Profile.PreferredColorScheme = dark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
             controller.DefaultBackgroundColor = dark ? System.Drawing.Color.FromArgb(0x24, 0x24, 0x28) : System.Drawing.Color.White;
         }
         catch (Exception ex) when (ex is InvalidOperationException or COMException or NotImplementedException)
@@ -42,23 +42,21 @@ internal sealed class WebView2Host : NativeControlHost
 
     internal const string MissingText = "Online models and sign-in need the Microsoft WebView2 component, which is not installed.";
 
-    public CoreWebView2? Core => controller?.CoreWebView2;
+    private WebView2Core? core;
 
-    public event Action<CoreWebView2>? Ready;
+    public override IWebCore? Core => core;
 
-    public event Action<string>? Failed;
-
-    public void Navigate(Uri uri)
+    public override void Navigate(Uri uri)
     {
         last = uri;
-        if (Core is { } core) core.Navigate(uri.AbsoluteUri);
+        if (controller?.CoreWebView2 is { } c) c.Navigate(uri.AbsoluteUri);
         else pending = uri;
     }
 
     /// <summary>The installed runtime's version, null without one (or with <see cref="WebView2Runtime.MissingTestVariable"/>).</summary>
     public static string? RuntimeVersion()
     {
-        if (WebView2Runtime.SimulatedMissing) return null;
+        if (WebView2Runtime.SimulatedMissing || !OperatingSystem.IsWindows()) return null;
         try { return CoreWebView2Environment.GetAvailableBrowserVersionString(); }
         catch (WebView2RuntimeNotFoundException) { return null; }
     }
@@ -67,7 +65,7 @@ internal sealed class WebView2Host : NativeControlHost
     {
         if (!OperatingSystem.IsWindows()) return base.CreateNativeControlCore(parent);
         window = CreateWindowExW(0, "Static", null, WsChild | WsVisible | WsClipChildren, 0, 0, 1, 1, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        if (window == IntPtr.Zero) { Failed?.Invoke("CreateWindowEx failed: " + Marshal.GetLastWin32Error()); return base.CreateNativeControlCore(parent); }
+        if (window == IntPtr.Zero) { OnFailed("CreateWindowEx failed: " + Marshal.GetLastWin32Error()); return base.CreateNativeControlCore(parent); }
         _ = StartAsync(window);
         return new PlatformHandle(window, "HWND");
     }
@@ -77,6 +75,7 @@ internal sealed class WebView2Host : NativeControlHost
         ThemePalette.Changed -= ApplyTheme;
         controller?.Close();
         controller = null;
+        core = null;
         if (window != IntPtr.Zero && control.Handle == window) { DestroyWindow(window); window = IntPtr.Zero; }
         else base.DestroyNativeControlCore(control);
     }
@@ -113,7 +112,7 @@ internal sealed class WebView2Host : NativeControlHost
             if (RuntimeVersion() is null)
             {
                 // the page says what is missing in plain words; the app offers to install it (D-PKG-002)
-                Failed?.Invoke(LocalText.Get(MissingText));
+                OnFailed(LocalText.Get(MissingText));
                 WebView2Prompt.OfferForPage(this);
                 return;
             }
@@ -124,17 +123,18 @@ internal sealed class WebView2Host : NativeControlHost
             controller = created;
             controller.IsVisible = IsVisible;
             Resize();
-            var core = controller.CoreWebView2;
-            core.SourceChanged += (_, _) => { if (Uri.TryCreate(core.Source, UriKind.Absolute, out var at) && at.Scheme == Uri.UriSchemeHttps) last = at; };
-            baseUserAgent = core.Settings.UserAgent;
+            var c = controller.CoreWebView2;
+            c.SourceChanged += (_, _) => { if (Uri.TryCreate(c.Source, UriKind.Absolute, out var at) && at.Scheme == Uri.UriSchemeHttps) last = at; };
+            baseUserAgent = c.Settings.UserAgent;
             ApplyTheme();
             ThemePalette.Changed += ApplyTheme;
-            Ready?.Invoke(core);
-            if ((pending ?? last) is { } uri) { pending = null; core.Navigate(uri.AbsoluteUri); }
+            core = new WebView2Core(c);
+            OnReady(core);
+            if ((pending ?? last) is { } uri) { pending = null; c.Navigate(uri.AbsoluteUri); }
         }
         catch (Exception ex) when (ex is COMException or WebView2RuntimeNotFoundException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
-            Failed?.Invoke(ex.Message);
+            OnFailed(ex.Message);
         }
     }
 

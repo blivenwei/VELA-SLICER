@@ -1,0 +1,6 @@
+commit: c6382023379fbf4b12c43978e8764adb5d82bb95
+clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
+macos sdk: 27.3
+libsndraco.a sha256: 18ac0264da93e52e89ce3c1f407f29ba0dc8e8936a2b022c59f13c6881af3327
+libsndraco.dylib sha256: 929b09a61a6c1cc4bbf74343f8e288035ee699a8cc46df500b8b2337adbe1d2e
+abi: sndraco 1: draco 1.5.7

@@ -274,6 +274,12 @@ public sealed class SupportPlan
     /// </summary>
     public IReadOnlyList<(ObjectIndex Object, InstanceIndex Reference)> OrganicTreeGroups { get; init; } = [];
 
+    /// <summary>
+    /// 两个实例的支撑 / 筏互相压叠（只压在对方的支撑或筏上，不碰对方物体截面）的第一处（S-SUP-002 0.2p 6.6，Q-0361 负责人 12-15 选 A）：
+    /// 照原版照切，由 P7c 在没有更早的路径冲突时按它发原版的路径冲突严重警告（W-CHK-001）。null 为没有。
+    /// </summary>
+    public CrossSupportOverlapAt? CrossSupportOverlap { get; init; }
+
     public ReadOnlySpan<InstanceSupport> Instances => _instances;
 
     /// <summary>没有任何支撑区域。</summary>
@@ -307,3 +313,6 @@ public sealed record SupportVolumeLayers(ObjectIndex ObjectIndex, InstanceIndex 
 {
     public IReadOnlyList<Point3> VerticalEnforcerPoints { get; init; } = [];
 }
+
+/// <summary>两个实例的支撑 / 筏压叠的位置：A、B 为（物体序号，实例序号），按 6.6 的检查次序先查到的一方为 A；Z 为 A 方该支撑层的层底、层顶（nm）。</summary>
+public sealed record CrossSupportOverlapAt(int ObjectA, int InstanceA, int ObjectB, int InstanceB, long BottomNm, long TopNm);

@@ -119,7 +119,7 @@ public sealed class TcoResultsPanel : UserControl, IDisposable
             TcoResultsState.Loading => T("Reading the results…"),
             TcoResultsState.Stale => T(TcoResultsViewModel.StaleMessage),
             TcoResultsState.Error => F("Some results could not be read (%1%)", model.Message ?? ""),
-            _ => model.Warnings.Count == 0 ? null : string.Join("\n", model.Warnings),
+            _ => model.Warnings.Count == 0 || !DebugSettings.Enabled ? null : string.Join("\n", model.Warnings),   // debug-only (D-UI-029)
         };
         status.IsVisible = !string.IsNullOrEmpty(status.Text);
         // Stale results stay visible but greyed out.

@@ -33,6 +33,8 @@ internal sealed partial class PreferencesWindow
     internal const string RotateSensitivityLabel = "Mouse rotation sensitivity", RotateSensitivityTip = "Set the mouse rotation sensitivity, medium by default.";
     internal const string RecentLabel = "Maximum recent projects", RecentTip = "Maximum count of recent projects";
     internal const string DarkModeLabel = "Enable dark mode";
+    internal const string CheckForUpdatesLabel = "Check for new versions after start-up";
+    internal const string CheckForUpdatesTip = "Once a day at most, the software looks on GitHub for a newer version and shows a notice when there is one. Nothing is installed without your choice.";
     internal const string ResetPreferencesText = "Reset preferences", ResetTitle = "Reset",
         ResetQuestion = "Are you sure you want to reset all preferences? Changes will take effect after restart.";
 

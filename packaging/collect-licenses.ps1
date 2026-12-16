@@ -10,12 +10,14 @@
 # listed below by hand with their licence files in this repository. Components whose licence text could not be found are listed
 # at the end of THIRD-PARTY-NOTICES.txt and on the console.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File packaging\collect-licenses.ps1 -Out <program folder> [-SelfContained]
-# Windows PowerShell 5.1 or PowerShell 7.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File packaging\collect-licenses.ps1 -Out <program folder> [-SelfContained] [-Platform windows|macos]
+# Windows PowerShell 5.1 or PowerShell 7; -Platform macos (build-macos.sh, D-PKG-005) needs PowerShell 7 and lists the osx-arm64
+# files: the NuGet packages' osx-arm64 parts, the macOS plugin runtime, no Visual C++ runtime and no WebView2 bootstrapper.
 
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [switch]$SelfContained
+    [switch]$SelfContained,
+    [ValidateSet('windows', 'macos')][string]$Platform = 'windows'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
@@ -30,6 +32,13 @@ $entries = New-Object System.Collections.Generic.List[object]
 $missing = New-Object System.Collections.Generic.List[string]
 
 function Safe([string]$name) { return ($name -replace '[^A-Za-z0-9._-]', '_') }
+# Paths below are written with '\'; J joins them with this system's separator.
+$Sep = [IO.Path]::DirectorySeparatorChar
+function J([string]$base, [string]$rel) { return Join-Path $base ($rel.Replace('\', $Sep)) }
+$Mac = $Platform -eq 'macos'
+$Rid = if ($Mac) { 'osx-arm64' } else { 'win-x64' }
+# A native library's file name on this platform (the notices say which file a component is in).
+function Lib([string]$name) { if ($Mac) { return 'lib' + $name + '.dylib' } else { return $name + '.dll' } }
 
 # Standard texts of the SPDX licences that packages name only by expression (no text in the package): the text is the licence's
 # standard wording with the copyright line from the package's .nuspec.
@@ -102,21 +111,21 @@ function Add-Entry([string]$name, [string]$version, [string]$license, [string]$c
         New-Item -ItemType Directory -Force -Path $folder | Out-Null
         $target = Join-Path $folder (Split-Path $f -Leaf)
         Copy-Item -LiteralPath $f -Destination $target -Force
-        $copied += 'licenses\' + (Safe $name) + '\' + (Split-Path $f -Leaf)
+        $copied += 'licenses' + $Sep + (Safe $name) + $Sep + (Split-Path $f -Leaf)
     }
     if ($copied.Count -eq 0) { $missing.Add("$name $version ($license)") }
     $entries.Add([pscustomobject]@{ Name = $name; Version = $version; License = $license; Copyright = $copyright; Url = $url; UsedFor = $usedFor; Files = $copied })
 }
 
 # ---- NuGet packages that ship files into the program ----
-$assetsFiles = @((Join-Path $Root 'app\src\Vela.Desktop\obj\project.assets.json'), (Join-Path $Root 'engine\src\SlicerNet.Cli\obj\project.assets.json'))
+$assetsFiles = @((J $Root 'app\src\Vela.Desktop\obj\project.assets.json'), (J $Root 'engine\src\SlicerNet.Cli\obj\project.assets.json'))
 $seen = @{}
 foreach ($assetsFile in $assetsFiles) {
     if (-not (Test-Path -LiteralPath $assetsFile)) { throw "restore output missing: $assetsFile (build or restore first)" }
     $assets = Get-Content -LiteralPath $assetsFile -Raw -Encoding UTF8 | ConvertFrom-Json
     $folders = @($assets.packageFolders.PSObject.Properties | ForEach-Object { $_.Name })
-    # Windows x64 only: the program ships no other platform's files (bundle and packages keep runtimes\win-x64 alone).
-    foreach ($target in @($assets.targets.PSObject.Properties | Where-Object { $_.Name -eq 'net10.0' -or $_.Name -eq 'net10.0/win-x64' })) {
+    # One platform per package: the program ships no other platform's files (Windows keeps runtimes\win-x64 alone, macOS osx-arm64).
+    foreach ($target in @($assets.targets.PSObject.Properties | Where-Object { $_.Name -eq 'net10.0' -or $_.Name -eq "net10.0/$Rid" })) {
         foreach ($lib in $target.Value.PSObject.Properties) {
             if ($lib.Value.type -ne 'package' -or $seen.ContainsKey($lib.Name)) { continue }
             $ships = $false
@@ -125,7 +134,7 @@ foreach ($assetsFile in $assetsFiles) {
                 if ($p -and @($p.Value.PSObject.Properties | Where-Object { $_.Name -notlike '*/_._' }).Count -gt 0) { $ships = $true }
             }
             $p = $lib.Value.PSObject.Properties['runtimeTargets']
-            if ($p -and @($p.Value.PSObject.Properties | Where-Object { $_.Name -match '^runtimes/win(-x64)?/' -and $_.Name -notlike '*/_._' }).Count -gt 0) { $ships = $true }
+            if ($p -and @($p.Value.PSObject.Properties | Where-Object { $_.Name -match $(if ($Mac) { '^runtimes/(osx|osx-arm64|unix)/' } else { '^runtimes/win(-x64)?/' }) -and $_.Name -notlike '*/_._' }).Count -gt 0) { $ships = $true }
             if (-not $ships) { continue }
             $seen[$lib.Name] = $true
             $id, $version = $lib.Name -split '/', 2
@@ -138,7 +147,7 @@ foreach ($assetsFile in $assetsFiles) {
             $license = ''; $files = @()
             $lic = $m.SelectSingleNode("*[local-name()='license']")
             if ($lic) {
-                if ($lic.type -eq 'file') { $license = 'see licence file'; $files += Join-Path $dir $lic.InnerText.Replace('/', '\') }
+                if ($lic.type -eq 'file') { $license = 'see licence file'; $files += Join-Path $dir $lic.InnerText.Replace('/', $Sep) }
                 else { $license = $lic.InnerText }
             }
             $licUrl = $m.SelectSingleNode("*[local-name()='licenseUrl']")
@@ -163,38 +172,44 @@ foreach ($assetsFile in $assetsFiles) {
 }
 
 # ---- Bundled parts that are not NuGet packages ----
-$tp = Join-Path $Root 'engine\third_party'
-$pr = Join-Path $Root 'app\third_party\plugin-runtime'
-Add-Entry 'Clipper2' '4be4655' 'BSL-1.0' 'Copyright (c) Angus Johnson' 'https://github.com/AngusJohnson/Clipper2' 'Clipper2Lib.dll; slicecore\snclipper.dll' @((Join-Path $tp 'Clipper2-4be4655\LICENSE'))
-Add-Entry 'Clipper2-PolyClipping' '884ba82' 'BSL-1.0' 'Copyright (c) Angus Johnson' 'https://github.com/AngusJohnson/Clipper2' 'slicecore\snclipper.dll' @((Join-Path $tp 'Clipper2-PolyClipping-884ba82\LICENSE'))
-Add-Entry 'Clipper' '6.4.2' 'BSL-1.0' 'Copyright (c) Angus Johnson' 'https://sourceforge.net/projects/polyclipping/' 'slicecore (ported code)' @((Join-Path $tp 'Clipper1-6.4.2\License.txt'))
-Add-Entry 'Boost.Polygon' '1.92.0' 'BSL-1.0' 'Copyright Intel Corporation and the Boost authors' 'https://www.boost.org/' 'slicecore\snclipper.dll' @((Join-Path $tp 'boost-polygon-1.92.0\LICENSE_1_0.txt'))
-Add-Entry 'Draco' '1.5.7' 'Apache-2.0' 'Copyright The Draco Authors (Google LLC)' 'https://github.com/google/draco' 'slicecore\sndraco.dll' @((Join-Path $tp 'draco-1.5.7\LICENSE'))
-Add-Entry 'MCUT' '1.2.0' 'GPL-3.0 (option A of its dual licence)' 'Copyright (c) Floyd M. Chitalu' 'https://github.com/cutdigital/mcut' 'slicecore\snmcut.dll' @((Join-Path $tp 'mcut-1.2.0\LICENSE.txt'), (Join-Path $tp 'mcut-1.2.0\LICENSE.GPL.txt'))
+$tp = J $Root 'engine\third_party'
+$pr = J $Root 'app\third_party\plugin-runtime'
+Add-Entry 'Clipper2' '4be4655' 'BSL-1.0' 'Copyright (c) Angus Johnson' 'https://github.com/AngusJohnson/Clipper2' ('Clipper2Lib.dll; slicecore' + $Sep + (Lib 'snclipper')) @((J $tp 'Clipper2-4be4655\LICENSE'))
+Add-Entry 'Clipper2-PolyClipping' '884ba82' 'BSL-1.0' 'Copyright (c) Angus Johnson' 'https://github.com/AngusJohnson/Clipper2' ('slicecore' + $Sep + (Lib 'snclipper')) @((J $tp 'Clipper2-PolyClipping-884ba82\LICENSE'))
+Add-Entry 'Clipper' '6.4.2' 'BSL-1.0' 'Copyright (c) Angus Johnson' 'https://sourceforge.net/projects/polyclipping/' 'slicecore (ported code)' @((J $tp 'Clipper1-6.4.2\License.txt'))
+Add-Entry 'Boost.Polygon' '1.92.0' 'BSL-1.0' 'Copyright Intel Corporation and the Boost authors' 'https://www.boost.org/' ('slicecore' + $Sep + (Lib 'snclipper')) @((J $tp 'boost-polygon-1.92.0\LICENSE_1_0.txt'))
+Add-Entry 'Draco' '1.5.7' 'Apache-2.0' 'Copyright The Draco Authors (Google LLC)' 'https://github.com/google/draco' ('slicecore' + $Sep + (Lib 'sndraco')) @((J $tp 'draco-1.5.7\LICENSE'))
+Add-Entry 'MCUT' '1.2.0' 'GPL-3.0 (option A of its dual licence)' 'Copyright (c) Floyd M. Chitalu' 'https://github.com/cutdigital/mcut' ('slicecore' + $Sep + (Lib 'snmcut')) @((J $tp 'mcut-1.2.0\LICENSE.txt'), (J $tp 'mcut-1.2.0\LICENSE.GPL.txt'))
 # nanosvg carries its zlib licence in the header only: write that block out.
-$nanoHeader = (Get-Content -LiteralPath (Join-Path $tp 'nanosvg\nanosvg.h') -Encoding UTF8 -TotalCount 40) -join "`n"
+$nanoHeader = (Get-Content -LiteralPath (J $tp 'nanosvg\nanosvg.h') -Encoding UTF8 -TotalCount 40) -join "`n"
 $nanoEnd = $nanoHeader.IndexOf('*/')
 if ($nanoEnd -lt 0) { throw 'nanosvg.h: licence header not found' }
 $nanoLicence = Join-Path ([IO.Path]::GetTempPath()) 'nanosvg-LICENSE.txt'
 [IO.File]::WriteAllText($nanoLicence, $nanoHeader.Substring(0, $nanoEnd + 2) + "`n")
-Add-Entry 'nanosvg' 'SoftFever fork' 'Zlib' 'Copyright (c) 2013-14 Mikko Mononen' 'https://github.com/SoftFever/nanosvg' 'slicecore\snsvg.dll' @($nanoLicence)
+Add-Entry 'nanosvg' 'SoftFever fork' 'Zlib' 'Copyright (c) 2013-14 Mikko Mononen' 'https://github.com/SoftFever/nanosvg' ('slicecore' + $Sep + (Lib 'snsvg')) @($nanoLicence)
 Remove-Item -LiteralPath $nanoLicence
 # wgpu-native (wgpu_native.dll, from Silk.NET.WebGPU.Native.WGPU): the package carries no text for wgpu-native's own licence (MIT OR
 # Apache-2.0), so both texts are kept beside this script, taken from the wgpu-native commit the package's DLL is built from
 # (licenses\wgpu-native\SOURCE.txt says which).
-$wgpu = Join-Path $PSScriptRoot 'licenses\wgpu-native'
-Add-Entry 'wgpu-native' 'v25.0.2.2 (in Silk.NET.WebGPU.Native.WGPU 2.23.0)' 'MIT OR Apache-2.0' 'Copyright (c) 2021 The gfx-rs developers' 'https://github.com/gfx-rs/wgpu-native' 'wgpu_native.dll (3D preview)' @((Join-Path $wgpu 'LICENSE.MIT'), (Join-Path $wgpu 'LICENSE.APACHE'), (Join-Path $wgpu 'SOURCE.txt'))
-Add-Entry 'Python (embeddable)' '3.12.10' 'PSF-2.0' 'Copyright (c) Python Software Foundation' 'https://www.python.org/' 'python\ (plugin runtime)' @((Join-Path $pr 'LICENSE-python.txt'))
-Add-Entry 'uv' '(see python\uv.exe)' 'MIT OR Apache-2.0' 'Copyright (c) Astral Software Inc.' 'https://github.com/astral-sh/uv' 'python\uv.exe' @((Join-Path $pr 'LICENSE-uv-MIT.txt'), (Join-Path $pr 'LICENSE-uv-APACHE.txt'))
-Add-Entry 'Noto Sans SC (font)' '' 'OFL-1.1' 'see the licence file' '' 'Assets\Fonts' @((Join-Path $Root 'app\src\Vela.Desktop\Assets\Fonts\NotoSansSC-OFL.txt'))
-Add-Entry 'Nanum Gothic (font)' '' 'OFL-1.1' 'see the licence file' '' 'Assets\Fonts' @((Join-Path $Root 'app\src\Vela.Desktop\Assets\Fonts\NanumGothic-OFL.txt'))
-Add-Entry 'Sarabun (font)' '' 'OFL-1.1' 'see the licence file' '' 'Assets\Fonts' @((Join-Path $Root 'app\src\Vela.Desktop\Assets\Fonts\Sarabun-OFL.txt'))
-Add-Entry 'Handy models' '' 'see NOTICE' 'see NOTICE' '' 'handy_models\' @((Join-Path $Root 'app\src\Vela.Desktop\Assets\HandyModels\NOTICE.txt'))
+$wgpu = J $PSScriptRoot 'licenses\wgpu-native'
+Add-Entry 'wgpu-native' 'v25.0.2.2 (in Silk.NET.WebGPU.Native.WGPU 2.23.0)' 'MIT OR Apache-2.0' 'Copyright (c) 2021 The gfx-rs developers' 'https://github.com/gfx-rs/wgpu-native' ((Lib 'wgpu_native') + ' (3D preview)') @((Join-Path $wgpu 'LICENSE.MIT'), (Join-Path $wgpu 'LICENSE.APACHE'), (Join-Path $wgpu 'SOURCE.txt'))
+if ($Mac) {
+    # python-build-standalone's relocatable CPython and uv for aarch64-apple-darwin (app third_party/plugin-runtime/SOURCES.txt).
+    Add-Entry 'Python (python-build-standalone)' '3.12.16 (20261211)' 'PSF-2.0 (with the licences of its bundled libraries)' 'Copyright (c) Python Software Foundation' 'https://github.com/astral-sh/python-build-standalone' 'Contents/Resources/python (plugin runtime)' @((Join-Path $pr 'LICENSE-python-macos.txt'))
+    Add-Entry 'uv' '0.13.9' 'MIT OR Apache-2.0' 'Copyright (c) Astral Software Inc.' 'https://github.com/astral-sh/uv' 'Contents/Resources/python/uv' @((Join-Path $pr 'LICENSE-uv-MIT.txt'), (Join-Path $pr 'LICENSE-uv-APACHE.txt'))
+} else {
+    Add-Entry 'Python (embeddable)' '3.12.10' 'PSF-2.0' 'Copyright (c) Python Software Foundation' 'https://www.python.org/' 'python\ (plugin runtime)' @((Join-Path $pr 'LICENSE-python.txt'))
+    Add-Entry 'uv' '(see python\uv.exe)' 'MIT OR Apache-2.0' 'Copyright (c) Astral Software Inc.' 'https://github.com/astral-sh/uv' 'python\uv.exe' @((Join-Path $pr 'LICENSE-uv-MIT.txt'), (Join-Path $pr 'LICENSE-uv-APACHE.txt'))
+}
+Add-Entry 'Noto Sans SC (font)' '' 'OFL-1.1' 'see the licence file' '' 'Assets\Fonts' @((J $Root 'app\src\Vela.Desktop\Assets\Fonts\NotoSansSC-OFL.txt'))
+Add-Entry 'Nanum Gothic (font)' '' 'OFL-1.1' 'see the licence file' '' 'Assets\Fonts' @((J $Root 'app\src\Vela.Desktop\Assets\Fonts\NanumGothic-OFL.txt'))
+Add-Entry 'Sarabun (font)' '' 'OFL-1.1' 'see the licence file' '' 'Assets\Fonts' @((J $Root 'app\src\Vela.Desktop\Assets\Fonts\Sarabun-OFL.txt'))
+Add-Entry 'Handy models' '' 'see NOTICE' 'see NOTICE' '' 'handy_models\' @((J $Root 'app\src\Vela.Desktop\Assets\HandyModels\NOTICE.txt'))
 # The Microsoft Visual C++ runtime DLLs build-packages.ps1 puts beside the programs (not in the build output). They are Microsoft's
 # and not under this program's licence: the notice names them and the terms they are distributed under.
-$vcrt = @(Get-ChildItem -LiteralPath $Out, (Join-Path $Out 'slicecore') -File -ErrorAction SilentlyContinue |
+$vcrt = @(if (-not $Mac) { Get-ChildItem -LiteralPath $Out, (Join-Path $Out 'slicecore') -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match '^(?i)(vcruntime140(_1)?|msvcp140(_\w+)?|concrt140)\.dll$' } |
-    ForEach-Object { $_.FullName.Substring($Out.Length + 1) } | Sort-Object)
+    ForEach-Object { $_.FullName.Substring($Out.Length + 1) } | Sort-Object })
 if ($vcrt.Count) {
     $vcrtVersion = (Get-Item -LiteralPath (Join-Path $Out $vcrt[0])).VersionInfo.FileVersion
     $vcrtNotice = Join-Path $work 'NOTICE.txt'
@@ -216,6 +231,7 @@ if ($vcrt.Count) {
 }
 # Microsoft's WebView2 Evergreen Bootstrapper: build-packages.ps1 puts it into the installer (not into the program folder), which runs
 # it when the WebView2 Runtime is missing; the app downloads the same file from Microsoft when the user asks it to (D-PKG-002).
+if (-not $Mac) {
 $wv2Notice = Join-Path (New-Item -ItemType Directory -Force -Path (Join-Path $work 'webview2')).FullName 'NOTICE.txt'
 [IO.File]::WriteAllLines($wv2Notice, @(
     'Microsoft Edge WebView2 Runtime - Evergreen Bootstrapper',
@@ -236,6 +252,7 @@ $wv2Notice = Join-Path (New-Item -ItemType Directory -Force -Path (Join-Path $wo
     'Runtime Bootstrapper and related documentation. Download page and terms: https://developer.microsoft.com/microsoft-edge/webview2/'),
     (New-Object System.Text.UTF8Encoding($false)))
 Add-Entry 'Microsoft Edge WebView2 Runtime Bootstrapper' '' 'Microsoft licence terms for the WebView2 Runtime' 'Copyright (c) Microsoft Corporation' 'https://developer.microsoft.com/microsoft-edge/webview2/' 'the installer (runs it when the WebView2 Runtime is missing); the app downloads it on request' @($wv2Notice)
+}
 if ($SelfContained) {
     $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
     $dotnetRoot = Split-Path (Resolve-Path $dotnet).Path -Parent
@@ -248,8 +265,8 @@ $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add('Vela Slicer.NET - third-party notices')
 $lines.Add('')
 $lines.Add('Vela Slicer.NET is licensed under the GNU Affero General Public License v3.0 (LICENSE.txt). It is a derivative work of')
-$lines.Add('OrcaSlicer, Bambu Studio and PrusaSlicer (AGPL-3.0); their printer presets and resources in resources\ are under the same licence.')
-$lines.Add('This folder also contains the third-party components below. Their licence texts are in licenses\<component>\.')
+$lines.Add('OrcaSlicer, Bambu Studio and PrusaSlicer (AGPL-3.0); their printer presets and resources in resources' + $Sep + ' are under the same licence.')
+$lines.Add('This folder also contains the third-party components below. Their licence texts are in licenses' + $Sep + '<component>' + $Sep + '.')
 $lines.Add('')
 foreach ($e in ($entries | Sort-Object Name)) {
     $lines.Add(('-' * 78))

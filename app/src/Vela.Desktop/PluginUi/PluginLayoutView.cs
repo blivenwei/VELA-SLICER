@@ -6,7 +6,6 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Microsoft.Web.WebView2.Core;
 using Vela.Contracts;
 using Vela.Desktop.Plugins;
 using Vela.Desktop.PluginUi.Controls;
@@ -314,7 +313,7 @@ internal sealed class HtmlView : Grid
 {
     internal const string Script = "(function(){if(window.slicer)return;var h=null;window.slicer={post:function(d){window.chrome.webview.postMessage(JSON.stringify({'$slicer':d}));},"
         + "set on_message(f){h=f;},get on_message(){return h;}};window.chrome.webview.addEventListener('message',function(e){if(h)h(e.data);});})();";
-    private readonly WebView2Host browser;
+    private readonly WebHost browser;
     private readonly PluginInstance instance;
 
     internal HtmlView(string profileFolder, PluginInstance instance, string page, Action<JsonNode?> message)
@@ -322,15 +321,15 @@ internal sealed class HtmlView : Grid
         this.instance = instance;
         Name = "PluginHtmlView";
         HostName = new string(instance.Entry.Id.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()) + ".plugin.slicer";
-        browser = new WebView2Host(profileFolder);
-        var start = new Uri("https://" + HostName + "/" + page.Replace('\\', '/'));
+        browser = WebHost.Create(profileFolder);
+        var start = new Uri(WebHost.VirtualOrigin(HostName) + "/" + page.Replace('\\', '/'));
         browser.Ready += async core =>
         {
             core.Settings.AreDevToolsEnabled = false;
-            core.SetVirtualHostNameToFolderMapping(HostName, instance.Directory, CoreWebView2HostResourceAccessKind.DenyCors);
+            core.SetVirtualHostNameToFolderMapping(HostName, instance.Directory, WebFolderAccess.DenyCors);
             core.WebMessageReceived += (_, e) =>
             {
-                if (!e.Source.StartsWith("https://" + HostName + "/", StringComparison.OrdinalIgnoreCase)) return;
+                if (!e.Source.StartsWith(WebHost.VirtualOrigin(HostName) + "/", StringComparison.OrdinalIgnoreCase)) return;
                 string text;
                 try { text = e.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
                 var data = Unwrap(text);

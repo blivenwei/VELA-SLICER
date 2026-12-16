@@ -43,7 +43,7 @@ internal sealed class ParamTipCard : Decorator
     public double ShownWidth => Tip?.Wide == true ? WideCardWidth : CardWidth;
     private double PictureWidth => Tip?.Wide == true ? WideImageWidth : ImageWidth;
 
-    internal static string PictureFolder { get; set; } = Path.Combine(AppContext.BaseDirectory, "param_tips", "images");
+    internal static string PictureFolder { get; set; } = Path.Combine(Vela.Contracts.PlatformFileNames.DataFolder(AppContext.BaseDirectory, "param_tips"), "images");
 
     /// <summary>Puts the card on <paramref name="label"/> while the pointer is on it, only when the key has a curated entry or the
     /// definition a label or tooltip. <paramref name="titleSource"/> is the label's own (untranslated) text.</summary>

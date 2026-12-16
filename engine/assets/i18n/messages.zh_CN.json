@@ -2093,7 +2093,7 @@
   },
   "FILAMENT_MAP_SAME_HEAD": {
    "en": "filaments {filaments} are all mapped to head {head} (filament map {value}); a U1 head holds one filament: map each used filament to its own head",
-   "text": "耗材 {filaments} 都分配到了打印头 {head}（耗材分配 {value}）；U1 每个打印头只能装一种耗材：请把每种用到的耗材分配到各自的打印头"
+   "text": "耗材 {filaments} 都手动分配到了打印头 {head}（耗材分配 {value}），但 U1 每个打印头只能装一卷料：请在耗材分配里把它们分到不同的打印头，或改用自动分配"
   },
   "FILAMENT_SHRINK.filament_shrink": {
    "en": "filament {index}: filament_shrink {value} is out of 50%..150% or unreadable",

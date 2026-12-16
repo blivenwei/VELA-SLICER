@@ -82,5 +82,8 @@ internal static class DeviceVisuals
 
     internal static string Percent(double? fraction) => fraction is { } f ? Math.Round(Math.Clamp(f, 0, 1) * 100).ToString("0", CultureInfo.InvariantCulture) + "%" : "—";
 
+    /// <summary>A speed factor as a percentage, not capped at 100 % (1.25 -> "125%").</summary>
+    internal static string SpeedPercent(double? factor) => factor is { } f && double.IsFinite(f) ? Math.Round(Math.Max(0, f) * 100).ToString("0", CultureInfo.InvariantCulture) + "%" : "—";
+
     internal static string Format(string format, params object[] args) => string.Format(CultureInfo.CurrentCulture, format, args);
 }

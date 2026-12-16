@@ -53,6 +53,9 @@ internal static class PluginArchive
                         ct.ThrowIfCancellationRequested();
                     }
                 }
+                // macOS / Linux: a program the zip marks executable (Unix mode in the entry's external attributes, as zip tools on those
+                // systems write it) keeps its execute bit, e.g. a plugin's native helper. Only the execute bits are taken over.
+                if (!OperatingSystem.IsWindows() && ((entry.ExternalAttributes >> 16) & 0b001_001_001) != 0) PluginRuntime.EnsureExecutable(path);
             }
             return new(ErrorCode.Success, written);
         }

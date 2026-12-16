@@ -42,6 +42,8 @@ internal sealed partial class PreferencesWindow : Window
         general.Children.Add(Row("Language", null, languages));
         general.Children.Add(SwitchRow("PreferenceDarkMode", DarkModeLabel, DarkModeLabel, values.DarkMode,
             v => AppPreferences.SetAsync(AppPreferences.DarkModeKey, v), () => AppPreferences.Current.DarkMode));
+        general.Children.Add(SwitchRow("PreferenceCheckForUpdates", CheckForUpdatesLabel, CheckForUpdatesTip, values.CheckForUpdates,
+            v => AppPreferences.SetAsync(AppPreferences.CheckForUpdatesKey, v), () => AppPreferences.Current.CheckForUpdates));
         AddDownloadFolderRows(general);
         var reduceMotion = new CheckBox { Name = "PreferenceReduceMotion", IsChecked = UiMotionSettings.Reduced,
             Content = new TextBlock { Text = LocalText.Get("Reduce motion"), TextWrapping = Avalonia.Media.TextWrapping.Wrap } };
