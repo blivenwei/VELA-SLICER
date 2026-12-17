@@ -44,7 +44,7 @@ internal static class PlateOrigin
     {
         ArgumentNullException.ThrowIfNull(plateNumbers);
         ArgumentNullException.ThrowIfNull(current);
-        if (!IsLixProject(application, orcaSlicer, out Version? version))
+        if (!IsHomeProject(application, orcaSlicer, out Version? version))
         {
             return new Result(0, 0, null);
         }
@@ -166,27 +166,30 @@ internal static class PlateOrigin
     }
 
     /// <summary>
-    /// 本家工程判定与文件版本〔Lix bbs_3mf.cpp〕：<c>OrcaSlicer</c> 标签读得出则以它为版本；否则 <c>Application</c>
-    /// 以 <c>BambuStudio-</c> / <c>Snapmaker_Orca-</c> 开头时取其后缀。本家工程但版本读不出时 <paramref name="version"/> 为 null。
+    /// 本家工程判定与文件版本：<c>OrcaSlicer</c> 标签读得出则以它为版本；否则 <c>Application</c> 以 <c>BambuStudio-</c> / <c>Snapmaker_Orca-</c>
+    /// 开头时取其后缀。本家工程但版本读不出时 <paramref name="version"/> 为 null。前缀照官方 Snapmaker Orca 2.4.1〔bbs_3mf.cpp 3827–3837〕，
+    /// <c>OrcaSlicer</c> 标签照上游 OrcaSlicer 2.5.2〔bbs_3mf.cpp 4183–4188〕（官方 2.4.1 不读此标签）。已知差异：上游 2.5.2 还认 <c>OrcaSlicer-</c> 前缀
+    /// 〔bbs_3mf.cpp 4179–4182〕，本判定不认（OrcaSlicer 2.3.2 起的文件都带 OrcaSlicer 标签，不受影响）；Bambu Studio 2.9.2.62 只认 <c>BambuStudio-</c>〔bbs_3mf.cpp 4625–4632〕。
+    /// 本软件 2026-12-16 前写的 Application 为 <c>Snapmaker Orca-…</c>（带空格，哪一家都不认），但从来同时写 <c>OrcaSlicer</c> 标签，所以旧工程照旧按本家读。
     /// </summary>
-    internal static bool IsLixProject(string? application, string? orcaSlicer, out Version? version)
+    internal static bool IsHomeProject(string? application, string? orcaSlicer, out Version? version)
     {
         version = orcaSlicer is null ? null : Version.Parse(orcaSlicer);
-        bool lix = version is not null;
+        bool home = version is not null;
         string? suffix = application is null ? null
             : application.StartsWith("BambuStudio-", StringComparison.Ordinal) ? application[12..]
             : application.StartsWith("Snapmaker_Orca-", StringComparison.Ordinal) ? application[15..]
             : null;
         if (suffix is not null)
         {
-            lix = true;
+            home = true;
             version ??= Version.Parse(suffix);
         }
 
-        return lix;
+        return home;
     }
 
-    /// <summary>原版 semver 读法〔Lix semver.c〕：全串 ≤ 255 字符且只含字母、数字、'.'、'-'、'+'；先切掉首个 '+' 与首个 '-' 之后的部分，余下 2–4 段，每段 ≤ 50 字符、为空或全为十进制数字，第 4
+    /// <summary>原版 semver 读法〔Snapmaker Orca 2.4.1 deps_src/semver/semver.c semver_parse〕：全串 ≤ 255 字符且只含字母、数字、'.'、'-'、'+'；先切掉首个 '+' 与首个 '-' 之后的部分，余下 2–4 段，每段 ≤ 50 字符、为空或全为十进制数字，第 4
     /// 段并入 patch（patch × 100 + 第 4 段，int 回绕）。读不出返回 null（与原版 parse 失败同）。</summary>
     internal sealed record Version(int Major, int Minor, int Patch, bool HasPrerelease)
     {

@@ -478,12 +478,11 @@ public static class ThreeMfImporter
         };
     }
 
-    /// <summary>原版本家工程判定〔Lix 3bd21e04：bbs_3mf.cpp〕：<c>Application</c> 以 <c>BambuStudio-</c> / <c>Snapmaker_Orca-</c> 开头，或
-    /// <c>OrcaSlicer</c> 标签读得出版本。与 <c>PlateOrigin.IsLixProject</c> 同一判定（两处共用版本读法）。</summary>
+    /// <summary>本家工程判定，见 <c>PlateOrigin.IsHomeProject</c>（两处共用一个判定与版本读法）。</summary>
     internal static bool IsHomeProject(string? application, string? orcaSlicer) =>
-        Pipeline.PlateOrigin.IsLixProject(application, orcaSlicer, out _);
+        Pipeline.PlateOrigin.IsHomeProject(application, orcaSlicer, out _);
 
-    /// <summary>第三方 3MF 按实例拆物体〔Lix 3bd21e04：bbs_3mf.cpp，行为照原版，代码自写〕：多实例物体依次把最后一个实例移到新物体并追加在物体表末尾，直到只剩第一个实例。新物体只有按组件展开的零件（<paramref
+    /// <summary>第三方 3MF 按实例拆物体〔Snapmaker Orca 2.4.1 bbs_3mf.cpp 1942–1983；OrcaSlicer 2.5.2 bbs_3mf.cpp 2141 起，行为照原版，代码自写〕：多实例物体依次把最后一个实例移到新物体并追加在物体表末尾，直到只剩第一个实例。新物体只有按组件展开的零件（<paramref
     /// name="bare"/>）、名称 <paramref name="newName"/>、没有任何设置；盘成员随之改指新物体。</summary>
     internal static List<Plate> SplitInstances(List<ModelObject> objects, List<(string Path, int Id)> keys, List<Plate> plates, Func<int, ModelObject> bare, string newName)
     {

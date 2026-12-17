@@ -44,6 +44,8 @@ public sealed class TcoSwitchCatalog
         new("u1tco_skip_tower_ironing", TcoSwitchClass.C, "0"),          // trial switch
         new("u1tco_short_toolchange_retract", TcoSwitchClass.B, "0"),
         new("u1tco_tower_wide_fast_purge", TcoSwitchClass.C, "0"),       // trial switch: changes tower paths and speeds
+        new("u1tco_tower_unified_wall_filament", TcoSwitchClass.C, "0"), // debug-only trial: one wall filament for the whole tower
+        new("u1tco_tower_first_layer_fill", TcoSwitchClass.C, "0"),       // debug-only trial: first tower layer filled inside the wall
         new("u1tco_tower_official_241", TcoSwitchClass.C, "0"),          // official 2.4.1 tower writer (new projects on); off = Lix tower
         new("u1tco_bambu_tree_support", TcoSwitchClass.C, "0"),          // organic tree support
     ]);

@@ -7207,6 +7207,28 @@
    }
   },
   {
+   "code": "E-SELFCHECK.region_outside",
+   "channel": "warning",
+   "severity": "warning",
+   "syntax": "named",
+   "template": "layer {layer}: a filament region extends beyond the part outline it was cut from; the part outside is about {width} µm wide at its widest (inset steps, capped at 200 µm); it is printed as computed",
+   "params": [
+    {
+     "name": "layer",
+     "type": "int"
+    },
+    {
+     "name": "width",
+     "type": "text"
+    }
+   ],
+   "spec": "ADR-057 4.2、8.1；D-FIX-006",
+   "blocks_print": false,
+   "origin": {
+    "kind": "slicernet"
+   }
+  },
+  {
    "code": "E-SELFCHECK.retract_overlap",
    "channel": "warning",
    "severity": "warning",

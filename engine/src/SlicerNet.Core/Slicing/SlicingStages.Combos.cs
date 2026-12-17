@@ -979,7 +979,8 @@ public static partial class SlicingStages
     /// 整个实例本层的三条断言（红线，失败 70）：不同墙组的最终区域两两不重叠超过 d；每块不外长出 U_0；U_0 不漏块（w）。
     /// U_0 = 各同伴的（可打印 − 负体积）之并，并上本层锥体增量 <paramref name="coneAdd"/>，减去锥体分给层序不同的组的部分 <paramref name="coneGiven"/>；比较补偿前的区域。
     /// <paramref name="yielded"/>（偏置让出、梁留空、浮雕夺取留缝、涂色开运算细碎部分）只在不漏块一条里另作一块减数；不外长一条不扣它们。
-    /// 不漏块为真时出黄色 <c>E-SELFCHECK.region_gap</c> 后继续（<paramref name="sink"/> 为 null 时照旧抛异常）。
+    /// 不漏块为真时出黄色 <c>E-SELFCHECK.region_gap</c> 后继续（<paramref name="sink"/> 为 null 时照旧抛异常）；不外长为真时生产中出黄色
+    /// <c>E-SELFCHECK.region_outside</c> 后继续，<paramref name="sink"/> 为 null 或严格模式（测试 / CI）照旧抛异常。
     /// </summary>
     internal static void AssertCombos(int slot, int layer, PolygonSet[] own, TrackedRegion[] finals, PolygonSet coneAdd, PolygonSet coneGiven, PolygonSet yielded, IWarningSink? sink = null)
     {
@@ -1024,7 +1025,13 @@ public static partial class SlicingStages
 
             if (RegionChecks.GrowsOutside(finals[a].Region, u0, MultiMaterialRules.RegionOverlapTolerance))
             {
-                throw new InvalidOperationException("internal error: modifier region " + a.ToString(CultureInfo.InvariantCulture) + " grows outside U0 at " + where + " (S-MT-002 3.6.4; D-MT-002 14)");
+                string detail = "internal error: modifier region " + a.ToString(CultureInfo.InvariantCulture) + " grows outside U0 at " + where + " (S-MT-002 3.6.4; D-MT-002 14)";
+                if (sink is null || Pipeline.Warnings.SelfCheckWarnings.Strict)
+                {
+                    throw new InvalidOperationException(detail);
+                }
+
+                RegionOutsideWarning(sink, layer, finals[a].Region, u0); // 生产：黄色警告（仅调试可见）；测试 / CI 照旧抛
             }
         }
 

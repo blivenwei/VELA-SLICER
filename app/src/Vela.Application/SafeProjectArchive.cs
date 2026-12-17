@@ -123,12 +123,17 @@ internal static class SafeProjectArchive
 
     private static string ValidateName(string name)
     {
+        //'#' is a legal file name character and the original opens such entries (MakerWorld 1087279 ships
+        //"Auxiliaries/Model Pictures/1_PC_final__#2.webp"): its 3MF reader (OrcaSlicer 2.5.2 bbs_3mf.cpp:2008, Snapmaker Orca 2.4.1
+        //bbs_3mf.cpp:1840) only skips entries with a ".." segment and extracts auxiliary files under their own name. What is still refused
+        //here is what could leave the archive or alias another entry: "..", absolute and drive paths, '\\', ':', '?', control characters,
+        //reserved device names, and two names that decode to the same path ("a%23b" next to "a#b" is refused as ambiguous below).
         var decoded=Uri.UnescapeDataString(name);
         foreach(var value in new[]{name,decoded})
         {
             if(value.Count(x=>x=='/')>64) throw new ProjectInputException(ErrorCode.Unsupported,"ZIP path depth exceeds the portable metadata budget.");
             if(value.Length==0 || value.StartsWith('/') || value.Contains('\\') || value.Contains(':') ||
-                value.Any(char.IsControl) || value.Contains('?') || value.Contains('#'))
+                value.Any(char.IsControl) || value.Contains('?'))
                 throw new ProjectInputException(ErrorCode.InvalidArgument,"Unsafe ZIP entry path.");
             var segments=value.TrimEnd('/').Split('/');
             foreach(var segment in segments)

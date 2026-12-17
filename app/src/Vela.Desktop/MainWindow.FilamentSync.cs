@@ -26,6 +26,7 @@ public sealed partial class MainWindow
     internal const string SyncPrinterChangedText = "The printer's filaments changed while syncing. Nothing was synced; please try again.";
     internal const string SyncNothingText = "The sync leaves no filament slot. Nothing was synced.";
     internal const string SyncNoPresetsText = "Printer presets are unavailable. Nothing was synced.";
+    internal const string DeviceRecipesMissingText = "This project has mixed filaments the device recipe library does not hold. Sync without device recipes, or delete those mixed filaments first.";
 
     internal TimeSpan FilamentSyncConnectTimeout { get; set; } = TimeSpan.FromSeconds(10);
     internal Func<FilamentSyncRequest, Task<FilamentSyncChoice?>>? FilamentSyncDialogAction { get; set; }
@@ -118,6 +119,13 @@ public sealed partial class MainWindow
         var dialog = new FilamentSyncDialog(request);
         syncPreviewDialog = dialog;
         dialog.MappedColoursChanged += colours => { if (syncPreviewDialog == dialog) PreviewSyncColours(colours); };
+        dialog.ConfirmMixedChange = async () =>
+        {
+            var built = FilamentSyncDialog.BuildMixedChangeConfirmation();
+            DialogChrome.Apply(built.Window);
+            await built.Window.ShowDialog(dialog.Window);
+            return await built.Decision;
+        };
         PreviewSyncColours(dialog.MappedColours);
         return dialog;
     }
@@ -134,6 +142,8 @@ public sealed partial class MainWindow
         var snapshot = editor.Document.Snapshot();
         var design = FilamentSyncService.DesignEntries(snapshot.ConfigurationJson);
         DeviceRecipeLibrary? targetLibrary = null;
+        IReadOnlyList<MixedFilamentRecipe> projectRecipes = [];
+        MixedFilamentState? projectMixed = null;
         FilamentSyncChoice? choice;
         // An empty plate syncs straight away in 直接覆盖.
         if (snapshot.Geometry is not { Meshes.Count: > 0 }) choice = new(FilamentSyncMode.Overwrite, [], false);
@@ -142,24 +152,29 @@ public sealed partial class MainWindow
             var mixed = await editor.GetMixedFilamentsAsync();
             if (closing) return;
             if (editor.Document.Revision != snapshot.Revision) { await SyncNotice(LocalText.Get(SyncProjectChangedText), offerConnect: false); return; }
+            projectMixed = mixed.IsSuccess ? mixed.Value : null;
+            projectRecipes = projectMixed is { PhysicalCount: 4 } ? projectMixed.Recipes.Where(r => r.Enabled && !r.Deleted).ToArray() : [];
             if (machine.Count == 4 && machine.All(m => !m.IsNone) && mixed.IsSuccess && mixed.Value is { PhysicalCount: 4 })
             {
                 if (!await EnsureDeviceRecipeLibraryAsync(editor, machine) || deviceRecipeLibrary is not { } library) return;
                 targetLibrary = library;
-                // Source virtual recipes belong to the model too. Keep their original colours and identities on the reference side; device recipes
-                // form a separate target palette.
-                design = design.Concat(mixed.Value.Recipes.Where(r => r.Enabled && !r.Deleted).OrderBy(r => r.VirtualId)
-                    .Select(r => new FilamentSyncEntry(r.VirtualId - 1, LocalText.Get("Model recipe") + " " + r.VirtualId,
-                        LocalText.Get("Mixed filament"), r.DisplayColor))).ToArray();
             }
+            // As the original (Plater.cpp build_design_filament_list): the source row is the project's physical slots only. The
+            // project's mixed recipes are no source cards; they colour the previews (SyncFilamentColorDialog mixedFilamentInfos).
+            var projectDefinitions = mixed.IsSuccess ? mixed.Value?.Definitions : null;
             var request = new FilamentSyncRequest(design, machine, SyncPlates(snapshot),
                 MixedRecipes: targetLibrary?.State.Recipes.Where(r => r.Enabled && !r.Deleted).ToArray()
-                    ?? (mixed.IsSuccess ? mixed.Value?.Recipes.Where(r => r.Enabled && !r.Deleted).ToArray() : null));
+                    ?? (projectRecipes.Count > 0 ? projectRecipes : null),
+                ProjectRecipes: projectRecipes,
+                MixedPreview: projectRecipes.Count > 0 && projectDefinitions is not null ? (colours, types) => ProjectRecipeColoursAsync(colours, types, projectDefinitions) : null);
             choice = await (FilamentSyncDialogAction ?? (r => { var dialog = CreateFilamentSyncDialog(r); return ShowModal((dialog.Window, dialog.Result)); }))(request);
         }
         if (choice is null || closing) return;
         var latest = editor.Document.Snapshot();
-        if (targetLibrary is { } deviceLibrary && choice.Mode == FilamentSyncMode.Mapping)
+        // A device recipe placed on a slot needs the device library's synchronisation (its four nozzles become the physical slots,
+        // references move to the targets). Without one the sync is the original's: each slot takes its chosen nozzle filament, no
+        // reference moves and the project's recipes stay (SyncFilamentColorDialog.cpp onAutoMatch, Plater.cpp 9396-9411).
+        if (targetLibrary is { } deviceLibrary && choice.Mode == FilamentSyncMode.Mapping && choice.RecipeAssignments is { Count: > 0 })
         {
             if (latest.ContentKey != snapshot.ContentKey || latest.Revision != snapshot.Revision || !DeviceLibraryIsCurrent(deviceLibrary, editor))
             { ReportPresentationError(new(ErrorCode.Cancelled, LocalText.Get("Nozzle filaments changed. Reopen the device recipe library."))); return; }
@@ -167,13 +182,13 @@ public sealed partial class MainWindow
             var names = deviceLibrary.Sources.Select(m => FilamentSyncService.ResolvePreset(presetCatalog, devicePrinter, m.Name, m.Type)).ToArray();
             if (names.Any(string.IsNullOrWhiteSpace))
             { ReportPresentationError(new(ErrorCode.ConfigurationInvalid, LocalText.Get("A compatible preset is required for every nozzle filament."))); return; }
-            var assignments = new Dictionary<int, int>();
-            for (var i = 0; i < design.Count; i++)
-            {
-                if (choice.RecipeAssignments?.TryGetValue(i + 1, out var virtualId) == true) assignments[design[i].Index + 1] = virtualId;
-                else if (i < choice.Chosen.Count && !choice.Chosen[i].IsNone) assignments[design[i].Index + 1] = choice.Chosen[i].Index + 1;
-                else { ReportPresentationError(new(ErrorCode.InvalidArgument, LocalText.Get("Assign a filament to every source slot before syncing."))); return; }
-            }
+            // The project's recipes are no source cards: each one the device library holds keeps its number (the library's definitions
+            // replace the project's); one it does not hold would lose its references, so the sync stops and says why.
+            if (FilamentSyncService.ProjectOnlyRecipes(projectMixed, deviceLibrary.Sources, deviceLibrary.State).Count > 0)
+            { ReportPresentationError(new(ErrorCode.InvalidArgument, LocalText.Get(DeviceRecipesMissingText))); return; }
+            var assignments = FilamentSyncService.DeviceSyncAssignments(design.Count, choice.Chosen, choice.RecipeAssignments, projectRecipes.Select(r => r.VirtualId));
+            if (assignments is null)
+            { ReportPresentationError(new(ErrorCode.InvalidArgument, LocalText.Get("Assign a filament to every source slot before syncing."))); return; }
             busy = true; UpdateAvailability();
             KernelResult result;
             try
@@ -220,6 +235,16 @@ public sealed partial class MainWindow
         if (edit.Selection.Filaments.SequenceEqual(latest.Presets.Request.Filaments, StringComparer.Ordinal))
             await CommitFilamentSlotsAsync(edit, true, LocalText.Get(SyncDoneText));
         else await SwitchWithEditsAsync(LocalText.Get(SwitchFilamentTitle), latest, carry => CommitFilamentSlotsAsync(edit, carry, LocalText.Get(SyncDoneText)));
+    }
+
+    /// <summary>The project's recipe colours (virtual number -> "#RRGGBB") with four new physical colours, as the original's mapped
+    /// preview recomputes them (SyncFilamentColorDialog.cpp 671-698); null when they cannot be estimated.</summary>
+    private async Task<IReadOnlyDictionary<int, string>?> ProjectRecipeColoursAsync(IReadOnlyList<string> colours, IReadOnlyList<string> types, string definitions)
+    {
+        if (colours.Count != 4 || types.Count != 4) return null;
+        var state = await editor.QueryMixedFilamentLibraryAsync(colours.ToArray(), types.ToArray(), definitions);
+        return state is { IsSuccess: true, Value: { } value }
+            ? value.Recipes.Where(r => r.Enabled && !r.Deleted).ToDictionary(r => r.VirtualId, r => r.DisplayColor) : null;
     }
 
     internal static (Window Window, Task<FilamentSyncChoice?> Result) BuildFilamentSyncDialog(FilamentSyncRequest request)

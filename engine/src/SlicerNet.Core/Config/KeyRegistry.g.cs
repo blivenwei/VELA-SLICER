@@ -9,11 +9,11 @@ namespace SlicerNet.Core.Config;
 internal static class KeyRegistryData
 {
     /// <summary>SHA-256 of the appendix file bytes this table was generated from.</summary>
-    public const string SourceSha256 = "0592f6f7463b98a8f9bce2f2efc0bf26b734d7436a580bcec1162ecfe104d16a";
+    public const string SourceSha256 = "41ffa8acd4b7b7d9085c5d0c1f29585a972058a5304de0d9f49c36bc738bc5cf";
 
     public const int GeneratorVersion = 2;
 
-    public const int KeyCount = 917;
+    public const int KeyCount = 919;
 
     public static KeyDefinition[] Create() =>
     [
@@ -871,8 +871,10 @@ internal static class KeyRegistryData
         new("u1tco_top_infill_reorder", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_tower_avoid_once", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_tower_change_layers_only", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
+        new("u1tco_tower_first_layer_fill", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_tower_object_avoid", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_tower_official_241", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
+        new("u1tco_tower_unified_wall_filament", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_tower_wide_fast_purge", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("u1tco_unload_flow_cap", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),
         new("unsupported_wall_last", KeyCategory.Process, AppendixSection.A6, ConfigValueType.Bool, KeyAttributes.TypeVerified, VectorExpansion.Scalar, 2, KeyDimension.Boolean, []),

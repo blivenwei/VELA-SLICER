@@ -1131,7 +1131,8 @@ internal static class NativeOptionCodec
 
         // 换头省时两个试验开关：我方自加，不进缺省集合；作为已知键接受与保存（随工程）。
         foreach (string k in (string[])[Config.U1tcoSwitches.SkipTowerIroningKey, Config.U1tcoSwitches.ShortToolchangeRetractKey, Config.U1tcoSwitches.BambuTreeSupportKey,
-            Config.U1tcoSwitches.TowerWideFastPurgeKey, Config.U1tcoSwitches.TowerOfficial241Key])
+            Config.U1tcoSwitches.TowerWideFastPurgeKey, Config.U1tcoSwitches.TowerOfficial241Key,
+            Config.U1tcoSwitches.TowerUnifiedWallFilamentKey, Config.U1tcoSwitches.TowerFirstLayerFillKey])
         {
             map.TryAdd(k, new NativeOptionSpec(k, NativeKind.Bool, false, false, null, "0", false, [], NoLoad));
         }
@@ -1156,7 +1157,8 @@ internal static class NativeOptionCodec
         foreach (string extra in (string[])["extruder_printable_area", "filament_volume_map", "thumb0", "thumb1", .. UtcoBoolSwitches, "u1tco_prime_flow", "u1tco_prime_first_speed",
             Mixed.MixedFilamentManager.AutoGenerateKey, Infill.TopInfillReorder.Key, Pipeline.Stages.TowerPreCheck.ObjectAvoidKey, Pipeline.Stages.TowerPreCheck.AvoidOnceKey, GCode.CalibParams.Key,
             Config.U1tcoSwitches.SkipTowerIroningKey, Config.U1tcoSwitches.ShortToolchangeRetractKey, Config.U1tcoSwitches.BambuTreeSupportKey,
-            Config.U1tcoSwitches.TowerWideFastPurgeKey, Config.U1tcoSwitches.TowerOfficial241Key])
+            Config.U1tcoSwitches.TowerWideFastPurgeKey, Config.U1tcoSwitches.TowerOfficial241Key,
+            Config.U1tcoSwitches.TowerUnifiedWallFilamentKey, Config.U1tcoSwitches.TowerFirstLayerFillKey])
         {
             if (!keys.Contains(extra))
             {

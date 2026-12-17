@@ -33,7 +33,7 @@ internal static partial class ToolchangePlanner
     private sealed class Rec241
     {
         private readonly Func<float, float, Point2> _p;
-        private readonly long _w;
+        private long _w;
         private readonly long _h;
         private readonly bool _first;
         private readonly FilamentSettings _fil;
@@ -58,6 +58,13 @@ internal static partial class ToolchangePlanner
         }
 
         public List<TowerItem> Items { get; } = [];
+
+        /// <summary>挤出线宽（nm）。塔宽线时非首层的墙与稀疏网格临时改成封顶宽（D-TCO-041 C），位置与行距仍按原线宽。</summary>
+        public long Width
+        {
+            get => _w;
+            set => _w = value;
+        }
 
         public float X { get; private set; }
 
@@ -683,9 +690,18 @@ internal static partial class ToolchangePlanner
             }
         }
 
-        WriteGappedWall(walls, bedPieces, here, lineWidth, h, first, feed, s.Filament(fc), arcFitting: false, startSegment: startSegment);
+        // 塔宽线：非首层的外墙按封顶宽写（D-TCO-041 C，Bambu 2.9.2.62 WipeTower.cpp 4259–4272）；brim 与倒角圈仍按墙耗材线宽。
+        long cappedWall = first ? 0 : GridCap241(s, fc, lineWidth);
+        long drawnWall = cappedWall > 0 ? cappedWall : lineWidth;
+        WriteGappedWall(walls, bedPieces, here, drawnWall, h, first, feed, s.Filament(fc), arcFitting: false, startSegment: startSegment);
 
         float spacing = Tower241Planner.F(lineWidth) - (Tower241Planner.F(h) * (float)(1.0 - (Math.PI / 4)));
+        if (first && s.FirstLayerFill)
+        {
+            // 试验开关（D-TCO-041 D）：首层墙内除补挤区外的空隙用同心圈填满〔Bambu 2.9.2.62 WipeTower.cpp 4291–4338〕。
+            FirstLayerVoidFill241(plan, insertSkip, spacing, lineWidth, h, feed, TravelFeed(s, fc), LastPoint(walls, here), ToBed, ToLocal, walls);
+        }
+
         int loops = (int)((Tower241Planner.F(s.PrimeTowerBrimWidthNm) + (spacing / 2f)) / spacing);
         if (!closureFirst)
         {
@@ -701,9 +717,13 @@ internal static partial class ToolchangePlanner
         System.Numerics.Vector2 cur = pos is Point2 pp ? ToLocal(pp) : default;
         List<C1.IntPoint> ring = insertSkip;
         long delta = (long)(spacing / (float)Type1.Type1Geometry.ScalingFactor);
+        // 外墙按封顶宽写时，第一圈按两种宽度的平均求圈距贴住墙（Bambu 2.9.2.62 WipeTower.cpp 4351–4356）。
+        long delta0 = cappedWall > 0
+            ? (long)(((0.5f * (Tower241Planner.F(drawnWall) + Tower241Planner.F(lineWidth))) - (Tower241Planner.F(h) * (float)(1.0 - (Math.PI / 4)))) / (float)Type1.Type1Geometry.ScalingFactor)
+            : delta;
         for (int i = 0; i < loops; i++)
         {
-            ring = Clipper1Ops.RawOffset([ring], delta, C1.JoinType.jtMiter, Clipper1Ops.DefaultMiterLimit)[0];   // offset(const Polygon&) = raw_offset（不求并）〔ClipperUtils.cpp〕
+            ring = Clipper1Ops.RawOffset([ring], i == 0 ? delta0 : delta, C1.JoinType.jtMiter, Clipper1Ops.DefaultMiterLimit)[0];   // offset(const Polygon&) = raw_offset（不求并）〔ClipperUtils.cpp〕
             List<C1.IntPoint> path = Tower241Wall.PolygonPath(ring, cur);
             if (path.Count < 2)
             {
@@ -717,6 +737,113 @@ internal static partial class ToolchangePlanner
         }
 
         return loops;
+    }
+
+    /// <summary>
+    /// 首层墙内空隙的同心圈（D-TCO-041 D）〔Bambu 2.9.2.62 WipeTower.cpp 4291–4338，原版只在开侧刮时做〕：补挤区 = 各块本层带
+    /// X ∈ [w, W − w]、Y ∈ [块起点, 块起点 + 本层块深 − w]，外扩一个圈距；空隙 = 墙多边形内缩一个圈距 − 补挤区；面积小于圈距² 的岛与孔丢掉；
+    /// 每轮写各岛的外轮廓与孔（离当前位置最近的段起，空移后挤出），再整体内缩一个圈距，至多 200 轮。线宽、流量、速度同墙。
+    /// </summary>
+    private static void FirstLayerVoidFill241(
+        Tower241Plan plan, List<C1.IntPoint> wall, float step, long lineWidth, long h, int feed, int travelFeed, Point2? pos,
+        Func<C1.IntPoint, Point2> toBed, Func<Point2, System.Numerics.Vector2> toLocal, List<TowerItem> walls)
+    {
+        if (!(step > 0f) || wall.Count < 3)
+        {
+            return;
+        }
+
+        float w = plan.PositionWidth;
+        static long Sc(float v) => (long)(v / (float)Type1.Type1Geometry.ScalingFactor);
+        var purged = new List<List<C1.IntPoint>>();
+        for (int b = 0; b < plan.Categories.Length; b++)
+        {
+            float y0 = plan.BlockStart[b], y1 = plan.BlockStart[b] + plan.BlockLayerDepth[b][0] - w;
+            if (y1 - y0 <= Tower241Float.WtEpsilon)
+            {
+                continue;
+            }
+
+            long x0 = Sc(w), x1 = Sc(plan.Width - w);
+            purged.Add([new C1.IntPoint(x0, Sc(y0)), new C1.IntPoint(x1, Sc(y0)), new C1.IntPoint(x1, Sc(y1)), new C1.IntPoint(x0, Sc(y1))]);
+        }
+
+        float stepScaled = step / (float)Type1.Type1Geometry.ScalingFactor;
+        List<List<C1.IntPoint>> grown = purged.Count == 0 ? [] : Clipper1Ops.Offset(purged, stepScaled, C1.JoinType.jtMiter, Clipper1Ops.DefaultMiterLimit);
+        List<List<C1.IntPoint>> inner = Clipper1Ops.Offset([wall], -stepScaled, C1.JoinType.jtMiter, Clipper1Ops.DefaultMiterLimit);
+        PolygonSet voids = Clipper1Ops.FromPaths(Clipper1Ops.Boolean(C1.ClipType.ctDifference, inner, grown));
+        double minArea = (double)stepScaled * stepScaled;
+        voids = RemoveSmallAndSmallHoles(voids, minArea);
+        System.Numerics.Vector2 cur = pos is Point2 pp ? toLocal(pp) : default;
+        for (int guard = 0; guard < 200 && voids.Count > 0; guard++)
+        {
+            for (int i = 0; i < voids.Count; i++)
+            {
+                Polygon island = voids[i];
+                cur = VoidLoop241(Clipper1Ops.ToPath(island.Outer), cur, lineWidth, h, feed, travelFeed, toBed, walls);
+                for (int k = 0; k < island.HoleCount; k++)
+                {
+                    cur = VoidLoop241(Clipper1Ops.ToPath(island.Hole(k)), cur, lineWidth, h, feed, travelFeed, toBed, walls);
+                }
+            }
+
+            voids = RemoveSmallAndSmallHoles(Clipper1Ops.OffsetExUnited(voids, -stepScaled, JoinKind.Miter, Clipper1Ops.DefaultMiterLimit, 0), minArea);
+        }
+    }
+
+    private static System.Numerics.Vector2 VoidLoop241(
+        List<C1.IntPoint> ring, System.Numerics.Vector2 cur, long lineWidth, long h, int feed, int travelFeed, Func<C1.IntPoint, Point2> toBed, List<TowerItem> walls)
+    {
+        List<C1.IntPoint> path = Tower241Wall.PolygonPath(ring, cur);
+        if (path.Count < 2)
+        {
+            return cur;
+        }
+
+        Point2[] bed = path.ConvertAll(q => toBed(q)).ToArray();
+        walls.Add(TowerItem.MoveInherit(TowerMotionFamily.Wall, [bed[0]], travelFeed));
+        walls.Add(TowerItem.Extrude(TowerMotionFamily.Wall, new ExtrusionPath(bed, closed: false, lineWidth, h, ExtrusionRole.PrimeTower, true, default, source: null), feed));
+        return Type1.Type1Geometry.UnscaledF(path[^1]);
+    }
+
+    /// <summary>原版 <c>remove_small_and_small_holes</c>：|外轮廓面积 − 孔面积| &lt; <paramref name="minArea"/> 的岛整个丢掉，余下岛中面积 &lt; <paramref name="minArea"/> 的孔丢掉。</summary>
+    private static PolygonSet RemoveSmallAndSmallHoles(PolygonSet set, double minArea)
+    {
+        var kept = new List<(Point2[] Outer, Point2[][] Holes)>(set.Count);
+        for (int i = 0; i < set.Count; i++)
+        {
+            Polygon p = set[i];
+            double area = Math.Abs(RingArea(p.Outer));
+            var holes = new List<Point2[]>(p.HoleCount);
+            for (int k = 0; k < p.HoleCount; k++)
+            {
+                double ha = Math.Abs(RingArea(p.Hole(k)));
+                area -= ha;
+                if (ha >= minArea)
+                {
+                    holes.Add(p.Hole(k).ToArray());
+                }
+            }
+
+            if (Math.Abs(area) >= minArea)
+            {
+                kept.Add((p.Outer.ToArray(), [.. holes]));
+            }
+        }
+
+        return kept.Count == 0 ? PolygonSet.Empty : PolygonSet.Create(kept);
+    }
+
+    private static double RingArea(ReadOnlySpan<Point2> r)
+    {
+        double sum = 0;
+        for (int i = 0; i < r.Length; i++)
+        {
+            Point2 a = r[i], b = r[(i + 1) % r.Length];
+            sum += ((double)a.X * b.Y) - ((double)b.X * a.Y);
+        }
+
+        return sum / 2.0;
     }
 
     /// <summary>
@@ -795,16 +922,20 @@ internal static partial class ToolchangePlanner
             pieces = [[.. outline, outline[0]]];
         }
 
+        // 塔宽线：非首层外墙按封顶宽写（D-TCO-041 C）；锥形墙首层的锥内线不在此列（首层不封顶）。
+        long cappedWall = first ? 0 : GridCap241(s, fc, wc.W);
+        long drawnWall = cappedWall > 0 ? cappedWall : wc.W;
         if (pieces is null)
         {
-            walls.Add(TowerItem.Extrude(TowerMotionFamily.Wall, new ExtrusionPath(StartNearest(outline, here), closed: true, wc.W, h, ExtrusionRole.PrimeTower, first, default, source: null), wallFeed));
+            walls.Add(TowerItem.Extrude(TowerMotionFamily.Wall, new ExtrusionPath(StartNearest(outline, here), closed: true, drawnWall, h, ExtrusionRole.PrimeTower, first, default, source: null), wallFeed));
         }
         else
         {
-            WriteGappedWall(walls, pieces, here, wc.W, h, first, wallFeed, s.Filament(fc), s.ArcFitting);
+            WriteGappedWall(walls, pieces, here, drawnWall, h, first, wallFeed, s.Filament(fc), s.ArcFitting);
         }
 
         long pitch = TowerFootprint.BrimPitch(wc.W, h);
+        long pitch0 = cappedWall > 0 ? TowerFootprint.BrimPitch((drawnWall + wc.W) / 2, h) : pitch;   // 第一圈贴住较窄的墙
         int nb;
         if (closureFirst)
         {
@@ -826,7 +957,7 @@ internal static partial class ToolchangePlanner
         Point2[] prevRing = outline;
         for (int i = 1; i <= nb; i++)
         {
-            prevRing = OffsetRingMiter(prevRing, pitch);
+            prevRing = OffsetRingMiter(prevRing, i == 1 ? pitch0 : pitch);
             Point2[] ring = StartNearest(prevRing, brimHere);
             brim.Add(TowerItem.MoveInherit(TowerMotionFamily.Brim, [ring[0]], TravelFeed(s, fc)));
             brim.Add(TowerItem.Extrude(TowerMotionFamily.Brim, new ExtrusionPath(ring, closed: true, wc.W, h, ExtrusionRole.PrimeTower, first, default, source: null), wallFeed));
@@ -878,8 +1009,132 @@ internal static partial class ToolchangePlanner
                 return f;
             }
         }
+        else if (s.UnifiedWallFilament && s.GlobalWallFilament is FilamentId wall)
+        {
+            // 试验开关（D-TCO-041 B）：全塔墙耗材本层用到（第 0 次换出或任一次换入）时为它；否则同类别的第 0 次换出、再其次同类别的首个换入；都没有时取第 0 次换入
+            // 〔Bambu 2.9.2.62 WipeTower.cpp 7531–7579 get_wall_filament_for_layer；U1 无打印高度限制、无合并层，is_valid_last_layer 与 fits_this_layer 恒真〕。
+            TowerSizingInputs si = s.SizingInputs;
+            int category = si.CategoryOf(wall);
+            FilamentId? candidate = null;
+            for (int idx = 0; idx < evs.Count; idx++)
+            {
+                EventDraft e = drafts[evs[idx]];
+                if (idx == 0)
+                {
+                    if (e.From == wall)
+                    {
+                        return wall;
+                    }
+
+                    if (si.CategoryOf(e.From) == category)
+                    {
+                        candidate = e.From;
+                    }
+                }
+
+                if (e.To == wall)
+                {
+                    return wall;
+                }
+
+                if (candidate is null && si.CategoryOf(e.To) == category)
+                {
+                    candidate = e.To;
+                }
+            }
+
+            if (candidate is FilamentId c)
+            {
+                return c;
+            }
+        }
 
         return drafts[evs[0]].To;
+    }
+
+    /// <summary>
+    /// 全塔墙耗材（D-TCO-041 B）〔Bambu 2.9.2.62 WipeTower.cpp 7450–7515 <c>get_wall_filament_for_all_layer</c>〕：逐塔层计数（无换刀层计当前耗材；有换刀层计第 0 次换出
+    /// 与各次换入，同层同耗材只计一次），类别计数 = 该类别各耗材计数之和（原版"可打底层"过滤在非合并层时不删任何耗材、只按耗材计数重建类别计数）；取计数最大的类别
+    /// （并列取类别号小者），再取该类别里计数最大的耗材（并列取耗材号小者）。起点耗材为首次换刀的换出耗材（<c>generate_new</c>）。没有换刀时 null。
+    /// </summary>
+    private static FilamentId? GlobalWallFilament241(List<int>[] eventsByLayer, List<EventDraft> drafts, List<int> slabLayers, ToolChangeSettings s)
+    {
+        FilamentId? current = null;
+        foreach (int j in slabLayers)
+        {
+            if (eventsByLayer[j].Count > 0)
+            {
+                current = drafts[eventsByLayer[j][0]].From;
+                break;
+            }
+        }
+
+        if (current is not FilamentId cur)
+        {
+            return null;
+        }
+
+        var filamentCounts = new SortedDictionary<int, int>();
+        void Count(FilamentId f) => filamentCounts[f.Value] = filamentCounts.GetValueOrDefault(f.Value) + 1;
+        foreach (int j in slabLayers)
+        {
+            List<int> evs = eventsByLayer[j];
+            if (evs.Count == 0)
+            {
+                Count(cur);
+                continue;
+            }
+
+            var usedTools = new HashSet<FilamentId>();
+            for (int i = 0; i < evs.Count; i++)
+            {
+                EventDraft e = drafts[evs[i]];
+                if (i == 0)
+                {
+                    Count(e.From);
+                    usedTools.Add(e.From);
+                }
+
+                if (!usedTools.Contains(e.To))
+                {
+                    Count(e.To);
+                }
+
+                usedTools.Add(e.To);
+            }
+
+            cur = drafts[evs[^1]].To;
+        }
+
+        TowerSizingInputs si = s.SizingInputs;
+        var categoryCounts = new SortedDictionary<int, int>();
+        foreach ((int f, int n) in filamentCounts)
+        {
+            int c = si.CategoryOf(new FilamentId(f));
+            categoryCounts[c] = categoryCounts.GetValueOrDefault(c) + n;
+        }
+
+        int selectedCategory = -1, selectedCount = 0;
+        foreach ((int c, int n) in categoryCounts)
+        {
+            if (n > selectedCount)
+            {
+                selectedCategory = c;
+                selectedCount = n;
+            }
+        }
+
+        int filament = -1, filamentCount = 0;
+        foreach ((int f, int n) in filamentCounts)
+        {
+            if (si.CategoryOf(new FilamentId(f)) == selectedCategory && n > filamentCount)
+            {
+                filament = f;
+                filamentCount = n;
+            }
+        }
+
+        return filament >= 0 ? new FilamentId(filament) : null;
     }
 
     /// <summary>
@@ -963,7 +1218,20 @@ internal static partial class ToolchangePlanner
     /// <c>rectangle_fill_box</c>：框高 &gt; w − ε 时写外框（空移到最近角，先 X 后 Y，逆时针一圈回到该角）；框高 &gt; ε 时只写底边一条线。
     /// 薄层加厚（<c>need_thick_bridge_flow</c>）不做（已知差异，只少出料）。
     /// </summary>
-    private static void RectangleFillBox241(Rec241 rec, float ldx, float ldy, float bw, float bh, float w, int feed)
+    private static void RectangleFillBox241(Rec241 rec, float ldx, float ldy, float bw, float bh, float w, int feed, long capped = 0)
+    {
+        // 塔宽线：非首层的框按封顶宽写（D-TCO-041 C，Bambu 2.9.2.62 WipeTower.cpp 4163–4170、4441–4447）；位置不变。
+        long full = rec.Width;
+        if (capped > 0)
+        {
+            rec.Width = capped;
+        }
+
+        RectangleFillBoxCore241(rec, ldx, ldy, bw, bh, w, feed);
+        rec.Width = full;
+    }
+
+    private static void RectangleFillBoxCore241(Rec241 rec, float ldx, float ldy, float bw, float bh, float w, int feed)
     {
         float height = bh;
         if (height > w - Tower241Float.WtEpsilon)
@@ -1009,7 +1277,7 @@ internal static partial class ToolchangePlanner
     /// 填充框内的线（<c>finish_block</c> 与 <c>finish_layer_new</c> 同一写法）：框高 − w &gt; w 时空移到 ld + (2w, 0)、写空格区；
     /// 实心（下一层有可溶换刀，或首层）时按 n = int(dy ÷ (w × 系数)) 行；否则倒 U 加竖线（间距 <c>wipe_tower_bridging</c>）。返回空格区区段（不写时 (−1, −1)）。
     /// </summary>
-    private static (int From, int To) GridFill241(Rec241 rec, float ldx, float ldy, float bw, float bh, float w, float wf, bool solid, bool firstLayer, int feed, ToolChangeSettings s)
+    private static (int From, int To) GridFill241(Rec241 rec, float ldx, float ldy, float bw, float bh, float w, float wf, bool solid, bool firstLayer, int feed, ToolChangeSettings s, long capped = 0)
     {
         float lux = ldx, luy = ldy + bh, rux = ldx + bw;
         float dy = luy - ldy - w;
@@ -1046,6 +1314,13 @@ internal static partial class ToolchangePlanner
         }
         else
         {
+            // 塔宽线：倒 U 与竖线按封顶宽写（D-TCO-041 C，Bambu 2.9.2.62 WipeTower.cpp 4200–4215、4485–4500）；位置与间距不变。
+            long full = rec.Width;
+            if (capped > 0)
+            {
+                rec.Width = capped;
+            }
+
             rec.Extrude(lux + (w * 2), luy, feed);
             float bridging = Tower241Planner.F(s.WipeTowerBridgingNm);
             int n = 1 + (int)((right - left) / bridging);
@@ -1056,9 +1331,26 @@ internal static partial class ToolchangePlanner
                 rec.Travel(x, rec.Y);
                 rec.Extrude(x, i % 2 == 1 ? ldy : luy);
             }
+
+            rec.Width = full;
         }
 
         return (from, rec.Items.Count);
+    }
+
+    /// <summary>
+    /// 墙与稀疏网格的封顶线宽（D-TCO-041 C）：塔宽线（<c>u1tco_tower_wide_fast_purge</c>）时为 min(1.25 × 喷嘴, 该耗材塔线宽)，比塔线宽窄 1 µm 以上才返回，否则 0（不改）
+    /// 〔Bambu 2.9.2.62 WipeTower.hpp 720–724 <c>capped_wall_grid_width</c>；WipeTower.cpp 4154–4155 <c>grid_narrowed</c>，WT_EPSILON = 1e-3〕。
+    /// </summary>
+    internal static long GridCap241(ToolChangeSettings s, FilamentId f, long w)
+    {
+        if (!s.WideFastPurge)
+        {
+            return 0;
+        }
+
+        long capped = Math.Min(TowerSizer.LineWidth(s.Filament(f).NozzleDiameterNm), w);
+        return capped + 1_000 < w ? capped : 0;
     }
 
     /// <summary><c>finish_block</c>：框 X ∈ [w, W − w]，Y ∈ [块当前位置, 块起点 + 本层块深 − w]；起点按 <c>m_left_to_right</c> 取 ru / lu。</summary>
@@ -1073,12 +1365,13 @@ internal static partial class ToolchangePlanner
             Family = TowerMotionFamily.Sparse,
         };
         Point2 start = rec.Pos;
+        long capped = GridCap241(s, f, wf);
         if (bh > Tower241Float.WtEpsilon)
         {
-            RectangleFillBox241(rec, ldx, cur, bw, bh, w, feed);
+            RectangleFillBox241(rec, ldx, cur, bw, bh, w, feed, first ? 0 : capped);
         }
 
-        (int from, int to) = GridFill241(rec, ldx, cur, bw, bh, w, Tower241Planner.F(wf), solubleNext || first, first, feed, s);
+        (int from, int to) = GridFill241(rec, ldx, cur, bw, bh, w, Tower241Planner.F(wf), solubleNext || first, first, feed, s, capped);
         return new Fill241(rec.Items, from >= 0 ? [from, to] : [], start, rec.Pos);
     }
 
@@ -1168,6 +1461,7 @@ internal static partial class ToolchangePlanner
             Family = TowerMotionFamily.Sparse,
         };
         Point2 start = rec.Pos;
+        long capped = GridCap241(s, fc, wc);
         var marks = new List<int>();
         for (int i = 0; i < boxes.Count; i++)
         {
@@ -1179,10 +1473,10 @@ internal static partial class ToolchangePlanner
 
             if (bh > Tower241Float.WtEpsilon)
             {
-                RectangleFillBox241(rec, w, ldy, bw, bh, w, feed);
+                RectangleFillBox241(rec, w, ldy, bw, bh, w, feed, first ? 0 : capped);
             }
 
-            (int from, int to) = GridFill241(rec, w, ldy, bw, bh, w, Tower241Planner.F(wc), solubleNext || closureFirst, closureFirst, feed, s);
+            (int from, int to) = GridFill241(rec, w, ldy, bw, bh, w, Tower241Planner.F(wc), solubleNext || closureFirst, closureFirst, feed, s, capped);
             if (from >= 0)
             {
                 marks.Add(from);
@@ -1239,7 +1533,7 @@ internal static partial class ToolchangePlanner
     /// 官方生成器的塔不变式（代替 <see cref="ToolchangeInvariants.CheckTower"/> 的首层墙框查法）：带与填充的中心线 ⊆ 本层墙框（首层跨类别换入的冲刷可越过上沿至多 Δ₀）；
     /// 墙与 brim 由占地与 P2 断言管。
     /// </summary>
-    internal static void CheckTower241(TowerPlan t, long firstLayerOverrunNm)
+    internal static void CheckTower241(TowerPlan t, long firstLayerOverrunNm, bool wideCap = false)
     {
         ArgumentNullException.ThrowIfNull(t);
         RectNm footprint = FootprintEdge241(t);
@@ -1251,24 +1545,25 @@ internal static partial class ToolchangePlanner
             {
                 Check241Items(b.Unload, l, b.UnloadWidthNm, body);
                 Check241Items(b.Wipe, l, b.WipeWidthNm, bandBody, footprint);
-                Check241Items(b.PostUnloadFill, l, b.FromWidthNm, body);
-                Check241Items(b.PostWipeFill, l, b.WipeWidthNm, body);
+                Check241Items(b.PostUnloadFill, l, b.FromWidthNm, body, narrowable: wideCap);
+                Check241Items(b.PostWipeFill, l, b.WipeWidthNm, body, narrowable: wideCap);
             }
 
-            Check241Items(l.SparseGrid, l, l.ClosureWidthNm, body);
-            Check241Items(l.Walls, l, l.ClosureWidthNm, null);
+            Check241Items(l.SparseGrid, l, l.ClosureWidthNm, body, narrowable: wideCap);
+            Check241Items(l.Walls, l, l.ClosureWidthNm, null, narrowable: wideCap);
             Check241Items(l.Brim, l, l.ClosureWidthNm, null);
         }
     }
 
-    private static void Check241Items(ReadOnlySpan<TowerItem> items, TowerLayer l, long width, RectNm? centre, RectNm? footprint = null)
+    /// <param name="narrowable">塔宽线开时填充框、稀疏格与外墙可按喷嘴线宽封顶写（D-TCO-041 C），此时只要求 0 &lt; 线宽 ≤ 带/封口宽。</param>
+    private static void Check241Items(ReadOnlySpan<TowerItem> items, TowerLayer l, long width, RectNm? centre, RectNm? footprint = null, bool narrowable = false)
     {
         foreach (TowerItem i in items)
         {
             if (i.Kind == TowerItemKind.Extrude)
             {
                 ExtrusionPath p = i.Path ?? throw new InvalidOperationException("extrude item without a path");
-                Require241(p.WidthNm == width, "tower extrusion width must match its band or closure width");
+                Require241(p.WidthNm == width || (narrowable && p.WidthNm > 0 && p.WidthNm < width), "tower extrusion width must match its band or closure width");
                 Require241(p.Role == ExtrusionRole.PrimeTower && p.Source is null, "tower extrusion must be a prime tower path without source");
                 Require241(p.HeightNm == l.ThicknessNm && p.FirstLayer == l.IsFirst, "tower extrusion height and first-layer flag must match the tower layer");
                 if (centre is RectNm c)

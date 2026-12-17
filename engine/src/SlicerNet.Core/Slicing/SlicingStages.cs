@@ -1496,6 +1496,7 @@ public static partial class SlicingStages
     /// 同一（实例，层区间）的断言，由编号最小的同伴的单元做一次，失败为内部错误（70）：(0) 先对全部同伴做运算链上限与血统；(1) 不重叠：不同组的最终区域两两 <c>OverlapsBeyondTolerance</c> 为假；
     /// (2) 不外长：每块 <c>GrowsOutside</c>(A_i, U_0, d) 为假，U_0 = 各同伴 P3 截面（可打印 − 负体积）之并；(3) 不漏块：没有跨组让出时 <c>LeavesGap</c>(U_0, {A_i}, w)
     /// 为假，有跨组让出时移到 P5a（<c>MultiMaterialAssertions.CheckGapWithYield</c>）。
+    /// 不外长为真时生产中出黄色 <c>E-SELFCHECK.region_outside</c> 后继续，<paramref name="sink"/> 为 null 或严格模式（测试 / CI）照旧抛异常。
     /// 比较的都是补偿前的 <c>Uncompensated</c>。只有一个同伴、且最终区域就是 U_0 本身（同一对象，未经任何运算）时，三条按定义成立，不做几何运算。
     /// </summary>
     private static void AssertInterval(SlicePlan plan, int slot, int layer, int[] peers, PolygonSet[] own, List<int> sameInterval, int self,
@@ -1558,7 +1559,13 @@ public static partial class SlicingStages
         {
             if (Geo.RegionChecks.GrowsOutside(f.Region, u0, MultiMaterial.MultiMaterialRules.RegionOverlapTolerance))
             {
-                throw new InvalidOperationException("internal error: region of peer slot " + peers[q].ToString(CultureInfo.InvariantCulture) + " grows outside U0 at " + where + " (S-MT-002 3.6.4; ADR-040 D13.4)");
+                string detail = "internal error: region of peer slot " + peers[q].ToString(CultureInfo.InvariantCulture) + " grows outside U0 at " + where + " (S-MT-002 3.6.4; ADR-040 D13.4)";
+                if (sink is null || Pipeline.Warnings.SelfCheckWarnings.Strict)
+                {
+                    throw new InvalidOperationException(detail);
+                }
+
+                RegionOutsideWarning(sink, layer, f.Region, u0); // 生产：黄色警告（仅调试可见），照常出件；测试 / CI 照旧抛
             }
         }
 
@@ -1805,6 +1812,18 @@ public static partial class SlicingStages
         PolygonSet gap = rings.Count == 0 ? u0 : RegionOps.Difference(RingInput.FromSet(u0), FillRule.NonZero, RingInput.FromRings(rings), FillRule.NonZero, GeoRegionBoolean.Options);
         sink.Warn(Pipeline.Warnings.SelfCheckWarnings.SelfCheck, new Pipeline.Warnings.WarningLocation(),
             Messages.MessageTable.Text("E-SELFCHECK.region_gap", ("layer", (layer + 1).ToString(CultureInfo.InvariantCulture)), ("width", PaintOpeningLoss.WidthText(gap))));
+    }
+
+    /// <summary>
+    /// 不外长断言在生产中的降级（ADR-057 4.2、8.1；D-FIX-006）：黄色 <c>E-SELFCHECK.region_outside</c>（不拦打印，D-UI-029 仅调试），切片照常继续，
+    /// 区域照算出的样子交给后续阶段。外长部分 = 区域 − U_0，最宽处按 <see cref="PaintOpeningLoss.WidthText"/>。
+    /// 严格模式（<see cref="Pipeline.Warnings.SelfCheckWarnings.Strict"/>，测试 / CI）照旧抛内部错误。
+    /// </summary>
+    internal static void RegionOutsideWarning(Pipeline.Warnings.IWarningSink sink, int layer, PolygonSet region, PolygonSet u0)
+    {
+        PolygonSet outside = RegionOps.Difference(RingInput.FromSet(region), FillRule.NonZero, RingInput.FromSet(u0), FillRule.NonZero, GeoRegionBoolean.Options);
+        sink.Warn(Pipeline.Warnings.SelfCheckWarnings.SelfCheck, new Pipeline.Warnings.WarningLocation(),
+            Messages.MessageTable.Text("E-SELFCHECK.region_outside", ("layer", (layer + 1).ToString(CultureInfo.InvariantCulture)), ("width", PaintOpeningLoss.WidthText(outside))));
     }
 
     internal static void AddRings(List<Point2[]> target, PolygonSet set)

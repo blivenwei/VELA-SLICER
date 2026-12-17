@@ -94,6 +94,14 @@ public static class TcoSwitchMatrix
 
     public static bool IsTrial(string key) => TrialSwitches.Contains(key);
 
+    /// <summary>Debug-only trial switches (tower wall with one filament for the whole tower, first tower layer filled inside the wall):
+    /// off by default, the row shows only in debug mode and is marked "(experimental)"; unlike a shelved switch not gated: the value the
+    /// project carries decides the slice in either mode.</summary>
+    public static ImmutableHashSet<string> DebugOnlySwitches { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
+        "u1tco_tower_unified_wall_filament", "u1tco_tower_first_layer_fill");
+
+    public static bool IsDebugOnly(string key) => DebugOnlySwitches.Contains(key);
+
     public static TcoGateCheck ShelvedGate { get; } = new(TcoGateStatus.Forbidden,
         "Put away (owner 2026-11-22): only debug mode shows and applies this option.", [TcoGateIssue.Shelved]);
 
@@ -102,6 +110,10 @@ public static class TcoSwitchMatrix
     public static bool IsHidden(TcoSwitchState state)
         => IsNotReleased(state.Info.Key) || (!state.GateIssues.IsDefaultOrEmpty
             && (state.GateIssues.Contains(TcoGateIssue.Shelved) || state.GateIssues.Contains(TcoGateIssue.NotU1)));
+
+    /// <summary>Same as <see cref="IsHidden(TcoSwitchState)"/>, and a debug-only switch (<see cref="DebugOnlySwitches"/>) is hidden while
+    /// debug mode is off.</summary>
+    public static bool IsHidden(TcoSwitchState state, bool debugMode) => IsHidden(state) || (!debugMode && IsDebugOnly(state.Info.Key));
 
 
     public static bool IsLockedOff(string key) => IsNotImplemented(key) || IsNotReleased(key);

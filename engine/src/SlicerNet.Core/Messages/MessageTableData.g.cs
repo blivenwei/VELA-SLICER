@@ -8,7 +8,7 @@ namespace SlicerNet.Core.Messages;
 internal static class MessageTableData
 {
     /// <summary>SHA-256 of S-MSG-001 section 4 this table was generated from.</summary>
-    public const string SourceSha256 = "1ad83c6a8616f6863a56b3f7eb112205b1a1fffa6b675edcaf89fa1ce92b9851";
+    public const string SourceSha256 = "842ee32e6a4058c85128827bcbc7c561e25c43e713734df78ea59fba894469f4";
 
     public static MessageEntry[] Create() =>
     [
@@ -189,6 +189,7 @@ internal static class MessageTableData
         new("E-SCENE-VALIDATION", MessageSyntax.Named, "scene validation failed in {stage}[: {issue}][ [[{key}]]][ (and {more} more)]", ["stage", "issue", "key", "more"], null, null),
         new("E-SELFCHECK.purge_short", MessageSyntax.Named, "wipe of toolchange #{k} wrote {written} mm³, {pct}% less than required; the baseline original (Lix 3bd21e04) writes the same amount here", ["k", "written", "pct"], null, null),
         new("E-SELFCHECK.region_gap", MessageSyntax.Named, "layer {layer}: an area up to {width} µm wide between modifier regions was given to no filament and is not printed", ["layer", "width"], null, null),
+        new("E-SELFCHECK.region_outside", MessageSyntax.Named, "layer {layer}: a filament region extends beyond the part outline it was cut from; the part outside is about {width} µm wide at its widest (inset steps, capped at 200 µm); it is printed as computed", ["layer", "width"], null, null),
         new("E-SELFCHECK.retract_overlap", MessageSyntax.Named, "filament {filament} advanced only {advance} mm between tool change #{k} and its previous one, less than its tool-change retraction of {retract} mm, which the slicer's plan did not foresee; the original slicer has no such check", ["filament", "k", "advance", "retract"], null, null),
         new("E-SELFCHECK.tower_bound", MessageSyntax.Named, "the tool-change tower came out larger than its pre-slice upper bound ({detail}); the final tower checks and the collision simulation use the actual tower", ["detail"], null, null),
         new("E-SELFCHECK.unload_short", MessageSyntax.Named, "unload of toolchange #{k} wrote {written} mm³, {pct}% less than required; the official 2.4.1 tower generator stops at the top of the unload box the same way", ["k", "written", "pct"], null, null),

@@ -609,7 +609,7 @@ public static class M4Inputs
 
             // 本家 3MF 只给工程配置时，原版 CLI 按系统预设改写打印机、工艺两类（published 工程不带标签，原版按无标签处理，不改写）。
             // 资源树取自 --preset-root；没给或结构异常时本引擎做不了原版的读法，判 R1 回退。盘原点的"旧床"仍取工程原文：原版在改写之前记下旧床〔Lix：Snapmaker_Orca.cpp〕。
-            if (!TestProjectSettingsVerbatim && PlateOrigin.IsLixProject(imported.GeneratorApplication, imported.GeneratorOrcaSlicer, out _))
+            if (!TestProjectSettingsVerbatim && PlateOrigin.IsHomeProject(imported.GeneratorApplication, imported.GeneratorOrcaSlicer, out _))
             {
                 if (projectSystemPresets is null)
                 {
@@ -897,7 +897,7 @@ public static class M4Inputs
             }
 
             // 盘原点：所选盘的实例平移 −原点；床变了时其后再按原版换床平移，原版拒读工程的情形记回退原因，在 P2 合并。
-            if (!projectDocRead && projectEntry is not null && PlateOrigin.IsLixProject(imported.GeneratorApplication, imported.GeneratorOrcaSlicer, out _))
+            if (!projectDocRead && projectEntry is not null && PlateOrigin.IsHomeProject(imported.GeneratorApplication, imported.GeneratorOrcaSlicer, out _))
             {
                 // 给了 --config：原版仍读 3MF 自带配置作旧床尺寸〔Lix：Snapmaker_Orca.cpp〕。读不出按没有工程配置处理，不另出诊断。
                 ConfigReadResult pr = ConfigJsonFormat.Read(ReadEntry(source, projectEntry), JsonDocumentKind.Project, ParseMode.Import, ProjectScope);
@@ -2471,7 +2471,7 @@ public static class M4Inputs
     private static Scene PlateScene(Scene imported, int plate, PlateOrigin.Result origin, bool meshFile, EffectiveConfig projectEffective, out int[] projectObjects)
     {
         Geo.Point3? shift = origin.FallbackDetail is null && !origin.IsZero ? new Geo.Point3(origin.ShiftXNm, origin.ShiftYNm, 0) : null;
-        ModelScenePlates.Layout? layout = !meshFile && origin.FallbackDetail is null && PlateOrigin.IsLixProject(imported.GeneratorApplication, imported.GeneratorOrcaSlicer, out _)
+        ModelScenePlates.Layout? layout = !meshFile && origin.FallbackDetail is null && PlateOrigin.IsHomeProject(imported.GeneratorApplication, imported.GeneratorOrcaSlicer, out _)
             ? ModelScenePlates.Compute(imported.Plates.Count, projectEffective)
             : null;
         return layout is not null && plate <= layout.Count && layout.Origin(plate - 1) == (-origin.ShiftXNm, -origin.ShiftYNm)

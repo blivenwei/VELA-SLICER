@@ -52,7 +52,17 @@ public static class U1tcoSwitches
 
         // 普通塔照官方 Snapmaker Orca 2.4.1 写法：新工程默认开；缺键照进程内部开关（缺省 Lix 写法）。
         new(TowerOfficial241Key, 'C', Tower, "bool") { Host = true, NewProjectDefault = "1" },
+
+        // 塔墙全塔统一耗材、塔首层填满墙内空隙（试验，缺省关；照 Bambu 2.9.2.62；应用只在调试模式显示，值本身决定行为；D-TCO-041 B、D）。
+        new(TowerUnifiedWallFilamentKey, 'C', Tower, "bool") { Host = true },
+        new(TowerFirstLayerFillKey, 'C', Tower, "bool") { Host = true },
     ];
+
+    /// <summary>塔墙全塔统一耗材（照 Bambu 2.9.2.62 <c>get_wall_filament_for_all_layer</c> / <c>get_wall_filament_for_layer</c>，D-TCO-041 B）。</summary>
+    public const string TowerUnifiedWallFilamentKey = "u1tco_tower_unified_wall_filament";
+
+    /// <summary>塔首层把墙内（补挤区以外）的空隙用同心圈填满（照 Bambu 2.9.2.62 <c>finish_layer_new</c> 首层一支，D-TCO-041 D）。</summary>
+    public const string TowerFirstLayerFillKey = "u1tco_tower_first_layer_fill";
 
     /// <summary>普通塔生成器：1 = 官方 Snapmaker Orca 2.4.1 写法，0 = Lix 写法；缺键照环境变量 <c>SLICERNET_TOWER_GENERATOR</c>（<see
     /// cref="ToolChange.TowerGeneratorSwitch"/>，未设为 Lix）。</summary>

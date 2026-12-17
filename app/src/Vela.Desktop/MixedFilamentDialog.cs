@@ -27,7 +27,7 @@ internal sealed partial class MixedFilamentDialog
     private readonly MixedStripePreview stripes = new() { Name = "MixedFilamentStripePreview", Height = 48 };
     private readonly Border blended = new() { Name = "MixedFilamentBlendPreview", Height = 48, BorderBrush = ThemePalette.Brush("#B4B4B4"), BorderThickness = new Thickness(1) }, targetSwatch = new() { Width = 72, Height = 28, Background = Brushes.Gray };
     private readonly TextBox pattern = new() { Name = "MixedFilamentPattern", MaxLength = 4096, Watermark = "12", MinHeight = 30 }, target = new() { Name = "MixedFilamentTargetColor", Text = "#808080", MaxLength = 7, MinWidth = 110, MinHeight = 26 };
-    private readonly Slider minimum = new() { Minimum = 1, Maximum = 50, Value = 15, TickFrequency = 1, IsSnapToTickEnabled = true, MinWidth = 70 };
+    private readonly Slider minimum = new() { Name = "MixedFilamentMinimumRatio", Minimum = 1, Maximum = 50, Value = 15, TickFrequency = 1, IsSnapToTickEnabled = true, MinWidth = 70 };
     private readonly TextBlock minimumLabel = Text("15%"), predicted = Text("", 12, Hint), message = Text("", 12, Hint), recommendationMessage = Text("", 12, Hint);
     private readonly NumericUpDown layers = new() { Value = 2, Minimum = 2, Maximum = 1000, Increment = 1, MinWidth = 100 };
     private readonly Button addSource, removeSource, swapSources, apply;

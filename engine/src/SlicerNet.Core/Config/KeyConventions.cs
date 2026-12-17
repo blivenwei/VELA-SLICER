@@ -74,6 +74,8 @@ public static class KeyConventions
         new(U1tcoSwitches.BambuTreeSupportKey, KeyConventionKind.Absent, string.Empty),
         new(U1tcoSwitches.TowerWideFastPurgeKey, KeyConventionKind.Absent, string.Empty),
         new(U1tcoSwitches.TowerOfficial241Key, KeyConventionKind.Absent, string.Empty),
+        new(U1tcoSwitches.TowerUnifiedWallFilamentKey, KeyConventionKind.Absent, string.Empty),
+        new(U1tcoSwitches.TowerFirstLayerFillKey, KeyConventionKind.Absent, string.Empty),
         new("impact_strength_z", KeyConventionKind.Absent, string.Empty), // 缺键按 10
     ];
 

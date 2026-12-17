@@ -16,7 +16,7 @@ internal static partial class TowerSizer
         TowerSizingInputs s, IReadOnlyList<long> thicknessNm, IReadOnlyList<IReadOnlyList<TowerEvent>> eventsByLayer, long heightNm,
         TowerWidths[] widths, long wMax, List<TcIssue> issues)
     {
-        if (Tower241Planner.Plan(s, thicknessNm, eventsByLayer, widths, wMax) is not Tower241Plan plan)
+        if (Tower241Planner.Plan(s, thicknessNm, eventsByLayer, widths, wMax, heightNm) is not Tower241Plan plan)
         {
             issues.Add(PlanTooSmall(heightNm, s.PrimeTowerWidthNm, TowerCheckTiming.Final));
             return null;

@@ -490,6 +490,12 @@ internal static partial class ToolchangePlanner
         FinalCpBlock? finalCp = null;
         RectNm lastInner;
         TowerActual? towerActual = null;
+        if (hasTower && lane is null && !s.Type1 && s.UnifiedWallFilament && s.TowerGenerator == TowerGenerator.Official241 && baseSlabs is not null)
+        {
+            // 塔墙全塔统一耗材（D-TCO-041 B）：按全部塔片层求一次，塔层与收尾段位置（ClosureAfter，含下面的 Steps）都用它。
+            s = s with { GlobalWallFilament = GlobalWallFilament241(eventsByLayer, drafts, SlabLayers(baseSlabs, lastSlab), s) };
+        }
+
         if (hasTower && lane is null && !s.Type1)
         {
             tower = BuildTower(reordered, output, drafts, eventsByLayer, baseSlabs!, lastSlab, servesList.ToArray(), initial!.Value, objects, s, issues, out lastInner, out towerActual, slabs);
@@ -2795,7 +2801,7 @@ internal static partial class ToolchangePlanner
 
         if (sizing.Plan241 is Tower241Plan pl)
         {
-            CheckTower241(plan, FirstLayerOverrun241(pl));
+            CheckTower241(plan, FirstLayerOverrun241(pl), s.WideFastPurge);
         }
         else
         {

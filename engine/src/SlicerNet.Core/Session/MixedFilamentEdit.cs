@@ -709,10 +709,10 @@ public static partial class MixedFilamentEdit
 
             (ImmutableSortedDictionary<string, string> oc, ImmutableSortedDictionary<string, string> oe) = RemapExtruder(o.Config, o.Exact, oneBased);
             ImmutableArray<DocumentDecal> decals = DecalGuards.RemapFilaments(o.Decals, f => oneBased.TryGetValue(f, out int to) ? to : f);
-            b[i] = o with { Config = oc, Exact = oe, Volumes = vb.MoveToImmutable(), Decals = decals };
+            b[i] = o with { Config = oc, Exact = oe, Volumes = vb.ToImmutable(), Decals = decals };
         }
 
-        return b.MoveToImmutable();
+        return b.ToImmutable();
 
         static void Reject(ImmutableSortedDictionary<string, string> cfg, SortedDictionary<int, int> slots)
         {
@@ -883,7 +883,7 @@ public static partial class MixedFilamentEdit
                     }
                 }
 
-                m = ob.MoveToImmutable();
+                m = ob.ToImmutable();
             }
 
             m = Remap(m, map, s);
@@ -1007,8 +1007,15 @@ public static partial class MixedFilamentEdit
     }
 
     /// <summary>
-    /// 按目标色配方〔<c>bridge_mixed_edit</c> upsert 的 targetColor 分支〕：清模式、渐变，比例 1:1；按原版 <c>recommend_from_physical_filaments</c> 匹配，
-    /// 各分量不低于最小百分比；两个分量为 Simple，多于两个为 LayerCycle 加渐变来源与权重。
+    /// 匹配模式的配方搜索：缺省照官方 Snapmaker Orca 2.4.1（<see cref="ColorMatchRecipe"/>，D-MIX-007）；
+    /// 环境变量 <c>SLICERNET_COLOR_MATCH=lix</c> 或测试置 true 时退回旧的 Lix 翻译（<see cref="ColorDecomposeRecipe"/>），供验证期间对照，界面不显示。
+    /// </summary>
+    internal static bool UseLixColorMatch { get; set; } =
+        string.Equals(Environment.GetEnvironmentVariable("SLICERNET_COLOR_MATCH"), "lix", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 按目标色配方〔<c>bridge_mixed_edit</c> upsert 的 targetColor 分支〕：清模式、渐变，比例 1:1，再按匹配结果写行。
+    /// 最低混色比例 0..50（官方匹配面板滑块 0–50，0 与 1 的搜索相同）。
     /// </summary>
     private static void TargetColor(SessionConfig c, JsonElement e, JsonElement tc, MixedFilament r)
     {
@@ -1022,13 +1029,13 @@ public static partial class MixedFilamentEdit
         {
             if (mp.ValueKind != JsonValueKind.Number || !mp.TryGetInt32(out minimum))
             {
-                throw new MixedFilamentException("Minimum mixture must be 1..50");
+                throw new MixedFilamentException("Minimum mixture must be 0..50");
             }
         }
 
-        if (minimum < 1 || minimum > 50)
+        if (minimum < 0 || minimum > 50)
         {
-            throw new MixedFilamentException("Minimum mixture must be 1..50");
+            throw new MixedFilamentException("Minimum mixture must be 0..50");
         }
 
         r.ManualPattern = string.Empty;
@@ -1039,16 +1046,114 @@ public static partial class MixedFilamentEdit
         r.RatioB = 1;
         List<string> colors = Colors(c);
         string[]? types = c.TryGet("filament_type", out string t) && NativeOptionCodec.TryGetItems("filament_type", t, out string[] ty) && ty.Length > 0 ? ty : null;
+        if (UseLixColorMatch)
+        {
+            TargetColorLix(colors, types, rgb, Math.Max(1, minimum), r);
+            return;
+        }
+
+        // 类型照原版逐槽取（取所选预设的 filament_type）；取不到的槽为 null，兼容判断时跳过。
+        var physicalColors = new List<string>(Physical);
+        var physicalTypes = new List<string?>(Physical);
+        for (int i = 0; i < Physical; i++)
+        {
+            physicalColors.Add(colors[i]);
+            physicalTypes.Add(types is not null && i < types.Length ? types[i] : null);
+        }
+
+        ColorMatchRecipeResult matched = ColorMatchRecipe.BuildBest(physicalColors, physicalTypes, rgb, minimum);
+        if (!matched.Valid)
+        {
+            throw new MixedFilamentException("Native matching found no mixed recipe");
+        }
+
+        ApplyMatchedRecipe(matched, r);
+    }
+
+    /// <summary>
+    /// 匹配结果写入行，照官方混色对话框匹配模式的保存〔Snapmaker Orca 2.4.1 MixedFilamentDialog.cpp 1224–1260 取配方权重按大到小排
+    /// （相等者保持耗材号次序）、3309–3345 <c>MODE_MATCH</c>〕：二色 A 为占比大者、B 为占比小者，mixBPercent = B × 100 / 总和（整除），
+    /// 模式 Simple，渐变来源记两个号、无权重；三色按占比从大到小记来源与权重，模式 LayerCycle，mixBPercent 50。
+    /// </summary>
+    private static void ApplyMatchedRecipe(ColorMatchRecipeResult matched, MixedFilament r)
+    {
+        int[] weights = matched.ExpandWeights(Physical);
+        var sorted = new List<(int Index, int Weight)>();
+        for (int i = 0; i < weights.Length; ++i)
+        {
+            if (weights[i] > 0)
+            {
+                sorted.Add((i, weights[i]));
+            }
+        }
+
+        // 原版 std::sort（≤ 32 个元素为插入排序，相等者不换位）。
+        List<(int Index, int Weight)> ordered = [.. sorted.OrderByDescending(s => s.Weight)];
+        if (ordered.Count < 2)
+        {
+            throw new MixedFilamentException("Native matching found no mixed recipe");
+        }
+
+        r.UiMode = 2;
+        r.DistributionMode = (int)MixedDistributionMode.Simple;
+        r.ComponentA = (uint)(ordered[0].Index + 1);
+        r.ComponentB = (uint)(ordered[1].Index + 1);
+        if (ordered.Count >= 3)
+        {
+            int total = ordered[0].Weight + ordered[1].Weight + ordered[2].Weight;
+            double wx = ordered[0].Weight / (double)total, wy = ordered[1].Weight / (double)total;
+            int w0 = (int)((wx * 100) + 0.5);
+            int w1 = (int)((wy * 100) + 0.5);
+            int w2 = Math.Max(0, 100 - w0 - w1);
+            var ids = new List<uint>(3);
+            var parts = new List<string>(3);
+            foreach ((int index, int w) in (ReadOnlySpan<(int, int)>)[(ordered[0].Index, w0), (ordered[1].Index, w1), (ordered[2].Index, w2)])
+            {
+                if (w > 0)
+                {
+                    ids.Add((uint)(index + 1));
+                    parts.Add(w.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+
+            r.GradientComponentIds = MixedFilamentManager.EncodeGradientComponentIds(ids);
+            r.GradientComponentWeights = string.Join('/', parts);
+            if (ids.Count >= 3)
+            {
+                r.DistributionMode = (int)MixedDistributionMode.LayerCycle;
+                r.MixBPercent = 50;
+            }
+            else if (ids.Count == 2)
+            {
+                int totalW = w0 + w1 + w2;
+                r.MixBPercent = totalW > 0 ? 100 * (w1 > 0 ? w1 : w2) / totalW : 50;
+            }
+        }
+        else
+        {
+            int pairTotal = ordered[0].Weight + ordered[1].Weight;
+            r.MixBPercent = Math.Clamp(pairTotal > 0 ? ordered[1].Weight * 100 / pairTotal : 50, 0, 100);
+            r.GradientComponentIds = MixedFilamentManager.EncodeGradientComponentIds([r.ComponentA, r.ComponentB]);
+            r.GradientComponentWeights = string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// 旧路径：Lix <c>recommend_from_physical_filaments</c> 的翻译，只在各分量不低于最小百分比的比例中找；两个分量为 Simple，多于两个为 LayerCycle 加渐变来源与权重。
+    /// 官方路径验证后删除（负责人 11-21 "旧代码验证前保留可切换"）。
+    /// </summary>
+    private static void TargetColorLix(List<string> colors, string[]? types, ColorDecomposeRgb rgb, int minimum, MixedFilament r)
+    {
         var physical = new List<ColorDecomposePhysicalFilament>();
         for (int i = 0; i < Physical; i++)
         {
             physical.Add(new ColorDecomposePhysicalFilament(colors[i], string.Empty, types is null ? string.Empty : types[Math.Min(i, types.Length - 1)], false, (uint)(i + 1)));
         }
 
-        ColorDecomposeRecipeResult matched = ColorDecomposeRecipe.RecommendFromPhysicalFilaments(rgb, physical, string.Empty);
+        ColorDecomposeRecipeResult matched = ColorDecomposeRecipe.RecommendFromPhysicalFilaments(rgb, physical, string.Empty, minimum);
         if (!matched.Valid || matched.Components.Count < 2)
         {
-            throw new MixedFilamentException("Native matching found no mixed recipe; target may already be physical");
+            throw new MixedFilamentException("Native matching found no mixed recipe");
         }
 
         var components = new List<uint>();

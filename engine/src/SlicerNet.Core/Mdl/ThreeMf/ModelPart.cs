@@ -63,13 +63,13 @@ internal sealed class ModelPart
     public bool HasLa1 { get; set; }
 
     /// <summary>根元素下 <c>metadata name="Application"</c> 与 <c>name="OrcaSlicer"</c> 的文本（各取最后一个；没有为
-    /// null）。原版据此判定是否本家工程与工程文件版本〔Lix：bbs_3mf.cpp〕。</summary>
+    /// null）。原版据此判定是否本家工程与工程文件版本〔Snapmaker Orca 2.4.1 bbs_3mf.cpp 3827–3837；OrcaSlicer 2.5.2 bbs_3mf.cpp 4172–4188〕。</summary>
     public string? Application { get; set; }
 
     /// <summary>见 <see cref="Application"/>。</summary>
     public string? OrcaSlicerTag { get; set; }
 
-    /// <summary>根元素下 <c>metadata name="orca_published"</c> 的文本（取最后一个；没有为 null）。为 "1" 时原版按本家工程对待物体〔Lix 3bd21e04：bbs_3mf.cpp〕。</summary>
+    /// <summary>根元素下 <c>metadata name="orca_published"</c> 的文本（取最后一个；没有为 null）。为 "1" 时原版按本家工程对待物体〔OrcaSlicer 2.5.2 bbs_3mf.cpp 724–727、1287–1290、2141〕。</summary>
     public string? OrcaPublished { get; set; }
 
     public SlicerNet.Core.Mdl.Xml.XElem? Root { get; set; }

@@ -322,11 +322,16 @@ internal static class ColorDecomposeRecipe
     /// <summary>
     /// 由物理耗材两两、三三组合配出最接近目标色的配方〔Lix ColorDecomposeRecipe.cpp <c>recommend_from_physical_filaments</c>〕。
     /// 候选超过 8 个时按色差排序截断：这里用稳定排序，原版 std::sort 对色差相等者的次序未定义（U1 只有 4 个物理耗材，到不了此分支）。
+    /// <paramref name="minimumPercent"/>：参与混合的每个分量都不低于此百分比，只在这些比例里找最接近者〔Snapmaker Orca 2.4.1
+    /// MixedColorMatchHelpers.cpp:399、462、536–539 <c>build_best_color_match_recipe</c>：二色比例取 min..100−min，三色各分量 ≥ min〕。
+    /// Lix 网格本身各分量 ≥ 20%，故 ≤ 20 时结果与 Lix 相同；更高时只剔除网格中低于它的比例（二色 50/50 总在，min ≤ 50 时总有结果）。
+    /// 与官方一样不做同色短路：目标恰为某个耗材的颜色时也给出至少两个分量的配方。
     /// </summary>
     public static ColorDecomposeRecipeResult RecommendFromPhysicalFilaments(
         ColorDecomposeRgb target,
         IReadOnlyList<ColorDecomposePhysicalFilament> physicalFilaments,
-        string preferredMaterialType)
+        string preferredMaterialType,
+        int minimumPercent = 0)
     {
         ArgumentNullException.ThrowIfNull(physicalFilaments);
         ArgumentNullException.ThrowIfNull(preferredMaterialType);
@@ -349,28 +354,8 @@ internal static class ColorDecomposeRecipe
             }
         }
 
-        // 材料匹配的候选中已有与目标完全同色者：直接返回 100%（下游拒绝单分量结果，即不新建混色槽）。
-        string targetHex = RgbToHex(target);
-        foreach (ColorDecomposePhysicalFilament cand in candidates)
-        {
-            if (!HexToRgb(cand.ColorHex, out ColorDecomposeRgb candRgb))
-            {
-                continue;
-            }
-
-            if (string.Equals(RgbToHex(candRgb), targetHex, StringComparison.Ordinal))
-            {
-                var exact = new ColorDecomposeRecipeResult
-                {
-                    Valid = true,
-                    Mode = ColorDecomposeRecipeMode.MaterialList,
-                    MatchedColorHex = cand.ColorHex,
-                };
-                exact.Components.Add(new ColorDecomposeRecipeComponent(cand.ColorHex, string.Empty, 100, cand.FilamentIndex));
-                return exact;
-            }
-        }
-
+        // 目标与某个耗材完全同色时照样在比例网格里找混合配方，不返回单分量 100%〔Snapmaker Orca 2.4.1 MixedColorMatchHelpers.cpp
+        // 363–619 build_best_color_match_recipe 没有同色短路，二色比例只在 min..100−min 里找；Lix 此处的同色短路已删，负责人 12-16〕。
         if (candidates.Count < 2)
         {
             candidates = [.. physicalFilaments];
@@ -394,8 +379,8 @@ internal static class ColorDecomposeRecipe
 
         var best = new ColorDecomposeRecipeResult();
         double bestScore = double.MaxValue;
-        List<int[]> grid2 = RatioGrid(2);
-        List<int[]> grid3 = RatioGrid(3);
+        List<int[]> grid2 = RatioGrid(2).FindAll(r => Array.TrueForAll(r, w => w >= minimumPercent));
+        List<int[]> grid3 = RatioGrid(3).FindAll(r => Array.TrueForAll(r, w => w >= minimumPercent));
         for (int i = 0; i < candidates.Count; ++i)
         {
             for (int j = i + 1; j < candidates.Count; ++j)

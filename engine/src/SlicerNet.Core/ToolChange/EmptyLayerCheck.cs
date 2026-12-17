@@ -12,9 +12,10 @@ namespace SlicerNet.Core.ToolChange;
 /// <summary>
 /// 空层与首层为空：照原版写出前收集各物体打印层时的两项拒切〔Lix GCode.cpp collect_layers_to_print〕。
 /// 原版对每个物体按 print_z 合并物体层与支撑层，有挤出的层若高于"上一个有挤出层的 print_z + 本层层厚 + 支撑间隙"（再加 2ε），记一段空层，
-/// 有空层即以 CRITICAL 警告拒切（SlicingEmptyGcodeLayers）；开头只有截面、没有挤出的层（太窄出不了线）跳过，跳过后第一层仍没有挤出
-/// （截面为空，或只有空的支撑层）即 SlicingError 拒切。本引擎两项都判 R1（回退原版，同 TOWER_LAYERING_REFUSED）。
-/// 开放网格丢链造成的缺层由此拦住，不会写出空中挤出。
+/// 有空层即发 CRITICAL 警告（SlicingEmptyGcodeLayers）：原版界面只出"严重警告"、照常出 G-code 可打印〔官方 2.4.1 GCode.cpp 1915–1945、Plater.cpp 15154–15157〕，
+/// 命令行不带 no_check 时才以 CLI_SLICING_ERROR 退出〔Snapmaker_Orca.cpp 5160–5168〕；开头只有截面、没有挤出的层（太窄出不了线）跳过，跳过后第一层仍没有挤出
+/// （截面为空，或只有空的支撑层）即 SlicingError 拒切〔GCode.cpp 1915–1930〕。
+/// 本引擎：空层照原版界面发 <c>W-SLC-EMPTY-LAYERS</c>（每物体一条，切片后校验已为同一物体发过的不再发）后照常出件（D-OPM-001 0.2、D-FIX-006）；首层为空判 R1。
 /// </summary>
 /// <remarks>
 /// 逐实例判（原版按 PrintObject 判，不同变换的实例是不同的 PrintObject）。与原版的差别：支撑层按
@@ -30,8 +31,12 @@ internal static class EmptyLayerCheck
 
     public const string EmptyFirstLayerCode = "EMPTY_FIRST_LAYER";
 
-    public static void Run(LayerPlan plan, OutputLayerPlan output, LayerToolpaths[] layers, UnitSlot<SliceUnitResult>[] regions, ObjectTable objects,
-        ConfigView global, IReadOnlyDictionary<int, ConfigView>? objectViews)
+    /// <summary>
+    /// 逐实例判定。首层为空抛 R1（<c>EMPTY_FIRST_LAYER</c>）；空层返回场景警告 <c>W-SLC-EMPTY-LAYERS</c>（每物体一条，取编号最小的有空层的实例），
+    /// <paramref name="earlier"/> 中已有同一物体的空层警告（切片后校验按截面发出）时不再发。
+    /// </summary>
+    public static List<SceneIssue> Run(LayerPlan plan, OutputLayerPlan output, LayerToolpaths[] layers, UnitSlot<SliceUnitResult>[] regions, ObjectTable objects,
+        ConfigView global, IReadOnlyDictionary<int, ConfigView>? objectViews, IReadOnlyList<SceneIssue>? earlier = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(output);
@@ -48,6 +53,16 @@ internal static class EmptyLayerCheck
         }
 
         var reasons = new List<SupportReason>();
+        var warnings = new List<SceneIssue>();
+        var warned = new HashSet<int>();
+        foreach (SceneIssue e in earlier ?? [])
+        {
+            if (e.RuleOrder == Pipeline.Stages.PostSliceStage.RuleEmptyLayers)
+            {
+                warned.Add(e.ObjectOrder);
+            }
+        }
+
         foreach ((int o, int inst) in Sorted(instances))
         {
             ConfigView view = objectViews is not null && objectViews.TryGetValue(o, out ConfigView? v) ? v : global;
@@ -63,7 +78,17 @@ internal static class EmptyLayerCheck
             string name = objects[new ObjectIndex(o)].Name + string.Create(CultureInfo.InvariantCulture, $" (instance {inst})");
             if (JudgeReason(entries, topCd, bottomCd, name) is SupportReason reason)
             {
-                reasons.Add(reason);
+                if (reason.Code == EmptyFirstLayerCode)
+                {
+                    reasons.Add(reason);
+                }
+                else if (warned.Add(o))
+                {
+                    // 原版界面：严重警告，照常出件（不比原版严，负责人 2026-12-16）。
+                    string objectName = objects[new ObjectIndex(o)].Name;
+                    warnings.Add(new SceneIssue(o, Pipeline.Stages.PostSliceStage.RuleEmptyLayers,
+                        Messages.MessageTable.Text("W-SLC-EMPTY-LAYERS", Messages.MessageArg.List("ranges", RangeArgs(Ranges(entries, topCd, bottomCd))), ("object", objectName)), null, objectName));
+                }
             }
         }
 
@@ -71,6 +96,8 @@ internal static class EmptyLayerCheck
         {
             throw PipelineFailureException.Unsupported(ToolchangePlanStage.UnsupportedErrorCode, reasons);
         }
+
+        return warnings;
     }
 
     /// <summary>
@@ -85,6 +112,31 @@ internal static class EmptyLayerCheck
 
     /// <summary>同 <see cref="Judge"/>，返回原因（消息号为判定行 <c>EMPTY_FIRST_LAYER</c> / <c>EMPTY_LAYERS</c>，值为物体名）。</summary>
     internal static SupportReason? JudgeReason(List<Entry> entries, long topCdNm, long bottomCdNm, string name)
+    {
+        List<(long From, long To)> ranges = Ranges(entries, topCdNm, bottomCdNm);
+
+        // 开头太窄出不了线的层（有截面、没有挤出）跳过；跳过后第一层仍没有挤出即首层为空。
+        int first = 0;
+        while (first < entries.Count && !entries[first].HasExtrusions && entries[first].HasSlices)
+        {
+            first++;
+        }
+
+        if (first >= entries.Count || !entries[first].HasExtrusions)
+        {
+            return SupportReason.Of("dynamic", EmptyFirstLayerCode, name, EmptyFirstLayerCode);
+        }
+
+        if (ranges.Count == 0)
+        {
+            return null;
+        }
+
+        return SupportReason.Of("dynamic", EmptyLayersCode, name, EmptyLayersCode, Messages.MessageArg.List("ranges", RangeArgs(ranges)));
+    }
+
+    /// <summary>空层区间：有挤出的层高于"上一挤出层 print_z + 层厚 + 支撑间隙"再加 2ε 时记一段〔官方 2.4.1 GCode.cpp 1840、1880–1911〕。</summary>
+    private static List<(long From, long To)> Ranges(List<Entry> entries, long topCdNm, long bottomCdNm)
     {
         var ranges = new List<(long From, long To)>();
         long? last = null;
@@ -106,31 +158,19 @@ internal static class EmptyLayerCheck
             }
         }
 
-        // 开头太窄出不了线的层（有截面、没有挤出）跳过；跳过后第一层仍没有挤出即首层为空。
-        int first = 0;
-        while (first < entries.Count && !entries[first].HasExtrusions && entries[first].HasSlices)
-        {
-            first++;
-        }
+        return ranges;
+    }
 
-        if (first >= entries.Count || !entries[first].HasExtrusions)
-        {
-            return SupportReason.Of("dynamic", EmptyFirstLayerCode, name, EmptyFirstLayerCode);
-        }
-
-        if (ranges.Count == 0)
-        {
-            return null;
-        }
-
-        // 组合消息：原版每段区间一句（只渲染前 5 段），再接物体一行与提示句。
+    // 组合消息：原版每段区间一句（只渲染前 5 段），再接物体一行与提示句。
+    private static List<Messages.MessageArg[]> RangeArgs(List<(long From, long To)> ranges)
+    {
         var items = new List<Messages.MessageArg[]>(ranges.Count);
         foreach ((long from, long to) in ranges)
         {
             items.Add([("from", string.Create(CultureInfo.InvariantCulture, $"{from / 1e6:0.###}")), ("to", string.Create(CultureInfo.InvariantCulture, $"{to / 1e6:0.###}"))]);
         }
 
-        return SupportReason.Of("dynamic", EmptyLayersCode, name, EmptyLayersCode, Messages.MessageArg.List("ranges", items));
+        return items;
     }
 
     /// <summary>该实例按输出层顺序的打印层：本层有它的单元即一项（输出层 print_z 升序，同一 print_z 的物体层与支撑层自然合并）。</summary>

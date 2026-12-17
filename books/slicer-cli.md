@@ -1564,18 +1564,19 @@ Test only: press a button of the open dialog by its Name (or, without one, its a
 #### `ui.drag_control`
 
 ```
-slicer-cli ui drag_control <control> [--from <value>] --to <value> [--allow_owner_instance]
+slicer-cli ui drag_control <control> [--from <value>] --to <value> [--dialog] [--allow_owner_instance]
 ```
 
 Tags: `test` (**test-only**)
 
-Test only: a left-button drag like the user's on a visible, enabled control found by its Name (e.g. a slider), from --from FX,FY to --to FX,FY given as fractions (0..1) of the control's width and height. Replies with the control's value when it has one. Refused on the owner's instance unless --allow-owner-instance.
+Test only: a left-button drag like the user's on a visible, enabled control found by its Name (e.g. a slider), from --from FX,FY to --to FX,FY given as fractions (0..1) of the control's width and height. Replies with the control's value when it has one. With --dialog the control is looked up in the open dialog (e.g. MixedFilamentMinimumRatio of MixedFilamentDialog). Refused on the owner's instance unless --allow-owner-instance.
 
 | Argument | Required | Form | Meaning |
 |---|---|---|---|
 | `<control>` | yes | word (or `--control`) | The control's Name. |
 | `--from` | no | option | Start: FX,FY fractions of the control's box (default 0.5,0.5). |
 | `--to` | yes | option | End: FX,FY fractions of the control's box. |
+| `--dialog` | no | flag | Look in the open dialog instead of the project tab. |
 | `--allow_owner_instance` | no | flag | Allow this on an instance slicer-cli did not start. |
 
 #### `ui.drop`

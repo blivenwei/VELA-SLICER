@@ -40,10 +40,13 @@ internal static class DocumentSessionHost
     public static DocumentSession Session { get; } = new(DocumentMode.Model);
 
     /// <summary>
-    /// owned 3MF 的 OrcaSlicer 标签：原版只在它能读成版本号（或 Application 以原版前缀开头）时把文件当本家工程读 model_settings
-    /// 〔Lix bbs_3mf.cpp〕；取所参照 Lix 树的版本号〔Lix version.inc SoftFever_VERSION 2.5.0-dev〕。
+    /// owned 3MF 的 OrcaSlicer 标签，也是 project_settings 与内嵌预设的 version：取官方 Snapmaker Orca 2.4.1 的版本号
+    /// 〔Snapmaker Orca 2.4.1 version.inc Snapmaker_VERSION；bbs_3mf.cpp 7539 project_settings 同写此号〕。
+    /// 上游 OrcaSlicer 2.5.2 凭此标签认本家工程，标签版本高于本软件才提示"3MF 版本更新"〔OrcaSlicer 2.5.2 bbs_3mf.cpp 4183–4188、1543–1546；
+    /// Plater.cpp 9312–9338〕，2.4.1 低于 2.5.x，不提示。官方 2.4.1 不读此标签，只凭 Application 前缀 <c>Snapmaker_Orca-</c> /
+    /// <c>BambuStudio-</c> 认本家工程〔Snapmaker Orca 2.4.1 bbs_3mf.cpp 3827–3837〕，也不比版本（Plater.cpp 11837–11916 比较已停用）。
     /// </summary>
-    private const string OrcaFormatVersion = "2.5.0";
+    private const string OrcaFormatVersion = "2.4.1";
 
     private static GeneratorIdentity? generator;
 

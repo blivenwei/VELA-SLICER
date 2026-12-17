@@ -490,13 +490,19 @@ internal static class SupportConfig
     /// / quarter 为 1 / 2 / 4；auto / max 取 1、2、4 中能达到的高度最大的最粗一档；
     /// 片的最小层厚 = max(切片最小层高 <paramref name="minLayer"/>, 支撑最小层高)，最大层厚 = max(最大支撑层高, h / 档, 最小层厚)；塔片下限：平滑延时摄影时为所用耗材各头
     /// <c>min_layer_height</c>（0 记 0.07 mm）之大，否则为 0。
+    /// <para>
+    /// 开塔整层档（负责人 2026-12-16 方案 (c)，D-SUP-004 4q，K-SUP4-16）：本函数只在开塔且独立层高时调用，档的有效值钉为 whole（细分档 1、不按最大层高优先），
+    /// 不出物体层之间的纯支撑分数层，支撑与物体共用同一条 Z 阶梯〔Bambu 2.9.2.62：src/libslic3r/SupportMergePlan.hpp 14–31〕；支撑片仍可把整数个物体层合成一片（不超过支撑喷嘴
+    /// 最大层高）。官方 2.4.1 / 上游 2.5.2 开塔时直接关独立层高（PrintConfig.cpp normalize_fdm_2），我们保留整层合并（K-SUP4-16）。旧的 half / quarter / auto / max
+    /// 细分只在进程环境变量 <see cref="FractionalStepUnderTowerVariable"/> = 1 时保留（对照与基准用，验证后删）。
+    /// </para>
     /// </summary>
     private static ClassicGridSettings Grid(ConfigView v, FilamentMap map, IReadOnlyList<int> used, int supportFilament, int interfaceFilament, double h, double minLayer, double maxSupport)
     {
         const double Eps = ClassicTreeParameters.Epsilon;
         int step = 1;
         bool maxPriority = false;
-        if (!Bool(v, "single_extruder_multi_material"))
+        if (FractionalStepUnderTower && !Bool(v, "single_extruder_multi_material"))
         {
             string text = Text(v, "support_layer_height_step").Trim();
             switch (text)
@@ -567,6 +573,12 @@ internal static class SupportConfig
 
         return new ClassicGridSettings(step, maxPriority, minPiece, maxPiece, slab, step > 1 && !smooth, TowerBridgeHeadsMm(v, map, used));
     }
+
+    /// <summary>进程环境变量：= 1 时开塔下仍按 <c>support_layer_height_step</c> 取细分档（可出 1/2、1/4 分数层，旧行为）；缺省或其他值时开塔钉为 whole。</summary>
+    internal const string FractionalStepUnderTowerVariable = "SLICERNET_SUPPORT_FRACTIONAL_STEP_UNDER_TOWER";
+
+    /// <summary><see cref="FractionalStepUnderTowerVariable"/> 的值（进程内只读一次）。</summary>
+    internal static readonly bool FractionalStepUnderTower = Environment.GetEnvironmentVariable(FractionalStepUnderTowerVariable)?.Trim() == "1";
 
     /// <summary>塔片可跨高度的头部分（mm）：所用耗材各头 <c>max_layer_height</c> 取小，为 0 的头取 0.75 × 喷嘴径；没有所用耗材时为
     /// 0〔Lix：ToolOrdering.cpp calc_max_layer_height〕。</summary>

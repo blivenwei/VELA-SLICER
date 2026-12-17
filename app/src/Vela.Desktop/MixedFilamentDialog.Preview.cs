@@ -88,6 +88,7 @@ internal sealed partial class MixedFilamentDialog
     private bool Current(long version) => !closed && !saving && version == previewVersion;
     private async Task RefreshPreviewAsync(long version, MixedFilamentEdit edit, bool immediate, CancellationToken ct)
     {
+        var shown = false;
         try
         {
             if (!immediate) await Task.Delay(140, ct);
@@ -100,6 +101,7 @@ internal sealed partial class MixedFilamentDialog
                 if (!result.IsSuccess || result.Value is null) { ShowFailure(result.ErrorCode, result.Message); return; }
                 var recipe = result.Value;
                 DisplayResolvedPreview(recipe);
+                shown = true;
                 ShowReach(edit);
                 await RefreshRecommendationsAsync(version, recipe);
                 if (!Current(version)) return;
@@ -113,10 +115,18 @@ internal sealed partial class MixedFilamentDialog
             }
             finally { previewGate.Release(); }
         }
-        catch (OperationCanceledException) { }
-        catch (ArgumentException ex) { if (Current(version)) { message.Text = ex.Message; apply.IsEnabled = false; } }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (ArgumentException ex) { if (Current(version)) ShowFailure(ErrorCode.InvalidArgument, ex.Message); }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException or JsonException)
         { if (Current(version)) ShowFailure(ErrorCode.WorkerExited, ex.Message); }
+        // Any other failure still ends "Updating preview…": the call is fire-and-forget, so an escaping exception would leave the
+        // dialog waiting forever.
+        // A recipe already shown stays usable; only the recommendations that failed end their loading.
+        catch (Exception ex)
+        {
+            if (!Current(version)) return;
+            if (shown) EndRecommendationLoading("Recommendations are temporarily unavailable. Adjust the selection to retry."); else ShowFailure(ErrorCode.InternalError, ex.Message);
+        }
     }
     private async Task<KernelResult<MixedFilamentRecipe>> PreviewRecipeAsync(MixedFilamentEdit edit)
     {
@@ -295,7 +305,42 @@ internal sealed partial class MixedFilamentDialog
         if (mode == 2) { matchByTarget = false; matched = recipe; target.Text = recipe.DisplayColor; UpdateTargetColor(); }
         updating = false; SetMode(mode);
     }
-    private void ShowFailure(ErrorCode error, string? text) { message.Text = error + ": " + EngineText.Message(text); apply.IsEnabled = false; blended.Opacity = .35; }
+    internal const string MinimumTooHighText = "The minimum mix ratio is too high to mix this color from these filaments. Lower it and try again.";
+    /// <summary>Official 2.4.1 match panel text when no recipe exists (MixedColorMatchPanel.cpp, e.g. no compatible filament pair).</summary>
+    internal const string NoMatchText = "Unable to create a color mix from the current physical filament colors within the selected range.";
+    internal const string NoPreviewText = "No preview available.";
+    internal const string NoRecommendationsText = "No recommendations until the mix can be previewed.";
+    /// <summary>Plain words for the engine's match refusals (its English messages); null for any other failure.</summary>
+    internal static string? MatchFailureText(string? engineMessage) =>
+        engineMessage is null ? null
+        : engineMessage.Contains("below minimum component percentage", StringComparison.Ordinal)
+            || engineMessage.Contains("Minimum mixture must be", StringComparison.Ordinal) ? LocalText.Get(MinimumTooHighText)
+        : engineMessage.Contains("Native matching found no mixed recipe", StringComparison.Ordinal) ? LocalText.Get(NoMatchText)
+        : null;
+    /// <summary>A failed preview ends every pending state: the blend and gradient placeholders and the recommendation loading
+    /// say there is no result instead of "Updating preview…". A colour already shown stays, dimmed.</summary>
+    private void ShowFailure(ErrorCode error, string? text)
+    {
+        var plain = MatchFailureText(text);
+        message.Text = plain ?? error + ": " + EngineText.Message(text); apply.IsEnabled = false;
+        if (blended.Child is not null)
+        {
+            blended.Background = Brushes.Transparent; blended.Opacity = 1; blended.Child = Text(plain ?? LocalText.Get(NoPreviewText), 12, Hint);
+            predicted.Text = "";
+        }
+        else blended.Opacity = .35;
+        if (gradientEffect.Child is not null) gradientEffect.Child = Text(LocalText.Get(NoPreviewText), 12, Hint);
+        EndRecommendationLoading(NoRecommendationsText);
+    }
+    private void EndRecommendationLoading(string reason)
+    {
+        if (recommendationKey is null)
+        {
+            recommendations.Children.Clear(); recommendations.MinHeight = 0;
+            recommendationMessage.Text = LocalText.Get(reason); recommendationMessage.IsVisible = true;
+        }
+        recommendationLoading = false;
+    }
     private async Task SaveAsync()
     {
         if (saving || closed) return;

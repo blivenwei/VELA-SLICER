@@ -22,14 +22,14 @@ public sealed partial class EditorSession
         ProjectValuesWriter = (edits, ct) => SetTcoSwitchValuesAsync(edits, ct),
     });
 
-    /// <summary>The switches the engine stores with the project: the 13 U1-TCO switches and the two trial switches. The other host switches
+    /// <summary>The switches the engine stores with the project: the 13 U1-TCO switches, the trial switches and the debug-only tower switches. The other host switches
     /// (top infill reorder, tower object avoid, automatic gradients) and the machine calibration stay local.</summary>
     internal static readonly IReadOnlySet<string> TcoProjectSwitchKeys = new HashSet<string>(StringComparer.Ordinal)
     {
         "u1tco_heater_planner", "u1tco_prime_flow", "u1tco_prime_first_speed", "u1tco_unload_flow_cap", "u1tco_lane_tower", "u1tco_prime_by_material",
         "u1tco_purge_exact", "u1tco_tower_change_layers_only", "u1tco_hidden_prime", "u1tco_dock_prime", "u1tco_adaptive_mesh", "u1tco_progress_markers",
         "u1tco_time_model", "u1tco_skip_tower_ironing", "u1tco_short_toolchange_retract", "u1tco_bambu_tree_support",
-        "u1tco_tower_wide_fast_purge", "u1tco_tower_official_241",
+        "u1tco_tower_wide_fast_purge", "u1tco_tower_official_241", "u1tco_tower_unified_wall_filament", "u1tco_tower_first_layer_fill",
     };
 
     internal static IReadOnlyDictionary<string, string>? TcoProjectSwitchValues(string configurationJson)

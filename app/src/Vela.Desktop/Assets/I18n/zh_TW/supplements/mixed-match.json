@@ -1,0 +1,10 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "mixed-match",
+  "messages": {
+    "The minimum mix ratio is too high to mix this color from these filaments. Lower it and try again.": "最低混色比例太高，用這些耗材混不出這個顏色，請調低後再試。",
+    "Unable to create a color mix from the current physical filament colors within the selected range.": "在所選比例範圍內，用目前的耗材顏色混不出這個顏色。",
+    "No preview available.": "暫無預覽。",
+    "No recommendations until the mix can be previewed.": "能預覽混色後才會給出推薦。"
+  }
+}

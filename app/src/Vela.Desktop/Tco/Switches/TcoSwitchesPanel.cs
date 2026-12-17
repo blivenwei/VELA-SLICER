@@ -76,7 +76,7 @@ public sealed class TcoSwitchesPanel : UserControl, IDisposable
             if (snapshot.Matrix is { } matrix)
             {
                 // Not released switches are hidden: sliced off, stored override kept, no row. So is a shelved switch outside debug mode.
-                var shown = matrix.Switches.Where(s => !TcoSwitchMatrix.IsHidden(s)).ToArray();
+                var shown = matrix.Switches.Where(s => !TcoSwitchMatrix.IsHidden(s, snapshot.DebugMode)).ToArray();
                 if (shown.Length != 0) body.Children.Add(Heading(T("Options")));
                 foreach (var state in shown) body.Children.Add(Row(state, snapshot.Machine));
             }

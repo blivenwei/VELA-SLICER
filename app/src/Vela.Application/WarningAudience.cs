@@ -13,8 +13,10 @@ namespace Vela.Application;
 /// </summary>
 public static class WarningAudience
 {
-    /// <summary>SliceCore's own message id families a user is shown: the prime tower printed over a part (move the tower).</summary>
-    public static readonly string[] ShownEngineFamilies = ["X-COLLIDE.", "X-OVERLAP.1.overlap", "X-OVERLAP.3.overlap"];
+    /// <summary>SliceCore's own message id families a user is shown: the toolhead collision simulation. The validator's tower-on-part
+    /// cells (X-OVERLAP.1 / .3) are debug-only since owner 12-16: the user is told by the original's own "Prime Tower is too close to
+    /// others" (W-TC-023) and path-conflict warnings, which fire on the same plates, and a real hit is stopped by the collision check.</summary>
+    public static readonly string[] ShownEngineFamilies = ["X-COLLIDE."];
 
     public static bool IsUserVisible(SliceWarning warning)
     {

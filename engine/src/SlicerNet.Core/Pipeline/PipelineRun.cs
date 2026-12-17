@@ -411,6 +411,9 @@ public sealed class PipelineRun
         return slots;
     }
 
+    /// <summary>到目前为止登记的场景警告（P7t 空层判定据此不重复发切片后校验已发过的空层警告）。</summary>
+    internal IReadOnlyList<SceneIssue> SceneWarnings => _sceneWarnings;
+
     public void AddSceneIssues(IEnumerable<SceneIssue> warnings)
     {
         ArgumentNullException.ThrowIfNull(warnings);

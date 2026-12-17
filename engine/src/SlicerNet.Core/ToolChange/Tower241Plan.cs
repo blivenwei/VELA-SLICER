@@ -55,7 +55,8 @@ internal sealed class Tower241Plan
     /// <summary>肋宽 <c>m_rib_width</c> = min(配置肋宽, min(D, W)/2)。</summary>
     public float RibWidth { get; init; }
 
-    /// <summary>肋长 <c>m_rib_length</c> = max(对角线, 对角线 + 额外肋长)。</summary>
+    /// <summary>肋长 <c>m_rib_length</c> = max(对角线, max(对角线, 按塔高保底) + 额外肋长)；按塔高保底 = √2 × 按塔高的最小塔深，只在肋形墙且塔深不足时生效
+    /// 〔上游 OrcaSlicer 2.5.2 WipeTower2.cpp 2510–2520，D-TCO-041 A〕。</summary>
     public float RibLength { get; init; }
 
     /// <summary>逐耗材的类别（同 <see cref="TowerSizingInputs.CategoryOf"/>）。</summary>
@@ -104,6 +105,9 @@ internal sealed class Tower241Plan
 internal static class Tower241Planner
 {
     private const int SolidLookahead = 4;
+
+    /// <summary>原版 <c>EPSILON</c>（libslic3r.h，double）。</summary>
+    private const double RibEpsilon = 1e-4;
 
     internal static float F(long nm) => (float)(nm / 1e6);
 
@@ -154,9 +158,9 @@ internal static class Tower241Planner
 
     /// <summary>
     /// 塔规划（<c>plan_tower_new</c>）。<paramref name="thicknessNm"/>[t] 与 <paramref name="eventsByLayer"/>[t] 为塔层 t（含跳过 / 并掉的稀疏层，同原版 <c>m_plan</c>）。
-    /// 任一段不可规划时 null。
+    /// <paramref name="heightNm"/> 为塔高 H（末塔层层顶，原版 <c>m_wipe_tower_height</c> = <c>m_plan.back().z</c>），只用于肋形墙按塔高保底的肋长。任一段不可规划时 null。
     /// </summary>
-    internal static Tower241Plan? Plan(TowerSizingInputs s, IReadOnlyList<long> thicknessNm, IReadOnlyList<IReadOnlyList<TowerEvent>> eventsByLayer, TowerWidths[] widths, long wMax)
+    internal static Tower241Plan? Plan(TowerSizingInputs s, IReadOnlyList<long> thicknessNm, IReadOnlyList<IReadOnlyList<TowerEvent>> eventsByLayer, TowerWidths[] widths, long wMax, long heightNm)
     {
         ArgumentNullException.ThrowIfNull(s);
         int n = eventsByLayer.Count;
@@ -219,8 +223,20 @@ internal static class Tower241Planner
         (float[] start, float towerDepth) = Tower241Float.BlockStarts(depth, wPos);
 
         // 肋长与肋宽：m_rib_length 初值 0。
+        // 肋形墙按塔高保底：塔深不足按塔高的最小塔深时，肋延长到 √2 × 最小塔深（塔身不加大）〔上游 OrcaSlicer 2.5.2 WipeTower2.cpp 2510–2514，
+        // "Like WipeTower::plan_tower_new()"；Bambu 2.9.2.62 WipeTower.cpp 1716–1754、Lix WipeTower2.cpp 2914 同；官方 2.4.1 没有，D-TCO-041 A〕。
+        float ribLength = 0f;
+        if (s.Outline.WallType == TowerWallType.Rib)
+        {
+            float minDepth = TowerEstimate.LimitDepthByHeight(F(heightNm));
+            if ((double)towerDepth + RibEpsilon < minDepth)
+            {
+                ribLength = MathF.Max(ribLength, minDepth * MathF.Sqrt(2f));
+            }
+        }
+
         float diagonal = MathF.Sqrt((towerDepth * towerDepth) + (width * width));
-        float ribLength = MathF.Max(0f, diagonal);
+        ribLength = MathF.Max(ribLength, diagonal);
         ribLength += F(s.Outline.ExtraRibLengthNm);
         ribLength = MathF.Max(diagonal, ribLength);
         float ribWidth = MathF.Min(F(s.Outline.RibWidthNm), MathF.Min(towerDepth, width) / 2f);

@@ -99,6 +99,14 @@ internal static class TimeEstimator
     private const double ToolchangeBaseS = 3.6;
     private const double ToolchangePerMmS = 0.0024;
     private const double RestartS = 0.25;
+
+    /// <summary>
+    /// S7 官方 2.4.1 塔写法的换头时长修正（s）。表的成对 base_s（calibration_v1 2026-11-20 起 +0.9 s）是在每次换头 3–4 次 <c>M400</c> 的塔上拟合的；官方 2.4.1 塔
+    /// 每次换头只 1 次 <c>M400</c>（另 2 条 <c>G4 S0</c>）。按 Klipper park 日志逐段核对（2026-12-16）：12-07..12-16 应用发送的 6 件（2–4 头，2545 段）每段多算 0.42–0.69 s，
+    /// 各件均值的中位 0.52 s；T-U1实机-036 四柱件 B 同向；同期 Lix 塔一件（531 段）0.15 s，Lix 塔不改。取 0.45 而非 0.52：这几件在开打段（4 头约 +15 s）与第一层另有少算，
+    /// 26 件已记录打印的整盘误差 RMS 0.98 % → 0.82 %，最大 2.07 % 不变。放在代码而不放表：应用按自己的字段表核对校准表（未知字段拒收），加键要两边一起改。只用于官方固件系列。
+    /// </summary>
+    private const double Official241ChangeS = -0.45;
     private const double StartFixedS = 351.74;
     private const double PerProbePointS = 1.06;
     private const double PreextrudeFixedS = 9.0;
@@ -183,6 +191,7 @@ internal static class TimeEstimator
         private HeaterModel? _startHeater;
         private int _switchFrom = -1;               // SM_PRINT_CHECK_SWITCH_EXTRUDER 时的头（first_use_runs 为真时），否则 −1
         private readonly bool[] _usedHeads = new bool[4];   // T 行选过的物理头（含开打区）
+        private bool _g4Tower;                     // S7：第一层之后见过塔段内的 G4（官方 2.4.1 塔写法），此后换头加 Official241ChangeS
 
         private bool Bench => inputs.Basis == TimeBasis.Benchmark;
 
@@ -303,6 +312,13 @@ internal static class TimeEstimator
                 {
                     Flush(_known);
                     double t = inStart ? 0 : Bench ? inputs.ConfigToolchangeS : Tco ? TableToolchangeSeconds(_scanner, T) : ToolchangeSeconds(_scanner);
+                    if (Tco && !inStart && _g4Tower && !T.Paxx)
+                    {
+                        // 官方 2.4.1 塔（塔段用 G4 S0 清前瞻、每次换头只 1 次 M400）：成对 base_s 是在每次换头 3–4 次 M400 的塔上拟合的，按段实测每次多算 0.42–0.69 s
+                        // （见 Official241ChangeS）。按塔段内第一条 G4 认出写法，之后的换头生效（第一次换头不改）。
+                        t = Math.Max(0, t + Official241ChangeS);
+                    }
+
                     if (Tco && inStart)
                     {
                         _sc += StartToolchangeSeconds(_scanner, T);
@@ -337,6 +353,10 @@ internal static class TimeEstimator
                         // NeedPrime；wait_moves（M400）才轮询到队列空〕。
                         // 官方 2.4.1 塔每次换头 2 条 G4 S0，实测每条额外耗时约 0.03 s，而按清空点计一次重启 0.25 s。开打区照旧（开打段取表）。
                         _flushed = _flushed || !(Tco && !inStart && cmd == "G4");
+                        if (Tco && !inStart && _layersSeen > 0 && cmd == "G4" && _scanner.InTower)
+                        {
+                            _g4Tower = true;
+                        }
                     }
 
                     if (cmd is "M104" or "M109" && TemperatureHead(_scanner, inputs.HeadCount) is (int head, double target))

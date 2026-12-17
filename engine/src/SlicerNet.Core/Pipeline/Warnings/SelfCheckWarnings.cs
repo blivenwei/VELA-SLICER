@@ -2,7 +2,7 @@ namespace SlicerNet.Core.Pipeline.Warnings;
 
 /// <summary>
 /// 引擎自检的警告码 <c>E-SELFCHECK</c>（消息号 <c>E-SELFCHECK.&lt;变体&gt;</c>，颜色只看消息表第 9 列“拦打印”）。
-/// 本类只登记已降级的码：区域阶段（P4）发出的 <c>E-SELFCHECK.region_gap</c>，写出阶段发出的 <c>E-SELFCHECK.purge_short</c>、
+/// 本类只登记已降级的码：区域阶段（P4）发出的 <c>E-SELFCHECK.region_gap</c>、<c>E-SELFCHECK.region_outside</c>，写出阶段发出的 <c>E-SELFCHECK.purge_short</c>、
 /// 换刀规划阶段（P7t）发出的 <c>E-SELFCHECK.tower_bound</c>。墙环无上级（P7 <c>E-PATH-WALL</c>）在生产中照原版丢弃、不出警告，严格模式照旧抛。
 /// </summary>
 public static class SelfCheckWarnings

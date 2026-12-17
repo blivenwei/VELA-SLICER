@@ -2,8 +2,8 @@
  "schema": "slicernet.val.rules/1",
  "spec": "S-VAL-001 v0.2",
  "validator": "slicernet-val",
- "validator_version": 50,
- "rules_version": "u1-firmware/25",
+ "validator_version": 51,
+ "rules_version": "u1-firmware/26",
  "status": "草案（方案侧，2026-10-14）；自 2026-10-15 20:00 CDT 起冻结；数值带〔待核对〕者见 S-VAL-001 附录 A",
  "note": "U1 校验器的数据文件：机器常量、容差、指令清单与限值键。规则文字以 S-VAL-001 第 3 章为准；本文件只给数值与清单。改动任一数值或清单都要升 rules_version（S-VAL-001 3.14）。",
  "machine": {
@@ -128,9 +128,11 @@
   "u1tco_short_toolchange_retract",
   "u1tco_bambu_tree_support",
   "u1tco_tower_wide_fast_purge",
+  "u1tco_tower_unified_wall_filament",
+  "u1tco_tower_first_layer_fill",
   "u1tco_tower_official_241"
  ],
- "switches_with_rules_note": "S-VAL-001 0.2m 3.16 第 16 条：本规则集已覆盖其附加安全条件的开关（S7 只改时间估算；S8 只加 M400 / M118 标记行；S3 只改冲刷量，由塔规则与 X-FLOW 兜住）。开关行列出的键既不在本清单、也不在 switches_without_rules 中即按 X-STRUCTURE.15 拦截。u1tco_heater_planner（S1）：V-B.10（停靠头保温时长）已实现，按原版写出后加入（D-TCO-003 第 5 节，项目经理 com-1 2026-10-30 批准）；u1tco_lane_tower（分道塔）：L 系 V-A3、V-A4、X-STRUCT-L、X-LANE-PLAN 照原版实现后加入，同一次合入删去 X-STRUCTURE.15 的计划行一项（D-TCO-004，项目经理 com-1 2026-10-30 批准）。u1tco_adaptive_mesh（S9）：V-C.1–.4 实现后移入（D-TCO-002；移出 switches_without_rules 属放宽，项目经理批准后合入）。u1tco_tower_change_layers_only（S4）：V-A.S4.1、V-A.S4.2 照原版 check_descent 实现后移入（D-TCO-006；移出 switches_without_rules 属放宽，项目经理批准后合入）。u1tco_prime_flow / u1tco_prime_first_speed（S2）：X-FLOW.3（S2 塔冲刷流量拦截）照原版 tower_flow_blocks 实现后移入；u1tco_unload_flow_cap：只把卸料线降到 0.7 × 耗材上限，由 X-FLOW.1 卸料档兜住，移入（D-TCO-007；移出 switches_without_rules 与新列入属放宽，项目经理批准后合入）。u1tco_purge_exact（擦够即止）：原版校验器对它没有专用规则，只改塔上冲刷 / 卸料的长度与带深，由塔规则与 X-FLOW 兜住，照原版移入（D-TCO-008；移出 switches_without_rules 属放宽，项目经理批准后合入）。u1tco_dock_prime（S6）：S-VAL-001 v0.3h 起 X-S6.1、X-S6.2 已实现；S6 闸门照原版打开后移入（D-TCO-010；移出 switches_without_rules 属放宽，项目经理 com-1 2026-10-31 按负责人照原版缺省批准）。u1tco_hidden_prime（S5）：原版只做影子统计、不改 G-code（HIDDEN_PRIME_PRINTS = false），校验器的 S5 规则在原版恒不运行，打开时文件与关闭时只差开关行，照原版移入（D-TCO-014；移出 switches_without_rules 属放宽，项目经理批准后合入）。我方宿主开关 u1tco_skip_tower_ironing、u1tco_short_toolchange_retract（D-TCO-037）、u1tco_bambu_tree_support（D-SUP-005）、u1tco_tower_wide_fast_purge（D-TCO-038）、u1tco_tower_official_241（D-TCO-033 第 4 期）：此前不写进开关行、校验器看不到，文件照基础规则（塔规则、X-FLOW、X-RETRACT、支撑与碰撞类规则）判定；自 S-TCO-001 3.3.2 补订起生效为开时写进开关行（只为单看文件能知道开没开），写与不写只差开关行与 TCO 头两行、其余字节相同，判定结论不应变化，照此列入（负责人 2026-11-30 交办，validator_version 40、rules_version u1-firmware/22）。",
+ "switches_with_rules_note": "S-VAL-001 0.2m 3.16 第 16 条：本规则集已覆盖其附加安全条件的开关（S7 只改时间估算；S8 只加 M400 / M118 标记行；S3 只改冲刷量，由塔规则与 X-FLOW 兜住）。开关行列出的键既不在本清单、也不在 switches_without_rules 中即按 X-STRUCTURE.15 拦截。u1tco_heater_planner（S1）：V-B.10（停靠头保温时长）已实现，按原版写出后加入（D-TCO-003 第 5 节，项目经理 com-1 2026-10-30 批准）；u1tco_lane_tower（分道塔）：L 系 V-A3、V-A4、X-STRUCT-L、X-LANE-PLAN 照原版实现后加入，同一次合入删去 X-STRUCTURE.15 的计划行一项（D-TCO-004，项目经理 com-1 2026-10-30 批准）。u1tco_adaptive_mesh（S9）：V-C.1–.4 实现后移入（D-TCO-002；移出 switches_without_rules 属放宽，项目经理批准后合入）。u1tco_tower_change_layers_only（S4）：V-A.S4.1、V-A.S4.2 照原版 check_descent 实现后移入（D-TCO-006；移出 switches_without_rules 属放宽，项目经理批准后合入）。u1tco_prime_flow / u1tco_prime_first_speed（S2）：X-FLOW.3（S2 塔冲刷流量拦截）照原版 tower_flow_blocks 实现后移入；u1tco_unload_flow_cap：只把卸料线降到 0.7 × 耗材上限，由 X-FLOW.1 卸料档兜住，移入（D-TCO-007；移出 switches_without_rules 与新列入属放宽，项目经理批准后合入）。u1tco_purge_exact（擦够即止）：原版校验器对它没有专用规则，只改塔上冲刷 / 卸料的长度与带深，由塔规则与 X-FLOW 兜住，照原版移入（D-TCO-008；移出 switches_without_rules 属放宽，项目经理批准后合入）。u1tco_dock_prime（S6）：S-VAL-001 v0.3h 起 X-S6.1、X-S6.2 已实现；S6 闸门照原版打开后移入（D-TCO-010；移出 switches_without_rules 属放宽，项目经理 com-1 2026-10-31 按负责人照原版缺省批准）。u1tco_hidden_prime（S5）：原版只做影子统计、不改 G-code（HIDDEN_PRIME_PRINTS = false），校验器的 S5 规则在原版恒不运行，打开时文件与关闭时只差开关行，照原版移入（D-TCO-014；移出 switches_without_rules 属放宽，项目经理批准后合入）。我方宿主开关 u1tco_skip_tower_ironing、u1tco_short_toolchange_retract（D-TCO-037）、u1tco_bambu_tree_support（D-SUP-005）、u1tco_tower_wide_fast_purge（D-TCO-038）、u1tco_tower_official_241（D-TCO-033 第 4 期）：此前不写进开关行、校验器看不到，文件照基础规则（塔规则、X-FLOW、X-RETRACT、支撑与碰撞类规则）判定；自 S-TCO-001 3.3.2 补订起生效为开时写进开关行（只为单看文件能知道开没开），写与不写只差开关行与 TCO 头两行、其余字节相同，判定结论不应变化，照此列入（负责人 2026-11-30 交办，validator_version 40、rules_version u1-firmware/22）。我方宿主开关 u1tco_tower_unified_wall_filament、u1tco_tower_first_layer_fill（D-TCO-041 B、D，试验，缺省关）：只改塔墙所用耗材与塔首层墙内的同心填充，塔内运动由塔规则、X-FLOW 与碰撞类规则判定，照同一理由列入（validator_version 51、rules_version u1-firmware/26）。",
  "switches_without_rules": [],
  "commands": {
   "known": [

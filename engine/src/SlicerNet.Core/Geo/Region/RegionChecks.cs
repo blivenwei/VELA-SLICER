@@ -65,7 +65,9 @@ public static class RegionChecks
     }
 
     /// <summary>a − (offset(b_1, d) ∪ … ∪ offset(b_n, d)) 非空时为真。各 offset 逐个作为减数，一次差集，不先求并；外扩口径与 <see cref="GrowsOutside"/> 相同。d = 0
-    /// 时直接以 b_i 为减数。</summary>
+    /// 时直接以 b_i 为减数。d &gt; 0 时 b_i 本身也作减数：库后端的偏置照原版先抽稀短边（<c>LibraryBackend.AddDecimated</c>），
+    /// 宽不到 d 的细三角岛抽稀后不足 3 点即被丢掉，offset(b_i, d) 因而不一定 ⊇ b_i；判定要的是"超出 b_i 的 d 邻域"，b_i 内的点一律不算外长
+    /// （sm-31650：P3 截面里长 76 µm、宽约 12 nm 的细三角岛同时在 a 与 U_0 中，偏置后的 U_0 没有它，断言误报）。</summary>
     public static bool GrowsOutsideAny(PolygonSet a, ReadOnlySpan<PolygonSet> bounds, long toleranceNm)
     {
         ArgumentNullException.ThrowIfNull(a);
@@ -75,11 +77,19 @@ public static class RegionChecks
             return false;
         }
 
-        var subtrahends = new PolygonSet[bounds.Length];
+        var subtrahends = new PolygonSet[toleranceNm == 0 ? bounds.Length : 2 * bounds.Length];
         for (int i = 0; i < bounds.Length; i++)
         {
             ArgumentNullException.ThrowIfNull(bounds[i]);
-            subtrahends[i] = toleranceNm == 0 ? bounds[i] : Offset(bounds[i], toleranceNm, JoinKind.Miter);
+            if (toleranceNm == 0)
+            {
+                subtrahends[i] = bounds[i];
+            }
+            else
+            {
+                subtrahends[2 * i] = Offset(bounds[i], toleranceNm, JoinKind.Miter);
+                subtrahends[(2 * i) + 1] = bounds[i];
+            }
         }
 
         return NonEmptyDifference(a, subtrahends, ignoreRoundingSlivers: toleranceNm > 0);
@@ -90,11 +100,13 @@ public static class RegionChecks
     {
         ArgumentNullException.ThrowIfNull(u0);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(gapNm);
-        var expanded = new PolygonSet[pieces.Length];
+        // 各块本身也作减数：理由同 GrowsOutsideAny（偏置抽稀会丢掉宽不到 w 的细岛，块内的点不算漏）。
+        var expanded = new PolygonSet[2 * pieces.Length];
         for (int i = 0; i < pieces.Length; i++)
         {
             ArgumentNullException.ThrowIfNull(pieces[i]);
-            expanded[i] = Offset(pieces[i], gapNm, JoinKind.Miter);
+            expanded[2 * i] = Offset(pieces[i], gapNm, JoinKind.Miter);
+            expanded[(2 * i) + 1] = pieces[i];
         }
 
         return LeavesGapExpanded(u0, expanded);
@@ -114,11 +126,27 @@ public static class RegionChecks
 
     /// <summary>断言用的扩张 offset(x, δ)（斜接 limit 2，<c>SimplifyTolerance</c> = 0，<c>MinArea</c> = <c>MinHoleArea</c> =
     /// 0）：只供断言的调用方预先求减数与上界，结果不交给路径生成，不计入运算链 k。</summary>
+    /// <remarks>结果为 offset(x, δ) ∪ x：库后端的偏置抽稀会丢掉宽不到 δ 的细岛（见 <see cref="GrowsOutsideAny"/>），并上 x 才保证 ⊇ x。</remarks>
     public static PolygonSet Expand(PolygonSet x, long deltaNm)
     {
         ArgumentNullException.ThrowIfNull(x);
         ArgumentOutOfRangeException.ThrowIfNegative(deltaNm);
-        return deltaNm == 0 ? x : Offset(x, deltaNm, JoinKind.Miter);
+        if (deltaNm == 0 || x.Count == 0)
+        {
+            return x;
+        }
+
+        PolygonSet grown = Offset(x, deltaNm, JoinKind.Miter);
+        var rings = new List<Point2[]>();
+        foreach (PolygonSet s in (ReadOnlySpan<PolygonSet>)[grown, x])
+        {
+            for (int i = 0; i < s.Count; i++)
+            {
+                rings.AddRange(s[i].Rings());
+            }
+        }
+
+        return RegionOps.Union(RingInput.FromRings(rings), FillRule.NonZero, Exact);
     }
 
     private static PolygonSet Offset(PolygonSet x, long delta, JoinKind join) =>

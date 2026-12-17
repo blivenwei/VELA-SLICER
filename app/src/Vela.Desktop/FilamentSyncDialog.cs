@@ -17,9 +17,14 @@ namespace Vela.Desktop;
 /// the plate has nothing to show).</summary>
 internal sealed record FilamentSyncPlate(int Number, Func<Task<FilamentSlotRaster?>> Render);
 
+/// <param name="MixedRecipes">The recipes a slot may be mapped to (the device library, or the project's own without one).</param>
+/// <param name="ProjectRecipes">The project's mixed recipes: no source cards (as the original's Source row), they colour the
+/// previews at their virtual numbers.</param>
+/// <param name="MixedPreview">The project's recipe colours for four new physical colours and types (null: not estimated).</param>
 internal sealed record FilamentSyncRequest(IReadOnlyList<FilamentSyncEntry> Design, IReadOnlyList<FilamentSyncEntry> Machine,
     IReadOnlyList<FilamentSyncPlate> Plates, int CurrentPlate = 0,
-    IReadOnlyList<MixedFilamentRecipe>? MixedRecipes = null);
+    IReadOnlyList<MixedFilamentRecipe>? MixedRecipes = null, IReadOnlyList<MixedFilamentRecipe>? ProjectRecipes = null,
+    Func<IReadOnlyList<string>, IReadOnlyList<string>, Task<IReadOnlyDictionary<int, string>?>>? MixedPreview = null);
 
 /// <summary>立即同步: the mode, the machine filament chosen for every slot (匹配映射) and the check box.</summary>
 internal sealed record FilamentSyncChoice(FilamentSyncMode Mode, IReadOnlyList<FilamentSyncEntry> Chosen, bool AddUnused, IReadOnlyDictionary<int, int>? RecipeAssignments = null);
@@ -65,6 +70,27 @@ internal sealed class FilamentSyncDialog
     /// <summary>Asked when a native drag ended with no drop accepted: was the button released outside this window
     /// (rather than Escape)? <see cref="NativeDragEnd"/> by default; UI tests replace it.</summary>
     internal Func<bool> DragReleasedOutsideWindow { get; set; }
+    /// <summary>Asked before syncing a project that has mixed recipes (the original's onSync confirmation); null syncs at once.</summary>
+    internal Func<Task<bool>>? ConfirmMixedChange { get; set; }
+    internal const string MixedChangeText = "Some filaments used in color mixing will be replaced or removed. This will update the color mixing results. Continue?";
+
+    /// <summary>The original's Yes/No before syncing a project with mixed recipes (SyncFilamentColorDialog.cpp 450-457); closing is No.</summary>
+    internal static (Window Window, Task<bool> Decision) BuildMixedChangeConfirmation()
+    {
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new Window { Title = LocalText.Get("Warning"), Name = "SyncMixedConfirm", Width = 420, SizeToContent = SizeToContent.Height,
+            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, FontFamily = ShellStyles.SourceFont, FontSize = 12 };
+        var panel = new StackPanel { Margin = new Thickness(20), Spacing = 18 };
+        panel.Children.Add(new TextBlock { Name = "SyncMixedMessage", TextWrapping = TextWrapping.Wrap, Text = LocalText.Get(MixedChangeText) });
+        var yes = new Button { Name = "SyncMixedYes", Content = LocalText.Get("Yes"), IsDefault = true, Padding = new Thickness(14, 4) };
+        var no = new Button { Name = "SyncMixedNo", Content = LocalText.Get("No"), IsCancel = true, Padding = new Thickness(14, 4) };
+        yes.Click += (_, _) => { decision.TrySetResult(true); window.Close(); };
+        no.Click += (_, _) => { decision.TrySetResult(false); window.Close(); };
+        window.Closed += (_, _) => decision.TrySetResult(false);
+        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { yes, no } });
+        window.Content = panel;
+        return (window, decision.Task);
+    }
     private Border? dropTarget;
     /// <summary>Where the last drop landed: a slot (0-based), <see cref="Unassigned"/> (taken off its slot) or none.</summary>
     private int? dropLanding;
@@ -294,9 +320,20 @@ internal sealed class FilamentSyncDialog
 
     public bool AddUnused { get => addUnused.IsChecked == true; set => addUnused.IsChecked = value; }
 
-    public void Sync()
+    public void Sync() => _ = SyncAsync();
+
+    private bool confirming;
+    private async Task SyncAsync()
     {
         if (Mode == FilamentSyncMode.Mapping && Enumerable.Range(0, chosen.Length).Any(i => !recipeAssignments.ContainsKey(i + 1) && chosen[i].IsNone)) return;
+        // As the original (SyncFilamentColorDialog.cpp onSync): a project with mixed recipes asks first; No keeps the dialog open.
+        if (request.ProjectRecipes is { Count: > 0 } && ConfirmMixedChange is { } confirm)
+        {
+            if (confirming) return;
+            confirming = true;
+            try { if (!await confirm()) return; }
+            finally { confirming = false; }
+        }
         result.TrySetResult(new(Mode, chosen.ToArray(), Mode == FilamentSyncMode.Mapping && AddUnused,
             Mode == FilamentSyncMode.Mapping && recipeAssignments.Count > 0 ? new Dictionary<int, int>(recipeAssignments) : null));
         Window.Close();
@@ -431,7 +468,6 @@ internal sealed class FilamentSyncDialog
             dropLanding = slot;
             recipeAssignments[slot + 1] = recipe.VirtualId; dragCommitted = true; e.DragEffects = DragDropEffects.Copy; e.Handled = true;
             addUnused.IsChecked = false; addUnused.IsEnabled = false;
-            modeHint.Text = LocalText.Get("Model source colors and recipes stay visible. Map each source to a nozzle filament or a device recipe.");
             RenderCards(); Recolour();
         }, RoutingStrategies.Bubble);
     }
@@ -823,7 +859,7 @@ internal sealed class FilamentSyncDialog
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OutOfMemoryException) { next = null; }
             if (plate != index) return;
             raster = next;
-            var design = request.Design.Select(d => d.Colour).ToArray();
+            var design = BeforePalette();
             var original = next is null ? null : await Task.Run(() => FilamentSyncPreview.Colourize(next, design));
             if (plate != index || !ReferenceEquals(raster, next)) return;
             originalImage.Source = next is null || original is null ? null : Bitmap(original, next.Size);
@@ -839,13 +875,17 @@ internal sealed class FilamentSyncDialog
         var palette = MappedPalette();
         MappedColoursChanged?.Invoke(palette);
         var version = ++recolourVersion;
-        if (raster is not { } source) { mappedImage.Source = null; return Task.CompletedTask; }
-        var fallback = request.Design.Select(d => d.Colour).ToArray();
+        var fallback = BeforePalette();
         var task = Apply();
         PreviewTask = task;
         return task;
         async Task Apply()
         {
+            var key = mixedPreviewKey;
+            await UpdateMixedPreview();
+            if (version != recolourVersion) return;
+            if (mixedPreviewKey != key) { palette = MappedPalette(); MappedColoursChanged?.Invoke(palette); }
+            if (raster is not { } source) { mappedImage.Source = null; return; }
             var bgra = await Task.Run(() => FilamentSyncPreview.Colourize(source, palette, fallback));
             if (version != recolourVersion || !ReferenceEquals(source, raster)) return;
             mappedImage.Source = Bitmap(bgra, source.Size);
@@ -854,7 +894,10 @@ internal sealed class FilamentSyncDialog
 
     private int recolourVersion;
 
-    private IReadOnlyList<string> MappedPalette()
+    private IReadOnlyList<string> MappedPalette() => WithProjectRecipes(PhysicalPalette(),
+        Mode == FilamentSyncMode.Mapping && recipeAssignments.Count == 0 && MixedPreviewKey() == mixedPreviewKey ? mixedPreview : null);
+
+    private IReadOnlyList<string> PhysicalPalette()
     {
         if (Mode == FilamentSyncMode.Mapping && recipeAssignments.Count > 0)
             return request.Design.Select((d, i) => recipeAssignments.TryGetValue(i + 1, out var id)
@@ -864,6 +907,40 @@ internal sealed class FilamentSyncDialog
         var remap = FilamentSyncService.OverwriteRemap(request.Design.Count, request.Machine);
         if (remap is null) return request.Design.Select(d => d.Colour).ToArray();
         return Enumerable.Range(1, request.Design.Count).Select(k => remap[k] >= 1 && remap[k] <= slots.Count ? slots[remap[k] - 1].Colour : request.Design[k - 1].Colour).ToArray();
+    }
+
+    /// <summary>The "before" colours: the project slots, then each project recipe at its virtual number (index = number - 1).</summary>
+    private string[] BeforePalette() => WithProjectRecipes(request.Design.Select(d => d.Colour).ToArray(), null).ToArray();
+
+    /// <summary><paramref name="physical"/> extended to the project's recipe numbers: a recipe takes <paramref name="mixed"/>'s colour when
+    /// given, else its own; gaps stay empty (no colour).</summary>
+    private IReadOnlyList<string> WithProjectRecipes(IReadOnlyList<string> physical, IReadOnlyDictionary<int, string>? mixed)
+    {
+        if (request.ProjectRecipes is not { Count: > 0 } recipes) return physical;
+        var palette = new string[Math.Max(physical.Count, recipes.Max(r => r.VirtualId))];
+        for (var i = 0; i < palette.Length; i++) palette[i] = i < physical.Count ? physical[i] : "";
+        foreach (var recipe in recipes)
+            if (recipe.VirtualId > physical.Count)
+                palette[recipe.VirtualId - 1] = mixed?.GetValueOrDefault(recipe.VirtualId) ?? recipe.DisplayColor;
+        return palette;
+    }
+
+    // The original's mapped preview recomputes the recipe colours from the new physical colours (SyncFilamentColorDialog.cpp
+    // 671-698); here the engine estimates them for the chosen nozzles, the latest estimate kept with the mapping it was made for.
+    private IReadOnlyDictionary<int, string>? mixedPreview;
+    private string? mixedPreviewKey;
+    private string MixedPreviewKey() => string.Join(";", chosen.Select(c => c.Colour + "/" + c.Type));
+
+    private async Task UpdateMixedPreview()
+    {
+        if (request.MixedPreview is not { } estimate || Mode != FilamentSyncMode.Mapping || recipeAssignments.Count > 0 || chosen.Any(c => c.IsNone)) return;
+        var key = MixedPreviewKey();
+        if (key == mixedPreviewKey) return;
+        IReadOnlyDictionary<int, string>? colours;
+        try { colours = await estimate(chosen.Select(c => c.Colour).ToArray(), chosen.Select(c => c.Type).ToArray()); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException) { colours = null; }
+        if (colours is null || key != MixedPreviewKey()) return;
+        mixedPreview = colours; mixedPreviewKey = key;
     }
 
     private static WriteableBitmap Bitmap(byte[] bgra, int size)

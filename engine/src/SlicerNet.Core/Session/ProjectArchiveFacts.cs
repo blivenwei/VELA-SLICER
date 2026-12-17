@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
+using SlicerNet.Core.Mdl.ThreeMf;
 
 namespace SlicerNet.Core.Session;
 
@@ -372,7 +373,7 @@ public sealed record ProjectArchiveFacts(
 
     /// <summary>
     /// 主模型文件的 metadata：每个 <c>metadata</c> 元素按名记入（没有 name 属性时沿用上一个名）；model_id、Region 另记；Application 以 BambuStudio- / Snapmaker_Orca- 开
-    /// 头时为 BBL 文件、取其后版本，OrcaSlicer 读得成版本时为 BBL 且以它为文件版本；包关系里的 cover-thumbnail-small / middle 不覆盖已有项地记为 Thumbnail_Small /
+    /// 头时为 BBL 文件（认法同 <c>PlateOrigin.IsHomeProject</c>）、取其后版本，OrcaSlicer 读得成版本时为 BBL 且以它为文件版本；包关系里的 cover-thumbnail-small / middle 不覆盖已有项地记为 Thumbnail_Small /
     /// Thumbnail_Middle。
     /// </summary>
     private static ModelInfo ReadModelInfo(Dictionary<string, ZipArchiveEntry> entries)
@@ -406,7 +407,8 @@ public sealed record ProjectArchiveFacts(
             }
         }
 
-        string root = (start ?? "/3D/3dmodel.model").TrimStart('/');
+        // 关系目标是 URI（`%23` 即 `#`）：照 Mdl 读模型时的解法（Opc.Resolve，百分号解码）找条目，否则含 `#`、空格等的主模型名读不到 metadata。
+        string root = (start is null ? null : Opc.Resolve(null, start)) ?? "3D/3dmodel.model";
         string? orca = null, application = null;
         if (entries.TryGetValue(root, out ZipArchiveEntry? model))
         {

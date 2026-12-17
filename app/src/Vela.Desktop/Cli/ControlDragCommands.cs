@@ -15,10 +15,12 @@ internal static class ControlDragCommands
 {
     [CliCommand("ui", Name = "drag_control", Description = "Test only: a left-button drag like the user's on a visible, enabled control found by its "
         + "Name (e.g. a slider), from --from FX,FY to --to FX,FY given as fractions (0..1) of the control's width and height. Replies with the "
-        + "control's value when it has one. Refused on the owner's instance unless --allow-owner-instance.", Tags = ["test"])]
+        + "control's value when it has one. With --dialog the control is looked up in the open dialog (e.g. MixedFilamentMinimumRatio of "
+        + "MixedFilamentDialog). Refused on the owner's instance unless --allow-owner-instance.", Tags = ["test"])]
     [CliArg("control", "The control's Name.", Positional = true, Required = true)]
     [CliArg("from", "Start: FX,FY fractions of the control's box (default 0.5,0.5).")]
     [CliArg("to", "End: FX,FY fractions of the control's box.", Required = true)]
+    [CliArg("dialog", "Look in the open dialog instead of the project tab.", Flag = true)]
     [CliArg("allow_owner_instance", "Allow this on an instance slicer-cli did not start.", Flag = true)]
     private static async Task<CliReply> DragControl(CliContext c)
     {
@@ -26,9 +28,21 @@ internal static class ControlDragCommands
             return CliContext.Refused(ErrorCode.Unsupported, "owner_instance", "ui.drag_control runs on isolated instances only (or give --allow-owner-instance).");
         var (window, error) = c.Workspace();
         if (error is not null) return error;
-        if (CliContext.Admit(window!) is { } refused) return refused;
+        IEnumerable<Control> roots;
+        if (c.Flag("dialog"))
+        {
+            // like ui.type --dialog: the dialog is what the user works in while it is open; the project must not be busy
+            if (CliContext.OpenDialog() is not { } dialog) return CliContext.Failed(ErrorCode.InvalidArgument, "not_open", "No dialog is open.");
+            if (window!.CliBusy) return CliContext.Busy("The project is busy.");
+            roots = [dialog];
+        }
+        else
+        {
+            if (CliContext.Admit(window!) is { } refused) return refused;
+            roots = c.Host.CliRoots(window!).Append(window!);
+        }
         var name = c.Arg("control")!;
-        var control = c.Host.CliRoots(window!).Append(window!).SelectMany(r => r.GetVisualDescendants().OfType<Control>())
+        var control = roots.SelectMany(r => r.GetVisualDescendants().OfType<Control>())
             .FirstOrDefault(x => x.Name == name && x.IsEffectivelyVisible && x.IsEffectivelyEnabled);
         if (control is null) return CliContext.Failed(ErrorCode.InvalidArgument, "not_found", "No visible, enabled control " + name + ".");
         if (TopLevel.GetTopLevel(control) is not { } top) return CliContext.Failed(ErrorCode.InvalidArgument, "not_found", "The control is not shown.");

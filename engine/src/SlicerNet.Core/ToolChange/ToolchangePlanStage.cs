@@ -130,6 +130,8 @@ public sealed partial class ToolchangePlanStage : StageBody
         U1tcoSwitches.SkipTowerIroningKey,
         U1tcoSwitches.TowerWideFastPurgeKey,
         U1tcoSwitches.TowerOfficial241Key,
+        U1tcoSwitches.TowerUnifiedWallFilamentKey,
+        U1tcoSwitches.TowerFirstLayerFillKey,
         // 料架起挤开关：只在闸门打开时声明，闸门关闭时读集与此前相同（P2 判 TC_OPTIMIZER_SWITCH）。
         .. (TowerlessGate.DockPrimeOpen ? (string[])[ToolChangeSupportRules.DockPrimeKey] : []),
         // 开打调平范围：打开时本阶段留下首层凸包点。
@@ -291,9 +293,13 @@ public sealed partial class ToolchangePlanStage : StageBody
 
         WriterSettingsBuilder.RequireJudged(used, _judged, "P7t");
 
-        // 空层与首层为空照原版拒切：在规划换刀之前，按 P7 的实际路径判。
-        EmptyLayerCheck.Run(run.Plan ?? throw new InvalidOperationException("layer plan not available"), output, layers,
-            run.Upstream<UnitSlot<SliceUnitResult>[]>(StageIds.Regions), objects, _view, ObjectViews);
+        // 空层（照原版界面：严重警告、照常出件）与首层为空（拒切）：在规划换刀之前，按 P7 的实际路径判。
+        List<SceneIssue> emptyLayers = EmptyLayerCheck.Run(run.Plan ?? throw new InvalidOperationException("layer plan not available"), output, layers,
+            run.Upstream<UnitSlot<SliceUnitResult>[]>(StageIds.Regions), objects, _view, ObjectViews, run.SceneWarnings);
+        if (emptyLayers.Count > 0)
+        {
+            run.AddSceneIssues(emptyLayers);
+        }
         ToolChangeSettings settings = BuildSettings(_view, maxFilament + 1, used, ObjectViews) with
         {
             TowerThin = TowerThinning(run.Upstream<Slicing.SliceStageOutput>(StageIds.Slice).Plan, objects, usedHeads),
@@ -864,6 +870,8 @@ public sealed partial class ToolchangePlanStage : StageBody
             PurgeExact = PrimeSwitchOn(view, PurgeExactKey),
             SkipTowerIroning = PrimeSwitchOn(view, U1tcoSwitches.SkipTowerIroningKey),
             WideFastPurge = PrimeSwitchOn(view, U1tcoSwitches.TowerWideFastPurgeKey),
+            UnifiedWallFilament = PrimeSwitchOn(view, U1tcoSwitches.TowerUnifiedWallFilamentKey),
+            FirstLayerFill = PrimeSwitchOn(view, U1tcoSwitches.TowerFirstLayerFillKey),
             TowerGenerator = GeneratorOf(view),
             MachineMaxSpeedMmS = PrimeSwitchOn(view, U1tcoSwitches.TowerWideFastPurgeKey) ? MachineXyMaxSpeed(view) : 500,
             TowerFramework = TowerFrameworkOf(view),

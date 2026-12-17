@@ -16,7 +16,12 @@ internal enum MeshEdgeKind : byte
 
 internal readonly record struct ComponentInfo(bool Closed, bool Orientable, bool Guessed, long ZMin, long ZMax)
 {
-    public bool Trusted => Closed && Orientable && !Guessed;
+    /// <summary>
+    /// 截面分组（S-MESH-001 3.5.9 v0.3e）：可定向分量的线段进可信组（non-zero），只有不可定向分量进不可信组（even-odd）。
+    /// 开放、方向按体积推测的可定向分量也进可信组：原版 Regular 截面一律按 non-zero 求并〔官方 2.4.1 TriangleMeshSlicer.cpp 2030–2033〕，
+    /// 两个各自开放的重叠壳按 even-odd 会把重叠部分挖空（sm-46830 JIMGA_Thorax Button：去掉 9 个退化三角形后两壳都开放，0.52–1.16 mm 只剩 16 mm² 细环，空层拒切；D-FIX-006）。
+    /// </summary>
+    public bool Trusted => Orientable;
 }
 
 public sealed record NormalizationReport(

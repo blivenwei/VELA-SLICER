@@ -177,7 +177,7 @@ public static partial class MixedFilamentEdit
 
     /// <summary>各盘逐层自定义 G-code 的换料、换色命令按同步的 <c>assignments</c> 改目标：有这类命令且某个目标是混色（&gt; 4）时照原版文字拒绝；目标在表中的改为表中的号，颜色取新配置的 <c>filament_colour</c>
     /// 第 extruder 项。</summary>
-    private static ImmutableArray<DocumentPlate> RemapPlateGcodes(ImmutableArray<DocumentPlate> plates, JsonElement sync, SessionConfig config)
+    internal static ImmutableArray<DocumentPlate> RemapPlateGcodes(ImmutableArray<DocumentPlate> plates, JsonElement sync, SessionConfig config)
     {
         if (!sync.TryGetProperty("assignments", out JsonElement assignments) || assignments.ValueKind != JsonValueKind.Object)
         {
@@ -235,6 +235,6 @@ public static partial class MixedFilamentEdit
             }
         }
 
-        return result.MoveToImmutable();
+        return result.ToImmutable(); // 空数组的 ToBuilder 容量为 8，MoveToImmutable 会抛（无盘模型的同步曾令 Worker 退出）
     }
 }

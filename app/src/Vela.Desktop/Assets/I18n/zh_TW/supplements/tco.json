@@ -280,6 +280,10 @@
       "Wide tower lines with a fast purge start": "塔寬線、補擠快起步",
       "Tower surface is coarser and the first lines after a head change may be thin. Try a small print first.": "塔面更粗，換頭後頭幾行可能偏細。先用小件試。",
       "Trial: the prime tower is printed with wider lines (0.8 mm on a 0.4 mm nozzle) and the purge after a head change runs at half speed for the first line and then at full speed, limited only by the filament's maximum flow instead of 90 mm/s. Like the Bambu H3C. The original starts slowly and speeds up over about a dozen lines.": "試驗：換料塔改用寬線印（0.4 公釐噴嘴用 0.8 公釐），換頭後的補擠第一行半速、第二行起全速，速度只受耗材最大流量限制，不再受 90 公釐/秒限制。做法照 Bambu H3C。原版是慢速起步、十來行才加到全速。",
+      "One filament for the whole tower wall": "塔牆全塔用同一種耗材",
+      "Fill the first tower layer inside the wall": "塔首層填滿牆內空隙",
+      "When on, the prime tower's outer wall is printed with the same filament on every layer where possible (the most used filament of the most used material type on the tower). When different materials such as PLA and PETG share a print, this keeps the tower wall layers from parting and the tower from falling over.": "開啟後，擦料塔外牆整座塔盡量用同一種耗材列印（塔上用得最多的那類材料裡最常用的一種）。混用 PLA、PETG 等不同材料時，可減少塔牆層間黏不住導致塔倒。",
+      "When on, the first layer of the prime tower fills the space inside the outer wall and its cross ribs that is not used for purging with concentric loops, so the tower holds on to the bed over a larger area.": "開啟後，擦料塔第一層把外牆和十字肋圍出的空隙（補擠區以外）用一圈圈同心線填滿，加大塔與熱床的黏接面積。",
       "%1% (experimental)": "%1%（實驗性）",
       "Default on this computer: %1%": "本機預設：%1%",
       "Has no effect while \"No sparse layers\" is on.": "「取消稀疏層」開啟時本項不起作用。"

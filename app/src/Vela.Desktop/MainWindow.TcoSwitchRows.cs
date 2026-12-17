@@ -13,7 +13,7 @@ namespace Vela.Desktop;
 // The U1 switches (u1tco_*) as ordinary rows of the process pages, next to the original options they change. A row is a check
 // box: it edits the current project's value (unsaved, undoable, saved with the project, the slice outdated), shows "modified"
 // against this computer's default for new projects and carries the parameter hover card. The three trial switches are advanced
-// rows; the others show in every mode. Hidden while the switch list is unknown or the matrix hides the switch; any other gate
+// rows; the debug-only tower switches show only in debug mode; the others show in every mode. Hidden while the switch list is unknown or the matrix hides the switch; any other gate
 // that forbids the switch greys the box out and says why. The lane tower keeps its own row (MainWindow.LaneTowerRow.cs, debug mode).
 public sealed partial class MainWindow
 {
@@ -26,7 +26,8 @@ public sealed partial class MainWindow
     internal static IEnumerable<string> SwitchRowKeys => ParameterPages.SelectMany(p => p.Groups).SelectMany(g => g.Lines)
         .Where(l => l.Keys is [var only] && IsSwitchRowKey(only)).Select(l => l.Keys[0][1..]);
 
-    /// <summary>The visibility level of a switch row: the three trial switches are "advanced", the others "simple" (every mode).</summary>
+    /// <summary>The visibility level of a switch row: the three trial switches are "advanced", the others "simple" (every mode). The
+    /// debug-only switches are "simple": debug mode alone decides whether they show.</summary>
     internal static string SwitchRowMode(string key) => TcoSwitchMatrix.IsTrial(key) ? "advanced" : "simple";
 
     private Control TcoSwitchRow(string key)
@@ -48,7 +49,7 @@ public sealed partial class MainWindow
         {
             var snapshot = model.Snapshot;
             var state = snapshot?.Matrix?.Find(key);
-            row.IsVisible = state is not null && !TcoSwitchMatrix.IsHidden(state);
+            row.IsVisible = state is not null && snapshot is not null && !TcoSwitchMatrix.IsHidden(state, snapshot.DebugMode);
             if (state is null || snapshot is null) return;
             label.Text = TcoSwitchNames.DisplayName(key);
             updating = true;

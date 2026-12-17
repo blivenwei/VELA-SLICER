@@ -1,0 +1,7 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "support-step-tower",
+  "messages": {
+    "When a prime tower is printed (several filaments), support layers only merge whole model layers; this setting then works as 100% (whole layers)": "列印擦料塔時（多色列印），支撐只按整層合併列印，此項按「100%（整層）」生效"
+  }
+}

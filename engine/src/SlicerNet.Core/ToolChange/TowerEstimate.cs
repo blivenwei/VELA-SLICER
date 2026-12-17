@@ -330,7 +330,10 @@ internal static class TowerEstimate
             if (s.SmoothTimelapse || n > 1)
             {
                 double rib = Math.Min(s.RibWidth, d / 2);
-                d = rib + Math.Max(d + s.ExtraRibLength, d);
+                // 按塔高保底的肋长（D-TCO-041 A，上游 OrcaSlicer 2.5.2 WipeTower2.cpp 2510–2514）：估算深不足按塔高的最小塔深时，肋按最小塔深外伸；
+                // 同官方估算的粗算口径（肋宽 + 深 + 额外肋长），深取最小塔深。
+                double ribDepth = d + Epsilon < LimitDepthByHeight((float)maxHeight) ? LimitDepthByHeight((float)maxHeight) : d;
+                d = rib + Math.Max(ribDepth + s.ExtraRibLength, ribDepth);
                 width = d;
                 depth = d;
             }

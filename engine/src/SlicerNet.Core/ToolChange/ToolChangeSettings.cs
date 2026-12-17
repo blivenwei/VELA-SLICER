@@ -277,6 +277,21 @@ internal sealed record ToolChangeSettings
     public double MachineMaxSpeedMmS { get; init; } = 500;
 
     /// <summary>
+    /// 试验开关 <c>u1tco_tower_unified_wall_filament</c>（D-TCO-041 B，照 Bambu 2.9.2.62）：官方 2.4.1 写法下，未指定 <c>wipe_tower_filament</c> 时
+    /// 塔墙耗材按全塔统一选（<see cref="GlobalWallFilament"/>），逐层优先用它、其次同类别耗材。Lix 写法不接。
+    /// </summary>
+    public bool UnifiedWallFilament { get; init; }
+
+    /// <summary>全塔墙耗材（<c>get_wall_filament_for_all_layer</c>）：只在 <see cref="UnifiedWallFilament"/> 时由塔规划前求出；否则 null。</summary>
+    public FilamentId? GlobalWallFilament { get; init; }
+
+    /// <summary>
+    /// 试验开关 <c>u1tco_tower_first_layer_fill</c>（D-TCO-041 D，照 Bambu 2.9.2.62 <c>finish_layer_new</c> 首层一支）：官方 2.4.1 写法下，首层墙内除补挤区外的空隙
+    /// 用同心圈填满。Lix 写法不接。
+    /// </summary>
+    public bool FirstLayerFill { get; init; }
+
+    /// <summary>
     /// 普通塔生成器（内部开关）：缺省按进程环境变量 <c>SLICERNET_TOWER_GENERATOR</c>（<c>241</c> 为官方 2.4.1），未设为 Lix。
     /// 不是配置键，只供测试与基准工具。
     /// </summary>

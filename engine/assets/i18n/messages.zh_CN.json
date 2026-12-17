@@ -1137,6 +1137,10 @@
    "en": "layer {layer}: an area up to {width} µm wide between modifier regions was given to no filament and is not printed",
    "text": "第 {layer} 层：修改器区域之间有一块最宽 {width} µm 的区域没有分给任何耗材，不会打印"
   },
+  "E-SELFCHECK.region_outside": {
+   "en": "layer {layer}: a filament region extends beyond the part outline it was cut from; the part outside is about {width} µm wide at its widest (inset steps, capped at 200 µm); it is printed as computed",
+   "text": "第 {layer} 层：一块耗材区域超出了它所属零件的轮廓，超出部分最宽处约 {width} µm（逐级内缩估计，上限 200 µm）；按算出的样子打印"
+  },
   "E-SLC-BOOLEAN-UNAVAILABLE.crossing": {
    "en": "rings cross; exact boolean with snap rounding is not available until the GEO region pipeline is merged",
    "text": "轮廓环相互交叉；在 GEO 区域流程合并之前，无法进行带吸附取整的精确布尔运算"

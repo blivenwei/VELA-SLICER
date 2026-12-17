@@ -29,6 +29,8 @@
     "Source Filament": "原耗材",
     "Sync Filament Information": "同步耗材信息",
     "Sync Now": "立即同步",
+    "Some filaments used in color mixing will be replaced or removed. This will update the color mixing results. Continue?": "检测到参与混色的耗材将被替换或移除，执行此操作会更新混色结果。是否继续?",
+    "This project has mixed filaments the device recipe library does not hold. Sync without device recipes, or delete those mixed filaments first.": "此项目有设备混色配方库中没有的混色耗材。请不用设备配方同步，或先删除这些混色耗材。",
     "Assign a filament to every source slot before syncing.": "请先为每个原耗材槽分配耗材，再同步。",
     "Unassigned": "待分配",
     "Nozzle filament": "喷嘴耗材",

@@ -363,7 +363,26 @@ public sealed partial class MainWindow
         if (DimensionCalibrationNote(definition.Key) is { } calibrated)
             notes.Children.Add(new TextBlock { Text = calibrated, Foreground = ShellStyles.Accent, TextWrapping = TextWrapping.Wrap,
                 FontSize = ShellStyles.SidebarSecondaryFontSize, Name = "DimCalNote_" + rowId });
+        if (SupportStepTowerNote(definition.Key) is { } stepNote)
+            notes.Children.Add(new TextBlock { Text = stepNote, Foreground = ShellStyles.MutedInk, TextWrapping = TextWrapping.Wrap,
+                FontSize = ShellStyles.SidebarSecondaryFontSize, Name = "SupportStepTowerNote_" + rowId });
         return new ResponsiveParameterRow(labelContent, built.Editor, built.Restore, notes.Children.Count > 0 ? notes : null);
+    }
+
+    internal const string SupportStepTowerNoteText = "When a prime tower is printed (several filaments), support layers only merge whole model layers; this setting then works as 100% (whole layers)";
+
+    /// <summary>The note under <c>support_layer_height_step</c>: with the prime tower and independent support layer height on, the engine
+    /// pins the step to whole layers whenever the tower is actually printed (support only merges whole model layers, no support-only half
+    /// layers; D-SUP-004 4q in the engine repository). The engine drops the tower for a single-filament plate, which the sidebar does not
+    /// know, so the note names that condition instead of claiming the pin. Nothing when the step is already whole or the tower is off.</summary>
+    internal string? SupportStepTowerNote(string key)
+    {
+        if (key != "support_layer_height_step") return null;
+        // An object or part target holds only the keys it overrides; the rest come from the project.
+        string Value(string k) => ParameterConfig(k) is { Length: > 0 } own ? own : Config(k);
+        static bool On(string text) => text.Trim() is "1" or "true";
+        return Value(key).Trim() != "whole" && On(Config("enable_prime_tower")) && On(Value("independent_support_layer_height"))
+            ? LocalText.Get(SupportStepTowerNoteText) : null;
     }
 
     /// <summary>A read-only parameter row (<see cref="ValueRow"/>) whose label carries the hover card like an editable row.</summary>

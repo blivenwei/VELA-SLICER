@@ -87,6 +87,8 @@ public sealed class TcoSwitchCatalog
         ["u1tco_short_toolchange_retract"] = "Trial: a head that is put away pulls its filament back at most 5 mm instead of up to 10 mm, and pushes the same amount back when it returns.",
         ["u1tco_tower_official_241"] = "After a head change the old head wipes on the tower while it retracts and then leaves quickly, instead of walking back along the tower. Saves time on prints with many head changes. Turn off to go back to the previous tower moves. Projects saved before this option keep the previous moves.",
         ["u1tco_tower_wide_fast_purge"] = "Trial: the prime tower is printed with wider lines (0.8 mm on a 0.4 mm nozzle) and the purge after a head change runs at half speed for the first line and then at full speed, limited only by the filament's maximum flow instead of 90 mm/s. Like the Bambu H3C. The original starts slowly and speeds up over about a dozen lines.",
+        ["u1tco_tower_unified_wall_filament"] = "When on, the prime tower's outer wall is printed with the same filament on every layer where possible (the most used filament of the most used material type on the tower). When different materials such as PLA and PETG share a print, this keeps the tower wall layers from parting and the tower from falling over.",
+        ["u1tco_tower_first_layer_fill"] = "When on, the first layer of the prime tower fills the space inside the outer wall and its cross ribs that is not used for purging with concentric loops, so the tower holds on to the bed over a larger area.",
     };
 
     public const string UnknownDescription = "An option added by a newer slicing engine; this version has no description for it.";

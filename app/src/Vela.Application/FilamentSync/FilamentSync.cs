@@ -144,6 +144,36 @@ public static class FilamentSyncService
         var held = project.Recipes.Where(r => r.Enabled && !r.Deleted).ToHashSet();
         return active.Where(r => !held.Contains(r)).ToArray();
     }
+    /// <summary>The project's active recipes the device library does not hold (the reverse of <see cref="DeviceOnlyRecipes"/>): a
+    /// device-library sync writes the library's definitions, so these would lose their rows. Empty when the project has no recipes.</summary>
+    public static IReadOnlyList<MixedFilamentRecipe> ProjectOnlyRecipes(MixedFilamentState? project, IReadOnlyList<FilamentSyncEntry> sources, MixedFilamentState library)
+    {
+        if (project is null) return [];
+        var own = project.Recipes.Where(r => r.Enabled && !r.Deleted).ToArray();
+        if (own.Length == 0) return [];
+        if (project.PhysicalCount != 4 || project.PhysicalColors.Length != sources.Count
+            || !project.PhysicalColors.Zip(sources, (colour, source) => SameRgb(colour, source.Colour)).All(same => same)) return own;
+        var held = library.Recipes.Where(r => r.Enabled && !r.Deleted).ToHashSet();
+        return own.Where(r => !held.Contains(r)).ToArray();
+    }
+
+    /// <summary>The 1-based source -> target map of a device-library sync: physical slot i + 1 to its device recipe
+    /// (<paramref name="recipeAssignments"/>, keyed by slot + 1) or to its chosen nozzle (head + 1), and every kept project recipe
+    /// onto its own number, so all references move at once. Null when a slot has neither.</summary>
+    public static Dictionary<int, int>? DeviceSyncAssignments(int physicalSlots, IReadOnlyList<FilamentSyncEntry> chosen,
+        IReadOnlyDictionary<int, int>? recipeAssignments, IEnumerable<int> keptVirtualIds)
+    {
+        var map = new Dictionary<int, int>();
+        for (var i = 0; i < physicalSlots; i++)
+        {
+            if (recipeAssignments?.TryGetValue(i + 1, out var virtualId) == true) map[i + 1] = virtualId;
+            else if (i < chosen.Count && !chosen[i].IsNone) map[i + 1] = chosen[i].Index + 1;
+            else return null;
+        }
+        foreach (var id in keptVirtualIds) map.TryAdd(id, id);
+        return map;
+    }
+
     private static bool SameRgb(string a, string b) => string.Equals(Rgb(a), Rgb(b), StringComparison.OrdinalIgnoreCase);
     private static string Rgb(string colour) => colour.Length > 7 ? colour[..7] : colour;
 

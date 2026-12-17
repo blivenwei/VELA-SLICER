@@ -33,6 +33,9 @@ public static class TcoSwitchNames
         ["u1tco_tower_official_241"] = ("Quick tower exit after head change", true, "D-TCO-033", "Turn off to go back to the previous tower moves."),
         // Trial switch (debug mode only).
         ["u1tco_tower_wide_fast_purge"] = ("Wide tower lines with a fast purge start", true, "D-TCO-038", "Tower surface is coarser and the first lines after a head change may be thin. Try a small print first."),
+        // Debug-only trial switches.
+        ["u1tco_tower_unified_wall_filament"] = ("One filament for the whole tower wall", true, "", null),
+        ["u1tco_tower_first_layer_fill"] = ("Fill the first tower layer inside the wall", true, "", null),
     };
 
     public static string NameSource(string key) => Known.TryGetValue(key, out var entry) ? entry.Name : key;
@@ -40,8 +43,8 @@ public static class TcoSwitchNames
 
     internal const string ExperimentalSource = "%1% (experimental)";
 
-    /// <summary>The name a parameter page row shows: a trial switch is marked "(experimental)".</summary>
-    public static string DisplayName(string key) => TcoSwitchMatrix.IsTrial(key) ? TcoText.Format(ExperimentalSource, Name(key)) : Name(key);
+    /// <summary>The name a parameter page row shows: a trial or debug-only switch is marked "(experimental)".</summary>
+    public static string DisplayName(string key) => TcoSwitchMatrix.IsTrial(key) || TcoSwitchMatrix.IsDebugOnly(key) ? TcoText.Format(ExperimentalSource, Name(key)) : Name(key);
     public static string? Caution(string key) => Known.TryGetValue(key, out var entry) && entry.Caution is { } c ? TcoText.Get(c) : null;
     public static string Description(string key) => TcoText.Get(TcoSwitchCatalog.DescriptionOf(key));
 

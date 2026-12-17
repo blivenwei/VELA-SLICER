@@ -37,11 +37,23 @@ public sealed partial class EditorSession
     /// <param name="Bed">The source printer's printable_area bounds: its plate grid.</param>
     /// <param name="TowerX">wipe_tower_x: the tower corner of each source plate (plate coordinates).</param>
     /// <param name="TowerY">wipe_tower_y, as <paramref name="TowerX"/>.</param>
+    /// <param name="SupportFlags">filament_is_support per filament ("1" = a support material).</param>
+    /// <param name="FilamentIds">filament_ids per filament (Bambu support materials are "GFS..").</param>
     public sealed record ForeignProjectSettings(string Printer, string Process, string Nozzle, string LayerHeight,
         string[] Filaments, string[] Types, string[] Colours, int Plates,
         IReadOnlyDictionary<string, string[]>? ProcessEdits = null, string[]? ExtruderIds = null, string[]? ExtruderVariants = null,
-        string[]? FilamentNozzles = null, BedRect? Bed = null, string[]? TowerX = null, string[]? TowerY = null)
+        string[]? FilamentNozzles = null, BedRect? Bed = null, string[]? TowerX = null, string[]? TowerY = null,
+        string[]? SupportFlags = null, string[]? FilamentIds = null)
     {
+        /// <summary>Whether source filament <paramref name="index"/> (0-based) is a support material: its filament_is_support, else a
+        /// Bambu support filament_id ("GFS.."), else a "Support" word in its preset name.</summary>
+        public bool IsSupport(int index)
+        {
+            if (SupportFlags is { } flags && index < flags.Length && flags[index] is "1" or "0") return flags[index] == "1";
+            if (FilamentIds is { } ids && index < ids.Length && ids[index].StartsWith("GFS", StringComparison.Ordinal)) return true;
+            return index < Filaments.Length && NamesSupport(Filaments[index]);
+        }
+
         /// <summary>The source value of <paramref name="key"/> for nozzle <paramref name="nozzle"/> (1-based): its Standard column
         /// when the value is laid out per print_extruder_id column, else the single value.</summary>
         public string? ProcessValue(string key, string nozzle)
@@ -93,7 +105,8 @@ public sealed partial class EditorSession
             ? printable.GetString()! : string.Join(',', A("printable_area"));
         return new(S("printer_settings_id"), S("print_settings_id"), S("nozzle_diameter"), S("layer_height"),
             A("filament_settings_id"), A("filament_type"), A("filament_colour"), Math.Max(1, plates),
-            edits, A("print_extruder_id"), A("print_extruder_variant"), A("filament_map"), AreaBounds(area), A("wipe_tower_x"), A("wipe_tower_y"));
+            edits, A("print_extruder_id"), A("print_extruder_variant"), A("filament_map"), AreaBounds(area), A("wipe_tower_x"), A("wipe_tower_y"),
+            A("filament_is_support"), A("filament_ids"));
     }
 
     // WriteRemapped changes geometry material IDs, not the source project presets. Keep the reference identities in the same
@@ -150,7 +163,7 @@ public sealed partial class EditorSession
             var colour = i < source.Colours.Length ? source.Colours[i] : "";
             filaments[i] = i >= count ? (i > 0 ? filaments[i - 1] : fallbackFilament)
                 : allowed.Contains(from) ? from
-                : (type.Length == 0 ? null : PickU1Filament(catalog, printer, type, from)) ?? fallbackFilament;
+                : (type.Length == 0 ? null : PickU1Filament(catalog, printer, type, from, source.IsSupport(i))) ?? fallbackFilament;
             colours[i] = colour.Length > 0 ? colour : FilamentSlots.NextColour(colours.Take(i).Where(x => x is not null)!);
             maps[i] = source.FilamentNozzles is { } map && i < map.Length && int.TryParse(map[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var head)
                 && head >= 1 && head <= heads ? head : Math.Min(i + 1, heads);
@@ -163,22 +176,41 @@ public sealed partial class EditorSession
             ProjectOverrides: new(StringComparer.Ordinal) { ["filament_colour"] = string.Join(';', colours) });
     }
 
-    /// <summary>The U1 filament for a slot: compatible with <paramref name="printer"/>, same filament type; among those the one
-    /// naming the source's series words (e.g. "Basic", "Matte", "Silk"), then the one with fewest series words of its own, then
-    /// Snapmaker before Generic before other vendors, then the shortest name. Null when no compatible filament has the type.</summary>
-    public static string? PickU1Filament(PresetCatalog catalog, string printer, string type, string sourceName)
+    /// <summary>The U1 filament for a slot: compatible with <paramref name="printer"/>, same filament type, and a support preset
+    /// ("Support For PLA") only for a support source (<paramref name="sourceIsSupport"/>; a support source takes a support preset of the
+    /// type when there is one). Among those, like the original when it switches printer (PresetBundle::update_compatible,
+    /// PreferedFilamentsProfileMatch: an alias match always wins), the preset of the same name without its "@printer" part
+    /// ("Generic PLA @0.2 nozzle" takes "Generic PLA @U1 0.2 nozzle"). Otherwise (own ranking, D-PRJ-015): the one naming the source's
+    /// series words (e.g. "Matte", "Silk"; "Basic" counts as plain), then the one with fewest series words of its own, then the
+    /// source's own vendor, Snapmaker, Generic, other vendors, then the shortest name. Null when no compatible filament has the type.</summary>
+    public static string? PickU1Filament(PresetCatalog catalog, string printer, string type, string sourceName, bool sourceIsSupport = false)
     {
         var allowed = (catalog.Printers.FirstOrDefault(p => p.Name == printer)?.CompatibleFilaments ?? []).ToHashSet(StringComparer.Ordinal);
-        var candidates = catalog.Filaments.Where(f => allowed.Contains(f.Name) && string.Equals(f.FilamentType, type, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var typed = catalog.Filaments.Where(f => allowed.Contains(f.Name) && string.Equals(f.FilamentType, type, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var support = typed.Where(f => NamesSupport(f.Name)).ToArray();
+        var candidates = sourceIsSupport && support.Length > 0 ? support : typed.Except(support).ToArray();
         if (candidates.Length == 0) return null;
-        var words = SeriesWords(sourceName, type);
-        int Vendor(string name) => name.StartsWith("Snapmaker ", StringComparison.Ordinal) ? 0 : name.StartsWith("Generic ", StringComparison.Ordinal) ? 1 : 2;
+        var alias = Alias(sourceName);
+        if (alias.Length > 0 && candidates.Where(f => Alias(f.Name).Equals(alias, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(f => f.Name.Length).ThenBy(f => f.Name, StringComparer.Ordinal).FirstOrDefault() is { } same)
+            return same.Name;
+        var words = SeriesWords(sourceName, type).Where(w => !w.Equals("Basic", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var sourceVendor = sourceName.Split(' ', 2)[0];
+        int Vendor(string name) => sourceVendor.Length > 0 && name.StartsWith(sourceVendor + " ", StringComparison.OrdinalIgnoreCase) ? 0
+            : name.StartsWith("Snapmaker ", StringComparison.Ordinal) ? 1 : name.StartsWith("Generic ", StringComparison.Ordinal) ? 2 : 3;
         int Missing(string name) { var own = SeriesWords(name, type); return words.Count(w => !own.Contains(w, StringComparer.OrdinalIgnoreCase)); }
         int Extra(string name) => SeriesWords(name, type).Count(w => !w.Equals("Basic", StringComparison.OrdinalIgnoreCase)
             && !words.Contains(w, StringComparer.OrdinalIgnoreCase));
         return candidates.OrderBy(f => Missing(f.Name)).ThenBy(f => Extra(f.Name)).ThenBy(f => Vendor(f.Name)).ThenBy(f => f.Name.Length)
             .ThenBy(f => f.Name, StringComparer.Ordinal).First().Name;
     }
+
+    // The original's preset alias: the name before "@", trimmed (PresetBundle::load_vendor_configs_from_json).
+    private static string Alias(string name) => name.Split('@')[0].Trim();
+
+    // A support material preset by its name: "Generic Support For PLA @U1", "Bambu Support W @BBL X1C".
+    private static bool NamesSupport(string name) => name.Split('@')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Any(w => w.Equals("Support", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The U1 process for a layer height: compatible with <paramref name="printer"/>, same layer height, a "Standard" one
     /// first; else the printer's default process. The bool tells whether the layer height matched.</summary>
@@ -276,8 +308,10 @@ public sealed partial class EditorSession
             string[] Column(Func<U1MergeSource, string> pick) => Enumerable.Range(1, slots)
                 .Select(h => groups.FirstOrDefault(g => g.Head == h) is { } g ? pick(g.Sources[0]) : "").ToArray();
             string Nozzle(U1MergeSource s) => source.FilamentNozzles is { } map && s.Slot - 1 < map.Length ? map[s.Slot - 1] : "";
+            var unmerged = source;
             source = source with { Filaments = Column(s => s.Preset), Types = Column(s => s.Type), Colours = Column(s => s.Colour),
-                FilamentNozzles = source.FilamentNozzles is null ? null : Column(Nozzle) };
+                FilamentNozzles = source.FilamentNozzles is null ? null : Column(Nozzle),
+                SupportFlags = Column(s => unmerged.IsSupport(s.Slot - 1) ? "1" : "0"), FilamentIds = null };
             count = slots;
             mergedInput = assets.ReserveInput(Path.GetFileName(input));
             try
@@ -325,7 +359,7 @@ public sealed partial class EditorSession
             var colour = i < source.Colours.Length ? source.Colours[i] : "";
             if (i < count && (merges is null || from.Length > 0 || type.Length > 0 || colour.Length > 0))
             {
-                var pick = type.Length == 0 ? null : PickU1Filament(catalog, printer, type, from);
+                var pick = type.Length == 0 ? null : PickU1Filament(catalog, printer, type, from, source.IsSupport(i));
                 filaments[i] = pick ?? fallbackFilament;
                 colours[i] = colour.Length > 0 ? colour : FilamentSlots.NextColour(colours.Take(i).Where(x => x is not null)!);
                 report.Add(new(i + 1, from, type, colours[i], filaments[i], pick is not null));
