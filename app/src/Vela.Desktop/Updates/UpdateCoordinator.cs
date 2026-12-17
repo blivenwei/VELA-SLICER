@@ -8,8 +8,8 @@ using Vela.Update;
 namespace Vela.Desktop.Updates;
 
 /// <summary>
-/// The update on the UI side (D-PKG-003 5): the check after start-up (at most once a day, switchable, not in command-line isolated
-/// instances), the green download arrow left of "Plugins" in the title bar while a newer version is out (owner 12-15: no pop-up, no
+/// The update on the UI side (D-PKG-003 5): the check after every start and again every day while the app stays open (switchable, not
+/// in command-line isolated instances), the green download arrow left of "Plugins" in the title bar while a newer version is out (owner 12-15: no pop-up, no
 /// card, nothing downloaded until the user clicks "Update now"), the update dialog it opens, the download that goes on when the dialog
 /// is closed, and "Restart and update" / "Update when I close". Everything slow runs off the UI thread in <see cref="AppUpdateService"/>.
 /// </summary>
@@ -38,7 +38,7 @@ internal static class UpdateCoordinator
     internal static bool Downloading => download is not null && LastDownload is null;
     private static readonly CancellationTokenSource startupCancel = new();
 
-    /// <summary>The app is closing: the automatic check stops waiting for GitHub.</summary>
+    /// <summary>The app is closing: the automatic check stops waiting for GitHub and the daily re-check ends.</summary>
     internal static void CancelStartupCheck()
     {
         try { startupCancel.Cancel(); } catch (ObjectDisposedException) { }
@@ -51,7 +51,7 @@ internal static class UpdateCoordinator
     internal static void ResetForTests()
     {
         host = null; offer = null; download = null; downloadCancel = null; dialog = null; LastDownload = null; Progress = default; Changed = null;
-        available = null; stagedVersion = null; IndicatorChanged = null;
+        available = null; stagedVersion = null; IndicatorChanged = null; Recheck = null;
     }
 
     // ---- the title-bar arrow (owner 12-15) ----
@@ -108,8 +108,17 @@ internal static class UpdateCoordinator
     internal static bool WorkspaceBusy => host?.Windows.Any(w => w.WorkspaceHasRunningTask) == true;
 
     /// <summary>After start-up (the guide and the WebView2 offer are done): confirms a start after an update, shows the updater's outcome
-    /// once, offers an already downloaded update, else runs the daily check.</summary>
-    internal static async Task StartupAsync()
+    /// once, offers an already downloaded update, else checks; then starts the re-check every <see cref="AppUpdateService.RecheckInterval"/>
+    /// while the app stays open (D-PKG-003 v0.4).</summary>
+    internal static Task StartupAsync() =>
+        StartupAsync(Vela.Desktop.Cli.DeviceCommands.IsolatedInstance, AppUpdateService.RecheckInterval, Task.Delay, startupCancel.Token);
+
+    /// <summary>The re-check that runs while the app stays open; null until the start-up check started it. Tests wait on it.</summary>
+    internal static Task? Recheck { get; private set; }
+
+    /// <summary><see cref="StartupAsync()"/> with the instance kind, the re-check interval, the wait and the app's closing token given
+    /// (tests drive the wait).</summary>
+    internal static async Task StartupAsync(bool isolated, TimeSpan interval, Func<TimeSpan, CancellationToken, Task> wait, CancellationToken ct)
     {
         var service = Service;
         UpdateOutcome? outcome = null;
@@ -124,17 +133,59 @@ internal static class UpdateCoordinator
                 if (o?.Result == UpdateOutcome.RolledBack && UpdateVersion.TryParse(o.To, out var failed)) service.Skip(failed);
                 if (service.Installed is not null) service.CleanStaging();
                 var s = service.Installed is null ? null : service.Staged();
-                return (o, s, service.AutomaticCheckDue() && !Vela.Desktop.Cli.DeviceCommands.IsolatedInstance);
+                return (o, s, !isolated && service.AutomaticCheckEnabled());
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { Vela.Application.Diagnostics.AppLog.Warning("update", "start-up check: " + ex.Message); return; }
         if (outcome is not null) ShowOutcome(outcome);
         if (staged is { } v) { ShowIndicator(v); return; }
+        // An isolated instance never checks; a user who switched the check off is not checked for while the app runs either (the
+        // switch is read again before every re-check, so switching it off later also stops the re-check).
         if (!due) return;
-        var result = await service.CheckAsync(manual: false, startupCancel.Token);
-        if (startupCancel.IsCancellationRequested) return;
+        await CheckAutomaticallyAsync(service, recheck: false, ct);
+        if (ct.IsCancellationRequested) return;
+        Recheck = RecheckAsync(service, interval, wait, ct);
+    }
+
+    /// <summary>One automatic check: an available version shows the arrow (no pop-up, nothing downloaded). A failed check (offline,
+    /// GitHub's 60-an-hour limit for unsigned-in clients, a connection cut while reading) is only logged; the user is not told.
+    /// <paramref name="recheck"/>: the re-check while the app is open, where the latest answer counts (a withdrawn release's arrow goes,
+    /// as after a manual check) and a download started while GitHub was answering keeps its arrow.</summary>
+    private static async Task CheckAutomaticallyAsync(AppUpdateService service, bool recheck, CancellationToken ct)
+    {
+        CheckResult result;
+        try { result = await service.CheckAsync(manual: false, ct); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException or ArgumentException)
+        { Vela.Application.Diagnostics.AppLog.Warning("update", "automatic check: " + ex.Message); return; }
+        if (ct.IsCancellationRequested) return;
+        if (recheck && UpdateInHand) return;
         if (result.Kind == CheckKind.Available && result.Release is { } release) ShowIndicator(release);
+        else if (recheck && result.Kind == CheckKind.UpToDate) HideIndicator();
+    }
+
+    /// <summary>An update is downloading, downloaded or about to be installed: the arrow already offers it.</summary>
+    private static bool UpdateInHand => Downloading || LastDownload is { Success: true } || stagedVersion is not null || AppUpdateService.PendingApply is not null;
+
+    /// <summary>The app stays open: every <paramref name="interval"/> the check runs again (one GitHub request a day, far below the
+    /// limit), while the switch is on and no update is downloading, downloaded or about to be installed (the arrow already offers it;
+    /// the next start checks again). Runs on the caller's (UI) context; ends when the app closes. Never throws.</summary>
+    private static async Task RecheckAsync(AppUpdateService service, TimeSpan interval, Func<TimeSpan, CancellationToken, Task> wait, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await wait(interval, ct);
+                if (ct.IsCancellationRequested) return;
+                if (UpdateInHand) continue;
+                if (!await Task.Run(service.AutomaticCheckEnabled, ct)) continue;
+                await CheckAutomaticallyAsync(service, recheck: true, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException or ArgumentException or OperationCanceledException)
+            { Vela.Application.Diagnostics.AppLog.Warning("update", "re-check: " + ex.Message); }
+        }
     }
 
     private static void ShowOutcome(UpdateOutcome outcome)

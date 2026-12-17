@@ -58,10 +58,7 @@ public sealed partial class MainWindow
         if (!filaments.IsSuccess) Vela.Application.Diagnostics.AppLog.Warning("print", "filament settings not read: " + filaments.Message);
         if (closing) return new(ErrorCode.Cancelled);
         EnsurePrintMonitor(address);
-        Bitmap? thumbnail = null;
-        try { thumbnail = await (PlateThumbnailFactory ?? CapturePlateThumbnailAsync)(); }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
-        { Vela.Application.Diagnostics.AppLog.Warning("print", "plate thumbnail: " + ex.Message); }
+        var thumbnail = await PrintPictureAsync(gcodePath);
         if (closing) return new(ErrorCode.Cancelled);
         // What the print history keeps of the project (D-HOME-004), taken now: the dialog is modal.
         var historyDraft = CapturePrintHistoryDraft(summary.Value!, source.RemoteFileName, thumbnail);
@@ -189,6 +186,51 @@ public sealed partial class MainWindow
         // Debug-only warnings (D-UI-029) are listed only while debug mode is on.
         return [.. slicing.Concat(validation).Where(n => n.Level != Vela.Desktop.Notifications.NotificationLevel.Error && (!n.DebugOnly || DebugSettings.Enabled))
             .Select(n => n.Text)];
+    }
+
+    /// <summary>The picture of the print (dialog and print history): the largest PNG the slice embedded in its G-code, the very picture
+    /// the printer shows; without one, the active plate's model picture drawn off screen (parts fitted to the square, as the plate
+    /// toolbar); only when that has nothing to draw, the old capture of the 3D view (<see cref="PlateThumbnailFactory"/>), which
+    /// shows whatever the camera looks at. The original never uses the live view either: Snapmaker Orca 2.4.1 SelectMachine.cpp:3208
+    /// (and SendToPrinter.cpp:1309) show the plate's thumbnail_data, an off-screen render zoomed to the plate's objects (Plater.cpp:21011).</summary>
+    internal async Task<Bitmap?> PrintPictureAsync(string gcodePath)
+    {
+        // Largest first; a block that does not decode gives way to the next one.
+        foreach (var png in await Task.Run(() => Vela.Application.Thumbnails.GcodeThumbnails.ReadPngs(gcodePath)))
+            if (DecodePng(png) is { } fromGcode) return fromGcode;
+        try
+        {
+            var source = ActivePlatePictureSource();
+            if (source is { Meshes.Count: > 0 }) return await Task.Run(() => RenderPlatePicture(source, CancellationToken.None));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
+        { Vela.Application.Diagnostics.AppLog.Warning("print", "plate picture: " + ex.Message); }
+        try { return await (PlateThumbnailFactory ?? CapturePlateThumbnailAsync)(); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
+        {
+            Vela.Application.Diagnostics.AppLog.Warning("print", "plate thumbnail: " + ex.Message);
+            return null;
+        }
+    }
+
+    private Vela.Application.Thumbnails.PlateThumbnailSource? ActivePlatePictureSource()
+    {
+        var sources = Vela.Application.Thumbnails.PlateThumbnailSource.From(editor.Document.Snapshot());
+        if (sources.Count <= 1) return sources.FirstOrDefault();
+        var plates = editor.Plates;
+        if (plates.Count == 0) return null;
+        var index = plates[Math.Clamp(editor.ActivePlateIndex, 0, plates.Count - 1)].Index;
+        return sources.FirstOrDefault(s => s.Plate == index);
+    }
+
+    private static Bitmap? DecodePng(byte[] png)
+    {
+        try { using var stream = new MemoryStream(png); return new Bitmap(stream); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or NullReferenceException)
+        {
+            Vela.Application.Diagnostics.AppLog.Warning("print", "G-code picture not decoded: " + ex.Message);
+            return null;
+        }
     }
 
     private async Task<Bitmap?> CapturePlateThumbnailAsync()

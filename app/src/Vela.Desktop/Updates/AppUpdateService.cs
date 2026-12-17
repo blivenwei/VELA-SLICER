@@ -100,7 +100,8 @@ internal sealed class AppUpdateService
     internal string ProgramFolderPath => program;
     internal TimeSpan AnswerTimeout { get; init; } = TimeSpan.FromSeconds(30);
     internal TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(60);
-    internal static readonly TimeSpan AutomaticInterval = TimeSpan.FromHours(24);
+    /// <summary>While the app stays open, the automatic check runs again after this long (D-PKG-003 v0.4: every start checks once).</summary>
+    internal static readonly TimeSpan RecheckInterval = TimeSpan.FromHours(24);
 
     /// <summary>Set by "Restart and update" / "Update when I close"; Program.Main starts the updater with it after the app has exited.</summary>
     internal static PendingUpdate? PendingApply { get; set; }
@@ -116,13 +117,10 @@ internal sealed class AppUpdateService
 
     // ---- check ----
 
-    /// <summary>Whether the automatic check runs now: switched on, not a command-line isolated instance, and the last one over a day ago.</summary>
-    internal bool AutomaticCheckDue()
-    {
-        var p = Preferences.Load();
-        if (!p.CheckAtStartup) return false;
-        return p.LastCheck is not { } last || now() - last >= AutomaticInterval || now() < last;
-    }
+    /// <summary>Whether the automatic check runs: "Check for updates at start-up" is on. It runs at every start and then every
+    /// <see cref="RecheckInterval"/> while the app stays open (D-PKG-003 v0.4, owner 12-16: the once-a-day limit hid a release published
+    /// after a same-day start). The time of the last check is still recorded, not used to skip one.</summary>
+    internal bool AutomaticCheckEnabled() => Preferences.Load().CheckAtStartup;
 
     /// <summary>Reads the latest release. <paramref name="manual"/>: "Check for updates" (a skipped version is still offered, as Bambu Studio
     /// does when the user asks).</summary>

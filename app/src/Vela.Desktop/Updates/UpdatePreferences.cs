@@ -7,7 +7,7 @@ namespace Vela.Desktop.Updates;
 /// <summary>
 /// The update's values in the app section of preferences.json (D-PKG-003 5): <c>check_for_updates</c> ("true"/"false", missing = on: the
 /// check after start-up), <c>skip_version</c> (the version the user chose to skip, the key Bambu Studio and OrcaSlicer use) and
-/// <c>update_last_check</c> (UTC time of the last automatic check; at most one a day).
+/// <c>update_last_check</c> (UTC time of the last successful check; a record only, no check is skipped by it).
 /// </summary>
 internal sealed class UpdatePreferences(string path)
 {
