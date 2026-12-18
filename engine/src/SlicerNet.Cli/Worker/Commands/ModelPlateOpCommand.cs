@@ -87,7 +87,7 @@ internal sealed class ModelPlateOpCommand : IWorkerCommand
             return DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
         }
 
-        return ReportResult(request, "report", outcome.ReportJson, committed);
+        return ReportResult(request, "report", outcome.ReportJson, committed, written!);
     }
 
     /// <summary>受理后的 orient：取消在发布前到达时回 Cancelled，会话不变、已写的 owned 文件删掉。</summary>
@@ -145,7 +145,7 @@ internal sealed class ModelPlateOpCommand : IWorkerCommand
 
                     keep = published == true;
                     frame = keep
-                        ? ReportResult(request, "report", outcome.ReportJson, committed)
+                        ? ReportResult(request, "report", outcome.ReportJson, committed, written!)
                         : DocumentSessionHost.Result(request, "Busy", releaseFailed ?? DocumentSessionHost.BusyMessage);
                 }
             }
@@ -187,11 +187,13 @@ internal sealed class ModelPlateOpCommand : IWorkerCommand
     }
 
     /// <summary>盘编辑类命令的成功应答 <c>{&lt;reportKey&gt;: 报告, sceneValidation}</c>（model-plate-op 用 <c>report</c>，arrange-model 用
-    /// <c>arrangeReport</c>）。</summary>
-    internal static string ReportResult(WorkerRequest request, string reportKey, string? reportJson, DocumentState committed) =>
+    /// <c>arrangeReport</c>），另带 owned 文件的 <c>ownedSha256</c>。</summary>
+    internal static string ReportResult(WorkerRequest request, string reportKey, string? reportJson, DocumentState committed,
+        DocumentSessionHost.OwnedRegistration written) =>
         DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
         {
             w.WriteStartObject();
+            written.WriteSha(w);
             w.WritePropertyName(reportKey);
             if (reportJson is null)
             {

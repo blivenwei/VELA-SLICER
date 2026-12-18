@@ -862,12 +862,12 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         RenderWireframe(gl, matrix);
         // Seen from below the plate is drawn after the opaque objects and before the transparent ones; the sliced (real) tower is opaque
         // there, the estimate belongs to the Transparent pass
-        var towerBeforeBed = bedView.AfterOpaqueScene && wipeTower is { Real: true };
-        if (towerBeforeBed) RenderWipeTower(gl, matrix, view);
+        // (one per plate: the real ones before the bed, the estimates after the volumes).
+        if (bedView.AfterOpaqueScene) RenderWipeTower(gl, matrix, view, real: true);
         if (bedView.AfterOpaqueScene) RenderBed(gl, matrix, view, bedView);
         RenderVolumes(gl, matrix, view);   // Transparent pass: modifier-like volumes over the opaque scene
         RenderDecalSolid(gl, matrix, view, 1);   // its engraved cavity / inlay modifier, translucent like the volumes
-        if (!towerBeforeBed) RenderWipeTower(gl, matrix, view);
+        RenderWipeTower(gl, matrix, view, real: bedView.AfterOpaqueScene ? false : null);
         RenderCutPlane(gl, matrix, view);
         RenderStretchPlanes(gl, matrix, view);
         RenderSelectionBox(gl, matrix);

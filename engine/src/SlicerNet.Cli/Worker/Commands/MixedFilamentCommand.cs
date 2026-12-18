@@ -115,6 +115,7 @@ internal sealed class MixedFilamentEditCommand : IWorkerCommand
         DocumentSessionHost.Reply(request, context, SessionOutcome.Success, null, w =>
         {
             w.WriteStartObject();
+            written!.WriteSha(w);
             w.WritePropertyName("state");
             if (state is null)
             {

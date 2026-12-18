@@ -341,17 +341,17 @@ public sealed partial class SceneViewport
     /// <summary>Draws the bound triangles blended, showing only their nearest surface: a depth-only pass first, then the colour pass on
     /// Less-or-equal (the frame's depth function). Without it a translucent closed mesh drawn with no depth writes and no culling showed
     /// its far walls through the near faces, cut along their diagonals. Leaves depth writes on, with the mesh's depth written.</summary>
-    private unsafe void DrawNearestSurface(GlInterface gl, int vertexCount)
+    private unsafe void DrawNearestSurface(GlInterface gl, int vertexCount, int first = 0)
     {
         if (glColorMask == null) glColorMask = (delegate* unmanaged<byte, byte, byte, byte, void>)gl.GetProcAddress("glColorMask");
         gl.DepthMask(1);
         if (glColorMask != null)
         {
             glColorMask(0, 0, 0, 0);
-            gl.DrawArrays(0x0004, 0, vertexCount);
+            gl.DrawArrays(0x0004, first, vertexCount);
             glColorMask(1, 1, 1, 1);
         }
-        gl.DrawArrays(0x0004, 0, vertexCount);
+        gl.DrawArrays(0x0004, first, vertexCount);
     }
 
     private void ReleaseToolhead(GlInterface? gl)

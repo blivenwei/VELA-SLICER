@@ -85,6 +85,13 @@ internal sealed class ArrangeModelCommand : IWorkerCommand
             return DocumentSessionHost.Result(request, outcome.ErrorCode, outcome.Message);
         }
 
+        // 什么都没动（目标盘是空盘、全部留在原处且不增盘）：不写 owned 3MF、不提交，应答带 unchanged（应用不换文档源）。原版对空盘直接返回、什么都没摆成时提前
+        // 结束〔Snapmaker Orca 2.4.1 ArrangeJob.cpp:382-388；OrcaSlicer 2.5.2 ArrangeJob.cpp:834〕；整份重写大模型要十几秒（负责人 2026-12-17：空盘 2 摆盘等很久）。
+        if (Unchanged(current, outcome.State!))
+        {
+            return UnchangedResult(request, outcome.ReportJson, current);
+        }
+
         Progress(90, "Saving arranged model");
         if (DocumentSessionHost.WriteOwned(outcome.State!, owned!, System.Threading.CancellationToken.None, out _, out DocumentSessionHost.OwnedRegistration? written) is { } writeFailed)
         {
@@ -98,6 +105,45 @@ internal sealed class ArrangeModelCommand : IWorkerCommand
             return DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
         }
 
-        return ModelPlateOpCommand.ReportResult(request, "arrangeReport", outcome.ReportJson, committed);
+        return ModelPlateOpCommand.ReportResult(request, "arrangeReport", outcome.ReportJson, committed, written!);
     }
+
+    /// <summary>候选与当前状态相同：对象逐个同一引用（排布不改的对象保持原引用）、盘记录与编号同一。</summary>
+    internal static bool Unchanged(DocumentState current, DocumentState next)
+    {
+        if (next.Objects.Length != current.Objects.Length || next.Plates != current.Plates || next.NextId != current.NextId)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < next.Objects.Length; i++)
+        {
+            if (!ReferenceEquals(next.Objects[i], current.Objects[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string UnchangedResult(WorkerRequest request, string? reportJson, DocumentState current) =>
+        DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
+        {
+            w.WriteStartObject();
+            w.WritePropertyName("arrangeReport");
+            if (reportJson is null)
+            {
+                w.WriteNullValue();
+            }
+            else
+            {
+                w.WriteRawValue(reportJson);
+            }
+
+            w.WritePropertyName("sceneValidation");
+            SceneValidation.WriteValue(w, current);
+            w.WriteBoolean("unchanged", true);
+            w.WriteEndObject();
+        });
 }

@@ -11,6 +11,7 @@
     "Redoing…": "正在重做…",
     "Applying the change…": "正在应用修改…",
     "Mirroring…": "正在镜像…",
+    "Copying…": "正在复制…",
     "Pasting…": "正在粘贴…",
     "This change could not be applied; the object is back where it was.": "没能完成这次改动，已退回原位。",
     "The plate is locked, so the object is back where it was.": "这个盘已锁定，没能改动，已退回原位。",

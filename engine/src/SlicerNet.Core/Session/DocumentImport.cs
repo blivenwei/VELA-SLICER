@@ -265,10 +265,17 @@ public static class DocumentImport
             }
         }
 
-        ImmutableArray<DocumentObject> placed = objects.ToImmutable();
-        if (geometryOnly && !request.ProjectAuthority)
+        bool meshFile = scene.SourceFormat is SourceFormat.StlBinary or SourceFormat.StlAscii or SourceFormat.Obj or SourceFormat.Drc or SourceFormat.Svg;
+        bool place = geometryOnly && !request.ProjectAuthority;
+        if (!(place && meshFile)) // 网格文件的摆放自己居中
         {
-            placed = PlaceGeometryOnly(placed, config, scene.SourceFormat is SourceFormat.StlBinary or SourceFormat.StlAscii or SourceFormat.Obj or SourceFormat.Drc or SourceFormat.Svg);
+            CentreVolumeMeshes(scene.SourceFormat, objects);
+        }
+
+        ImmutableArray<DocumentObject> placed = objects.ToImmutable();
+        if (place)
+        {
+            placed = PlaceGeometryOnly(placed, config, meshFile);
         }
 
         // 装配位置：文件里没有的，取摆上床之后的位置（原版 load_model_objects 在 ensure_on_bed 之后记）。
@@ -1234,6 +1241,23 @@ public static class DocumentImport
             (i.A00 * v.A03 + i.A01 * v.A13 + i.A02 * v.A23 + i.A03,
              i.A10 * v.A03 + i.A11 * v.A13 + i.A12 * v.A23 + i.A13,
              i.A20 * v.A03 + i.A21 * v.A13 + i.A22 * v.A23 + i.A23);
+    }
+
+    /// <summary>3MF 以外读入的对象：部件网格绕自身包围盒中心居中（位移记进源偏移），单部件对象的部件偏移移到实例上，世界位置不变。原版读入任何格式后部件网格都是居中的：
+    /// load_files 对非 3MF / AMF 调 center_around_origin，add_volume 调 center_geometry_after_creation，AMF 读入器同样居中〔Snapmaker Orca 2.4.1 Plater.cpp 12419，
+    /// Model.cpp 1344、1386、1812、2795，AMF.cpp 664–667〕。会话因此是写出的 3MF 重新读入的不动点：模型模式切片换入、撤销重读时部件局部坐标不变，应用按部件局部坐标发的
+    /// 笔刷、填充才命中原处。3MF 由 <see cref="CollectObjects"/> 自己居中，不经这里。</summary>
+    internal static void CentreVolumeMeshes(SourceFormat format, ImmutableArray<DocumentObject>.Builder objects)
+    {
+        if (format == SourceFormat.ThreeMf)
+        {
+            return;
+        }
+
+        for (int o = 0; o < objects.Count; o++)
+        {
+            objects[o] = SingleVolumeOffsetToInstances(CenterVolumeGeometry(objects[o], recordOffset: true));
+        }
     }
 
     /// <param name="recordOffset">把居中位移加进部件的源偏移（网格格式；3MF 的源偏移在建对象时已定）。</param>

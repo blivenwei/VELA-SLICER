@@ -71,6 +71,7 @@ internal sealed class PluginDialogWindow : Window, IUiControlHost
     }
 
     public Task<Avalonia.Media.Imaging.Bitmap?> ImageAsync(string source, int width) => page.ImageAsync(source, width);
+    public Task<byte[]?> AnimationAsync(string source) => page.AnimationAsync(source);
     public Control WebView(UiNode node) => page.WebView(node, Session);
     public Control WebToolbar(string forId) => page.WebToolbar(Session, forId);
     public Panel? Overlay => overlay;

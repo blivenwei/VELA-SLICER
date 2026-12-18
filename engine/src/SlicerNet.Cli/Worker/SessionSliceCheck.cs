@@ -135,7 +135,8 @@ internal static class SessionSliceCheck
         {
             string model = Path.Combine(dir.FullName, "model.3mf");
             PartPolicyTable policy = extra is null ? PartPolicyTable.Geometry() : PartPolicyTable.Geometry().Add(extra);
-            ThreeMfPackageWriter.Write(state, DocumentSessionHost.StagingGenerator, model, policy, null, replaceExisting: false, stageAsThreeMf: false, System.IO.Compression.CompressionLevel.Fastest, cancellation);
+            ThreeMfPackageWriter.Write(state, DocumentSessionHost.StagingGenerator, model, policy, null, replaceExisting: false, stageAsThreeMf: false, System.IO.Compression.CompressionLevel.Fastest, cancellation,
+                PackageUse.EngineOnly);
             if (!importSpaceIndices)
             {
                 // 模型模式照切片的输入：只作几何，不带源包的工程配置（另一台打印机的工程转来时，那份配置的床会让管线做换床平移，

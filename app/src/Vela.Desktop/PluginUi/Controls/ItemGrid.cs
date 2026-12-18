@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -177,7 +178,7 @@ internal sealed class ItemGrid : Grid
         Name = "PluginItemGrid";
         template = builder.TemplateOf(node);
         panel = new VirtualWrapPanel(Create);
-        panel.Dropped += control => { if (scopes.Remove(control, out var gone)) gone.Dispose(); };
+        panel.Dropped += control => { StopHoverIn(control); if (scopes.Remove(control, out var gone)) gone.Dispose(); };
         Children.Add(panel);
         if (node["hover"] != "none") dock = new CardDock(panel);
         builder.Bind(node, "scale", scope, v =>
@@ -230,6 +231,13 @@ internal sealed class ItemGrid : Grid
         if (scroller is not null) scroller.ScrollChanged -= OnScroll;
         scroller = null;
         builder.Session.Ended -= OnCallEnded;
+        StopHoverIn(this);
+    }
+
+    /// <summary>The hovered card's animation stops when its card leaves (pointer, recycling, the page going away).</summary>
+    private static void StopHoverIn(Control root)
+    {
+        if (UiBuilder.Hover.Target is { } playing && (ReferenceEquals(playing, root) || playing.GetLogicalAncestors().Contains(root))) UiBuilder.Hover.Stop();
     }
 
     /// <summary>The ask was dropped because the previous on_reach_end call still ran: a page the handler sends before it ends reaches
@@ -267,6 +275,16 @@ internal sealed class ItemGrid : Grid
 
     internal static bool Activate(Control card) => activators.TryGetValue(card, out var activate) && activate();
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Action<bool>> hovers = new();
+
+    /// <summary>The pointer coming onto (or leaving) a card, as the command line's ui.hover does it.</summary>
+    internal static bool Hover(Control card, bool on)
+    {
+        if (!hovers.TryGetValue(card, out var hovered)) return false;
+        hovered(on);
+        return true;
+    }
+
     internal Control? ItemControl(int index) => panel.Drawn.TryGetValue(index, out var host) ? host.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "PluginItem") : null;
 
     internal void ClickItem(int index)
@@ -293,6 +311,15 @@ internal sealed class ItemGrid : Grid
             return true;
         }
         click.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Left) Activate(); };
+        // An animated cover (GIF, animated WebP) plays while the pointer is on the card and goes back to its first frame after (owner 12-17).
+        void Hovered(bool on)
+        {
+            if (!on) StopHoverIn(click);
+            else if ((content as Image ?? content.GetLogicalDescendants().OfType<Image>().FirstOrDefault()) is { } cover) builder.Animate(UiBuilder.Hover, cover);
+        }
+        click.PointerEntered += (_, _) => Hovered(true);
+        click.PointerExited += (_, _) => Hovered(false);
+        hovers.AddOrUpdate(click, Hovered);
         activators.AddOrUpdate(click, Activate);
         if (item is not null && ReferenceEquals(item, busyItem)) { click.IsEnabled = false; click.Opacity = 0.55; }
         var frame = new LayoutTransformControl { Child = click, LayoutTransform = scale != 1 ? new ScaleTransform(scale, scale) : null };

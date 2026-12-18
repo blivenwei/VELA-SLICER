@@ -13,8 +13,9 @@ namespace Vela.Desktop;
 // - the left button up after dragging the selection commits the move as one undo step, as pending targets in the application
 //   (synchronised with the engine later, MainWindow.TransformQueue.cs);
 // - arrow keys move the selection 10 mm, Shift 1 mm, Ctrl along the camera's right / forward; the key up commits it;
-// - the placeholder shows the estimate for the scene and follows every scene refresh; dropping it after a drag writes
-//   wipe_tower_x / wipe_tower_y (EditorSession.PlaceWipeTowerAsync). Only the parameter goes to the engine: no busy state or
+// - the placeholders, one per plate (D-TWC-010, as GLCanvas3D::reload_scene of official 2.4.1), show the estimates for the scene and
+//   follow every scene refresh (adding / deleting plates, paste, clone, delete, undo, filaments); dropping one after a drag writes
+//   that plate's wipe_tower_x / wipe_tower_y item (EditorSession.PlaceWipeTowerAsync). Only the parameter goes to the engine: no busy state or
 //   card, no scene refresh, the meshes, paint and sidebar stay; the tower stays drawn where it was dropped and the drop's own
 //   estimate replaces it. Drops made meanwhile queue (one undo step each); a drag is never refused because a drop is still
 //   being applied;
@@ -29,12 +30,16 @@ public sealed partial class MainWindow
     private Func<IReadOnlyList<TransformEdit>, TransformDrop, Task<KernelResult>>? transformer;
     internal Func<double, double, Task<KernelResult<WipeTowerEstimate>>>? TowerMover { get; set; }
     internal Func<Task<KernelResult<WipeTowerEstimate>>>? TowerEstimator { get; set; }
+    /// <summary>Test seam: the placeholders of every plate (wins over <see cref="TowerEstimator"/>).</summary>
+    internal Func<Task<KernelResult<IReadOnlyList<WipeTowerEstimate>>>>? TowersEstimator { get; set; }
+    /// <summary>Test seam: a drop of plate <c>plate</c>'s tower (wins over <see cref="TowerMover"/>).</summary>
+    internal Func<int, double, double, Task<KernelResult<WipeTowerEstimate>>>? PlateTowerMover { get; set; }
     internal Task? ModelEditOperation { get; private set; }
     internal Task? WipeTowerRefresh { get; private set; }
     internal Task? TowerMoveOperation { get; private set; }
     internal bool TowerMovesPending => towerDropsRunning;
     private bool towerDropsRunning;
-    private readonly Queue<(double X, double Y)> towerDrops = new();
+    private readonly Queue<(int Plate, double X, double Y)> towerDrops = new();
     private bool towerRefreshDeferred;
     private bool modelEditAttached;
     private long towerSequence;
@@ -105,7 +110,7 @@ public sealed partial class MainWindow
     internal Task QueueTowerMove(double x, double y)
     {
         if (closing || !double.IsFinite(x) || !double.IsFinite(y)) return TowerMoveOperation ?? Task.CompletedTask;
-        towerDrops.Enqueue((x, y));
+        towerDrops.Enqueue((viewport.WipeTower?.Plate ?? 0, x, y));
         if (!towerDropsRunning) { towerDropsRunning = true; TowerMoveOperation = ApplyTowerDropsAsync(); }
         return TowerMoveOperation!;
     }
@@ -114,6 +119,10 @@ public sealed partial class MainWindow
     {
         KernelResult<WipeTowerEstimate> last = new(ErrorCode.Success, null);
         var applied = false;
+        // Every placeholder is estimated again when drops went to several plates, or when item 0 was written while other plates are shown
+        // (a plate past the end of wipe_tower_x / wipe_tower_y reads item 0, as get_at): the drop's own estimate covers its plate only.
+        var placedPlates = new HashSet<int>();
+        var wroteFirstItem = false;
         try
         {
             await Task.Yield();   // the drop returns to the input loop first
@@ -126,12 +135,15 @@ public sealed partial class MainWindow
                     var flushed = await FlushModelTransformsAsync();
                     last = !flushed.IsSuccess ? new(flushed.ErrorCode, null, flushed.Message)
                         : !editor.Document.Snapshot().Transforms.IsEmpty ? new(ErrorCode.InvalidArgument, null, TransformRevertedText)
-                        : await (TowerMover ?? ((a, b) => editor.PlaceWipeTowerAsync(a, b)))(drop.X, drop.Y);
+                        : PlateTowerMover is { } plateMover ? await plateMover(drop.Plate, drop.X, drop.Y)
+                        : TowerMover is { } mover ? await mover(drop.X, drop.Y)
+                        : await editor.PlaceWipeTowerAsync(drop.Plate, drop.X, drop.Y);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { last = new(ErrorCode.InternalError, null, ex.Message); }
                 if (closing) return;
                 applied |= last.IsSuccess;
-                Vela.Application.Diagnostics.AppLog.Info("wipe-tower", "prime tower move to " + drop.X.ToString("0.###", CultureInfo.InvariantCulture) + ", "
+                if (last.IsSuccess) { placedPlates.Add(drop.Plate); wroteFirstItem |= last.Value is { ConfigIndex: 0 }; }
+                Vela.Application.Diagnostics.AppLog.Info("wipe-tower", "prime tower of plate " + (drop.Plate + 1).ToString(CultureInfo.InvariantCulture) + " move to " + drop.X.ToString("0.###", CultureInfo.InvariantCulture) + ", "
                     + drop.Y.ToString("0.###", CultureInfo.InvariantCulture) + ": " + last.ErrorCode + " in "
                     + System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture) + " ms");
                 if (!last.IsSuccess) ReportEditFailure("prime tower move", last.ErrorCode, last.Message);
@@ -141,7 +153,8 @@ public sealed partial class MainWindow
         if (closing) return;
         if (applied) ShowTowerMoved();
         if (applied && last.IsSuccess) status.Text = "";
-        if (!last.IsSuccess || towerRefreshDeferred) { towerRefreshDeferred = false; QueueWipeTowerRefresh(); }
+        if (!last.IsSuccess || towerRefreshDeferred || placedPlates.Count > 1 || (wroteFirstItem && viewport.WipeTowers.Count > 1))
+        { towerRefreshDeferred = false; QueueWipeTowerRefresh(); }
         else if (last.Value is { } placed) ShowTowerPlaceholder(placed);
     }
 
@@ -206,15 +219,20 @@ public sealed partial class MainWindow
 
     private async Task RefreshWipeTowerAsync(long sequence)
     {
-        KernelResult<WipeTowerEstimate> result;
+        KernelResult<IReadOnlyList<WipeTowerEstimate>> result;
         try
         {
-            if (!SceneHasModel() || editor.Document.Snapshot().ProjectAuthority is not null) result = new(ErrorCode.Success, WipeTowerEstimate.Hidden("emptyPlate"));
-            // The estimate is plate 1's; per-plate towers come with the per-plate scene check.
-            else if (editor.IsMultiPlate) result = new(ErrorCode.Success, WipeTowerEstimate.Hidden("multiPlate"));
+            if (!SceneHasModel()) result = new(ErrorCode.Success, []);
             // no tower without enable_prime_tower; the engine is not asked.
-            else if (Config("enable_prime_tower") is "0" or "false") result = new(ErrorCode.Success, WipeTowerEstimate.Hidden("disabled"));
-            else result = await (TowerEstimator ?? (() => editor.EstimateWipeTowerAsync()))();
+            else if (Config("enable_prime_tower") is "0" or "false") result = new(ErrorCode.Success, []);
+            else if (TowersEstimator is { } towers) result = await towers();
+            else if (TowerEstimator is { } single)
+            {
+                var one = await single();
+                result = one.IsSuccess ? new(ErrorCode.Success, one.Value is { Visible: true } tower ? [tower] : []) : new(one.ErrorCode, null, one.Message);
+            }
+            // One per plate, model and complete project alike (D-TWC-010).
+            else result = await editor.EstimateWipeTowersAsync();
         }
         catch (Exception ex) { result = new(ErrorCode.InternalError, null, ex.Message); }
         if (sequence != towerSequence) return;
@@ -229,7 +247,7 @@ public sealed partial class MainWindow
             // Busy (a slice holds the engine): keep the placeholder drawn; the scene refresh after it asks again.
             if (result.ErrorCode == ErrorCode.Busy) return;
             if (!result.IsSuccess) Vela.Application.Diagnostics.AppLog.Warning("wipe-tower", "prime tower placeholder: " + result.ErrorCode + " " + result.Message);
-            viewport.SetWipeTower(result.IsSuccess ? result.Value : null, TowerFilamentColor);
+            viewport.SetWipeTowers(result.IsSuccess ? result.Value! : [], TowerFilamentColor);
         }
     }
 

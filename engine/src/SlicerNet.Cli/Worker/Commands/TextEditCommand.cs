@@ -104,7 +104,7 @@ internal sealed class TextEditCommand : IWorkerCommand
                     }
 
                     keep = published == true;
-                    frame = keep ? Succeeded(request, committed, volumes, req.ObjectIndex, volumeIndex) : DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
+                    frame = keep ? Succeeded(request, committed, volumes, req.ObjectIndex, volumeIndex, written) : DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
                 }
             }
         }
@@ -145,10 +145,12 @@ internal sealed class TextEditCommand : IWorkerCommand
         return DocumentSessionHost.Result(request, code, message);
     }
 
-    private static string Succeeded(WorkerRequest request, DocumentState state, ImmutableArray<ulong> volumes, int objectIndex, int volumeIndex) =>
+    private static string Succeeded(WorkerRequest request, DocumentState state, ImmutableArray<ulong> volumes, int objectIndex, int volumeIndex,
+        DocumentSessionHost.OwnedRegistration? written = null) =>
         DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
         {
             w.WriteStartObject();
+            written?.WriteSha(w);
             w.WritePropertyName("sceneValidation");
             SceneValidation.WriteValue(w, state);
             w.WriteStartArray("volumes");

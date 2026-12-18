@@ -76,6 +76,17 @@ internal sealed class UiPageHost
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NullReferenceException) { return null; }
     }
 
+    /// <summary>The file of an animated picture (an address or a file of the plugin), null for a still one.</summary>
+    internal async Task<byte[]?> AnimationAsync(string source)
+    {
+        if (source.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || source.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            return await PluginSourceContext.For(Instance, Host.UserData).Images(UserAgent).AnimationAsync(source);
+        if (!PluginManifest.SafeRelative(source)) return null;
+        var path = Path.Combine(Instance.Directory, source);
+        try { return await Task.Run(() => { var data = File.ReadAllBytes(path); return AnimatedImageFormat.MaybeAnimated(data) ? data : null; }); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
     // ---- web views of a layout ----
 
     internal Control WebView(UiNode node, UiSession session)
@@ -295,6 +306,7 @@ internal sealed class PluginLayoutView : Grid, IUiControlHost, IUiSessionHost, I
     }
 
     public Task<Bitmap?> ImageAsync(string source, int width) => Page.ImageAsync(source, width);
+    public Task<byte[]?> AnimationAsync(string source) => Page.AnimationAsync(source);
     public Control WebView(UiNode node) => Page.WebView(node, Session);
     public Control WebToolbar(string forId) => Page.WebToolbar(Session, forId);
     public Panel? Overlay => overlay;

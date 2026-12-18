@@ -109,7 +109,7 @@ internal sealed class VolumeEditCommand : IWorkerCommand
                     }
 
                     keep = published == true;
-                    frame = keep ? Succeeded(request, committed, volumes, changed: true) : DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
+                    frame = keep ? Succeeded(request, committed, volumes, changed: true, written) : DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
                 }
             }
         }
@@ -151,10 +151,12 @@ internal sealed class VolumeEditCommand : IWorkerCommand
         return state is null ? DocumentSessionHost.Result(request, code, message) : Succeeded(request, state, volumes, changed);
     }
 
-    private static string Succeeded(WorkerRequest request, DocumentState state, ImmutableArray<ulong> volumes, bool changed) =>
+    private static string Succeeded(WorkerRequest request, DocumentState state, ImmutableArray<ulong> volumes, bool changed,
+        DocumentSessionHost.OwnedRegistration? written = null) =>
         DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
         {
             w.WriteStartObject();
+            written?.WriteSha(w);
             w.WritePropertyName("sceneValidation");
             SceneValidation.WriteValue(w, state);
             w.WriteStartArray("volumes");

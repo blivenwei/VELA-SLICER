@@ -283,7 +283,15 @@ public sealed partial class MainWindow : Window
         var redo = localized.Bind(new MenuItem(), "Redo", LocalizedTarget.Header);
         redo.Bind(MenuItem.IsEnabledProperty, redoButton.GetObservable(IsEnabledProperty));
         redo.Click += (_, _) => HistoryOperation = RunHistoryAsync(SceneHistoryCommand.Redo);
-        fileMenu.ItemsSource = ((IEnumerable<object>)fileMenu.ItemsSource!).Concat(new object[] { new Separator(), undo, redo, new Separator(), preferences, CreateSetupGuideMenuItem(), CreateAboutMenuItem(), CreateCheckUpdatesMenuItem(), CreateDiagnosticsMenuItem() }).ToArray();
+        // Copy / Paste after Undo / Redo as in 2.4.1's menu (MainFrame.cpp 2738-2761, Ctrl+C / Ctrl+V); Cut is not offered.
+        var copy = localized.Bind(new MenuItem { Name = "FileMenuCopy", InputGesture = new KeyGesture(Key.C, KeyModifiers.Control) }, "Copy", LocalizedTarget.Header);
+        copy.Click += (_, _) => CopySelection();
+        var paste = localized.Bind(new MenuItem { Name = "FileMenuPaste", InputGesture = new KeyGesture(Key.V, KeyModifiers.Control) }, "Paste", LocalizedTarget.Header);
+        paste.Click += (_, _) => PasteClipboard();
+        void RefreshClipboardItems() { copy.IsEnabled = CopyAvailable; paste.IsEnabled = PasteAvailable; }
+        fileMenu.Opening += (_, _) => RefreshClipboardItems();
+        file.Click += (_, _) => RefreshClipboardItems();
+        fileMenu.ItemsSource = ((IEnumerable<object>)fileMenu.ItemsSource!).Concat(new object[] { new Separator(), undo, redo, copy, paste, new Separator(), preferences, CreateSetupGuideMenuItem(), CreateAboutMenuItem(), CreateCheckUpdatesMenuItem(), CreateDiagnosticsMenuItem() }).ToArray();
         tools.HorizontalAlignment = HorizontalAlignment.Center;
         projectStripTools = tools;
         AddAt(root, CreateNotebook(), column: 1);

@@ -111,13 +111,23 @@ public sealed partial class EditorSession
             if (response.ErrorCode != ErrorCode.Success) { sent = false; return new(response.ErrorCode, null, response.Message); }
             ReportProgress(90);
             var outcome = ReadArrangeOutcome(response.Data);
+            // Nothing moved (an empty plate, or everything already where it goes): native wrote no file and kept its model, so the
+            // Document keeps its source; a large painted model is not saved and re-read again.
+            if (ArrangeUnchanged(response.Data))
+            {
+                sent = false;
+                // Same check as the publish below: an undo while native arranged leaves a different scene; report it, keep the plate.
+                if (Document.Snapshot().Revision != previous.Revision) return new(ErrorCode.Cancelled, null, "Scene changed while arranging.");
+                if (target >= 0 && target != active) { Volatile.Write(ref modelActivePlate, target); activeChanged = true; }
+                ReportProgress(100);
+                return new(ErrorCode.Success, outcome);
+            }
             var summary = await worker.RequestAsync("scene", new { }, lifetime.Token);
             if (summary.ErrorCode != ErrorCode.Success || summary.Data is not { ValueKind: JsonValueKind.Object } sceneData)
                 return new(summary.ErrorCode == ErrorCode.Success ? ErrorCode.ProtocolMismatch : summary.ErrorCode, null, summary.Message ?? "Missing native scene summary.");
             var geometry = MoveGeometry(previous.Geometry, sceneData);
             string sha256;
-            await using (var stream = new FileStream(owned, FileMode.Open, FileAccess.Read, FileShare.Read))
-                sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, lifetime.Token));
+            sha256 = await OwnedSha256Async(response, owned, lifetime.Token);
             assets.CompleteOutput(owned);
             ReportProgress(95);
             var identity = new ProjectPipelineIdentity(SessionId, Guid.NewGuid(), previous.Revision, sha256);
@@ -159,6 +169,10 @@ public sealed partial class EditorSession
             }
         }
     }
+
+    /// <summary>The reply says native left its model as it was (no owned file written).</summary>
+    internal static bool ArrangeUnchanged(JsonElement? data) =>
+        data is { ValueKind: JsonValueKind.Object } root && root.TryGetProperty("unchanged", out var unchanged) && unchanged.ValueKind == JsonValueKind.True;
 
     internal static ArrangeOutcome ReadArrangeOutcome(JsonElement? data)
     {

@@ -109,7 +109,7 @@ internal sealed class ModelReloadVolumesCommand : IWorkerCommand
                     }
 
                     keep = published == true;
-                    frame = keep ? Succeeded(request, committed, report) : DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
+                    frame = keep ? Succeeded(request, committed, report, written) : DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
                 }
             }
         }
@@ -151,10 +151,12 @@ internal sealed class ModelReloadVolumesCommand : IWorkerCommand
     }
 
     /// <summary>成功应答：<c>{sceneValidation, changed, failed, multiVolume, notices}</c>。</summary>
-    private static string Succeeded(WorkerRequest request, DocumentState state, VolumeReloadReport report) =>
+    private static string Succeeded(WorkerRequest request, DocumentState state, VolumeReloadReport report,
+        DocumentSessionHost.OwnedRegistration? written = null) =>
         DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
         {
             w.WriteStartObject();
+            written?.WriteSha(w);
             w.WritePropertyName("sceneValidation");
             SceneValidation.WriteValue(w, state);
             VolumeReloadEdit.WriteReportFields(w, report);

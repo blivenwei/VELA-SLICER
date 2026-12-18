@@ -28,7 +28,8 @@ internal static class SessionEngineChecks
         {
             dir = Directory.CreateTempSubdirectory("slicecore-validate-");
             string model = Path.Combine(dir.FullName, "model.3mf");
-            ThreeMfPackageWriter.Write(DecalDerivation.Refresh(state), DocumentSessionHost.StagingGenerator, model, PartPolicyTable.Geometry(), replaceExisting: false);
+            ThreeMfPackageWriter.Write(DecalDerivation.Refresh(state), DocumentSessionHost.StagingGenerator, model, PartPolicyTable.Geometry(), null, replaceExisting: false,
+                stageAsThreeMf: false, System.IO.Compression.CompressionLevel.Fastest, CancellationToken.None, PackageUse.EngineOnly);
             byte[] bytes = File.ReadAllBytes(model);
             string full = EngineInfo.Version;
             int plus = full.IndexOf('+', StringComparison.Ordinal);

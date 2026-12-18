@@ -222,6 +222,7 @@ public static class WorkerProtocol
             or FillBedProtocol.Command
             or BedTypeCheckProtocol.Command or BedTypeCheckProtocol.ProjectCommand
             or SliceCheckProtocol.Command or SliceCheckProtocol.ProjectCommand
+            or ModelEditProtocol.ProjectWipeTowerCommand
             or "mixed-filament-describe" or "mixed-filament-preview" or "mixed-filament-edit"
             or "project-mixed-filament-describe" or "project-mixed-filament-preview" or "project-mixed-filament-edit"
             or DecalProtocol.Edit or DecalProtocol.Inspect or DecalProtocol.List or DecalProtocol.ProjectEdit or DecalProtocol.ProjectInspect or DecalProtocol.ProjectList or DecalProtocol.Outline

@@ -12,6 +12,13 @@ public sealed partial class EditorSession
         if (EditStageObserver is { } observer) observer(stage, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
+    /// <summary>Reports the stage that began at <paramref name="started"/> and returns the start of the next one.</summary>
+    private long EditMark(long started, string stage)
+    {
+        EditStage(stage, started);
+        return Stopwatch.GetTimestamp();
+    }
+
     internal Task<WorkerResponse> RawRequestForTestsAsync(string command, object payload) => worker.RequestAsync(command, payload, lifetime.Token);
 
     /// <summary>Test seam: the whole complete project read again at the current revision, for comparing with a partial read-back.</summary>

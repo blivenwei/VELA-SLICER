@@ -30,6 +30,7 @@ internal sealed class ImportCommand : IWorkerCommand
 
         string? path;
         string? ownedPath = null;
+        string? restoreSha = null;
         string? sourceFile;
         int plate;
         bool follows = false, nozzleFilament = false, open = false, autoGenerate = false;
@@ -58,6 +59,18 @@ internal sealed class ImportCommand : IWorkerCommand
             {
                 DocumentSessionHost.Reply(request, context, "InvalidArgument", SourceFileField.Message("import"));
                 return true;
+            }
+
+            // ownedSha256：应用撤销 / 重做后重新载入本会话写过的 owned 3MF 时给出它的 SHA-256（可缺省）；命中最近写出的状态时直接换回那份状态，不再解析文件。
+            if (request.HasPayload("ownedSha256", out JsonElement os) && os.ValueKind is not JsonValueKind.Null)
+            {
+                if (os.ValueKind != JsonValueKind.String || os.GetString() is not { Length: 64 } shaText || !IsLowerHex(shaText))
+                {
+                    DocumentSessionHost.Reply(request, context, "InvalidArgument", "import ownedSha256 must be a lower-case SHA-256 hex string.");
+                    return true;
+                }
+
+                restoreSha = shaText;
             }
 
             path = request.PayloadString("path");
@@ -114,7 +127,22 @@ internal sealed class ImportCommand : IWorkerCommand
         context.Reply(WorkerFrames.Response(request.RequestId, "accepted", "Success"));
         var importRequest = new ImportRequest(path, plate) { AutoGenerateGradients = autoGenerate, SourceFile = sourceFile };
         var compose = library is null ? null : new ProjectCompose(follows, nozzleFilament, library);
-        DocumentSessionHost.Track(Task.Run(() => Run(request, context, importRequest, ownedPath, compose, cts.Token)));
+        // 只有不另写 owned、不按逐头规则打开的重新载入才换回登记的状态。
+        string? restore = compose is null && ownedPath is null ? restoreSha : null;
+        DocumentSessionHost.Track(Task.Run(() => Run(request, context, importRequest, ownedPath, compose, restore, cts.Token)));
+        return true;
+    }
+
+    private static bool IsLowerHex(string text)
+    {
+        foreach (char c in text)
+        {
+            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f')))
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 
@@ -140,7 +168,8 @@ internal sealed class ImportCommand : IWorkerCommand
         return true;
     }
 
-    private static void Run(WorkerRequest request, WorkerCommandContext context, ImportRequest importRequest, string? ownedPath, ProjectCompose? compose, CancellationToken cancel)
+    private static void Run(WorkerRequest request, WorkerCommandContext context, ImportRequest importRequest, string? ownedPath, ProjectCompose? compose, string? restoreSha,
+        CancellationToken cancel)
     {
         DocumentSession session = DocumentSessionHost.Session;
         string frame;
@@ -149,7 +178,16 @@ internal sealed class ImportCommand : IWorkerCommand
         try
         {
             DocumentState current = session.Current;
-            SessionOutcome outcome = DocumentImport.Run(current, importRequest, cancel);
+            // 换回只在读文件会得到同一份状态时：同一模式，且读全部盘（-1），或读第 0 盘而文件至多一块盘（读入只保留所选盘）；盘号同读入（全部盘时 0）。
+            DocumentState? restored = restoreSha is null ? null : DocumentSessionHost.RestorableOwnedState(importRequest.Path, restoreSha);
+            if (restored is not null && (restored.Mode != current.Mode || !(importRequest.PlateIndex == -1 || (importRequest.PlateIndex == 0 && restored.Plates.Length <= 1))))
+            {
+                restored = null;
+            }
+
+            restored = restored is null ? null : restored with { PlateIndex = 0 };
+
+            SessionOutcome outcome = restored is not null ? SessionOutcome.Ok(restored) : DocumentImport.Run(current, importRequest, cancel);
             cancel.ThrowIfCancellationRequested();
             if (compose is not null)
             {
@@ -196,9 +234,11 @@ internal sealed class ImportCommand : IWorkerCommand
                 else
                 {
                     string? report = committed.ImportReportJson;
+                    DocumentSessionHost.OwnedRegistration? owned = written;
                     frame = DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
                     {
                         w.WriteStartObject();
+                        owned?.WriteSha(w); // 只含几何的文件写了放置后的 owned 3MF 时
                         w.WritePropertyName("importReport");
                         if (report is null)
                         {

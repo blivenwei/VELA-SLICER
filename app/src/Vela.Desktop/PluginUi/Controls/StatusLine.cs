@@ -252,7 +252,8 @@ internal static class MarkdownText
 
 /// <summary>
 /// The big picture (a click opens the full-size viewer) and thumbnails of the first images below it; the viewer covers the whole
-/// dialog with previous / next, close, a thumbnail strip, Esc and the arrow keys. current is the picture shown big.
+/// dialog with previous / next, close, a thumbnail strip, Esc and the arrow keys. current is the picture shown big. The picture shown
+/// big plays when it is animated (the viewer's while it is open); showing another stops it (owner 12-17).
 /// </summary>
 internal sealed class ImageGallery : DockPanel
 {
@@ -263,6 +264,7 @@ internal sealed class ImageGallery : DockPanel
     private readonly Image viewerImage = new() { Stretch = Stretch.Uniform };
     private readonly StackPanel viewerStrip = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(16, 8, 16, 16) };
     private readonly List<string> images = [], pictures = [];
+    private readonly AnimationSlot playing = new();
     private readonly string? currentKey;
     private string? shownUrl;
     private int viewerIndex;
@@ -292,6 +294,7 @@ internal sealed class ImageGallery : DockPanel
         AttachedToVisualTree += (_, _) => Attach();
         DetachedFromVisualTree += (_, _) =>
         {
+            playing.Stop();
             viewer.IsVisible = false;
             (viewer.Parent as Panel)?.Children.Remove(viewer);
             keys?.RemoveHandler(KeyDownEvent, OnKey);
@@ -302,6 +305,7 @@ internal sealed class ImageGallery : DockPanel
     private TopLevel? keys;
 
     internal bool ViewerOpen => viewer.IsVisible;
+    internal AnimationSlot Playing => playing;
     internal string? Shown => shownUrl;
 
     private void Attach()
@@ -313,16 +317,24 @@ internal sealed class ImageGallery : DockPanel
     private void OnKey(object? sender, KeyEventArgs e)
     {
         if (!viewer.IsVisible) return;
-        if (e.Key == Key.Escape) { viewer.IsVisible = false; e.Handled = true; }
+        if (e.Key == Key.Escape) { CloseViewer(); e.Handled = true; }
         else if (e.Key == Key.Left) { Step(-1); e.Handled = true; }
         else if (e.Key == Key.Right) { Step(1); e.Handled = true; }
     }
 
     private void Show(string url)
     {
-        if (url.Length == 0) return;
+        if (url.Length == 0) { if (!viewer.IsVisible) playing.Stop(); return; }
         shownUrl = url;
         builder.LoadImage(picture, url, 1200);
+        if (!viewer.IsVisible) builder.Animate(playing, picture);
+    }
+
+    internal void CloseViewer()
+    {
+        viewer.IsVisible = false;
+        playing.Stop();
+        if (shownUrl is not null) builder.Animate(playing, picture);
     }
 
     private Control Thumbnail(string url)
@@ -351,7 +363,7 @@ internal sealed class ImageGallery : DockPanel
         ToolTip.SetTip(close, LocalText.Get("Close"));
         previous.Click += (_, _) => Step(-1);
         next.Click += (_, _) => Step(1);
-        close.Click += (_, _) => viewer.IsVisible = false;
+        close.Click += (_, _) => CloseViewer();
         var stage = new Grid { Margin = new Thickness(8), Children = { new Border { Margin = new Thickness(64, 16), Child = viewerImage }, previous, next, close } };
         viewer.Children.Add(stage);
         var strip = new ScrollViewer { Content = viewerStrip, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
@@ -390,7 +402,11 @@ internal sealed class ImageGallery : DockPanel
         if (viewerStrip.Children.Count > index)
         {
             viewerStrip.Children[index].BringIntoView();
-            if (viewerStrip.Children[index] is Button { Tag: string url }) builder.LoadImage(viewerImage, url, 2000);
+            if (viewerStrip.Children[index] is Button { Tag: string url })
+            {
+                builder.LoadImage(viewerImage, url, 2000);
+                builder.Animate(playing, viewerImage);
+            }
         }
     }
 }

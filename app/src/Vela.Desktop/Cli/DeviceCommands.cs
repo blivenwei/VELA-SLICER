@@ -159,6 +159,27 @@ internal static class DeviceCommands
         return Task.FromResult(CliContext.Ok(new JsonObject { ["clicked"] = name }));
     }
 
+    [CliCommand("ui", Description = "Test only: the pointer onto a plugin list card, found by its title, as when the user hovers it: an "
+        + "animated cover (GIF, animated WebP) plays until the pointer leaves (--leave) or another card is hovered. Refused on the owner's "
+        + "instance unless --allow-owner-instance.", Tags = ["test"])]
+    [CliArg("card", "The card's title (its automation name; the first visible match).", Positional = true, Required = true)]
+    [CliArg("leave", "The pointer leaves the card instead.", Flag = true)]
+    [CliArg("allow_owner_instance", "Allow this on an instance slicer-cli did not start.", Flag = true)]
+    private static Task<CliReply> Hover(CliContext c)
+    {
+        if (!IsolatedInstance && !c.Flag("allow_owner_instance"))
+            return Task.FromResult(CliContext.Refused(ErrorCode.Unsupported, "owner_instance", "ui.hover runs on isolated instances only (or give --allow-owner-instance)."));
+        var (window, error) = c.Workspace();
+        if (error is not null) return Task.FromResult(error);
+        var name = c.Arg("card")!;
+        var roots = c.Host.CliRoots(window!).Append(window!).Concat(c.Host.HostWindow is { } tabs ? [tabs] : []);
+        var card = roots.SelectMany(r => r.GetVisualDescendants().OfType<Border>())
+            .FirstOrDefault(b => b.Name == "PluginItem" && Avalonia.Automation.AutomationProperties.GetName(b) == name && b.IsEffectivelyVisible);
+        if (card is null || !Vela.Desktop.PluginUi.Controls.ItemGrid.Hover(card, !c.Flag("leave")))
+            return Task.FromResult(CliContext.Failed(ErrorCode.InvalidArgument, "not_found", "No visible card " + name + "."));
+        return Task.FromResult(CliContext.Ok(new JsonObject { ["hovered"] = name, ["leave"] = c.Flag("leave") }));
+    }
+
     [CliCommand("ui", Description = "Test only: type text into a visible, enabled text box like the user (replacing its text), found by its Name, "
         + "automation name or placeholder text (e.g. the home source search box \"搜索模型\"); --enter then presses Enter (a plugin box submits). "
         + "With --dialog the box is looked up in the open dialog (e.g. Parameter_fil2_nozzle_temperature of FilamentSettingsDialog), with "

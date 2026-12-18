@@ -68,7 +68,12 @@ internal sealed class LayerHeightModelCommand : IWorkerCommand
             return true;
         }
 
-        DocumentSessionHost.Reply(request, context, SessionOutcome.Success, null);
+        DocumentSessionHost.Reply(request, context, SessionOutcome.Success, null, w =>
+        {
+            w.WriteStartObject();
+            written!.WriteSha(w);
+            w.WriteEndObject();
+        });
         return true;
     }
 }

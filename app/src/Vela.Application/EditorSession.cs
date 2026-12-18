@@ -397,8 +397,7 @@ public sealed partial class EditorSession : IAsyncDisposable
                 && placedFlag.ValueKind == JsonValueKind.True && File.Exists(placedInput))
             {
                 string placedSha;
-                await using (var stream = new FileStream(placedInput, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    placedSha = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(stream, lifetime.Token));
+                placedSha = await OwnedSha256Async(imported, placedInput, lifetime.Token);
                 assets.CompleteOutput(placedInput);
                 documentInput = placedInput;
                 documentIdentity = prepared.Identity with { SourceSha256 = placedSha };

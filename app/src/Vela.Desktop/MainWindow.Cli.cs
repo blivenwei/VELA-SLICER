@@ -29,17 +29,25 @@ public sealed partial class MainWindow
         return new(ErrorCode.Success);
     }
 
+    // The current placeholder (x / y world, with a drag not yet applied) and, as "towers", every plate's (D-TWC-010).
     internal JsonObject CliTower() => viewport.WipeTower is { } tower
-        ? new JsonObject { ["visible"] = true, ["x"] = Math.Round(tower.X + viewport.WipeTowerOffset.X, 3), ["y"] = Math.Round(tower.Y + viewport.WipeTowerOffset.Y, 3),
-            ["config_x"] = Config("wipe_tower_x"), ["config_y"] = Config("wipe_tower_y"), ["busy"] = CliBusy, ["moving"] = TowerMoveOperation is { IsCompleted: false } }
-        : new JsonObject { ["visible"] = false, ["busy"] = CliBusy };
+        ? new JsonObject { ["visible"] = true, ["plate"] = tower.Plate + 1, ["x"] = Math.Round(tower.X + viewport.WipeTowerOffset.X, 3), ["y"] = Math.Round(tower.Y + viewport.WipeTowerOffset.Y, 3),
+            ["config_x"] = Config("wipe_tower_x"), ["config_y"] = Config("wipe_tower_y"), ["busy"] = CliBusy, ["moving"] = TowerMoveOperation is { IsCompleted: false },
+            ["towers"] = new JsonArray(viewport.WipeTowers.Select(t => (JsonNode?)new JsonObject
+            {
+                ["plate"] = t.Plate + 1, ["x"] = Math.Round(t.X, 3), ["y"] = Math.Round(t.Y, 3), ["plate_x"] = Math.Round(t.ConfigX, 3), ["plate_y"] = Math.Round(t.ConfigY, 3),
+                ["width"] = Math.Round(t.Width, 3), ["depth"] = Math.Round(t.Depth, 3), ["height"] = Math.Round(t.Height, 3),
+                ["filaments"] = new JsonArray(t.Filaments.Select(f => (JsonNode?)f).ToArray()),
+            }).ToArray()) }
+        : new JsonObject { ["visible"] = false, ["busy"] = CliBusy, ["towers"] = new JsonArray() };
 
     /// <summary>Drops the placeholder at (x, y) like the end of a left-button drag (refused where the drag is). The task ends when the
     /// moves dropped so far are with the engine.</summary>
-    internal (Task? Done, KernelResult Result) CliDropTower(double x, double y)
+    internal (Task? Done, KernelResult Result) CliDropTower(double x, double y, int? plate = null)
     {
         if (closing || IsPreviewMode) return (null, new(ErrorCode.Unsupported, MovePreviewText));
         if (viewport.WipeTower is null) return (null, new(ErrorCode.InvalidArgument, "No prime tower is shown."));
+        if (plate is { } p && !viewport.SelectWipeTowerOfPlate(p - 1)) return (null, new(ErrorCode.InvalidArgument, "No prime tower is shown on that plate."));
         if (!viewport.MoveEnabled)
         {
             var (code, message) = MoveBlockedReason();

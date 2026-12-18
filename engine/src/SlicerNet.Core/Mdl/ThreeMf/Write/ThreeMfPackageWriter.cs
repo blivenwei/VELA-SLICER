@@ -45,9 +45,11 @@ public static class ThreeMfPackageWriter
     /// <summary>
     /// 同上，另带取消（同一条写出路径，只多一个令牌）：<paramref name="cancel"/> 在每个条目之前、网格条目每个部件与每 4096 个顶点 /
     /// 三角形处、缓存命中的子模型每 1 MiB 处检查，取消抛 <see cref="OperationCanceledException"/>，临时文件删掉、目标不动。
+    /// <paramref name="use"/> 为 <see cref="PackageUse.EngineOnly"/> 时（只由本引擎读回的包）部件按子模型自带编号、由本库的 zip 写出器写、子模型经
+    /// <see cref="SubModelCache"/>（D-PERF-010）；缺省 <see cref="PackageUse.Export"/> 照原版的写法。
     /// </summary>
     public static void Write(DocumentState state, GeneratorIdentity generator, string targetPath, PartPolicyTable policies, Func<string, bool>? verify,
-        bool replaceExisting, bool stageAsThreeMf, CompressionLevel compression, System.Threading.CancellationToken cancel)
+        bool replaceExisting, bool stageAsThreeMf, CompressionLevel compression, System.Threading.CancellationToken cancel, PackageUse use = PackageUse.Export)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(generator);
@@ -72,7 +74,7 @@ public static class ThreeMfPackageWriter
         bool created = false;
         try
         {
-            WriteFile(state, generator, temp, policies, ref created, compression, cancel);
+            WriteFile(state, generator, temp, policies, ref created, compression, use, cancel);
             cancel.ThrowIfCancellationRequested();
             if (verify is not null && !verify(temp))
             {
@@ -110,7 +112,7 @@ public static class ThreeMfPackageWriter
         bool done = false;
         try
         {
-            WriteFile(state, generator, path, policies, ref created, CompressionLevel.Optimal, default);
+            WriteFile(state, generator, path, policies, ref created, CompressionLevel.Optimal, PackageUse.Export, default);
             done = true;
         }
         catch (ImportException e)
@@ -128,10 +130,10 @@ public static class ThreeMfPackageWriter
     }
 
     private static void WriteFile(DocumentState state, GeneratorIdentity generator, string path, PartPolicyTable policies, ref bool created,
-        CompressionLevel compression, System.Threading.CancellationToken cancel)
+        CompressionLevel compression, PackageUse use, System.Threading.CancellationToken cancel)
     {
         SourcePackage? source = state.Source is { } src ? SourcePackage.Open(src) : null;
-        var context = new PackageWriteContext(state, generator, source) { Cancel = cancel };
+        var context = new PackageWriteContext(state, generator, source) { Cancel = cancel, Use = use, Compression = compression };
         foreach (IPartPolicy p in policies.Policies)
         {
             p.Write(context);
@@ -208,46 +210,124 @@ public static class ThreeMfPackageWriter
 
         // 每个条目边写边算未压缩字节的 SHA-256（包封印）；最终条目在其余条目全部写完之后按这张表生成、写在最后。
         var written = new List<(string Name, byte[] Sha256)>();
-        using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
         System.Threading.CancellationToken cancel = context.Cancel;
-        Add(zip, ContentTypesName, s => s.Write(contentTypes), written, compression, cancel);
-        foreach ((string name, byte[] bytes) in relFiles)
+        IEntrySink sink = context.Use == PackageUse.EngineOnly ? new OwnSink(output, compression, cancel) : new ArchiveSink(output, compression);
+        try
         {
-            Add(zip, name, s => s.Write(bytes), written, compression, cancel);
-        }
+            void Add(string name, Action<Stream> write, List<(string Name, byte[] Sha256)>? hashes, Func<long>? sizeHint = null, SubModelCache.Key? key = null)
+            {
+                EntryHook?.Invoke(name);
+                cancel.ThrowIfCancellationRequested(); // 每个条目之前查取消
+                sink.Add(name, write, hashes, sizeHint, key);
+            }
 
-        foreach (ProducedEntry e in context.Entries)
-        {
-            Add(zip, e.Name, e.Write, written, compression, cancel);
-        }
+            Add(ContentTypesName, s => s.Write(contentTypes), written, () => contentTypes.LongLength);
+            foreach ((string name, byte[] bytes) in relFiles)
+            {
+                Add(name, s => s.Write(bytes), written, () => bytes.LongLength);
+            }
 
-        foreach (ZipEntry e in copied)
-        {
-            Add(zip, e.Name, s => source!.CopyTo(e, s), written, compression, cancel);
-        }
+            foreach (ProducedEntry e in context.Entries)
+            {
+                Add(e.Name, e.Write, written, e.SizeHint, e.CacheKey);
+            }
 
-        if (context.Final is { } last)
+            foreach (ZipEntry e in copied)
+            {
+                Add(e.Name, s => source!.CopyTo(e, s), written, () => e.UncompressedSize);
+            }
+
+            if (context.Final is { } last)
+            {
+                byte[] bytes = last.Produce(written);
+                Add(last.Name, s => s.Write(bytes), null, () => bytes.LongLength);
+            }
+
+            sink.Finish();
+        }
+        finally
         {
-            byte[] bytes = last.Produce(written);
-            Add(zip, last.Name, s => s.Write(bytes), null, compression, cancel);
+            sink.Dispose();
         }
     }
 
     internal static Action<string>? EntryHook { get; set; }
 
-    private static void Add(ZipArchive zip, string name, Action<Stream> write, List<(string Name, byte[] Sha256)>? written, CompressionLevel compression,
-        System.Threading.CancellationToken cancel)
+    /// <summary>条目写进包的两种方式：<see cref="ZipArchive"/>（导出）与本库的 zip 写出器（引擎自读）。<paramref name="hashes"/> 非 null 时记下未压缩字节的 SHA-256。</summary>
+    private interface IEntrySink : IDisposable
     {
-        EntryHook?.Invoke(name);
-        cancel.ThrowIfCancellationRequested(); // 每个条目之前查取消
-        ZipArchiveEntry z = zip.CreateEntry(name, compression);
-        z.LastWriteTime = ThreeMfWriter.EntryTime;
-        z.ExternalAttributes = 0;
-        using Stream dst = z.Open();
-        if (written is null)
+        public void Add(string name, Action<Stream> write, List<(string Name, byte[] Sha256)>? hashes, Func<long>? sizeHint, SubModelCache.Key? key);
+
+        public void Finish();
+    }
+
+    private sealed class ArchiveSink(Stream output, CompressionLevel compression) : IEntrySink
+    {
+        private readonly ZipArchive zip = new(output, ZipArchiveMode.Create, leaveOpen: true);
+
+        public void Add(string name, Action<Stream> write, List<(string Name, byte[] Sha256)>? hashes, Func<long>? sizeHint, SubModelCache.Key? key)
+        {
+            ZipArchiveEntry z = zip.CreateEntry(name, compression);
+            z.LastWriteTime = ThreeMfWriter.EntryTime;
+            z.ExternalAttributes = 0;
+            using Stream dst = z.Open();
+            Hashed(dst, write, name, hashes);
+        }
+
+        public void Finish()
+        {
+            // 中央目录在释放时写出。
+        }
+
+        public void Dispose() => zip.Dispose();
+    }
+
+    /// <summary>
+    /// 本库的 zip 写出器（D-PERF-010 4.3）。带缓存键的条目先查 <see cref="SubModelCache"/>：命中则原样写入压缩字节（按 1 MiB 分块、每块之前查取消），
+    /// 否则流式生成、压缩，同时收下压缩字节（不超过缓存单条上限），写完记入缓存；取消或失败时不记。
+    /// 未压缩大小的估计达到 2 GiB 的条目预留 Zip64。
+    /// </summary>
+    private sealed class OwnSink(Stream output, CompressionLevel compression, System.Threading.CancellationToken cancel) : IEntrySink
+    {
+        private const long Zip64Threshold = 1L << 31;
+
+        private readonly ZipWriter zip = new(output, ThreeMfWriter.EntryTime);
+
+        public void Add(string name, Action<Stream> write, List<(string Name, byte[] Sha256)>? hashes, Func<long>? sizeHint, SubModelCache.Key? key)
+        {
+            if (key is not null && SubModelCache.TryGet(key, out SubModelCache.Entry hit))
+            {
+                zip.AddCompressed(name, hit.Crc, hit.Length, hit.CompressedLength, hit.Chunks, hit.LastChunkLength, cancel);
+                hashes?.Add((name, (byte[])hit.Sha256.Clone())); // 副本：回调改动收到的摘要不影响缓存
+                return;
+            }
+
+            bool reserve = sizeHint is not null && sizeHint() >= Zip64Threshold;
+            ChunkCapture? capture = key is null || compression == CompressionLevel.NoCompression ? null : new ChunkCapture(SubModelCache.Budget / 2);
+            byte[]? sha = null;
+            ZipWriter.Written w = zip.Add(name, compression, reserve, s => sha = Hashed(s, write, name, hashes ?? (key is null ? null : [])), capture);
+            if (key is not null && capture is { Abandoned: false } && sha is not null)
+            {
+                capture.Seal();
+                SubModelCache.Put(key, new SubModelCache.Entry(capture.Chunks, capture.LastChunkLength, capture.Length, w.Crc, w.Length, (byte[])sha.Clone()));
+            }
+        }
+
+        public void Finish() => zip.Finish();
+
+        public void Dispose()
+        {
+            // 输出由调用方释放。
+        }
+    }
+
+    /// <summary>经 SHA-256 写一个条目；<paramref name="hashes"/> 为 null 时不算，返回 null。</summary>
+    private static byte[]? Hashed(Stream dst, Action<Stream> write, string name, List<(string Name, byte[] Sha256)>? hashes)
+    {
+        if (hashes is null)
         {
             write(dst);
-            return;
+            return null;
         }
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -256,7 +336,9 @@ public static class ThreeMfPackageWriter
             write(hashing);
         }
 
-        written.Add((name, hash.GetHashAndReset()));
+        byte[] sha = hash.GetHashAndReset();
+        hashes.Add((name, sha));
+        return sha;
     }
 
     private sealed class HashingStream(Stream inner, IncrementalHash hash) : Stream

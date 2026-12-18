@@ -107,7 +107,7 @@ public sealed partial class EditorSession
                 return new(summary.ErrorCode == ErrorCode.Success ? ErrorCode.ProtocolMismatch : summary.ErrorCode, summary.Message);
             var geometry = await ReadCutModelGeometryAsync(scene, previous.ConfigurationJson, lifetime.Token, previous.Geometry, edited: -1);
             string sha;
-            await using (var stream = File.OpenRead(owned)) sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, lifetime.Token));
+            sha = await OwnedSha256Async(response, owned, lifetime.Token);
             assets.CompleteOutput(owned);
             var identity = new ProjectPipelineIdentity(SessionId, Guid.NewGuid(), previous.Revision, sha);
             if (!Document.TryPublish(previous.Revision, () =>

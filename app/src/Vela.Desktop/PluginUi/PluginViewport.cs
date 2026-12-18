@@ -516,6 +516,7 @@ internal sealed class PluginViewportPopup : Window, IUiControlHost, IUiSessionHo
     }
 
     public Task<Bitmap?> ImageAsync(string source, int width) => Page.ImageAsync(source, width);
+    public Task<byte[]?> AnimationAsync(string source) => Page.AnimationAsync(source);
     public Control WebView(UiNode node) => Page.WebView(node, Session);
     public Control WebToolbar(string forId) => Page.WebToolbar(Session, forId);
     public Panel? Overlay => overlay;

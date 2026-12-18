@@ -103,7 +103,20 @@ internal sealed class PaintCommand(string command) : IWorkerCommand
             effective = e.GetBoolean();
         }
 
-        Write(output, PaintEdit.Export(DocumentSessionHost.Session.Current, o.Value, v.Value, effective));
+        // 可选 digest：整模型涂色的摘要（本库扩展，PaintEdit.Digest），只与整模型（两个下标都为 -1）、非 effective 同用。
+        bool digest = false;
+        if (request.HasPayload("digest", out JsonElement d))
+        {
+            if (d.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || (d.GetBoolean() && (effective || o.Value >= 0 || v.Value >= 0)))
+            {
+                DocumentSessionHost.Reply(request, context, "InvalidArgument", "paint-export digest must be true or false and only for the whole model.");
+                return;
+            }
+
+            digest = d.GetBoolean();
+        }
+
+        Write(output, digest ? PaintEdit.Digest(DocumentSessionHost.Session.Current) : PaintEdit.Export(DocumentSessionHost.Session.Current, o.Value, v.Value, effective));
         DocumentSessionHost.Reply(request, context, SessionOutcome.Success, null, w => OutputPath(w, "outputPath", output));
     }
 

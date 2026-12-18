@@ -20,6 +20,9 @@ public sealed record AppendRequest(string Path, int Plate, IReadOnlyList<(int Ob
 
     /// <summary>源 → 目标耗材映射：第 i 项（0 基）是源号 i+1 的目标号（1 基）；1～64 项，每项在 1..目标物理耗材数之内（读文件前校验）。null 时照现行越界复位；映射之外的号按越界处理。</summary>
     public IReadOnlyList<int>? FilamentMap { get; init; }
+
+    /// <summary>成员表里重复的项每份都按粘贴摆进空位（克隆一次粘贴多份，同逐份粘贴）；false 时只摆第一份、其余同位置（铺满打印板随后自己摆）。</summary>
+    public bool PlaceCopies { get; init; }
 }
 
 /// <summary>追加对象用到的一个耗材号：模型零件数与面数（未涂的面计入零件的号，涂了的面按其出现的每个状态计一次）。</summary>
@@ -145,6 +148,36 @@ public static class DocumentAppend
     public const string RepeatedDecalMessage = "Repeated clipboard instances cannot carry decals";
 
     /// <summary>成员表里出现多于一次的项：源对象号 → 它的各项出现次数的最大值；没有重复时为 null。</summary>
+    /// <summary>两次摆放的结果取更差的一个（同一次摆放内的次序：oversize、row、free-space、arranged、kept）。</summary>
+    private static string Worse(string a, string b)
+    {
+        static int Rank(string p) => p switch
+        {
+            AppendPlacement.Oversize => 4,
+            AppendPlacement.Row => 3,
+            AppendPlacement.FreeSpace => 2,
+            AppendPlacement.Arranged => 1,
+            _ => 0,
+        };
+
+        return Rank(b) > Rank(a) ? b : a;
+    }
+
+    /// <summary>每个对象按 <paramref name="copiesOf"/> 的份数连排（同一对象记录，编号随后重分配）。</summary>
+    private static ImmutableArray<DocumentObject>.Builder Expand(ImmutableArray<DocumentObject>.Builder appended, int[] copiesOf)
+    {
+        var expanded = ImmutableArray.CreateBuilder<DocumentObject>(copiesOf.Sum());
+        for (int o = 0; o < appended.Count; o++)
+        {
+            for (int k = 0; k < copiesOf[o]; k++)
+            {
+                expanded.Add(appended[o]);
+            }
+        }
+
+        return expanded;
+    }
+
     private static Dictionary<int, int>? RepeatedMembers(IReadOnlyList<(int ObjectIndex, int InstanceIndex)> members)
     {
         var counts = new Dictionary<(int, int), int>();
@@ -379,6 +412,9 @@ public static class DocumentAppend
         ImmutableArray<DocumentObject>.Builder appended = DocumentImport.CollectObjects(scene, keep, sourceIndex: false, ref calibrationStripped, cancel, projectConfig,
             ordinals: ordinals, sourceFile: request.SourceFile, initializeAssemble: false);
 
+        // 加入的 STL / OBJ / AMF 等部件网格同导入一样居中：否则模型模式切片换入重读 3MF 时网格被居中，应用按旧的部件局部坐标涂色落空。
+        DocumentImport.CentreVolumeMeshes(scene.SourceFormat, appended);
+
         // 加模型文件（不是粘贴）只带几何：对象与部件自带的参数清空、只留 extruder（照 Bambu Plater.cpp）；粘贴照原样。
         if (request.Members is null)
         {
@@ -406,7 +442,8 @@ public static class DocumentAppend
             return decalFailed;
         }
 
-        // 粘贴成员表里重复的项（铺满打印板：一次粘贴 n 份）：对象追加 n 份，n 为各项在成员表里出现次数的最大值；只摆放第一份，其余同位置（调用方随后移走）；带贴花的对象不重复。
+        // 粘贴成员表里重复的项（铺满打印板、克隆：一次粘贴 n 份）：对象追加 n 份，n 为各项在成员表里出现次数的最大值；带贴花的对象不重复。PlaceCopies 时每份都摆放（先展开再摆），
+        // 否则只摆放第一份，其余同位置（调用方随后移走）。
         var copiesOf = new int[appended.Count];
         long extraObjects = 0, extraTriangles = 0;
         Dictionary<int, int>? repeats = request.Members is null ? null : RepeatedMembers(request.Members);
@@ -485,6 +522,42 @@ public static class DocumentAppend
         }
 
         string placement = AppendPlacement.Place(plan.Config, plan.Layout, plan.FixedItems, (-ox, -oy), appended, plan.Centre, plan.TowerPlate, obstacles, cancel);
+        if (extraObjects > 0 && request.PlaceCopies)
+        {
+            // 其余份数再摆一次：已有件与刚摆好的第一份都当固定件（目标盘为空时第一份按整组居中，其余照粘贴摆进空位）。
+            var fixedItems = new List<(DocumentObject Object, DocumentInstance Instance)>(plan.FixedItems);
+            foreach (DocumentObject first in appended)
+            {
+                DocumentObject world = DocumentImport.Translate(first, ox, oy, 0);
+                fixedItems.AddRange(world.Instances.Select(i => (world, i)));
+            }
+
+            var extras = ImmutableArray.CreateBuilder<DocumentObject>((int)extraObjects);
+            for (int o = 0; o < appended.Count; o++)
+            {
+                for (int k = 1; k < copiesOf[o]; k++)
+                {
+                    extras.Add(appended[o]);
+                }
+            }
+
+            string copies = AppendPlacement.Place(plan.Config, plan.Layout, fixedItems, (-ox, -oy), extras, false, plan.TowerPlate, obstacles.Count == 0 ? obstacles : [], cancel);
+            placement = Worse(placement, copies);
+            var expanded = ImmutableArray.CreateBuilder<DocumentObject>(appended.Count + extras.Count);
+            int next = 0;
+            for (int o = 0; o < appended.Count; o++)
+            {
+                expanded.Add(appended[o]);
+                for (int k = 1; k < copiesOf[o]; k++)
+                {
+                    expanded.Add(extras[next++]);
+                }
+            }
+
+            appended = expanded;
+            extraObjects = 0;
+        }
+
         progress?.Invoke(85);
         for (int o = 0; o < appended.Count; o++)
         {
@@ -493,16 +566,7 @@ public static class DocumentAppend
 
         if (extraObjects > 0)
         {
-            var expanded = ImmutableArray.CreateBuilder<DocumentObject>(appended.Count + (int)extraObjects);
-            for (int o = 0; o < appended.Count; o++)
-            {
-                for (int k = 0; k < copiesOf[o]; k++)
-                {
-                    expanded.Add(appended[o]);
-                }
-            }
-
-            appended = expanded;
+            appended = Expand(appended, copiesOf);
         }
 
         placed = appended.ToImmutable();

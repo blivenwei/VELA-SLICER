@@ -139,7 +139,8 @@ internal static class SessionBedTypeCheck
             dir = Directory.CreateTempSubdirectory("slicecore-bedcheck-");
             string model = Path.Combine(dir.FullName, "model.3mf");
             PartPolicyTable policy = extra is null ? PartPolicyTable.Geometry() : PartPolicyTable.Geometry().Add(extra);
-            ThreeMfPackageWriter.Write(state, DocumentSessionHost.StagingGenerator, model, policy, null, replaceExisting: false, stageAsThreeMf: false, System.IO.Compression.CompressionLevel.Fastest);
+            ThreeMfPackageWriter.Write(state, DocumentSessionHost.StagingGenerator, model, policy, null, replaceExisting: false, stageAsThreeMf: false, System.IO.Compression.CompressionLevel.Fastest,
+                System.Threading.CancellationToken.None, PackageUse.EngineOnly);
             if (extra is null)
             {
                 WorkerSliceJob.DropProjectSettings(model);   // 模型模式照切片的输入只作几何（同 SessionSliceCheck.Staged）

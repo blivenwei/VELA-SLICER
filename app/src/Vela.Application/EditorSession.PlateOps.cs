@@ -97,8 +97,7 @@ public sealed partial class EditorSession
                 return new(summary.ErrorCode == ErrorCode.Success ? ErrorCode.ProtocolMismatch : summary.ErrorCode, null, summary.Message ?? "Missing native scene summary.");
             var geometry = MoveGeometry(previous.Geometry, sceneData);
             string sha256;
-            await using (var stream = new FileStream(owned, FileMode.Open, FileAccess.Read, FileShare.Read))
-                sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, lifetime.Token));
+            sha256 = await OwnedSha256Async(response, owned, lifetime.Token);
             assets.CompleteOutput(owned);
             var identity = new ProjectPipelineIdentity(SessionId, Guid.NewGuid(), previous.Revision, sha256);
             var active = ActiveIndex(previous);

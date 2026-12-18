@@ -170,7 +170,8 @@ internal sealed class ProjectSliceCommand : IWorkerCommand
         string dir = Path.Combine(stage, "project");
         Directory.CreateDirectory(dir);
         string model = Path.Combine(dir, "plate.3mf");
-        ThreeMfPackageWriter.Write(view, DocumentSessionHost.StagingGenerator, model, PartPolicyTable.Geometry().Add(StagedPlatePolicy), null, true, false, System.IO.Compression.CompressionLevel.Optimal, System.Threading.CancellationToken.None);
+        ThreeMfPackageWriter.Write(view, DocumentSessionHost.StagingGenerator, model, PartPolicyTable.Geometry().Add(StagedPlatePolicy), null, true, false, System.IO.Compression.CompressionLevel.Fastest, System.Threading.CancellationToken.None,
+            PackageUse.EngineOnly);
         byte[] bytes = File.ReadAllBytes(model);
         string configuration = Encoding.UTF8.GetString(derived.Config.ToJson());
 

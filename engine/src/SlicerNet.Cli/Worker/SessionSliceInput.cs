@@ -163,6 +163,38 @@ internal static class SessionSliceInput
             }
         }
 
+        // 涂色：原版切片新建 context、导入、写配置之后整模型替换涂色（RC2 WorkerHost slice → ImportPaint），会话随之带着这份涂色。
+        // 此处同样换入，否则切片后会话没有涂色而应用以为已同步：擦料塔占位、切片前检查、之后的笔刷都看不到涂过的耗材（D-TWC-010 §7）。
+        // 涂色文件被拒时会话不换入，切片由作业照常判定。
+        if (request.HasPayload("paintPath", out JsonElement paint) && paint.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+        {
+            string? paintPath = paint.ValueKind == JsonValueKind.String ? paint.GetString() : null;
+            if (!DocumentSessionHost.IsValidPath(paintPath) || !Path.IsPathFullyQualified(paintPath!))
+            {
+                return (null, null);
+            }
+
+            // 涂色的物体下标与作业同一空间才换入（WorkerSliceJob：会话写的输入或带 restrictPlate 时按整模型下标，
+            // 否则只导入所选盘、按盘内下标）。只有一块盘时两者相同；其余情形会话不换入，切片由作业照常判定。
+            if (!request.HasPayload("restrictPlate", out JsonElement restrict) || restrict.ValueKind == JsonValueKind.Null)
+            {
+                if (next.Plates.Length > 1 && !DocumentSessionHost.IsOwnedFile(inputPath, bytes))
+                {
+                    return (null, null);
+                }
+            }
+
+            try
+            {
+                using JsonDocument json = PaintEdit.Read(Path.GetFullPath(paintPath!));
+                next = PaintEdit.Import(next, json.RootElement, MixedFilamentEdit.MaterialCount(next.Config));
+            }
+            catch (Exception e) when (e is PaintException or MixedFilamentException or IOException or UnauthorizedAccessException or JsonException)
+            {
+                return (null, null);
+            }
+        }
+
         cancel.ThrowIfCancellationRequested();
         return (null, session.TryCommit(cur.Revision, next, out DocumentState committed) ? committed : null);
     }

@@ -59,6 +59,7 @@ internal sealed class AssemblyEditCommand : IWorkerCommand
             return true;
         }
 
+        DocumentSessionHost.OwnedRegistration? written = null;
         if (r.Token is null)
         {
             // 写回准备模型（leave）会改切片输入：先释放留存作业（G2）。
@@ -69,7 +70,7 @@ internal sealed class AssemblyEditCommand : IWorkerCommand
                 return true;
             }
 
-            if (DocumentSessionHost.WriteOwned(r.State!, request.PayloadString("ownedPath")!, System.Threading.CancellationToken.None, out _, out DocumentSessionHost.OwnedRegistration? written) is { } writeFailed)
+            if (DocumentSessionHost.WriteOwned(r.State!, request.PayloadString("ownedPath")!, System.Threading.CancellationToken.None, out _, out written) is { } writeFailed)
             {
                 DocumentSessionHost.Reply(request, context, "IoError", writeFailed);
                 return true;
@@ -83,13 +84,14 @@ internal sealed class AssemblyEditCommand : IWorkerCommand
             }
         }
 
-        DocumentSessionHost.Reply(request, context, SessionOutcome.Success, null, w => WriteResult(w, r));
+        DocumentSessionHost.Reply(request, context, SessionOutcome.Success, null, w => WriteResult(w, r, written));
         return true;
     }
 
-    internal static void WriteResult(Utf8JsonWriter w, AssemblyEditOutcome r)
+    internal static void WriteResult(Utf8JsonWriter w, AssemblyEditOutcome r, DocumentSessionHost.OwnedRegistration? written = null)
     {
         w.WriteStartObject();
+        written?.WriteSha(w);
         w.WriteBoolean("baselineReset", r.BaselineReset);
         if (r.Token is null)
         {

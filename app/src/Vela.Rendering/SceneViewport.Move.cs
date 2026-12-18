@@ -12,9 +12,10 @@ namespace Vela.Rendering;
 // - the moved meshes are drawn displaced until the engine's result replaces the scene; the left button up after a drag reports
 //   the displacement; Shift + press does not move (rectangle selection in Lix);
 // - a volume partly inside the print volume is shaded outside it (as check_outside_state), also while dragging;
-// - the tower placeholder (one body slab per plate filament along Y, the brim slab, filament colours at alpha 0.66, drawn
-//   transparent) is picked and dragged like a model; its box with the brim is kept 1 mm inside the bed; the drop reports the new
-//   tower corner (wipe_tower_x / wipe_tower_y). It is not drawn in the preview.
+// - the tower placeholders, one per plate (one body slab per plate filament along Y, the brim slab, filament colours at alpha 0.66,
+//   drawn transparent), are picked and dragged like a model; the picked one becomes the current tower; its box with the brim is kept
+//   1 mm inside its plate's bed; the drop reports the new tower corner (world; the owner writes that plate's wipe_tower_x / wipe_tower_y
+//   item). They are not drawn in the preview.
 public sealed partial class SceneViewport
 {
     private const double MoveThreshold = 5;
@@ -269,77 +270,144 @@ public sealed partial class SceneViewport
         RequestNextFrameRendering();
     }
 
-    // ---- prime tower placeholder ----
-    private WipeTowerEstimate? wipeTower;
-    private float[] towerVertices = [];     // SceneGeometry layout, world (tower pose without the drag offset)
-    private float[] towerTriangles = [];    // picking: v0, e1, e2 per triangle
-    private (Vector3 Minimum, Vector3 Maximum)? towerBox;
+    // ---- prime tower placeholders: one per plate (D-TWC-010, as GLCanvas3D::reload_scene of official 2.4.1) ----
+    // Every tower is its own run of the vertex buffer; the current tower (towerIndex: the one last picked) is the one selected, dragged,
+    // moved by the Move handle and reported by WipeTower / WipeTowerOffset; the drag offset applies to it alone.
+    private sealed record TowerShape(WipeTowerEstimate Tower, int First, int Count, float[] Triangles, (Vector3 Minimum, Vector3 Maximum)? Box);
+    private TowerShape[] towerShapes = [];
+    private int towerIndex;
+    private float[] towerVertices = [];     // SceneGeometry layout, world (tower poses without the drag offset), all towers
     private bool towerSelected, towerDirty;
     private int towerVertexArray, towerVertexBuffer, towerVertexCount;
+    private TowerShape? CurrentTower { get { var shapes = towerShapes; var i = towerIndex; return i >= 0 && i < shapes.Length ? shapes[i] : null; } }
+    private WipeTowerEstimate? wipeTower => CurrentTower?.Tower;
+    private (Vector3 Minimum, Vector3 Maximum)? towerBox => CurrentTower?.Box;
 
+    /// <summary>One placeholder: null hides every tower; a tower of a plate already shown replaces that plate's tower only (the drop's own
+    /// estimate), any other replaces all.</summary>
     public void SetWipeTower(WipeTowerEstimate? tower, Func<int, uint> filamentColor)
     {
         ArgumentNullException.ThrowIfNull(filamentColor);
-        if (tower is not { Visible: true }) tower = null;
-        float[] vertices = [], triangles = []; (Vector3, Vector3)? box = null;
-        if (tower is not null)
+        if (tower is not { Visible: true }) { SetWipeTowers([], filamentColor); return; }
+        var current = towerShapes.Select(t => t.Tower).ToList();
+        var same = current.FindIndex(t => t.Plate == tower.Plate);
+        if (same < 0) { SetWipeTowers([tower], filamentColor); return; }
+        current[same] = tower;
+        SetWipeTowers(current, filamentColor);
+    }
+
+    /// <summary>The placeholders of every plate (the hidden ones are left out). The current tower stays the same plate's when it is still
+    /// shown; a drag offset is dropped.</summary>
+    public void SetWipeTowers(IReadOnlyList<WipeTowerEstimate> towers, Func<int, uint> filamentColor)
+    {
+        ArgumentNullException.ThrowIfNull(towers);
+        ArgumentNullException.ThrowIfNull(filamentColor);
+        var shown = towers.Where(t => t is { Visible: true }).ToArray();
+        var built = new List<(WipeTowerEstimate Tower, float[] Vertices)>();
+        foreach (var tower in shown) built.Add((tower, TowerVertices(tower, filamentColor)));
+        var vertices = new float[built.Sum(b => b.Vertices.Length)];
+        var shapes = new TowerShape[built.Count];
+        var at = 0;
+        for (var k = 0; k < built.Count; k++)
         {
-            var colors = tower.Filaments.Count == 0 ? [filamentColor(1)] : tower.Filaments.Select(filamentColor).ToArray();
-            var parts = new List<(float[] Positions, uint[] Indices, uint Color)>();
-            if (tower.Real)
-                // The sliced tower and brim in the plate's first filament colour, opaque (as load_real_wipe_tower_preview).
-                parts.Add((tower.RealVertices.ToArray(), tower.RealIndices.ToArray(), colors[0]));
-            else
-            {
-                float w = (float)tower.Width, d = (float)tower.Depth, h = (float)(tower.Height > 0 ? tower.Height : 0.1);
-                for (var i = 0; i < colors.Length; i++) parts.Add((Box(0, d * i / colors.Length, w, d * (i + 1) / colors.Length, h), BoxIndices, colors[i]));
-                if (tower.BrimIndices.Count > 0) parts.Add((tower.BrimVertices.ToArray(), tower.BrimIndices.ToArray(), colors[0]));
-            }
-            // Volume offset (x, y, 0) and rotation about Z.
-            var a = tower.Rotation * Math.PI / 180;
-            float c = (float)Math.Cos(a), s = (float)Math.Sin(a);
-            var transform = new FrozenBuffer<float>([c, -s, 0, (float)tower.X, s, c, 0, (float)tower.Y, 0, 0, 1, 0, 0, 0, 0, 1]);
-            vertices = new float[parts.Sum(p => p.Indices.Length) * SceneGeometry.Stride];
-            var v = 0;
-            foreach (var part in parts) SceneGeometry.Append(vertices, ref v, part.Positions, part.Indices, transform, part.Color);
-            vertices = vertices[..v];
-            triangles = new float[v / SceneGeometry.Stride * 3];
+            var v = built[k].Vertices;
+            Array.Copy(v, 0, vertices, at, v.Length);
+            var triangles = new float[v.Length / SceneGeometry.Stride * 3];
             Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
-            for (int k = 0, t = 0; k < v; k += SceneGeometry.Stride * 3, t += 9)
+            for (int i = 0, t = 0; i + SceneGeometry.Stride * 3 <= v.Length; i += SceneGeometry.Stride * 3, t += 9)
             {
-                var p0 = new Vector3(vertices[k], vertices[k + 1], vertices[k + 2]);
-                var p1 = new Vector3(vertices[k + 9], vertices[k + 10], vertices[k + 11]);
-                var p2 = new Vector3(vertices[k + 18], vertices[k + 19], vertices[k + 20]);
+                var p0 = new Vector3(v[i], v[i + 1], v[i + 2]);
+                var p1 = new Vector3(v[i + 9], v[i + 10], v[i + 11]);
+                var p2 = new Vector3(v[i + 18], v[i + 19], v[i + 20]);
                 triangles[t] = p0.X; triangles[t + 1] = p0.Y; triangles[t + 2] = p0.Z;
                 triangles[t + 3] = p1.X - p0.X; triangles[t + 4] = p1.Y - p0.Y; triangles[t + 5] = p1.Z - p0.Z;
                 triangles[t + 6] = p2.X - p0.X; triangles[t + 7] = p2.Y - p0.Y; triangles[t + 8] = p2.Z - p0.Z;
                 lo = Vector3.Min(lo, Vector3.Min(p0, Vector3.Min(p1, p2))); hi = Vector3.Max(hi, Vector3.Max(p0, Vector3.Max(p1, p2)));
             }
-            if (lo.X <= hi.X) box = (lo, hi);
+            shapes[k] = new(built[k].Tower, at / SceneGeometry.Stride, v.Length / SceneGeometry.Stride, triangles, lo.X <= hi.X ? (lo, hi) : null);
+            at += v.Length;
         }
-        lock (paintGate) { wipeTower = tower; towerVertices = vertices; towerTriangles = triangles; towerBox = box; towerDirty = true; }
+        var previousPlate = wipeTower?.Plate;
+        var index = previousPlate is { } plate ? Array.FindIndex(shapes, t => t.Tower.Plate == plate) : -1;
+        lock (paintGate) { towerShapes = shapes; towerIndex = Math.Max(0, index); towerVertices = vertices; towerDirty = true; }
         towerOffset = towerDropOffset = Vector3.Zero;
-        if (tower is null) towerSelected = false;
+        if (shapes.Length == 0 || index < 0) towerSelected = false;
         RequestNextFrameRendering();
     }
+
+    // One tower in world mm (SceneGeometry layout): the real tower, or the body slabs (one per filament along Y) and the brim slab.
+    private static float[] TowerVertices(WipeTowerEstimate tower, Func<int, uint> filamentColor)
+    {
+        var colors = tower.Filaments.Count == 0 ? [filamentColor(1)] : tower.Filaments.Select(filamentColor).ToArray();
+        var parts = new List<(float[] Positions, uint[] Indices, uint Color)>();
+        if (tower.Real)
+            // The sliced tower and brim in the plate's first filament colour, opaque (as load_real_wipe_tower_preview).
+            parts.Add((tower.RealVertices.ToArray(), tower.RealIndices.ToArray(), colors[0]));
+        else
+        {
+            float w = (float)tower.Width, d = (float)tower.Depth, h = (float)(tower.Height > 0 ? tower.Height : 0.1);
+            for (var i = 0; i < colors.Length; i++) parts.Add((Box(0, d * i / colors.Length, w, d * (i + 1) / colors.Length, h), BoxIndices, colors[i]));
+            if (tower.BrimIndices.Count > 0) parts.Add((tower.BrimVertices.ToArray(), tower.BrimIndices.ToArray(), colors[0]));
+        }
+        // Volume offset (x, y, 0) and rotation about Z.
+        var a = tower.Rotation * Math.PI / 180;
+        float c = (float)Math.Cos(a), s = (float)Math.Sin(a);
+        var transform = new FrozenBuffer<float>([c, -s, 0, (float)tower.X, s, c, 0, (float)tower.Y, 0, 0, 1, 0, 0, 0, 0, 1]);
+        var vertices = new float[parts.Sum(p => p.Indices.Length) * SceneGeometry.Stride];
+        var v = 0;
+        foreach (var part in parts) SceneGeometry.Append(vertices, ref v, part.Positions, part.Indices, transform, part.Color);
+        return vertices[..v];
+    }
+
+    /// <summary>The current placeholder (the one picked last; the first plate's before any pick).</summary>
     public WipeTowerEstimate? WipeTower => wipeTower;
+    /// <summary>Every placeholder shown, one per plate.</summary>
+    public IReadOnlyList<WipeTowerEstimate> WipeTowers => towerShapes.Select(t => t.Tower).ToArray();
     public Vector3 WipeTowerOffset => towerOffset;
     public bool WipeTowerDragging => moveArmed && towerMove || transformTowerDragging;
     public bool WipeTowerSelected { get => towerSelected; set { towerSelected = value && wipeTower is not null; RequestNextFrameRendering(); } }
     public CameraBounds? WipeTowerBounds => towerBox is { } b ? new CameraBounds(b.Minimum + towerOffset, b.Maximum + towerOffset) : null;
 
+    /// <summary>Makes the tower of <paramref name="plate"/> the current one (false when that plate shows none).</summary>
+    public bool SelectWipeTowerOfPlate(int plate)
+    {
+        var index = Array.FindIndex(towerShapes, t => t.Tower.Plate == plate);
+        if (index < 0) return false;
+        if (index != towerIndex) { towerIndex = index; towerOffset = towerDropOffset = Vector3.Zero; RequestNextFrameRendering(); }
+        return true;
+    }
+
     internal static readonly uint[] BoxIndices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
     internal static float[] Box(float x0, float y0, float x1, float y1, float h) =>
         [x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0, x0, y0, h, x1, y0, h, x1, y1, h, x0, y1, h];
 
-    private float? WipeTowerHit(PickRay ray)
+    private float? WipeTowerHit(PickRay ray) => WipeTowerHit(ray, out _);
+
+    /// <summary>The nearest placeholder under the ray (the current one drawn with its drag offset) and its index.</summary>
+    private float? WipeTowerHit(PickRay ray, out int index)
     {
+        index = -1;
         if (assemblyView) return null;
-        float[] triangles; lock (paintGate) triangles = towerTriangles;
+        TowerShape[] shapes; int current; lock (paintGate) { shapes = towerShapes; current = towerIndex; }
         var best = float.PositiveInfinity;
-        var origin = ray.Origin - towerOffset;
-        for (var t = 0; t + 8 < triangles.Length; t += 9) best = Math.Min(best, MeshPicker.Intersect(origin, ray.Direction, triangles.AsSpan(t, 9)));
+        for (var k = 0; k < shapes.Length; k++)
+        {
+            var origin = k == current ? ray.Origin - towerOffset : ray.Origin;
+            var triangles = shapes[k].Triangles;
+            for (var t = 0; t + 8 < triangles.Length; t += 9)
+            {
+                var d = MeshPicker.Intersect(origin, ray.Direction, triangles.AsSpan(t, 9));
+                if (d < best) { best = d; index = k; }
+            }
+        }
         return float.IsFinite(best) ? best : null;
+    }
+
+    /// <summary>A press picked tower <paramref name="index"/>: it becomes the current one (a drag offset of another stays with no tower).</summary>
+    private void PickTower(int index)
+    {
+        if (index < 0 || index >= towerShapes.Length || index == towerIndex) return;
+        towerIndex = index; towerOffset = towerDropOffset = Vector3.Zero; towerSelected = false;
     }
 
     /// <summary>As WipeTower::move_box_inside_polygon on a rectangular bed: the moved box with the brim slides along the violated axis
@@ -362,13 +430,23 @@ public sealed partial class SceneViewport
         WipeTowerMoved?.Invoke(tower.X + towerOffset.X, tower.Y + towerOffset.Y);
         return true;
     }
-    private Vector3 ClampTower(Vector3 delta) => towerBox is { } box && bedBounds is { } bed ? ClampTowerBox(delta, box.Minimum, box.Maximum, bed, TowerMargin) : delta;
+    // Kept inside the bed of the tower's own plate: the bed box is the active plate's, moved by the step from its origin to the tower's.
+    private Vector3 ClampTower(Vector3 delta)
+    {
+        if (towerBox is not { } box || bedBounds is not { } bed || wipeTower is not { } tower) return delta;
+        var active = lastBedPlates is { } plates && plates.Selected >= 0 && plates.Selected < plates.Origins.Count ? plates.Origins[plates.Selected] : Vector2.Zero;
+        var origin = new Vector3((float)tower.OriginX - active.X, (float)tower.OriginY - active.Y, 0);
+        return ClampTowerBox(delta, box.Minimum, box.Maximum, new CameraBounds(bed.Minimum + origin, bed.Maximum + origin), TowerMargin);
+    }
 
-    private unsafe void RenderWipeTower(GlInterface gl, Matrix4x4 matrix, Matrix4x4 view)
+    /// <summary>Draws the placeholders whose Real flag is <paramref name="real"/> (null: all): the estimates in the Transparent pass, blended
+    /// over the opaque scene, depth tested and written, their nearest surface only (Lix culls back faces); the real towers after slicing
+    /// opaque. The current tower carries the drag offset and the selection highlight.</summary>
+    private unsafe void RenderWipeTower(GlInterface gl, Matrix4x4 matrix, Matrix4x4 view, bool? real = null)
     {
         if (assemblyView) return;
-        float[] vertices; bool upload;
-        lock (paintGate) { vertices = towerVertices; upload = towerDirty; towerDirty = false; }
+        float[] vertices; bool upload; TowerShape[] shapes; int current;
+        lock (paintGate) { vertices = towerVertices; upload = towerDirty; towerDirty = false; shapes = towerShapes; current = towerIndex; }
         if (towerVertexArray == 0) { towerVertexArray = gl.GenVertexArray(); towerVertexBuffer = gl.GenBuffer(); upload = true; }
         gl.BindVertexArray(towerVertexArray);
         gl.BindBuffer(0x8892, towerVertexBuffer);
@@ -377,21 +455,27 @@ public sealed partial class SceneViewport
             fixed (float* pointer = vertices) gl.BufferData(0x8892, (nint)vertices.Length * sizeof(float), (nint)pointer, 0x88E4);
             towerVertexCount = vertices.Length / SceneGeometry.Stride;
         }
-        if (towerVertexCount == 0 || wipeTower is null) return;
+        if (towerVertexCount == 0 || shapes.Length == 0) return;
         BindSceneLayout(gl);
         gl.UseProgram(program);
         gl.UniformMatrix4fv(matrixLocation, 1, false, &matrix);
         gl.UniformMatrix4fv(viewLocation, 1, false, &view);
         if (glBlendFunc == null) glBlendFunc = (delegate* unmanaged<int, int, void>)gl.GetProcAddress("glBlendFunc");
-        // The estimate in the Transparent pass: blended over the opaque scene, depth tested and written, its nearest surface only (Lix
-        // culls back faces); the real tower after slicing is opaque.
-        var transparent = wipeTower is not { Real: true };
-        if (transparent) { gl.Enable(0x0BE2); if (glBlendFunc != null) glBlendFunc(0x0302, 0x0303); }
-        if (glUniform1f != null && alphaLocation >= 0) glUniform1f(alphaLocation, transparent ? TowerAlpha : 1);
-        if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, towerSelected ? 1 : 0);
-        SetOutsideCheck(false); UniformMoveOffset(towerOffset);
-        if (transparent) DrawNearestSurface(gl, towerVertexCount);
-        else gl.DrawArrays(0x0004, 0, towerVertexCount);
+        SetOutsideCheck(false);
+        for (var k = 0; k < shapes.Length; k++)
+        {
+            var shape = shapes[k];
+            if (real is { } wanted && shape.Tower.Real != wanted || shape.First + shape.Count > towerVertexCount) continue;
+            var transparent = !shape.Tower.Real;
+            if (transparent) { gl.Enable(0x0BE2); if (glBlendFunc != null) glBlendFunc(0x0302, 0x0303); }
+            if (glUniform1f != null && alphaLocation >= 0) glUniform1f(alphaLocation, transparent ? TowerAlpha : 1);
+            if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, towerSelected && k == current ? 1 : 0);
+            UniformMoveOffset(k == current ? towerOffset : Vector3.Zero);
+            if (transparent) DrawNearestSurface(gl, shape.Count, shape.First);
+            else gl.DrawArrays(0x0004, shape.First, shape.Count);
+            gl.DepthMask(1);
+            gl.Disable(0x0BE2);
+        }
         UniformMoveOffset(Vector3.Zero);
         if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, 0);
         if (glUniform1f != null && alphaLocation >= 0) glUniform1f(alphaLocation, 1);

@@ -163,7 +163,7 @@ internal static class DocumentSessionHost
             {
                 string full = Path.GetFullPath(path);
                 ThreeMfPackageWriter.Write(state, generator!, full, PartPolicyTable.Geometry(), null, replaceExisting: false, stageAsThreeMf: false,
-                    compression: System.IO.Compression.CompressionLevel.Fastest, cancel: cancel);
+                    compression: System.IO.Compression.CompressionLevel.Fastest, cancel: cancel, use: PackageUse.EngineOnly);
                 target = full; // 目标已写好：此后没有成功返回都删掉它
                 string sha = Sha256Of(full, cancel);
                 if (becomesSource && state.Source is not null)
@@ -171,7 +171,7 @@ internal static class DocumentSessionHost
                     state = state with { Source = new DocumentSource(full, new FileInfo(full).Length, sha) };
                 }
 
-                mine = new OwnedRegistration(full);
+                mine = new OwnedRegistration(full, sha);
                 lock (Gate)
                 {
                     OwnedFiles[full] = (sha, mine);
@@ -184,7 +184,8 @@ internal static class DocumentSessionHost
                         }
                     }
 
-                    OwnedStates.AddFirst(new OwnedEntry(full, sha, state, mine));
+                    var file = new FileInfo(full);
+                    OwnedStates.AddFirst(new OwnedEntry(full, sha, state, mine, file.Length, file.LastWriteTimeUtc));
                     while (OwnedStates.Count > OwnedStateLimit)
                     {
                         OwnedStates.RemoveLast();
@@ -220,12 +221,22 @@ internal static class DocumentSessionHost
     }
 
     /// <summary>一次 owned 写出的登记身份：撤销时只认这一条（同一路径之后被别的写出重新登记时不动）。</summary>
-    public sealed class OwnedRegistration(string path)
+    public sealed class OwnedRegistration(string path, string sha256)
     {
         public string Path { get; } = path;
+
+        /// <summary>写完关闭后读回算得的 SHA-256（小写十六进制），与文件最终字节一致；应答以 <c>ownedSha256</c> 交给应用，应用不再自己读整份文件算（D-PERF-010 4.5）。</summary>
+        public string Sha256 { get; } = sha256;
+
+        /// <summary>写进成功应答 data 对象的 <c>ownedSha256</c>（调用方已写了 <c>WriteStartObject</c>）。</summary>
+        public void WriteSha(Utf8JsonWriter w)
+        {
+            ArgumentNullException.ThrowIfNull(w);
+            w.WriteString("ownedSha256", Sha256);
+        }
     }
 
-    private sealed record OwnedEntry(string Path, string Sha, DocumentState State, OwnedRegistration Registration);
+    private sealed record OwnedEntry(string Path, string Sha, DocumentState State, OwnedRegistration Registration, long Length, DateTime WrittenUtc);
 
     /// <summary>
     /// 未发布的 owned 文件（取消、提交冲突、其后的失败）：在同一把锁里先撤销本次登记、再删文件（Codex 第 1 期第 2 轮审查）。登记已不是本次的
@@ -302,6 +313,66 @@ internal static class DocumentSessionHost
     }
 
     /// <summary>
+    /// 撤销 / 重做后应用重新载入的 owned 3MF：本会话最近写出的这份文件（路径、登记的 SHA-256 等于 <paramref name="sha256"/>、文件仍在）
+    /// 且写出后没被改过（长度与修改时间不变）时，返回写出它时的会话状态，源包改指这份文件（同 <see cref="WriteOwned(DocumentState, string, bool, CancellationToken, out string?, out OwnedRegistration?, out DocumentState?)"/>
+    /// 的 becomesSource：原有源时改指它，没有源的不变）；否则 null（调用方照常读文件）。不读文件内容：SHA 由应用按同一份文件算出，登记的 SHA 是写出时算的。
+    /// 原版撤销从内存快照恢复、网格共享〔Snapmaker Orca 2.4.1 UndoRedo.cpp 221–231〕；这里同样不再解析整份文件。
+    /// </summary>
+    public static DocumentState? RestorableOwnedState(string path, string sha256)
+    {
+        string full;
+        try
+        {
+            full = Path.GetFullPath(path);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+
+        DocumentState? found = null;
+        long length = -1;
+        DateTime writtenUtc = default;
+        lock (Gate)
+        {
+            foreach (OwnedEntry entry in OwnedStates)
+            {
+                if (string.Equals(entry.Path, full, StringComparison.Ordinal))
+                {
+                    if (string.Equals(entry.Sha, sha256, StringComparison.Ordinal))
+                    {
+                        found = entry.State;
+                        length = entry.Length;
+                        writtenUtc = entry.WrittenUtc;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        if (found is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var info = new FileInfo(full);
+            if (!info.Exists || info.Length != length || info.LastWriteTimeUtc != writtenUtc)
+            {
+                return null;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return found.Source is null ? found : found with { Source = new DocumentSource(full, length, sha256) };
+    }
+
+    /// <summary>
     /// 写出 <paramref name="path"/> 这份 owned 3MF（内容仍为 <paramref name="bytes"/>）时的会话状态；只记最近几份，找不到为 null。
     /// </summary>
     public static DocumentState? OwnedState(string path, byte[] bytes)
@@ -319,7 +390,7 @@ internal static class DocumentSessionHost
         string sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
         lock (Gate)
         {
-            foreach ((string p, string s, DocumentState state, _) in OwnedStates)
+            foreach ((string p, string s, DocumentState state, _, _, _) in OwnedStates)
             {
                 if (string.Equals(p, full, StringComparison.Ordinal))
                 {
@@ -337,7 +408,8 @@ internal static class DocumentSessionHost
         state = DecalDerivation.Refresh(state); // 同 WriteOwned（D-DCL-001 4.3）
         try
         {
-            ThreeMfPackageWriter.Write(state, generator!, Path.GetFullPath(path), PartPolicyTable.Geometry(), replaceExisting: true);
+            ThreeMfPackageWriter.Write(state, generator!, Path.GetFullPath(path), PartPolicyTable.Geometry(), null, replaceExisting: true, stageAsThreeMf: false,
+                System.IO.Compression.CompressionLevel.Fastest, CancellationToken.None, PackageUse.EngineOnly);
             return null;
         }
         catch (Exception e) when (e is ThreeMfWriteException or IOException or UnauthorizedAccessException)

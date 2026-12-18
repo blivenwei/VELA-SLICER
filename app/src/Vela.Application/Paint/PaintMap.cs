@@ -78,7 +78,8 @@ public sealed class PaintMap
         var next = ImmutableSortedDictionary<(int, int, PaintTarget), VolumePaint>.Empty;
         foreach (var volume in volumes.Values)
             if (map(volume.ObjectIndex, volume.VolumeIndex) is { } key)
-                next = next.SetItem((key.Object, key.Volume, volume.Target), new VolumePaint(key.Object, key.Volume, volume.TriangleCount, volume.Chunks, volume.Target));
+                next = next.SetItem((key.Object, key.Volume, volume.Target), key == (volume.ObjectIndex, volume.VolumeIndex)
+                    ? volume : new VolumePaint(key.Object, key.Volume, volume.TriangleCount, volume.Chunks, volume.Target));
         return new(next);
     }
 
@@ -256,6 +257,46 @@ public sealed class PaintMap
         if (volume is null) return states;
         foreach (var (t, hex) in volume.Chunks.SelectMany(x => x.Facets())) if (t < triangleCount) states[t] = LeafState(hex);
         return states;
+    }
+
+    internal const string DigestFormat = "orca-paint-digest/1";
+
+    /// <summary>Whether <paramref name="json"/>, the engine's whole-model paint (an "orca-paint-digest/1" summary: per painted part and
+    /// channel the SHA-256 of its "index:HEX\n" lines; or, from an engine without it, the "orca-paint/1" export itself), describes
+    /// exactly this map. Anything unreadable is false.</summary>
+    internal bool SameAsEngine(ReadOnlySpan<byte> json)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(json);
+            using var document = JsonDocument.ParseValue(ref reader);
+            var root = document.RootElement;
+            var format = root.TryGetProperty("format", out var f) ? f.GetString() : null;
+            if (format == Format)
+            {
+                var exported = Read(json);
+                return exported.volumes.Count == volumes.Count && exported.volumes.All(x => volumes.TryGetValue(x.Key, out var mine)
+                    && mine.TriangleCount == x.Value.TriangleCount && mine.Chunks.Length == x.Value.Chunks.Length
+                    && mine.Chunks.Zip(x.Value.Chunks).All(c => c.First.SameContent(c.Second)));
+            }
+            if (format != DigestFormat || !root.TryGetProperty("volumes", out var list) || list.ValueKind != JsonValueKind.Array) return false;
+            if (list.GetArrayLength() != volumes.Count) return false;
+            foreach (var entry in list.EnumerateArray())
+            {
+                var key = (entry.GetProperty("object").GetInt32(), entry.GetProperty("volume").GetInt32(), ReadTarget(entry));
+                if (!volumes.TryGetValue(key, out var mine) || mine.TriangleCount != entry.GetProperty("triangleCount").GetInt32()
+                    || entry.GetProperty("sha256").GetString() != Sha256(mine)) return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or InvalidDataException) { return false; }
+    }
+
+    private static string Sha256(VolumePaint volume)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var chunk in volume.Chunks) hash.AppendData(chunk.Data);
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
     internal static string TargetName(PaintTarget target) => target switch

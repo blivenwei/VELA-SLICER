@@ -285,7 +285,7 @@ public sealed partial class EditorSession
             var effective = await ReadEffectivePaintAsync(lifetime.Token);
             var filaments = CutFilaments(null, scene, -1);
             string sha;
-            await using (var stream = File.OpenRead(owned)) sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, lifetime.Token));
+            sha = await OwnedSha256Async(response, owned, lifetime.Token);
             assets.CompleteOutput(owned);
             var identity = new ProjectPipelineIdentity(SessionId, Guid.NewGuid(), previous.Revision, sha);
             if (!Document.TryPublish(previous.Revision, () =>

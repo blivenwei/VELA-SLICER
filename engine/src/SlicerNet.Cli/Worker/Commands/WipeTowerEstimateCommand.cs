@@ -7,13 +7,13 @@ namespace SlicerNet.Cli.Worker.Commands;
 
 /// <summary>
 /// <c>wipe-tower-estimate</c>：Prepare 视图的擦料塔占位；只读，<c>configuration</c> 只叠在副本上，不发布、不释放作业。
-/// 载荷只收可选的 <c>x</c>、<c>y</c>（数）、<c>configuration</c>（对象）、<c>sliced</c>（布尔）。
+/// 载荷只收可选的 <c>x</c>、<c>y</c>（数，盘内坐标）、<c>plate</c>（非负整数，模型模式盘号，缺省 0；D-TWC-010）、<c>configuration</c>（对象）、<c>sliced</c>（布尔）。
 /// <c>sliced: true</c> 的真实塔（<c>real</c>、<c>realMesh</c>、<c>realMin</c>、<c>realMax</c>）要保留已完成擦料塔的会话切片作业；
 /// 现在的会话尚不保留切片作业，故恒不附（应用此时照画估算体）。
 /// </summary>
 internal sealed class WipeTowerEstimateCommand : IWorkerCommand
 {
-    private const string FieldsMessage = "wipe-tower-estimate takes x, y, configuration and sliced.";
+    private const string FieldsMessage = "wipe-tower-estimate takes x, y, plate, configuration and sliced.";
 
     public WorkerCommandCapability Capability =>
         DocumentSessionHost.Capability("wipe-tower-estimate", CommandHandling.Self, "document session: prime tower placeholder from SliceCore's session (read-only)");
@@ -36,6 +36,7 @@ internal sealed class WipeTowerEstimateCommand : IWorkerCommand
         JsonElement payload = request.Payload;
         JsonElement? configuration = null;
         double? x = null, y = null;
+        int plate = 0;
         if (payload.ValueKind == JsonValueKind.Object)
         {
             foreach (JsonProperty p in payload.EnumerateObject())
@@ -43,6 +44,7 @@ internal sealed class WipeTowerEstimateCommand : IWorkerCommand
                 bool ok = p.Name switch
                 {
                     "x" or "y" => p.Value.ValueKind == JsonValueKind.Number,
+                    "plate" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out int n) && n >= 0,
                     "configuration" => p.Value.ValueKind == JsonValueKind.Object,
                     "sliced" => p.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                     _ => false,
@@ -53,7 +55,11 @@ internal sealed class WipeTowerEstimateCommand : IWorkerCommand
                     return true;
                 }
 
-                if (p.Name == "configuration")
+                if (p.Name == "plate")
+                {
+                    plate = p.Value.GetInt32();
+                }
+                else if (p.Name == "configuration")
                 {
                     configuration = p.Value;
                 }
@@ -99,7 +105,12 @@ internal sealed class WipeTowerEstimateCommand : IWorkerCommand
         WipeTowerPlacement placement;
         try
         {
-            placement = WipeTowerEstimate.Estimate(s, cfg, x, y);
+            placement = WipeTowerEstimate.Estimate(s, cfg, x, y, plate);
+        }
+        catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "plate")
+        {
+            DocumentSessionHost.Reply(request, context, "InvalidArgument", "Unknown plate.");
+            return true;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
         {

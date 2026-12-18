@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -785,7 +787,7 @@ public static class ModelArrangeEdit
 
         var ap = new ArrangePolygon
         {
-            Contour = pts.Count > 0 ? SlicePreparation.ConvexHull(pts) : [],
+            Contour = pts.Count > 0 ? SlicePreparation.ConvexHull(HullCandidates(pts)) : [],
             Translation = new Point2(Arrangement.Scaled(m.A03), Arrangement.Scaled(m.A13)),
             Rotation = theta,
             BedIdx = 0, // 原版总置 0：不排的件保持原变换
@@ -899,6 +901,93 @@ public static class ModelArrangeEdit
         return ap;
     }
 
+    /// <summary>
+    /// 凸包候选点（Akl–Toussaint 预筛）：取 x、y、x+y、x−y 的最小、最大点围成的凸多边形，丢掉严格在其内部的点。严格内点必在凸包内部，既不是凸包顶点也不在凸包边上，
+    /// 单调链凸包（<see cref="SlicePreparation.ConvexHull"/>）的结果只取决于凸包上的点，所以结果与不筛逐点相同；只是排序的点从几十万降到几千。原版不逐顶点求：
+    /// 用部件缓存的三维凸包顶点〔Snapmaker Orca 2.4.1 Model.cpp:1762-1780 ModelObject::convex_hull_2d、2813-2840 calculate_convex_hull / calculate_convex_hull_2d〕；
+    /// 这里保持逐顶点的精确结果，只去掉不可能在凸包上的点（负责人 2026-12-17：上色大模型摆盘慢）。
+    /// </summary>
+    internal static List<Point2> HullCandidates(List<Point2> pts)
+    {
+        if (pts.Count < 64)
+        {
+            return pts;
+        }
+
+        Point2 minX = pts[0], maxX = pts[0], minY = pts[0], maxY = pts[0], minS = pts[0], maxS = pts[0], minD = pts[0], maxD = pts[0];
+        foreach (Point2 p in pts)
+        {
+            if (p.X < minX.X)
+            {
+                minX = p;
+            }
+
+            if (p.X > maxX.X)
+            {
+                maxX = p;
+            }
+
+            if (p.Y < minY.Y)
+            {
+                minY = p;
+            }
+
+            if (p.Y > maxY.Y)
+            {
+                maxY = p;
+            }
+
+            Int128 sum = (Int128)p.X + p.Y, diff = (Int128)p.X - p.Y;
+            if (sum < (Int128)minS.X + minS.Y)
+            {
+                minS = p;
+            }
+
+            if (sum > (Int128)maxS.X + maxS.Y)
+            {
+                maxS = p;
+            }
+
+            if (diff < (Int128)minD.X - minD.Y)
+            {
+                minD = p;
+            }
+
+            if (diff > (Int128)maxD.X - maxD.Y)
+            {
+                maxD = p;
+            }
+
+        }
+
+        Point2[] poly = SlicePreparation.ConvexHull([minX, maxX, minY, maxY, minS, maxS, minD, maxD]); // 逆时针，无共线点
+        if (poly.Length < 3)
+        {
+            return pts;
+        }
+
+        var kept = new List<Point2>(Math.Min(pts.Count, 4096));
+        foreach (Point2 p in pts)
+        {
+            bool inside = true;
+            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+            {
+                if (Predicates.Orient(poly[j], poly[i], p) <= 0)
+                {
+                    inside = false;
+                    break;
+                }
+            }
+
+            if (!inside)
+            {
+                kept.Add(p);
+            }
+        }
+
+        return kept;
+    }
+
     /// <summary>ModelVolume::get_extruders：涂色用到的状态（1 起、升序），有未涂（状态 0）的三角形时再加部件的耗材（extruder_id，0 按 1）。</summary>
     private static void AddVolumeExtruders(DocumentObject obj, DocumentVolume v, int filamentCount, List<int> ids)
     {
@@ -907,38 +996,7 @@ public static class ModelArrangeEdit
         {
             var states = new SortedSet<int>();
             SessionLookup.AddPaintStates(v, filamentCount, states);
-            hasZero = false;
-            var leaves = new List<PaintFacet>();
-            foreach (string? text in v.PaintColor)
-            {
-                if (string.IsNullOrEmpty(text))
-                {
-                    hasZero = true;
-                    break;
-                }
-
-                leaves.Clear();
-                if (!PaintTree.TryDecode(text, default, default, default, leaves))
-                {
-                    hasZero = true;
-                    break;
-                }
-
-                foreach (PaintFacet f in leaves)
-                {
-                    if (f.State == 0)
-                    {
-                        hasZero = true;
-                        break;
-                    }
-                }
-
-                if (hasZero)
-                {
-                    break;
-                }
-            }
-
+            hasZero = PaintHasUnpainted(v.PaintColor);
             ids.AddRange(states);
         }
 
@@ -949,6 +1007,40 @@ public static class ModelArrangeEdit
             ids.Add(id > 0 ? id : 1);
         }
     }
+
+    // 涂色数组是否有未涂（空串、坏串或含状态 0 的叶）的三角形，按涂色数组缓存：涂色串不可变，同一数组只解码一次（同 SessionLookup.PaintStates；原版
+    // get_extruders 读设定涂色时算好的 used_states〔Snapmaker Orca 2.4.1 Model.cpp ModelVolume::get_extruders〕）。性能：173 万面的上色模型每件每次摆盘
+    // 原要整份重解涂色（负责人 2026-12-17：摆盘慢）。
+    private static readonly ConditionalWeakTable<string?[], StrongBox<bool>> UnpaintedCache = new();
+
+    private static bool PaintHasUnpainted(ImmutableArray<string?> paint) =>
+        UnpaintedCache.GetValue(ImmutableCollectionsMarshal.AsArray(paint)!, static texts =>
+        {
+            var leaves = new List<PaintFacet>();
+            foreach (string? text in texts)
+            {
+                if (string.IsNullOrEmpty(text))
+                {
+                    return new StrongBox<bool>(true);
+                }
+
+                leaves.Clear();
+                if (!PaintTree.TryDecode(text, default, default, default, leaves))
+                {
+                    return new StrongBox<bool>(true);
+                }
+
+                foreach (PaintFacet f in leaves)
+                {
+                    if (f.State == 0)
+                    {
+                        return new StrongBox<bool>(true);
+                    }
+                }
+            }
+
+            return new StrongBox<bool>(false);
+        }).Value;
 
     /// <summary>Print::get_filament_temp_type：≤ 250 低温，&lt; 280 高低温兼容，否则高温；表外为未定义。</summary>
     private static int FilamentTempType(string type)

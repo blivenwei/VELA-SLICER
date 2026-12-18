@@ -86,6 +86,7 @@ public sealed partial class EditorSession
                     : Enumerable.Range(0, objects[item.ObjectIndex].GetProperty("instances").GetArrayLength())
                         .Select(i => new PlateMember(item.ObjectIndex, i))).Distinct().ToArray();
             }
+            var tStage = System.Diagnostics.Stopwatch.GetTimestamp();
             owned = assets.ReserveInput("clipboard.3mf");
             WorkerResponse response;
             if (snapshot.ProjectAuthority is { } authority)
@@ -105,6 +106,7 @@ public sealed partial class EditorSession
             }
             if (response.ErrorCode != ErrorCode.Success) return new(response.ErrorCode, null, response.Message);
             if (!File.Exists(owned)) return new(ErrorCode.IoError, null, "The clipboard snapshot was not written.");
+            tStage = EditMark(tStage, "copy: clipboard snapshot (" + (new FileInfo(owned).Length >> 20) + " MB)");
             assets.CompleteOutput(owned);
             // The application's clipboard keeps its own copy; this session's file is released below. A model-mode snapshot holds geometry only:
             // the copying tab's filaments go with the entry.
@@ -112,6 +114,7 @@ public sealed partial class EditorSession
             if (snapshot.ProjectAuthority is null)
                 try { filaments = AppendFilamentTable.Of(snapshot.ConfigurationJson); } catch (JsonException) { }
             var entry = await clipboard.SetAsync(owned, members, parts, linked.Token, filaments);
+            EditMark(tStage, "copy: clipboard keeps its copy");
             return new(ErrorCode.Success, entry);
         }
         catch (OperationCanceledException) { return new(ErrorCode.Cancelled, null); }
@@ -143,7 +146,9 @@ public sealed partial class EditorSession
     /// <param name="copied">The clipboard entry to paste (leased by the caller).</param>
     /// <param name="partsTarget">Copied parts go into this object and instance instead of the selection's (a clone keeps its start
     /// target: each paste selects the new parts).</param>
-    private async Task<KernelResult> PasteSelectionAsync(AppClipboard.Entry copied, (int Object, int Instance)? partsTarget, CancellationToken ct)
+    /// <param name="placeCopies">Members repeated in <paramref name="copied"/> are each placed into free space (a clone's batch); otherwise only
+    /// the first copy is placed and the caller moves the rest (fill bed).</param>
+    private async Task<KernelResult> PasteSelectionAsync(AppClipboard.Entry copied, (int Object, int Instance)? partsTarget, CancellationToken ct, bool placeCopies = false)
     {
         TaskCompletionSource operation;
         lock (disposeGate)
@@ -173,7 +178,7 @@ public sealed partial class EditorSession
             if (Selection is { IsEmpty: false, Mode: SelectionMode.Volume }) return new(ErrorCode.InvalidArgument, PasteNeedsObjects);
             return Document.Snapshot().ProjectAuthority is not null
                 ? await AppendProjectModelAsync(copied.Path, linked.Token, copied.Members, copied.Filaments)
-                : await AppendModelCoreAsync(copied.Path, linked.Token, copied.Members, copied.Filaments);
+                : await AppendModelCoreAsync(copied.Path, linked.Token, copied.Members, copied.Filaments, placeCopies);
         }
         catch (OperationCanceledException) { return new(ErrorCode.Cancelled); }
         finally

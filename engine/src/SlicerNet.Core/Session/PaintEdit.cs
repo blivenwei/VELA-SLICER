@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Collections.Immutable;
 using System.IO;
 using System.Text.Json;
@@ -154,6 +155,95 @@ public static class PaintEdit
                         {
                             WriteVolume(w, o, v, volumes[v], effective);
                         }
+                    }
+                }
+            }
+
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+
+        return ms.ToArray();
+    }
+
+    /// <summary>
+    /// 整个模型涂色的摘要（本库扩展，<c>paint-export</c> 带 <c>digest: true</c>）：与整模型导出同一范围与次序（只列模型部件、四个通道、非空的才列），
+    /// 每项给 object、volume、target（多色不写）、triangleCount 与 sha256；sha256 取该通道按三角形号升序的 <c>号:大写十六进制\n</c> 行（UTF-8）。
+    /// 应用撤销后据此判断会话涂色是否已与文档相同，相同时不再整份重放。
+    /// </summary>
+    public const string DigestFormat = "orca-paint-digest/1";
+
+    public static byte[] Digest(DocumentState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            w.WriteString("format", DigestFormat);
+            w.WriteStartArray("volumes");
+            byte[] buffer = new byte[1 << 16];
+            for (int o = 0; o < state.Objects.Length; o++)
+            {
+                ImmutableArray<DocumentVolume> volumes = state.Objects[o].Volumes;
+                for (int v = 0; v < volumes.Length; v++)
+                {
+                    if (volumes[v].Type != DocumentVolumeType.ModelPart)
+                    {
+                        continue;
+                    }
+
+                    foreach (PaintTarget target in (ReadOnlySpan<PaintTarget>)[PaintTarget.Color, PaintTarget.Support, PaintTarget.Seam, PaintTarget.FuzzySkin])
+                    {
+                        ImmutableArray<string?> strings = Strings(volumes[v], target);
+                        if (!HasAny(strings))
+                        {
+                            continue;
+                        }
+
+                        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                        int used = 0;
+                        for (int t = 0; t < strings.Length; t++)
+                        {
+                            if (strings[t] is not { Length: > 0 } text)
+                            {
+                                continue;
+                            }
+
+                            if (used + text.Length + 16 > buffer.Length)
+                            {
+                                hash.AppendData(buffer, 0, used);
+                                used = 0;
+                                if (text.Length + 16 > buffer.Length)
+                                {
+                                    buffer = new byte[text.Length + 16];
+                                }
+                            }
+
+                            t.TryFormat(buffer.AsSpan(used), out int digits, default, CultureInfo.InvariantCulture);
+                            used += digits;
+                            buffer[used++] = (byte)':';
+                            foreach (char c in text)
+                            {
+                                buffer[used++] = (byte)char.ToUpperInvariant(c);
+                            }
+
+                            buffer[used++] = (byte)'\n';
+                        }
+
+                        hash.AppendData(buffer, 0, used);
+
+                        w.WriteStartObject();
+                        w.WriteNumber("object", o);
+                        w.WriteString("sha256", Convert.ToHexStringLower(hash.GetHashAndReset()));
+                        if (target != PaintTarget.Color)
+                        {
+                            w.WriteString("target", TargetName(target));
+                        }
+
+                        w.WriteNumber("triangleCount", volumes[v].Mesh.TriangleCount);
+                        w.WriteNumber("volume", v);
+                        w.WriteEndObject();
                     }
                 }
             }

@@ -6,8 +6,9 @@ namespace Vela.Application;
 
 // Model editing in the Prepare view: a move / rotate / scale reaches the engine as "set-instance-transforms"; native applies the
 // transforms, drops instances onto the bed and writes a geometry-only 3MF into the owned assets, which becomes the Document's single
-// source (one undo step). Meshes keep their data and colours. The prime tower placeholder comes from "wipe-tower-estimate"; dragging it
-// writes wipe_tower_x / wipe_tower_y as one parameter edit. Complete projects are Unsupported.
+// source (one undo step). Meshes keep their data and colours. The prime tower placeholders, one per plate, come from "wipe-tower-estimate"
+// ("project-wipe-tower-estimate" for a complete project); dragging one writes that plate's wipe_tower_x / wipe_tower_y item as one
+// parameter edit (D-TWC-010). Moving objects of complete projects is Unsupported here.
 public sealed partial class EditorSession
 {
     public const string ProjectEditUnsupported = "Moving objects is not available for complete 3MF projects.";
@@ -81,8 +82,7 @@ public sealed partial class EditorSession
             var geometry = MoveGeometry(previous.Geometry, sceneData);
             EditStage("move geometry (app)", tStage); tStage = System.Diagnostics.Stopwatch.GetTimestamp();
             string sha256;
-            await using (var stream = new FileStream(owned, FileMode.Open, FileAccess.Read, FileShare.Read))
-                sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, lifetime.Token));
+            sha256 = await OwnedSha256Async(response, owned, lifetime.Token);
             EditStage("SHA-256 of owned 3MF (" + new FileInfo(owned).Length / 1048576.0 + " MB)", tStage); tStage = System.Diagnostics.Stopwatch.GetTimestamp();
             assets.CompleteOutput(owned);
             var identity = new ProjectPipelineIdentity(SessionId, Guid.NewGuid(), previous.Revision, sha256);
@@ -125,12 +125,31 @@ public sealed partial class EditorSession
         }
     }
 
-    /// <summary>The prime tower placeholder for the current Document (its configuration laid over the engine's, for this estimate only);
-    /// <paramref name="x"/> / <paramref name="y"/> clamp a proposed position. Hidden for an empty scene or a complete project.</summary>
-    public async Task<KernelResult<WipeTowerEstimate>> EstimateWipeTowerAsync(double? x = null, double? y = null, CancellationToken ct = default)
+    /// <summary>The prime tower placeholder of plate 0 for the current Document (its configuration laid over the engine's, for this
+    /// estimate only); <paramref name="x"/> / <paramref name="y"/> clamp a proposed position (world). Hidden for an empty scene.</summary>
+    public Task<KernelResult<WipeTowerEstimate>> EstimateWipeTowerAsync(double? x = null, double? y = null, CancellationToken ct = default) =>
+        EstimateWipeTowerAsync(0, x, y, ct);
+
+    /// <summary>The placeholder of plate <paramref name="plate"/> (D-TWC-010): the engine estimates it on that plate (its instances, its
+    /// wipe_tower_x / wipe_tower_y item); X / Y come back in world coordinates. A complete project asks "project-wipe-tower-estimate" and
+    /// stays hidden when the engine does not serve it.</summary>
+    public async Task<KernelResult<WipeTowerEstimate>> EstimateWipeTowerAsync(int plate, double? x, double? y, CancellationToken ct = default)
+    {
+        if (x is { } px && !double.IsFinite(px) || y is { } py && !double.IsFinite(py)) return new(ErrorCode.InvalidArgument, null, "Tower position must be finite.");
+        var all = await EstimateWipeTowersCoreAsync(plate, x, y, ct);
+        if (!all.IsSuccess) return new(all.ErrorCode, null, all.Message);
+        return new(ErrorCode.Success, all.Value!.Count > 0 ? all.Value[0] : WipeTowerEstimate.Hidden("emptyPlate"));
+    }
+
+    /// <summary>The placeholders of every plate, as official 2.4.1 draws one per plate on every scene reload (D-TWC-010); the hidden
+    /// ones are left out.</summary>
+    public async Task<KernelResult<IReadOnlyList<WipeTowerEstimate>>> EstimateWipeTowersAsync(CancellationToken ct = default) =>
+        await EstimateWipeTowersCoreAsync(null, null, null, ct);
+
+    // plate null: every plate, the visible ones; otherwise that plate alone, hidden or not.
+    private async Task<KernelResult<IReadOnlyList<WipeTowerEstimate>>> EstimateWipeTowersCoreAsync(int? only, double? x, double? y, CancellationToken ct)
     {
         if (ct.IsCancellationRequested) return new(ErrorCode.Cancelled, null);
-        if (x is { } px && !double.IsFinite(px) || y is { } py && !double.IsFinite(py)) return new(ErrorCode.InvalidArgument, null, "Tower position must be finite.");
         TaskCompletionSource operation;
         lock (disposeGate)
         {
@@ -145,20 +164,57 @@ public sealed partial class EditorSession
             await sceneGate.WaitAsync(linked.Token); entered = true;
             if (IsSlicing) return new(ErrorCode.Busy, null);
             var snapshot = Document.Snapshot();
-            if (snapshot.ProjectAuthority is not null) return new(ErrorCode.Success, WipeTowerEstimate.Hidden("project"));
-            if (snapshot.KernelInputPath is null || snapshot.Geometry is null) return new(ErrorCode.Success, WipeTowerEstimate.Hidden("emptyPlate"));
+            IReadOnlyList<WipeTowerEstimate> Hidden(string reason) => only is null ? [] : [WipeTowerEstimate.Hidden(reason)];
+            if (snapshot.Geometry is null) return new(ErrorCode.Success, Hidden("emptyPlate"));
+            var plates = ReadPlates(snapshot);
+            if (plates.Count == 0) plates = [new PlateView(0, 0, "", false, 0, 0, [])];
+            if (only is { } wanted && (wanted < 0 || wanted >= plates.Count)) return new(ErrorCode.InvalidArgument, null, "Unknown plate.");
+            var targets = only is { } one ? [plates[one]] : plates;
+            var result = new List<WipeTowerEstimate>();
+            if (snapshot.ProjectAuthority is { } authority)
+            {
+                // Only SliceCore serves it (D-TWC-010); the native engine keeps a complete project without placeholder.
+                if (!SliceCoreServes(ModelEditProtocol.ProjectWipeTowerCommand)) return new(ErrorCode.Success, Hidden("project"));
+                foreach (var plate in targets)
+                {
+                    var payload = new Dictionary<string, object?>
+                    {
+                        ["sessionId"] = SessionId, ["authorityId"] = authority.AuthorityId, ["expectedNativeRevision"] = authority.NativeRevision,
+                        ["plateEntityId"] = plate.EntityId,
+                    };
+                    if (x is { } ax) payload["x"] = ax - plate.OriginX;
+                    if (y is { } ay) payload["y"] = ay - plate.OriginY;
+                    var response = await worker.RequestAsync(ModelEditProtocol.ProjectWipeTowerCommand, payload, linked.Token);
+                    if (response.ErrorCode != ErrorCode.Success) return new(response.ErrorCode, null, response.Message);
+                    var tower = ReadWipeTower(response.Data, plate);
+                    if (tower.Visible || only is not null) result.Add(tower);
+                }
+                return new(ErrorCode.Success, result);
+            }
+            if (snapshot.KernelInputPath is null) return new(ErrorCode.Success, Hidden("emptyPlate"));
             var resynced = await ResyncNativeModelAsync(linked.Token);
             if (!resynced.IsSuccess) return new(resynced.ErrorCode, null, resynced.Message);
             using var config = JsonDocument.Parse(snapshot.ConfigurationJson);
-            var payload = new Dictionary<string, object?>();
-            if (x is { } ax) payload["x"] = ax;
-            if (y is { } ay) payload["y"] = ay;
-            if (config.RootElement.ValueKind == JsonValueKind.Object && config.RootElement.EnumerateObject().Any()) payload["configuration"] = config.RootElement;
-            // The real tower shows while the slice of this scene is current.
-            if (x is null && y is null && CurrentSlice is not null) payload["sliced"] = true;
-            var response = await worker.RequestAsync(ModelEditProtocol.WipeTowerCommand, payload, linked.Token);
-            if (response.ErrorCode != ErrorCode.Success) return new(response.ErrorCode, null, response.Message);
-            return new(ErrorCode.Success, ReadWipeTower(response.Data));
+            // The plate field comes with project-wipe-tower-estimate (D-TWC-010); the native Worker and older engines refuse it, so only
+            // plate 0 is asked there (its tower as before).
+            var plateField = SliceCoreServes(ModelEditProtocol.ProjectWipeTowerCommand);
+            foreach (var plate in targets)
+            {
+                if (plate.Index > 0 && !plateField) { if (only is not null) result.Add(WipeTowerEstimate.Hidden("engine")); continue; }
+                var payload = new Dictionary<string, object?>();
+                if (x is { } ax) payload["x"] = ax - plate.OriginX;
+                if (y is { } ay) payload["y"] = ay - plate.OriginY;
+                // plate 0 leaves the field out (engines before D-TWC-010 refuse it).
+                if (plate.Index > 0) payload["plate"] = plate.Index;
+                if (config.RootElement.ValueKind == JsonValueKind.Object && config.RootElement.EnumerateObject().Any()) payload["configuration"] = config.RootElement;
+                // The real tower shows while the slice of this scene is current.
+                if (x is null && y is null && CurrentSlice is not null) payload["sliced"] = true;
+                var response = await worker.RequestAsync(ModelEditProtocol.WipeTowerCommand, payload, linked.Token);
+                if (response.ErrorCode != ErrorCode.Success) return new(response.ErrorCode, null, response.Message);
+                var tower = ReadWipeTower(response.Data, plate);
+                if (tower.Visible || only is not null) result.Add(tower);
+            }
+            return new(ErrorCode.Success, result);
         }
         catch (OperationCanceledException) { return new(ct.IsCancellationRequested ? ErrorCode.Cancelled : ErrorCode.WorkerExited, null); }
         catch (ObjectDisposedException ex) { return new(ErrorCode.WorkerExited, null, ex.Message); }
@@ -182,23 +238,50 @@ public sealed partial class EditorSession
 
     /// <summary><see cref="MoveWipeTowerAsync"/> answering with the placeholder at the new corner (dimensions do not depend on the position),
     /// so the view shows it without asking the engine again.</summary>
-    public async Task<KernelResult<WipeTowerEstimate>> PlaceWipeTowerAsync(double x, double y, CancellationToken ct = default)
+    public Task<KernelResult<WipeTowerEstimate>> PlaceWipeTowerAsync(double x, double y, CancellationToken ct = default) => PlaceWipeTowerAsync(0, x, y, ct);
+
+    /// <summary>Moves plate <paramref name="plate"/>'s tower to the world corner <paramref name="x"/>, <paramref name="y"/>: the clamped
+    /// position, less the plate's origin, becomes that plate's wipe_tower_x / wipe_tower_y item (as GLCanvas3D::do_move of official 2.4.1;
+    /// a shorter vector is first filled with its first item, as ConfigOptionVector::set_at).</summary>
+    public async Task<KernelResult<WipeTowerEstimate>> PlaceWipeTowerAsync(int plate, double x, double y, CancellationToken ct = default)
     {
-        var estimate = await EstimateWipeTowerAsync(x, y, ct);
+        var estimate = await EstimateWipeTowerAsync(plate, x, y, ct);
         if (!estimate.IsSuccess || estimate.Value is not { } tower) return new(estimate.ErrorCode, null, estimate.Message);
         if (!tower.Visible) return new(ErrorCode.Unsupported, null, "No prime tower on this plate.");
-        var snapshot = Document.Snapshot();
-        using var config = JsonDocument.Parse(snapshot.ConfigurationJson);
-        string Item(string key, double value)
+        double localX = Math.Round(tower.X - tower.OriginX, 3), localY = Math.Round(tower.Y - tower.OriginY, 3);
+        var set = await SetParametersAsync(snapshot =>
         {
-            var text = Math.Round(value, 3).ToString("0.###", CultureInfo.InvariantCulture);
-            // ConfigOptionFloats per plate; the other plates' entries stay.
-            return config.RootElement.TryGetProperty(key, out var current) && current.ValueKind == JsonValueKind.String && current.GetString() is { Length: > 0 } serialized
-                ? ParameterValues.WithItems(serialized, [0], text) : text;
-        }
-        var edits = new Dictionary<string, string> { ["wipe_tower_x"] = Item("wipe_tower_x", tower.X), ["wipe_tower_y"] = Item("wipe_tower_y", tower.Y) };
-        var set = await SetParametersAsync(edits, ct);
-        return set.IsSuccess ? new(ErrorCode.Success, tower with { ConfigX = tower.X, ConfigY = tower.Y }) : new(set.ErrorCode, null, set.Message);
+            using var config = JsonDocument.Parse(snapshot.ConfigurationJson);
+            string Item(string key, double value)
+            {
+                var text = value.ToString("0.###", CultureInfo.InvariantCulture);
+                // ConfigOptionFloats per plate; the other plates' entries stay.
+                return config.RootElement.TryGetProperty(key, out var current) && current.ValueKind == JsonValueKind.String && current.GetString() is { Length: > 0 } serialized
+                    ? WithPlateItem(serialized, tower.ConfigIndex, text) : WithPlateItem(text, tower.ConfigIndex, text);
+            }
+            return new Dictionary<string, string> { ["wipe_tower_x"] = Item("wipe_tower_x", localX), ["wipe_tower_y"] = Item("wipe_tower_y", localY) };
+        }, ct);
+        return set.IsSuccess ? new(ErrorCode.Success, tower with { ConfigX = localX, ConfigY = localY }) : new(set.ErrorCode, null, set.Message);
+    }
+
+    /// <summary>Item <paramref name="index"/> of a per-plate vector set to <paramref name="value"/>; a shorter vector is first filled with
+    /// its first item (ConfigOptionVector::set_at).</summary>
+    internal static string WithPlateItem(string serialized, int index, string value)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        var items = serialized.Split(',').Select(i => i.Trim()).ToList();
+        while (items.Count <= index) items.Add(items[0]);
+        items[index] = value;
+        return string.Join(',', items);
+    }
+
+    /// <summary>The engine's estimate for <paramref name="plate"/>: X / Y moved to world coordinates by the plate's origin.</summary>
+    internal static WipeTowerEstimate ReadWipeTower(JsonElement? data, PlateView plate)
+    {
+        var tower = ReadWipeTower(data);
+        if (!tower.Visible) return tower with { Plate = plate.Index, OriginX = plate.OriginX, OriginY = plate.OriginY };
+        var index = data is { ValueKind: JsonValueKind.Object } root && root.TryGetProperty("plate", out var item) && item.ValueKind == JsonValueKind.Number ? item.GetInt32() : plate.Index;
+        return tower with { X = tower.X + plate.OriginX, Y = tower.Y + plate.OriginY, Plate = plate.Index, ConfigIndex = index, OriginX = plate.OriginX, OriginY = plate.OriginY };
     }
 
     internal static WipeTowerEstimate ReadWipeTower(JsonElement? data)

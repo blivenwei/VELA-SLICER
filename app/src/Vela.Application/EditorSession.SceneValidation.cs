@@ -28,7 +28,9 @@ public sealed partial class EditorSession
                 if (snapshot.KernelInputPath is null) return new(ErrorCode.Success, null);
                 var synced = await SyncNativeModelForCheckAsync(snapshot, expectedRevision, ct);
                 if (!synced.IsSuccess) return new(synced.ErrorCode, null, synced.Message);
+                var tValidate = System.Diagnostics.Stopwatch.GetTimestamp();
                 validated = await worker.RequestAsync("scene-validation", new { }, ct);
+                EditStage("scene validation (engine)", tValidate);
             }
             if (validated.ErrorCode != ErrorCode.Success) return new(validated.ErrorCode, null, validated.Message);
             if (!Document.IsCurrent(expectedRevision)) return new(ErrorCode.Cancelled, null);

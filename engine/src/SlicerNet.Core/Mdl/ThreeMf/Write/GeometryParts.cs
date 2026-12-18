@@ -68,11 +68,38 @@ public sealed class GeometryParts : IPartPolicy
         {
             DocumentObject o = state.Objects[i];
             int[] volumeIds = ids.VolumeIds[i];
-            int ordinal = i + 1;
+
+            // 子模型内对象的 UUID：部件编号取部件 ID 时按部件 ID（不随物体序号），否则照原版按物体序号与部件序号。
+            uint? uuidBase = ids.StableIds ? null : (uint)(i + 1) << 16;
             System.Threading.CancellationToken cancel = context.Cancel;
-            context.AddEntry(ids.SubModelPaths[i], s => WriteCachedSubModel(s, o, volumeIds, ordinal, cancel));
+            SubModelCache.Key? key = ids.StableIds ? SubModelCache.KeyOf(o, volumeIds, context.Compression) : null;
+            context.AddEntry(ids.SubModelPaths[i], s => WriteSubModel(s, o, volumeIds, uuidBase, cancel), () => SizeEstimate(o), key);
             context.AddRelationship(RootModel, ids.SubModelPaths[i], ModelRelType);
         }
+    }
+
+    /// <summary>子模型未压缩大小的上估（每个顶点、三角形 96 字节，加上涂色串长度）：只用来判断要不要预留 Zip64。</summary>
+    private static long SizeEstimate(DocumentObject o)
+    {
+        long estimate = 512;
+        foreach (DocumentVolume v in o.Volumes)
+        {
+            estimate += 256 + (v.Mesh.VertexCount * 96L) + (v.Mesh.TriangleCount * 96L);
+            foreach (string? p in v.PaintColor)
+            {
+                estimate += p is null ? 0 : 16 + (p.Length * 3L);
+            }
+
+            foreach (KeyValuePair<string, ImmutableArray<string?>> kv in v.OtherPaint)
+            {
+                foreach (string? p in kv.Value)
+                {
+                    estimate += p is null ? 0 : 16 + ((kv.Key.Length + p.Length) * 3L);
+                }
+            }
+        }
+
+        return estimate;
     }
 
     private static string Header() =>
@@ -174,43 +201,10 @@ public sealed class GeometryParts : IPartPolicy
         XmlText.Number(a.A03), XmlText.Number(a.A13), XmlText.Number(a.A23));
 
     /// <summary>
-    /// 子模型经字节缓存写出（<see cref="SubModelCache"/>）：命中时写缓存的字节，否则生成后记下；两者逐字节相同。缓存键按部件网格与涂色的引用
-    /// （贴花派生零件改了即是新网格实例，不会命中旧零件；按贴花缓存命中时沿用同一网格实例，内容也相同）。取消：命中时按 1 MiB 分块写出、
-    /// 每块之前查；未命中时生成过程同 <see cref="WriteSubModel"/> 的检查点，取消时不记入缓存。
+    /// 一个物体的子模型：每个部件一个网格对象。取消：每个部件之前、每 4096 个顶点 / 三角形处查。
+    /// 引擎自读的包经 <see cref="SubModelCache"/>（写出器按条目登记的键查、记），这里只管生成。
     /// </summary>
-    private static void WriteCachedSubModel(Stream s, DocumentObject o, int[] volumeIds, int ordinal, System.Threading.CancellationToken cancel)
-    {
-        // 估计超过缓存单条上限的大子模型照旧直接流式写出，不进内存（大模型整段缓冲会耗尽内存）。
-        long estimate = 512;
-        foreach (DocumentVolume v in o.Volumes)
-        {
-            estimate += (v.Mesh.VertexCount * 96L) + (v.Mesh.TriangleCount * 96L);
-        }
-
-        if (estimate > SubModelCache.Budget / 2)
-        {
-            WriteSubModel(s, o, volumeIds, ordinal, cancel);
-            return;
-        }
-
-        SubModelCache.Key key = SubModelCache.KeyOf(o, volumeIds, ordinal);
-        if (!SubModelCache.TryGet(key, out byte[] bytes))
-        {
-            using var buffer = new MemoryStream();
-            WriteSubModel(buffer, o, volumeIds, ordinal, cancel);
-            bytes = buffer.ToArray();
-            SubModelCache.Put(key, bytes);
-        }
-
-        const int Chunk = 1 << 20;
-        for (int at = 0; at < bytes.Length; at += Chunk)
-        {
-            cancel.ThrowIfCancellationRequested();
-            s.Write(bytes, at, Math.Min(Chunk, bytes.Length - at));
-        }
-    }
-
-    private static void WriteSubModel(Stream s, DocumentObject o, int[] volumeIds, int ordinal, System.Threading.CancellationToken cancel)
+    private static void WriteSubModel(Stream s, DocumentObject o, int[] volumeIds, uint? uuidBase, System.Threading.CancellationToken cancel)
     {
         using var w = new StreamWriter(s, new UTF8Encoding(false), 1 << 16, leaveOpen: true);
         w.Write(Header());
@@ -223,7 +217,7 @@ public sealed class GeometryParts : IPartPolicy
             w.Write("  <object id=\"");
             w.Write(XmlText.Number(volumeIds[k]));
             w.Write("\" p:UUID=\"");
-            w.Write(Uuid((uint)k + ((uint)ordinal << 16), SubObjectUuidSuffix));
+            w.Write(Uuid(uuidBase is { } b ? (uint)k + b : (uint)volumeIds[k], SubObjectUuidSuffix));
             w.Write("\" type=\"model\">\n   <mesh>\n    <vertices>\n");
             double[] c = v.Mesh.CoordinatesMm;
             for (int p = 0; p + 2 < c.Length; p += 3)

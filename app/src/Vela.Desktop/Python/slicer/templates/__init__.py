@@ -470,19 +470,29 @@ class LibrarySource:
                      cover=saved.get("cover") or (images[0] if images else ""), downloads=int(d.downloads), likes=int(d.likes),
                      url=saved.get("url") or self._link(model_id))
         s["favourite"] = saved
-        if images:
-            s["picture"] = images[0]
+        # The window opens on the model's cover (owner 12-17, it plays when animated): the card's cover, else the first of the
+        # model's pictures. The profile chosen at the start keeps its picture for the user's own pick; with no cover at all the
+        # profile's picture shows, as before.
+        cover = s.get("cover") or (images[0] if images else "")
+        if cover:
+            s["picture"] = cover
         if items:
             wanted = s.get("wanted")   # the profile chosen before "Download and Open", when the window opens again
-            self.pick(ctx, wanted if any(i["id"] == wanted for i in items) else items[0]["id"])
+            self._choose(ctx, wanted if any(i["id"] == wanted for i in items) else items[0]["id"], show_picture=not cover)
 
     def pick(self, ctx, value):
+        # A row click hands over the row's item (the runtime prefers it to the value): its id is the profile.
+        if isinstance(value, dict):
+            value = str(value.get("id", ""))
+        self._choose(ctx, value, show_picture=True)
+
+    def _choose(self, ctx, value, show_picture):
         s = ctx.state
         chosen = next((i for i in s.get("profiles") or [] if i["id"] == value), None)
         if chosen is None:
             return
         s["profile"] = value
-        if chosen["pictures"]:
+        if show_picture and chosen["pictures"]:
             s["picture"] = chosen["pictures"][0]
         if not s.get("downloading"):
             s["can_download"] = True

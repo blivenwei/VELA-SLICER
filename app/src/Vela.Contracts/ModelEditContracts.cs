@@ -9,20 +9,27 @@ public enum TransformDrop { Move, Rotate, None }
 public sealed record TransformEdit(int ObjectIndex, int InstanceIndex, int VolumeIndex, IReadOnlyList<double> Transform);
 
 /// <summary>Worker "set-instance-transforms": payload {instances:[{object, instance, transform}], volumes:[{object, volume,
-/// transform}], drop, ownedPath}; reply {sceneValidation}. Worker "wipe-tower-estimate": payload {x?, y?, configuration?, sliced?};
-/// reply the estimate (with the real tower after slicing when sliced).</summary>
+/// transform}], drop, ownedPath}; reply {sceneValidation}. Worker "wipe-tower-estimate": payload {x?, y?, plate?, configuration?, sliced?};
+/// reply the estimate (with the real tower after slicing when sliced). Worker "project-wipe-tower-estimate": the plate binding of
+/// "project-scene-validation" with x?, y?; the same reply (D-TWC-010). x / y are plate coordinates (relative to the plate's origin).</summary>
 public static class ModelEditProtocol
 {
     public const string Command = "set-instance-transforms";
     public const string WipeTowerCommand = "wipe-tower-estimate";
+    public const string ProjectWipeTowerCommand = "project-wipe-tower-estimate";
     public static readonly string[] Fields = ["instances", "volumes", "drop", "ownedPath"];
     public static readonly string[] WipeTowerFields = ["x", "y", "configuration", "sliced"];
+    /// <summary>The fields SliceCore's document session takes (D-TWC-010 adds the plate).</summary>
+    public static readonly string[] PlateWipeTowerFields = ["x", "y", "plate", "configuration", "sliced"];
     public static string DropName(TransformDrop drop) => drop switch { TransformDrop.Rotate => "rotate", TransformDrop.None => "none", _ => "move" };
 }
 
 /// <summary>The prime tower placeholder: shown when Visible; X / Y the clamped position of the tower body's corner on the plate,
 /// ConfigX / ConfigY the configured one, Width x Depth x Height the estimated body, Margin brim plus cone bulge, Rotation degrees
-/// about Z, Filaments the plate's 1-based filaments (one body slab each), the brim slab triangles in tower-local mm.</summary>
+/// about Z, Filaments the plate's 1-based filaments (one body slab each), the brim slab triangles in tower-local mm. One per plate
+/// (D-TWC-010, as GLCanvas3D::reload_scene of official 2.4.1): X / Y are world coordinates in the application (the plate's corner plus
+/// <see cref="OriginX"/> / <see cref="OriginY"/>), ConfigX / ConfigY the plate coordinates of wipe_tower_x / wipe_tower_y item
+/// <see cref="ConfigIndex"/>.</summary>
 public sealed record WipeTowerEstimate(bool Visible, string? Reason, double X, double Y, double ConfigX, double ConfigY, double Width, double Depth,
     double Height, double BrimWidth, double Margin, double Rotation, IReadOnlyList<int> Filaments, double PlateWidth, double PlateDepth,
     IReadOnlyList<float> BrimVertices, IReadOnlyList<uint> BrimIndices)
@@ -33,4 +40,11 @@ public sealed record WipeTowerEstimate(bool Visible, string? Reason, double X, d
     public bool Real => RealIndices.Count > 0;
     public IReadOnlyList<float> RealVertices { get; init; } = [];
     public IReadOnlyList<uint> RealIndices { get; init; } = [];
+    /// <summary>The plate's index in the scene's plates.</summary>
+    public int Plate { get; init; }
+    /// <summary>The item of wipe_tower_x / wipe_tower_y a move writes (the plate index in model mode, the plate's file index in a project).</summary>
+    public int ConfigIndex { get; init; }
+    /// <summary>The plate's origin (world mm).</summary>
+    public double OriginX { get; init; }
+    public double OriginY { get; init; }
 }

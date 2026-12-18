@@ -313,8 +313,12 @@ public partial class MainWindow
         RefreshPaint();
         RefreshMixedFilamentAvailability();
         UpdateAvailability();
-        if (result.IsSuccess) SyncAssemblyModelAfterPaint();
+        if (result.IsSuccess) { SyncAssemblyModelAfterPaint(); RefreshTowerAfterPaint(); }
     }
+
+    // Paint can add or drop a filament on the plate, so the prime tower placeholder is asked again (the original rebuilds the scene
+    // after painting; tower filaments follow ModelVolume::get_extruders, D-TWC-010 §7).
+    private void RefreshTowerAfterPaint() => QueueWipeTowerRefresh();
 
     private async Task ClearAllPaint()
     {
@@ -322,6 +326,7 @@ public partial class MainWindow
         var result = await editor.ClearPaintAsync(PaintObject(paintTarget), target: paintTarget);
         if (!result.IsSuccess) status.Text = result.ErrorCode + ": " + LocalText.Get(result.Message ?? "");
         RefreshPaint();
+        if (result.IsSuccess) RefreshTowerAfterPaint();
         UpdateAvailability();
     }
 
@@ -340,7 +345,7 @@ public partial class MainWindow
         RefreshPaint();
         RefreshMixedFilamentAvailability();
         UpdateAvailability();
-        if (result.IsSuccess && result.Value) SyncAssemblyModelAfterPaint();
+        if (result.IsSuccess && result.Value) { SyncAssemblyModelAfterPaint(); RefreshTowerAfterPaint(); }
         return result;
     }
 

@@ -255,11 +255,13 @@ public sealed partial class SceneViewport
         if (paintMode) return;
         var ray = PickRayAt(position);
         var hit = ShownPick(position, volumes: true);   // a modifier-like volume selects its instance, with Alt itself
-        var towerDistance = ray is { } r ? WipeTowerHit(r) : null;
-        // The nearer of the model and the tower placeholder takes the click.
+        var picked = -1;
+        var towerDistance = ray is { } r ? WipeTowerHit(r, out picked) : null;
+        // The nearer of the model and the tower placeholder takes the click; the picked plate's tower becomes the current one.
         if (towerDistance is { } t && (hit is null || t <= Vector3.Distance(hit.Value.WorldHit, ray!.Value.Origin)))
         {
             leftOnModel = true;
+            PickTower(picked);
             var wasSelected = towerSelected;
             towerSelected = true; RequestNextFrameRendering();
             WipeTowerPicked?.Invoke();

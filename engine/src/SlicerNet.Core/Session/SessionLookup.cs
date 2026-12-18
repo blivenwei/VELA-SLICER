@@ -176,6 +176,24 @@ internal static class SessionLookup
             }
         }
 
+        // 高度范围的 extruder（官方 2.4.1 PartPlate::get_extruders 1879–1885 layer_config_ranges；管线 TowerClampPlanner.PlateFilaments 同计，连同按用途耗材）。
+        if (o.LayerRanges is { } ranges)
+        {
+            foreach (DocumentLayerRange r in ranges)
+            {
+                int id = OwnInt(r.Config, "extruder");
+                if (id > 0)
+                {
+                    set.Add(id);
+                }
+
+                if (roles)
+                {
+                    AddRoles(set, cfg, r.Config, o.Config);
+                }
+            }
+        }
+
         if (!roles)
         {
             return;

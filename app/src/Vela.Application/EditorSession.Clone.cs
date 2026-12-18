@@ -44,11 +44,18 @@ public sealed partial class EditorSession
         var partsTarget = entry.CopiedParts is not null ? PasteTarget() : null;
         try
         {
-            for (var i = 0; i < copies && result.IsSuccess; i++)
+            // Model mode pastes copied objects in batches: one engine append adds several copies (the clipboard's members repeated, each copy
+            // placed into free space as a single paste is: placeCopies). 2.4.1 pastes N times in memory, sharing the meshes (Selection::clone, Selection.cpp 501-511); here every paste reads the
+            // clipboard file and writes the whole scene, so N pastes cost N times the scene. Copied parts, complete projects and objects with
+            // decals (repeated instances cannot carry decals) still paste one copy at a time.
+            var batch = ClonePasteBatch(entry, project);
+            for (var done = 0; done < copies && result.IsSuccess;)
             {
                 if (ct.IsCancellationRequested) { result = new(ErrorCode.Cancelled); break; }
-                result = await PasteSelectionAsync(entry, partsTarget, ct);
-                if (result.IsSuccess) pasted?.Invoke(i + 1);
+                var count = Math.Min(batch, copies - done);
+                var copiesEntry = count == 1 ? entry : new AppClipboard.Entry(entry.Path, [.. Enumerable.Range(0, count).SelectMany(_ => entry.Members)], null, entry.Filaments);
+                result = await PasteSelectionAsync(copiesEntry, partsTarget, ct, placeCopies: count > 1);
+                if (result.IsSuccess) { done += count; pasted?.Invoke(done); }
             }
             if (result.IsSuccess && ct.IsCancellationRequested) result = new(ErrorCode.Cancelled);
             if (result.IsSuccess && arrange is not null)
@@ -59,6 +66,16 @@ public sealed partial class EditorSession
         }
         catch (OperationCanceledException) { result = new(ErrorCode.Cancelled); }
         return await EndStepsAsync(mark, result, project, "Scene changed while cloning.");
+    }
+
+    /// <summary>Copies one paste of a clone adds: 1 for copied parts, complete projects and objects with decals, else as many as keep one
+    /// append within <see cref="FillBedPasteBatch"/> instances.</summary>
+    private int ClonePasteBatch(AppClipboard.Entry entry, bool project)
+    {
+        if (project || entry.CopiedParts is not null || entry.Members.Length == 0) return 1;
+        var decals = DecalScene;
+        if (entry.Members.Select(m => m.ObjectIndex).Distinct().Any(o => decals.Object(o) is { Decals.Count: > 0 })) return 1;
+        return Math.Max(1, FillBedPasteBatch / entry.Members.Length);
     }
 
     /// <summary>The end of a command made of several steps (clone, fill bed): on success the steps since <paramref name="mark"/> become

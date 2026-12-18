@@ -43,13 +43,17 @@ public sealed record WipeTowerPlacement
 
     public float PlateDepth { get; init; }
 
+    /// <summary>塔位向量 <c>wipe_tower_x/y</c> 里本盘那一项的下标（拖动写回用）：模型模式为盘号，工程为该盘的文件序号。</summary>
+    public int Plate { get; init; }
+
     /// <summary>brim 占位板：顶点（x, y, z 平铺，塔局部 mm）与三角形下标；brim 宽 ≤ 0 时为 null（应答 <c>{}</c>）。</summary>
     public (float[] Vertices, int[] Indices)? Brim { get; init; }
 }
 
 /// <summary>
 /// Prepare 视图的擦料塔占位估算（照 RC2 的 <c>estimate_wipe_tower</c> / <c>clamp_wipe_tower</c>，只读参考）。
-/// 只读：配置覆盖只叠在副本上，不改会话。只算模型模式的第 0 块盘（盘原点 0）。占地估算与夹取复用管线的 <see cref="TowerEstimate"/>（Type2、非 SEMM 一支）。
+/// 只读：配置覆盖只叠在副本上，不改会话。按盘求（D-TWC-010，照官方 2.4.1 <c>GLCanvas3D::reload_scene</c> 逐盘画塔）：床盒为盘原点处的床，
+/// 只算该盘实例，盘配置叠在副本上，塔位取 <c>wipe_tower_x/y[plate]</c>（越界取第 0 项，同切片）；应答坐标为盘内坐标。占地估算与夹取复用管线的 <see cref="TowerEstimate"/>（Type2、非 SEMM 一支）。
 /// 已知差异：<c>printer_model</c> 以 "Bambu Lab" 开头的 Type1 塔仍按 Type2 估算；混色虚拟耗材不展开为物理耗材；
 /// 按头首选层高（<c>extruder_layer_height</c>）不参与层高；支撑耗材为 0 而按材料挑选的不计；盘自定义 G-code 换料不计（会话不存）。
 /// </summary>
@@ -103,13 +107,43 @@ public static class WipeTowerEstimate
     }
 
     /// <summary>
-    /// 估算。<paramref name="cfg"/> 为已叠好请求覆盖的配置；<paramref name="x"/>、<paramref name="y"/> 为提议的塔体角点（缺省取 <c>wipe_tower_x/y[0]</c>）。
+    /// 估算。<paramref name="cfg"/> 为已叠好请求覆盖的配置；<paramref name="x"/>、<paramref name="y"/> 为提议的塔体角点（盘内坐标，缺省取 <c>wipe_tower_x/y[plate]</c>）。
+    /// <paramref name="plate"/> 为模型模式的盘号（盘布局同场景摘要 <c>plates</c>）；工程的派生状态（无盘记录、已平移到原点 0、塔位向量已收窄）用 0，
+    /// 另以 <paramref name="vectorIndex"/> 报告写回下标。盘号不小于盘数时抛 <see cref="ArgumentOutOfRangeException"/>。
     /// 不可见原因按次序：noFilaments、disabled、singleFilament、noPlate、byObject、emptyPlate、noTower、noPosition。
     /// </summary>
-    public static WipeTowerPlacement Estimate(DocumentState s, SessionConfig cfg, double? x, double? y)
+    public static WipeTowerPlacement Estimate(DocumentState s, SessionConfig cfg, double? x, double? y, int plate = 0, int? vectorIndex = null)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(cfg);
+        ArgumentOutOfRangeException.ThrowIfNegative(plate);
+        double ox = 0, oy = 0;
+        if (plate > 0)
+        {
+            if (PlateLayout.TryCreate(cfg, s.Plates.Length) is not { } layout || plate >= layout.PlateCount)
+            {
+                throw new ArgumentOutOfRangeException(nameof(plate), "Unknown plate.");
+            }
+
+            (ox, oy, _) = layout.Origin(plate);
+        }
+
+        // 盘配置（print_sequence 等）叠在副本上；盘为"缺省"的逐对象设置取全局〔2.4.1 GLCanvas3D.cpp 3881–3882〕。
+        if (plate < s.Plates.Length && !s.Plates[plate].Config.IsEmpty)
+        {
+            var pairs = new List<KeyValuePair<string, string>>();
+            foreach (KeyValuePair<string, string> kv in s.Plates[plate].Config)
+            {
+                if (kv.Key == "print_sequence" && NativeOptionCodec.TrimC(kv.Value) == "by default")
+                {
+                    continue;
+                }
+
+                pairs.Add(kv);
+            }
+
+            cfg = cfg.Overlay(pairs);
+        }
         if (!cfg.TryGet("filament_colour", out _))
         {
             return Hidden("noFilaments");
@@ -140,6 +174,12 @@ public static class WipeTowerEstimate
             bx1 = Math.Max(bx1, px);
             by1 = Math.Max(by1, py);
         }
+
+        // 盘 plate 的床盒（盘原点平移；只算这块盘上的实例）。
+        bx0 += ox;
+        bx1 += ox;
+        by0 += oy;
+        by1 += oy;
 
         // 实例的凸包包围盒（只计模型部件；凸包与顶点集的包围盒相同）："在盘上"为与盘 XY 相交（含边界），"在盘内"为落在盘内（容差 1e-3 mm）。
         var boxes = new List<(double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ)[]>(s.Objects.Length);
@@ -268,15 +308,17 @@ public static class WipeTowerEstimate
             return Hidden("noPosition");
         }
 
+        // 本盘那一项，越界取第 0 项（同切片 ConfigView.GetPlateElement，S-TC-001；原版 get_at）。
+        double configX = xs[plate < xs.Count ? plate : 0], configY = ys[plate < ys.Count ? plate : 0];
         float plateWidth = (float)(bx1 - bx0), plateDepth = (float)(by1 - by0);
-        (float cx, float cy, float margin) = TowerEstimate.Place((float)(x ?? xs[0]), (float)(y ?? ys[0]), f, plateWidth, plateDepth, wall, coneAngle);
+        (float cx, float cy, float margin) = TowerEstimate.Place((float)(x ?? configX), (float)(y ?? configY), f, plateWidth, plateDepth, wall, coneAngle);
         return new WipeTowerPlacement
         {
             Visible = true,
             X = cx,
             Y = cy,
-            ConfigX = xs[0],
-            ConfigY = ys[0],
+            ConfigX = configX,
+            ConfigY = configY,
             Width = f.Width,
             Depth = f.Depth,
             Height = Math.Max(0.1, f.Height),
@@ -286,6 +328,7 @@ public static class WipeTowerEstimate
             Filaments = filaments,
             PlateWidth = plateWidth,
             PlateDepth = plateDepth,
+            Plate = vectorIndex ?? plate,
             Brim = f.BrimWidth > 0 ? BrimSlab(f, wall, coneAngle) : null,
         };
     }
@@ -389,6 +432,7 @@ public static class WipeTowerEstimate
         w.WriteEndArray();
         w.WriteNumber("height", p.Height);
         w.WriteNumber("margin", (double)p.Margin);
+        w.WriteNumber("plate", p.Plate);
         w.WriteNumber("plateDepth", (double)p.PlateDepth);
         w.WriteNumber("plateWidth", (double)p.PlateWidth);
         w.WriteNumber("rotation", p.Rotation);

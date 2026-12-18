@@ -458,9 +458,7 @@ public sealed partial class EditorSession
             var effective = !after.IsSuccess || list.Count > 0 ? await ExportEffectivePaintAsync(lifetime.Token) : null;
             var filaments = CutFilaments(null, scene, -1);
             // The engine hashed the file after writing it; an older engine does not say.
-            string sha;
-            if (response.Data is { ValueKind: JsonValueKind.Object } written && written.TryGetProperty("ownedSha256", out var digest) && digest.GetString() is { Length: 64 } hex) sha = hex;
-            else { await using var stream = File.OpenRead(owned); sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, lifetime.Token)); }
+            string sha = await OwnedSha256Async(response, owned, lifetime.Token);
             assets.CompleteOutput(owned); var identity = new ProjectPipelineIdentity(SessionId, Guid.NewGuid(), previous.Revision, sha);
             if (!Document.TryPublish(previous.Revision, () =>
             {

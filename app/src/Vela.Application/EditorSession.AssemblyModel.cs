@@ -336,8 +336,7 @@ public sealed partial class EditorSession
             var filaments = op == "leave" ? LeftFilaments(previous.Geometry.Json, scene, previous.ObjectFilaments) : null;
             if (filaments is not null) geometry = RecolorGeometry(geometry, scene, previous.ConfigurationJson);
             string sha256;
-            await using (var stream = new FileStream(owned, FileMode.Open, FileAccess.Read, FileShare.Read))
-                sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, lifetime.Token));
+            sha256 = await OwnedSha256Async(response, owned, lifetime.Token);
             assets.CompleteOutput(owned);
             var identity = new ProjectPipelineIdentity(SessionId, Guid.NewGuid(), previous.Revision, sha256);
             if (!Document.PublishAssemblyModel(previous.Geometry, owned, geometry, identity, filaments, filaments is not null, () =>

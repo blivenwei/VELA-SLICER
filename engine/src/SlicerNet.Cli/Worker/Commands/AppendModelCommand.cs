@@ -17,7 +17,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
 {
     private const string PathMessage = "append-model needs a model path.";
     private const string OwnedMessage = "append-model ownedPath must be a new owned .3mf path.";
-    private const string ShapeMessage = "append-model takes path, ownedPath, plate, members, snapshotOnly, sourceFile and filamentMap.";
+    private const string ShapeMessage = "append-model takes path, ownedPath, plate, members, placeCopies, snapshotOnly, sourceFile and filamentMap.";
 
     public WorkerCommandCapability Capability =>
         DocumentSessionHost.Capability("append-model", CommandHandling.Self, "document session: SliceCore appends into its own session");
@@ -67,7 +67,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
         }
         else
         {
-            var appendRequest = new AppendRequest(parsed.Path, parsed.Plate, parsed.Members) { SourceFile = parsed.SourceFile, FilamentMap = parsed.FilamentMap };
+            var appendRequest = new AppendRequest(parsed.Path, parsed.Plate, parsed.Members) { SourceFile = parsed.SourceFile, FilamentMap = parsed.FilamentMap, PlaceCopies = parsed.PlaceCopies };
             DocumentSessionHost.Track(Task.Run(() => Run(request, context, appendRequest, ownedFull, cts.Token)));
         }
 
@@ -97,7 +97,13 @@ internal sealed class AppendModelCommand : IWorkerCommand
                 }
 
                 keep = true;
-                frame = DocumentSessionHost.Result(request, SessionOutcome.Success, null);
+                DocumentSessionHost.OwnedRegistration snapshot = written!;
+                frame = DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
+                {
+                    w.WriteStartObject();
+                    snapshot.WriteSha(w);
+                    w.WriteEndObject();
+                });
             }
         }
         catch (OperationCanceledException)
@@ -173,9 +179,11 @@ internal sealed class AppendModelCommand : IWorkerCommand
                 else
                 {
                     string? report = committed.ImportReportJson;
+                    DocumentSessionHost.OwnedRegistration? owned = written;
                     frame = DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
                     {
                         w.WriteStartObject();
+                        owned?.WriteSha(w);
                         w.WritePropertyName("importReport");
                         if (report is null)
                         {
@@ -218,9 +226,10 @@ internal sealed class AppendModelCommand : IWorkerCommand
         context.Reply(frame);
     }
 
-    private sealed record Parsed(string Path, string? OwnedPath, int Plate, IReadOnlyList<(int, int)>? Members, bool SnapshotOnly, string? SourceFile, IReadOnlyList<int>? FilamentMap);
+    private sealed record Parsed(string Path, string? OwnedPath, int Plate, IReadOnlyList<(int, int)>? Members, bool SnapshotOnly, string? SourceFile, IReadOnlyList<int>? FilamentMap,
+        bool PlaceCopies);
 
-    /// <summary>载荷：只收 path / ownedPath / plate / members / snapshotOnly / sourceFile / filamentMap；类型不对回 InvalidArgument。</summary>
+    /// <summary>载荷：只收 path / ownedPath / plate / members / placeCopies / snapshotOnly / sourceFile / filamentMap；类型不对回 InvalidArgument。</summary>
     private static bool TryParse(JsonElement payload, out Parsed? parsed, out string? error)
     {
         parsed = null;
@@ -232,7 +241,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
 
         string? path = null, owned = null, sourceFile = null;
         int plate = 0;
-        bool snapshot = false;
+        bool snapshot = false, placeCopies = false;
         List<(int, int)>? members = null;
         List<int>? filamentMap = null;
         foreach (JsonProperty p in payload.EnumerateObject())
@@ -280,6 +289,15 @@ internal sealed class AppendModelCommand : IWorkerCommand
 
                     snapshot = v.ValueKind == JsonValueKind.True;
                     break;
+                case "placeCopies":
+                    // 成员表里重复的项每份都摆放（克隆一次粘贴多份）；缺省只摆第一份（铺满打印板随后自己摆）。
+                    if (v.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null))
+                    {
+                        return false;
+                    }
+
+                    placeCopies = v.ValueKind == JsonValueKind.True;
+                    break;
                 case "filamentMap":
                     // 源 → 目标耗材映射：null 或整数数组；项数与目标号的界在受理后校验。
                     if (v.ValueKind != JsonValueKind.Null && (filamentMap = FilamentMapField.Read(v)) is null)
@@ -326,7 +344,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
             return false;
         }
 
-        parsed = new Parsed(path!, owned, plate, members, snapshot, sourceFile, filamentMap);
+        parsed = new Parsed(path!, owned, plate, members, snapshot, sourceFile, filamentMap, placeCopies);
         error = null;
         return true;
     }

@@ -65,6 +65,7 @@ internal sealed class GeometryToolsCommand : IWorkerCommand
         DocumentSessionHost.Reply(request, context, SessionOutcome.Success, null, w =>
         {
             w.WriteStartObject();
+            written!.WriteSha(w);
             w.WritePropertyName("sceneValidation");
             SceneValidation.WriteValue(w, committed);
             w.WriteEndObject();

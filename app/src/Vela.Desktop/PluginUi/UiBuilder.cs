@@ -8,12 +8,15 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Vela.Desktop.PluginUi.Controls;
+using Vela.Desktop.Web;
 
 namespace Vela.Desktop.PluginUi;
 
 internal interface IUiControlHost
 {
     Task<Bitmap?> ImageAsync(string source, int width);
+    /// <summary>The file of an animated picture (GIF, animated WebP), null for a still one (owner 12-17).</summary>
+    Task<byte[]?> AnimationAsync(string source) => Task.FromResult<byte[]?>(null);
     Control WebView(UiNode node);
     Control WebToolbar(string forId);
     Panel? Overlay { get; }
@@ -317,19 +320,40 @@ internal sealed class UiBuilder
         return block;
     }
 
-    /// <summary>The newest request wins (an older picture arriving later does not replace it).</summary>
-    internal void LoadImage(Image image, string source, int width)
+    /// <summary>The newest request wins (an older picture arriving later does not replace it). An animation playing on the image
+    /// stops. The task ends once the picture shows (or failed).</summary>
+    internal Task LoadImage(Image image, string source, int width)
     {
+        AnimatedPlayer.StopOn(image);
         var mine = new object();
         image.Tag = mine;
         image.Source = null;
-        if (source.Length == 0) return;
-        _ = Load();
+        if (source.Length == 0) { loads.Remove(image); return Task.CompletedTask; }
+        var done = Load();
+        loads.AddOrUpdate(image, new ImageLoad(source, width, done));
+        return done;
         async Task Load()
         {
             var bitmap = await host.ImageAsync(source, width);
             if (bitmap is not null && ReferenceEquals(image.Tag, mine)) image.Source = bitmap;
         }
+    }
+
+    /// <summary>What an image of a layout was last asked to show (<see cref="LoadImage"/>).</summary>
+    internal sealed record ImageLoad(string Source, int Width, Task Done);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, ImageLoad> loads = new();
+
+    /// <summary>The card under the pointer plays its animated cover here: one card at a time in the whole app (owner 12-17).</summary>
+    internal static AnimationSlot Hover { get; } = new();
+
+    internal static ImageLoad? LoadOf(Image image) => loads.TryGetValue(image, out var load) ? load : null;
+
+    /// <summary>Plays the image's picture in the slot when it is animated (stopping what the slot played); a still one stays.</summary>
+    internal void Animate(AnimationSlot slot, Image image)
+    {
+        if (!loads.TryGetValue(image, out var load)) { slot.Stop(); return; }
+        slot.Play(image, load.Width, load.Done, () => host.AnimationAsync(load.Source), () => loads.TryGetValue(image, out var now) && ReferenceEquals(now, load));
     }
 
     private Control ImageOf(UiNode node, UiScope? scope)

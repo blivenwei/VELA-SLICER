@@ -64,21 +64,27 @@ public readonly record struct PlateMember(int ObjectIndex, int InstanceIndex);
 /// <summary>
 /// 3MF 中对象与部件的编号，照原版：对象的各部件依次取号，对象本身取其后一个号，下一个对象接着编
 /// 〔Lix bbs_3mf.cpp：volume_id 从 object_id 起递增，object_id = 最后的 volume_id + 1，再 +1 进入下一对象〕。每个对象的网格放在自己的子模型文件中。
+/// 引擎自读的包（<see cref="PackageUse.EngineOnly"/>，D-PERF-010 4.1）部件编号取部件自身的会话 ID（<see cref="DocumentVolume.Id"/>），子模型的字节于是与物体在场景中的位置无关：
+/// 删掉别的物体、换序后再写出，内容不变。编号仍须全包唯一：原版读入按整数编号（不分子模型）查共享网格，子模型里编号相同的部件会被当成同一网格
+/// 〔Snapmaker Orca 2.4.1 bbs_3mf.cpp 4767–4783、4836–4841〕；原版自己的备份保存也按物体自身的不变量编号（<c>volume_count &lt;&lt; 16 | backup_id</c>，6749–6750）。
+/// 部件 ID 不全在 1..int.MaxValue 内或有重复时，整包退回原版的全局编号（<see cref="StableIds"/> 为 false）。对象编号总照原版。
 /// </summary>
 public sealed class ObjectNumbering
 {
-    internal ObjectNumbering(ImmutableArray<DocumentObject> objects)
+    internal ObjectNumbering(ImmutableArray<DocumentObject> objects, bool stableIds = false)
     {
         var objectIds = new int[objects.Length];
         var volumeIds = new int[objects.Length][];
         var paths = new string[objects.Length];
+        bool stable = stableIds && EntityIdsUsable(objects);
         int next = 1;
         for (int i = 0; i < objects.Length; i++)
         {
             int[] v = new int[objects[i].Volumes.Length];
             for (int k = 0; k < v.Length; k++)
             {
-                v[k] = next++;
+                v[k] = stable ? (int)objects[i].Volumes[k].Id : next;
+                next++;
             }
 
             volumeIds[i] = v;
@@ -89,7 +95,11 @@ public sealed class ObjectNumbering
         ObjectIds = objectIds;
         VolumeIds = volumeIds;
         SubModelPaths = paths;
+        StableIds = stable;
     }
+
+    /// <summary>部件编号取部件自身的 ID（引擎自读的包），与物体位置无关。</summary>
+    public bool StableIds { get; }
 
     public IReadOnlyList<int> ObjectIds { get; }
 
@@ -97,6 +107,23 @@ public sealed class ObjectNumbering
 
     /// <summary>对象 i 的子模型条目名（不带前导 /）。</summary>
     public IReadOnlyList<string> SubModelPaths { get; }
+
+    private static bool EntityIdsUsable(ImmutableArray<DocumentObject> objects)
+    {
+        var seen = new HashSet<ulong>();
+        foreach (DocumentObject o in objects)
+        {
+            foreach (DocumentVolume v in o.Volumes)
+            {
+                if (v.Id is 0 or > int.MaxValue || !seen.Add(v.Id))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
 }
 
 /// <summary>一次写出的上下文：输入状态、生成程序身份、编号与盘成员（各策略共用），源包只读访问，以及条目、关系、内容类型的登记。"改过"的判断：与 <see cref="DocumentState.Origin"/> 中同 ID 的项按引用比较；配置看
@@ -148,7 +175,13 @@ public sealed class PackageWriteContext
     /// <summary>写出的取消令牌（owned 文件写出中途可取消）；条目写出过程中按物体 / 部件检查。</summary>
     public System.Threading.CancellationToken Cancel { get; init; }
 
-    public ObjectNumbering Numbering => numbering ??= new ObjectNumbering(State.Objects);
+    /// <summary>包的用途：给别的程序读（工程保存、导出）还是只给本引擎读（owned 文件、切片暂存）。决定部件编号与子模型缓存。</summary>
+    public PackageUse Use { get; init; }
+
+    /// <summary>条目的压缩级别（子模型缓存键的一部分）。</summary>
+    public System.IO.Compression.CompressionLevel Compression { get; init; } = System.IO.Compression.CompressionLevel.Optimal;
+
+    public ObjectNumbering Numbering => numbering ??= new ObjectNumbering(State.Objects, stableIds: Use == PackageUse.EngineOnly);
 
     /// <summary>
     /// 各盘的成员（盘下标从 0 起；盘数 = max(1, 盘记录数)）。按位置归盘（<see cref="PlateLayout.PlateOf"/>，同原版）；
@@ -180,10 +213,16 @@ public sealed class PackageWriteContext
     public void AddEntry(string path, byte[] content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        AddEntry(path, s => s.Write(content));
+        AddEntry(path, s => s.Write(content), () => content.LongLength, null);
     }
 
-    public void AddEntry(string path, Action<Stream> write)
+    public void AddEntry(string path, Action<Stream> write) => AddEntry(path, write, null, null);
+
+    /// <summary>
+    /// 登记一个条目，另给未压缩大小的估计 <paramref name="sizeHint"/>（写出时才算；可能超过 4 GiB 时引擎自读的包为它预留 Zip64）与子模型缓存键 <paramref name="cacheKey"/>
+    /// （只在 <see cref="PackageUse.EngineOnly"/> 时有效：写出器先查缓存，命中则原样写入压缩字节，否则写出时记入）。
+    /// </summary>
+    internal void AddEntry(string path, Action<Stream> write, Func<long>? sizeHint, SubModelCache.Key? cacheKey)
     {
         ArgumentNullException.ThrowIfNull(write);
         string name = CheckPartName(path);
@@ -193,7 +232,7 @@ public sealed class PackageWriteContext
         }
 
         CheckNotProduced(name);
-        entries.Add(new ProducedEntry(name, write));
+        entries.Add(new ProducedEntry(name, write, sizeHint, cacheKey));
     }
 
     /// <summary>
@@ -367,8 +406,19 @@ public sealed class PackageWriteContext
     }
 }
 
-/// <summary>策略生成的一个条目。</summary>
-internal sealed record ProducedEntry(string Name, Action<Stream> Write);
+/// <summary>策略生成的一个条目（未压缩大小的估计与子模型缓存键可缺）。</summary>
+internal sealed record ProducedEntry(string Name, Action<Stream> Write, Func<long>? SizeHint = null, SubModelCache.Key? CacheKey = null);
+
+/// <summary>
+/// 写出的包给谁读。<see cref="Export"/>：工程保存、导出等给别的程序（官方 Orca 等）打开的包，照原版的全局编号，由 <see cref="System.IO.Compression.ZipArchive"/> 写。
+/// <see cref="EngineOnly"/>：本引擎写给自己读回的包（owned 文件、切片与检查的暂存；owned 文件原版也须能读，S-WRK-001 G4），部件编号取部件自身的 ID，
+/// 由本库的 zip 写出器写，子模型经压缩字节缓存（D-PERF-010）。
+/// </summary>
+public enum PackageUse
+{
+    Export,
+    EngineOnly,
+}
 
 internal sealed record FinalEntry(string Name, Func<IReadOnlyList<(string Name, byte[] Sha256)>, byte[]> Produce);
 

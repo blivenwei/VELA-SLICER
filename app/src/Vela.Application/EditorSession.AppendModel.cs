@@ -38,6 +38,63 @@ public sealed partial class EditorSession
         }
     }
 
+    /// <summary>Mesh content key (scene summary mesh_key) → the MeshData a drawn part of <paramref name="geometry"/> already holds.</summary>
+    private static Dictionary<string, MeshData> MeshesByKey(SceneGeometry? geometry)
+    {
+        var shared = new Dictionary<string, MeshData>(StringComparer.Ordinal);
+        if (geometry is null) return shared;
+        var objects = geometry.Json.GetProperty("objects");
+        foreach (var mesh in geometry.Meshes)
+        {
+            if (mesh.ObjectIndex < 0 || mesh.ObjectIndex >= objects.GetArrayLength()) continue;
+            var volumes = objects[mesh.ObjectIndex].GetProperty("volumes");
+            if (mesh.VolumeIndex < 0 || mesh.VolumeIndex >= volumes.GetArrayLength() || MeshKeyOf(volumes[mesh.VolumeIndex]) is not { } key) continue;
+            shared.TryAdd(key, mesh.Mesh);
+        }
+        return shared;
+    }
+
+    /// <summary>The paint after objects were appended from <paramref name="first"/> on: the objects before it are unchanged, so only the
+    /// new model parts are exported and merged into <paramref name="current"/> (many new parts: the whole model, as an import).</summary>
+    private async Task<KernelResult<PaintMap?>> ReadAppendedPaintAsync(PaintMap? current, JsonElement scene, int first, PlateMember[]? members, CancellationToken ct)
+    {
+        var objects = scene.GetProperty("objects");
+        // A paste of this scene's own objects (clone, copy and paste): each new object is a copy of its member's object, paint included. That
+        // guess is taken when the engine's paint digest confirms it exactly; otherwise the new parts are exported.
+        if (members is { Length: > 0 } && objects.GetArrayLength() - first == members.Length && !PaintNeedsReference)
+        {
+            var guess = current ?? PaintMap.Empty;
+            var copies = new List<(int From, int To)>();
+            for (var k = 0; k < members.Length; k++) copies.Add((members[k].ObjectIndex, first + k));
+            if (copies.All(c => c.From >= 0 && c.From < first && objects[c.From].GetProperty("volumes").GetArrayLength() == objects[c.To].GetProperty("volumes").GetArrayLength()))
+            {
+                foreach (var (from, to) in copies) guess = guess.Union(guess.Remap((o, v) => o == from ? (to, v) : null));
+                if (await NativePaintEqualsAsync(guess, ct)) return new(ErrorCode.Success, guess.IsEmpty && current is null ? null : guess);
+            }
+        }
+        var parts = new List<(int Object, int Volume)>();
+        for (var o = first; o < objects.GetArrayLength(); o++)
+        {
+            var volumes = objects[o].GetProperty("volumes");
+            for (var v = 0; v < volumes.GetArrayLength(); v++) if (VolumeTypeOf(volumes[v]) == (int)VolumeType.Part) parts.Add((o, v));
+        }
+        if (parts.Count > AppendedPaintParts) return await ReadImportedPaintAsync(current, ct);
+        var exported = PaintMap.Empty;
+        foreach (var (o, v) in parts)
+        {
+            var part = await ExportPaintAsync(o, v, ct);
+            if (part.ErrorCode == ErrorCode.Unsupported) return new(ErrorCode.Success, current);
+            // A part the engine will not export alone (a decal's derived part): the whole model, as an import.
+            if (part.ErrorCode == ErrorCode.InvalidArgument) return await ReadImportedPaintAsync(current, ct);
+            if (!part.IsSuccess) return new(part.ErrorCode, null, part.Message);
+            exported = exported.Union(part.Value!);
+        }
+        var map = (current ?? PaintMap.Empty).Merge(exported, false, parts);
+        return new(ErrorCode.Success, map.IsEmpty && current is null ? null : map);
+    }
+
+    private const int AppendedPaintParts = 64;
+
     internal static object WithFilamentMap(object payload, int[]? map)
     {
         if (map is null) return payload;
@@ -47,7 +104,8 @@ public sealed partial class EditorSession
     }
 
     /// <param name="clipboardFilaments">A paste of a model-mode copy: the copying tab's filaments.</param>
-    private async Task<KernelResult> AppendModelCoreAsync(string path, CancellationToken ct, PlateMember[]? members = null, AppendFilamentTable? clipboardFilaments = null)
+    private async Task<KernelResult> AppendModelCoreAsync(string path, CancellationToken ct, PlateMember[]? members = null, AppendFilamentTable? clipboardFilaments = null,
+        bool placeCopies = false)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
         ct = linked.Token;
@@ -70,8 +128,10 @@ public sealed partial class EditorSession
             if ((previous.KernelInputPath is null || previous.Geometry is null) && !(emptyScene && (members is not null || IsBuiltinInput(path))))
                 return new(ErrorCode.InvalidArgument, "No model loaded.");
             // Native must hold the Document's model (and filament map) before objects are added to it.
+            var tStage = System.Diagnostics.Stopwatch.GetTimestamp();
             var resynced = await ResyncNativeModelAsync(ct);
             if (!resynced.IsSuccess) return resynced;
+            tStage = EditMark(tStage, "append: resync native model");
             var request = new ProjectOpenRequest(SessionId, Guid.NewGuid(), previous.Revision, path, ProjectOpenIntent.ImportGeometry);
             string input;
             if (members is not null)
@@ -89,13 +149,16 @@ public sealed partial class EditorSession
             var colourMap = await AskAppendColourMapAsync(input, members is null ? path : null, members, clipboardFilaments,
                 AppendFilamentTable.Of(previous.ConfigurationJson), ct);
             if (colourMap.Stop is { } stopped) return stopped;
+            tStage = EditMark(tStage, "append: input copy + colour map");
             owned = assets.ReserveInput(AppendedSourceName);
             ct.ThrowIfCancellationRequested();
             // The caller's cancel reaches the Worker operation; only its terminal decides (native is atomic). An added file's parts remember the
             // user's file; a paste keeps its snapshot's sources.
-            var appended = await worker.RequestNativeAsync("append-model", WithFilamentMap(WithSourceFile(new { path = input, ownedPath = owned, plate = target, members = members?.Select(m => new { objectIndex = m.ObjectIndex, instanceIndex = m.InstanceIndex }).ToArray() },
+            var appended = await worker.RequestNativeAsync("append-model", WithFilamentMap(WithSourceFile(new { path = input, ownedPath = owned, plate = target, members = members?.Select(m => new { objectIndex = m.ObjectIndex, instanceIndex = m.InstanceIndex }).ToArray(),
+                placeCopies = placeCopies ? true : (bool?)null },
                 members is null ? SourceFileFor(path) : null), colourMap.Map), Guid.NewGuid(), ct);
             if (appended.ErrorCode != ErrorCode.Success) return new(appended.ErrorCode, appended.Message);
+            tStage = EditMark(tStage, "append: engine append-model (read input + write owned 3MF)");
             // Native now holds the appended model: a later cancel is ignored; only session disposal stops publication.
             var callerToken = ct;
             ct = lifetime.Token;
@@ -115,8 +178,12 @@ public sealed partial class EditorSession
                 Volatile.Write(ref nativeModelDiverged, true);
                 return new(ErrorCode.ProtocolMismatch, "Native append reply does not match the scene.");
             }
+            tStage = EditMark(tStage, "append: engine scene summary");
             using var colorSource = JsonDocument.Parse(previous.ConfigurationJson);
             var meshes = (previous.Geometry?.Meshes ?? Array.Empty<RenderMesh>()).Where(x => x.ObjectIndex >= 0 && x.ObjectIndex < first).ToList();
+            // Parts with the same mesh content (scene summary mesh_key) share one MeshData, as 2.4.1 copies share their TriangleMesh
+            // (ModelVolume::m_mesh is a shared_ptr, Model.hpp 1048): a pasted copy is not read back again.
+            var sharedMeshes = MeshesByKey(previous.Geometry);
             for (var o = first; o < objects.GetArrayLength(); o++)
             {
                 var obj = objects[o];
@@ -129,9 +196,14 @@ public sealed partial class EditorSession
                     var temp = Vela.Contracts.AppTemp.NewFilePath("vela-", ".orcamesh");
                     try
                     {
-                        var copied = await worker.RequestAsync("mesh", new { objectIndex = o, volumeIndex = v, outputPath = temp });
-                        if (copied.ErrorCode != ErrorCode.Success) { warning ??= ImportWarning(MeshWarning, copied.ErrorCode, copied.Message); continue; }
-                        var geometry = await Task.Run(() => MeshExchange.Read(temp));
+                        var meshKey = MeshKeyOf(volume);
+                        if (meshKey is null || !sharedMeshes.TryGetValue(meshKey, out var geometry))
+                        {
+                            var copied = await worker.RequestAsync("mesh", new { objectIndex = o, volumeIndex = v, outputPath = temp });
+                            if (copied.ErrorCode != ErrorCode.Success) { warning ??= ImportWarning(MeshWarning, copied.ErrorCode, copied.Message); continue; }
+                            geometry = await Task.Run(() => MeshExchange.Read(temp));
+                            if (meshKey is not null) sharedMeshes[meshKey] = geometry;
+                        }
                         var local = Matrix(volume.GetProperty("transform"));
                         var slot = MaterialSlot(volume);
                         var color = MaterialColor(colorSource.RootElement, slot, sceneData);
@@ -143,17 +215,20 @@ public sealed partial class EditorSession
                     finally { if (File.Exists(temp)) File.Delete(temp); }
                 }
             }
+            tStage = EditMark(tStage, "append: new meshes read back");
             PaintMap? paint = previous.Paint;
             var paintCurrent = true;
             if (previous.Paint is not null || string.Equals(Path.GetExtension(path), ".3mf", StringComparison.OrdinalIgnoreCase))
             {
-                var read = await ReadImportedPaintAsync(previous.Paint, ct);
+                var read = await ReadAppendedPaintAsync(previous.Paint, sceneData, first, members, ct);
                 if (read.IsSuccess) paint = read.Value; else { paintCurrent = false; warning ??= ImportWarning(PaintWarning, read.ErrorCode, read.Message); }
             }
+            tStage = EditMark(tStage, "append: paint read back");
             var effective = await ReadEffectivePaintAsync(ct);
+            tStage = EditMark(tStage, "append: effective paint");
             string sha256;
-            await using (var stream = new FileStream(owned, FileMode.Open, FileAccess.Read, FileShare.Read))
-                sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
+            sha256 = await OwnedSha256Async(appended, owned, ct);
+            tStage = EditMark(tStage, "append: SHA-256 of owned 3MF (" + (new FileInfo(owned).Length >> 20) + " MB)");
             assets.CompleteOutput(owned);
             var identity = new ProjectPipelineIdentity(SessionId, request.RequestId, previous.Revision, sha256);
             var lateCancel = false;
@@ -168,6 +243,7 @@ public sealed partial class EditorSession
                 lateCancel = callerToken.IsCancellationRequested;
                 PublishImportReport(request, report, ImportReplyField(appended, "sceneValidation"), lateCancel);
             })) { Volatile.Write(ref nativeModelDiverged, true); return new(ErrorCode.Cancelled, "Scene changed while adding the model."); }
+            EditMark(tStage, "append: publish");
             var late = lateCancel ? "Cancellation arrived after the model was added; it was kept." : null;
             return new(ErrorCode.Success, warning is null ? late : late is null ? warning : late + " " + warning);
         }

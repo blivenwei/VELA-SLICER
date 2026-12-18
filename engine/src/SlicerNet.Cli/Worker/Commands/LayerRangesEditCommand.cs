@@ -107,7 +107,7 @@ internal sealed class LayerRangesEditCommand : IWorkerCommand
                     }
 
                     keep = published == true;
-                    frame = keep ? Succeeded(request, committed, changed: true) : DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
+                    frame = keep ? Succeeded(request, committed, changed: true, written) : DocumentSessionHost.Result(request, "Busy", DocumentSessionHost.BusyMessage);
                 }
             }
         }
@@ -149,10 +149,12 @@ internal sealed class LayerRangesEditCommand : IWorkerCommand
     }
 
     /// <summary>成功应答：<c>{sceneValidation, changed}</c>。</summary>
-    private static string Succeeded(WorkerRequest request, DocumentState state, bool changed) =>
+    private static string Succeeded(WorkerRequest request, DocumentState state, bool changed,
+        DocumentSessionHost.OwnedRegistration? written = null) =>
         DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
         {
             w.WriteStartObject();
+            written?.WriteSha(w);
             w.WritePropertyName("sceneValidation");
             SceneValidation.WriteValue(w, state);
             w.WriteBoolean("changed", changed);

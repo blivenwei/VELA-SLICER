@@ -69,14 +69,16 @@ internal sealed class ModelInstancePrintableCommand : IWorkerCommand
             return true;
         }
 
-        Succeeded(request, context, committed, changed: true);
+        Succeeded(request, context, committed, changed: true, written);
         return true;
     }
 
-    private static void Succeeded(WorkerRequest request, WorkerCommandContext context, DocumentState state, bool changed) =>
+    private static void Succeeded(WorkerRequest request, WorkerCommandContext context, DocumentState state, bool changed,
+        DocumentSessionHost.OwnedRegistration? written = null) =>
         DocumentSessionHost.Reply(request, context, SessionOutcome.Success, null, w =>
         {
             w.WriteStartObject();
+            written?.WriteSha(w);
             w.WritePropertyName("sceneValidation");
             SceneValidation.WriteValue(w, state);
             w.WriteBoolean("changed", changed);
