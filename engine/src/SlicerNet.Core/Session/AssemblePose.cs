@@ -303,11 +303,8 @@ public static class AssemblePose
                 continue;
             }
 
-            double[] c = v.Mesh.CoordinatesMm;
-            for (int k = 0; k + 2 < c.Length; k += 3)
+            if (VolumeBox(v.Mesh, v.Transform) is { } p)
             {
-                (double x, double y, double z) = v.Transform.Apply(c[k], c[k + 1], c[k + 2]);
-                var p = new Bounds(new(x, y, z), new(x, y, z));
                 raw = raw is { } r ? r.Merge(p) : p;
             }
         }
@@ -333,5 +330,51 @@ public static class AssemblePose
         }
 
         return result;
+    }
+    /// <summary>
+    /// 一个模型零件网格按零件变换的包围盒（没有顶点时 null），按网格与变换的逐位值记忆（D-PERF-010 第 6 期 I1）。原版把 <c>raw_mesh_bounding_box</c> 缓存在对象上
+    /// 〔Snapmaker Orca 2.4.1 Model.cpp 1682–1692〕；本库的副本共用网格对象，按网格记忆后克隆的 n 份只扫一次顶点。逐点取最小最大与合并的次序无关，结果与逐点合并逐位相同。
+    /// </summary>
+    internal static Bounds? VolumeBox(DocumentMesh mesh, Affine34 transform)
+    {
+        System.Collections.Concurrent.ConcurrentDictionary<TransformBits, Bounds?> boxes = VolumeBoxes.GetValue(mesh, static _ => new());
+        var key = new TransformBits(transform);
+        if (boxes.TryGetValue(key, out Bounds? hit))
+        {
+            return hit;
+        }
+
+        Bounds? box = null;
+        double[] c = mesh.CoordinatesMm;
+        for (int k = 0; k + 2 < c.Length; k += 3)
+        {
+            (double x, double y, double z) = transform.Apply(c[k], c[k + 1], c[k + 2]);
+            var p = new Bounds(new(x, y, z), new(x, y, z));
+            box = box is { } r ? r.Merge(p) : p;
+        }
+
+        // 同一网格的变换种类一般很少（零件变换改了才多一种）；超过上限时清空重记，记忆不随拖动无限增长。
+        if (boxes.Count >= VolumeBoxLimit)
+        {
+            boxes.Clear();
+        }
+
+        boxes[key] = box;
+        return box;
+    }
+
+    private const int VolumeBoxLimit = 16;
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DocumentMesh, System.Collections.Concurrent.ConcurrentDictionary<TransformBits, Bounds?>> VolumeBoxes = new();
+
+    /// <summary>变换的逐位值（区分 +0 与 −0、各种 NaN），作记忆的键。</summary>
+    private readonly record struct TransformBits(long A00, long A01, long A02, long A03, long A10, long A11, long A12, long A13, long A20, long A21, long A22, long A23)
+    {
+        public TransformBits(Affine34 t)
+            : this(Bits(t.A00), Bits(t.A01), Bits(t.A02), Bits(t.A03), Bits(t.A10), Bits(t.A11), Bits(t.A12), Bits(t.A13), Bits(t.A20), Bits(t.A21), Bits(t.A22), Bits(t.A23))
+        {
+        }
+
+        private static long Bits(double d) => BitConverter.DoubleToInt64Bits(d);
     }
 }

@@ -30,6 +30,9 @@ internal static class AppendPlacement
     public const string Row = "row";
     public const string Oversize = "oversize";
 
+    /// <summary>克隆不排列：照原版放到离源最近的空格（<see cref="NearestCellPlacement"/>）。</summary>
+    public const string NearestCell = "nearest-cell";
+
     /// <summary>原版 SCALING_FACTOR：1 个整数单位 = 1e-6 mm。</summary>
     private const double ScalingFactor = 0.000001;
 

@@ -255,6 +255,74 @@ public static class PaintEdit
         return ms.ToArray();
     }
 
+    /// <summary>
+    /// 粘贴（<c>append-model</c> 带 <c>members</c>）后的涂色是否逐份照搬（D-PERF-010 第 6 期 I5）：新对象数等于 <paramref name="members"/> 项数，且第 k 个新对象
+    /// （<paramref name="after"/> 中接在 <paramref name="before"/> 的对象之后）与 <paramref name="before"/> 中第 members[k].ObjectIndex 个对象部件数相同、各部件类型相同，
+    /// 模型部件三角形数相同、四个通道按 <see cref="Digest"/> 的口径（空串同未涂，十六进制不分大小写）逐三角形相同。为 true 时整模型的摘要等于粘贴前的摘要加上这些对象各自
+    /// 照搬源对象的条目，应用据此不再导出摘要核对。
+    /// </summary>
+    public static bool PastedPaintCopies(DocumentState before, DocumentState after, IReadOnlyList<(int ObjectIndex, int InstanceIndex)> members)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(members);
+        int first = before.Objects.Length;
+        if (members.Count == 0 || after.Objects.Length - first != members.Count)
+        {
+            return false;
+        }
+
+        for (int k = 0; k < members.Count; k++)
+        {
+            int from = members[k].ObjectIndex;
+            if (from < 0 || from >= first || !SamePaint(before.Objects[from], after.Objects[first + k]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SamePaint(DocumentObject source, DocumentObject copy)
+    {
+        if (source.Volumes.Length != copy.Volumes.Length)
+        {
+            return false;
+        }
+
+        for (int v = 0; v < source.Volumes.Length; v++)
+        {
+            DocumentVolume a = source.Volumes[v], b = copy.Volumes[v];
+            if (a.Type != b.Type)
+            {
+                return false;
+            }
+
+            if (a.Type != DocumentVolumeType.ModelPart)
+            {
+                continue;
+            }
+
+            if (a.Mesh.TriangleCount != b.Mesh.TriangleCount)
+            {
+                return false;
+            }
+
+            foreach (PaintTarget target in (ReadOnlySpan<PaintTarget>)[PaintTarget.Color, PaintTarget.Support, PaintTarget.Seam, PaintTarget.FuzzySkin])
+            {
+                // 共用同一数组（粘贴本会话剪贴板时的常态）不逐项比。
+                ImmutableArray<string?> x = Strings(a, target), y = Strings(b, target);
+                if (x != y && !SameStrings(x, y))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     private static void WriteVolume(Utf8JsonWriter w, int o, int v, DocumentVolume volume, bool effective)
     {
         ReadOnlySpan<PaintTarget> targets = effective ? [PaintTarget.Color] : [PaintTarget.Color, PaintTarget.Support, PaintTarget.Seam, PaintTarget.FuzzySkin];

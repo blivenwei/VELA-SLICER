@@ -175,6 +175,7 @@ internal sealed class ImportCommand : IWorkerCommand
         string frame;
         DocumentSessionHost.OwnedRegistration? written = null;
         bool keepWritten = false;
+        DocumentState? warm = null;
         try
         {
             DocumentState current = session.Current;
@@ -233,6 +234,7 @@ internal sealed class ImportCommand : IWorkerCommand
                 }
                 else
                 {
+                    warm = committed;
                     string? report = committed.ImportReportJson;
                     DocumentSessionHost.OwnedRegistration? owned = written;
                     frame = DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
@@ -279,6 +281,22 @@ internal sealed class ImportCommand : IWorkerCommand
 
         // 先释放忙碌槽、再发结果帧：应用收到结果后立即发来的命令不会误判为 Busy。
         context.Reply(frame);
+        if (warm is not null)
+        {
+            // 结果帧发出之后，在后台先算好克隆、粘贴第一次要用的记忆（D-PERF-010 第 6 期 I3）；只填记忆，出错不影响会话。
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    SessionWarmup.Warm(warm, CancellationToken.None);
+                }
+#pragma warning disable CA1031 // 预热只填记忆：任何意外都丢掉，之后照常现算
+                catch (Exception)
+#pragma warning restore CA1031
+                {
+                }
+            }, CancellationToken.None);
+        }
     }
 
     /// <summary>请求带 ownedPath 时：只含几何的文件把放置后的场景写成 owned 3MF，报告加 <c>placedInput: true</c>；带设置的文件不写，报 <c>placedInput: false</c>。路径不合回

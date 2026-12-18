@@ -148,7 +148,10 @@ public sealed partial class EditorSession
     /// target: each paste selects the new parts).</param>
     /// <param name="placeCopies">Members repeated in <paramref name="copied"/> are each placed into free space (a clone's batch); otherwise only
     /// the first copy is placed and the caller moves the rest (fill bed).</param>
-    private async Task<KernelResult> PasteSelectionAsync(AppClipboard.Entry copied, (int Object, int Instance)? partsTarget, CancellationToken ct, bool placeCopies = false)
+    /// <param name="nearestCell">Model mode: each copy goes to the nearest empty cell from its source, as 2.4.1's paste (a clone that is
+    /// not arranged afterwards).</param>
+    private async Task<KernelResult> PasteSelectionAsync(AppClipboard.Entry copied, (int Object, int Instance)? partsTarget, CancellationToken ct, bool placeCopies = false,
+        bool nearestCell = false)
     {
         TaskCompletionSource operation;
         lock (disposeGate)
@@ -178,7 +181,7 @@ public sealed partial class EditorSession
             if (Selection is { IsEmpty: false, Mode: SelectionMode.Volume }) return new(ErrorCode.InvalidArgument, PasteNeedsObjects);
             return Document.Snapshot().ProjectAuthority is not null
                 ? await AppendProjectModelAsync(copied.Path, linked.Token, copied.Members, copied.Filaments)
-                : await AppendModelCoreAsync(copied.Path, linked.Token, copied.Members, copied.Filaments, placeCopies);
+                : await AppendModelCoreAsync(copied.Path, linked.Token, copied.Members, copied.Filaments, placeCopies, nearestCell);
         }
         catch (OperationCanceledException) { return new(ErrorCode.Cancelled); }
         finally

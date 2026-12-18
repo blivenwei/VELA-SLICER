@@ -2,8 +2,9 @@ using Vela.Contracts;
 namespace Vela.Application;
 
 // Clone: the selection goes to the clipboard once, the clipboard is pasted <copies> times on the current plate and, when asked, the
-// plate is arranged afterwards. One undo step; a failure or a cancel puts the scene back as it was. Each copy is placed as the app's
-// paste does (arranged into the free space of the plate), not 2.4.1's nearest empty cell. A complete project first makes sure the
+// plate is arranged afterwards. One undo step; a failure or a cancel puts the scene back as it was. Without the arrange each copy goes to
+// the nearest empty cell from its source as 2.4.1's paste (Selection.cpp 3130-3185; a cell counts as empty only outside every instance,
+// D-PERF-010 phase 6 I2b); a complete project still places each copy as its paste does. A complete project first makes sure the
 // state before the clone has a restore point and protects it while the clone runs, so the many pastes cannot evict it; a failure or a
 // cancel that made a step folds the steps into one and undoes it through that restore point.
 public sealed partial class EditorSession
@@ -45,7 +46,7 @@ public sealed partial class EditorSession
         try
         {
             // Model mode pastes copied objects in batches: one engine append adds several copies (the clipboard's members repeated, each copy
-            // placed into free space as a single paste is: placeCopies). 2.4.1 pastes N times in memory, sharing the meshes (Selection::clone, Selection.cpp 501-511); here every paste reads the
+            // placed in the nearest empty cell in paste order: nearestCell). 2.4.1 pastes N times in memory, sharing the meshes (Selection::clone, Selection.cpp 501-511); here every paste reads the
             // clipboard file and writes the whole scene, so N pastes cost N times the scene. Copied parts, complete projects and objects with
             // decals (repeated instances cannot carry decals) still paste one copy at a time.
             var batch = ClonePasteBatch(entry, project);
@@ -54,7 +55,9 @@ public sealed partial class EditorSession
                 if (ct.IsCancellationRequested) { result = new(ErrorCode.Cancelled); break; }
                 var count = Math.Min(batch, copies - done);
                 var copiesEntry = count == 1 ? entry : new AppClipboard.Entry(entry.Path, [.. Enumerable.Range(0, count).SelectMany(_ => entry.Members)], null, entry.Filaments);
-                result = await PasteSelectionAsync(copiesEntry, partsTarget, ct, placeCopies: count > 1);
+                // With arrange ticked the plate is arranged right after: placing each copy first only to arrange them again costs most of the
+                // paste. The copies stack on the first one and the arrange moves them; where they fit, they end where placed copies end.
+                result = await PasteSelectionAsync(copiesEntry, partsTarget, ct, nearestCell: arrange is null);
                 if (result.IsSuccess) { done += count; pasted?.Invoke(done); }
             }
             if (result.IsSuccess && ct.IsCancellationRequested) result = new(ErrorCode.Cancelled);

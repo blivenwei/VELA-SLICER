@@ -56,7 +56,10 @@ public sealed partial class EditorSession
 
     /// <summary>The paint after objects were appended from <paramref name="first"/> on: the objects before it are unchanged, so only the
     /// new model parts are exported and merged into <paramref name="current"/> (many new parts: the whole model, as an import).</summary>
-    private async Task<KernelResult<PaintMap?>> ReadAppendedPaintAsync(PaintMap? current, JsonElement scene, int first, PlateMember[]? members, CancellationToken ct)
+    /// <param name="copiesConfirmed">The engine's append reply said each new object carries its member's object's paint unchanged
+    /// (<c>paintCopies</c>) and the engine's paint before the paste was <paramref name="current"/>: the guess needs no digest.</param>
+    private async Task<KernelResult<PaintMap?>> ReadAppendedPaintAsync(PaintMap? current, JsonElement scene, int first, PlateMember[]? members, CancellationToken ct,
+        bool copiesConfirmed = false)
     {
         var objects = scene.GetProperty("objects");
         // A paste of this scene's own objects (clone, copy and paste): each new object is a copy of its member's object, paint included. That
@@ -69,7 +72,7 @@ public sealed partial class EditorSession
             if (copies.All(c => c.From >= 0 && c.From < first && objects[c.From].GetProperty("volumes").GetArrayLength() == objects[c.To].GetProperty("volumes").GetArrayLength()))
             {
                 foreach (var (from, to) in copies) guess = guess.Union(guess.Remap((o, v) => o == from ? (to, v) : null));
-                if (await NativePaintEqualsAsync(guess, ct)) return new(ErrorCode.Success, guess.IsEmpty && current is null ? null : guess);
+                if (copiesConfirmed || await NativePaintEqualsAsync(guess, ct)) return new(ErrorCode.Success, guess.IsEmpty && current is null ? null : guess);
             }
         }
         var parts = new List<(int Object, int Volume)>();
@@ -105,7 +108,7 @@ public sealed partial class EditorSession
 
     /// <param name="clipboardFilaments">A paste of a model-mode copy: the copying tab's filaments.</param>
     private async Task<KernelResult> AppendModelCoreAsync(string path, CancellationToken ct, PlateMember[]? members = null, AppendFilamentTable? clipboardFilaments = null,
-        bool placeCopies = false)
+        bool placeCopies = false, bool nearestCell = false)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
         ct = linked.Token;
@@ -155,7 +158,7 @@ public sealed partial class EditorSession
             // The caller's cancel reaches the Worker operation; only its terminal decides (native is atomic). An added file's parts remember the
             // user's file; a paste keeps its snapshot's sources.
             var appended = await worker.RequestNativeAsync("append-model", WithFilamentMap(WithSourceFile(new { path = input, ownedPath = owned, plate = target, members = members?.Select(m => new { objectIndex = m.ObjectIndex, instanceIndex = m.InstanceIndex }).ToArray(),
-                placeCopies = placeCopies ? true : (bool?)null },
+                placeCopies = placeCopies ? true : (bool?)null, nearestCell = nearestCell ? true : (bool?)null },
                 members is null ? SourceFileFor(path) : null), colourMap.Map), Guid.NewGuid(), ct);
             if (appended.ErrorCode != ErrorCode.Success) return new(appended.ErrorCode, appended.Message);
             tStage = EditMark(tStage, "append: engine append-model (read input + write owned 3MF)");
@@ -220,7 +223,11 @@ public sealed partial class EditorSession
             var paintCurrent = true;
             if (previous.Paint is not null || string.Equals(Path.GetExtension(path), ".3mf", StringComparison.OrdinalIgnoreCase))
             {
-                var read = await ReadAppendedPaintAsync(previous.Paint, sceneData, first, members, ct);
+                // The engine compared each new object's paint with its source's (D-PERF-010 phase 6 I5); with the engine's paint known to be
+                // the Document's, that is what the whole-model digest would confirm.
+                var copiesConfirmed = appended.Data is { ValueKind: JsonValueKind.Object } appendedData
+                    && appendedData.TryGetProperty("paintCopies", out var copiesField) && copiesField.ValueKind == JsonValueKind.True && PaintSynced(previous);
+                var read = await ReadAppendedPaintAsync(previous.Paint, sceneData, first, members, ct, copiesConfirmed);
                 if (read.IsSuccess) paint = read.Value; else { paintCurrent = false; warning ??= ImportWarning(PaintWarning, read.ErrorCode, read.Message); }
             }
             tStage = EditMark(tStage, "append: paint read back");

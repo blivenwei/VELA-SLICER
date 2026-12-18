@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using SlicerNet.Core.Mdl;
@@ -23,6 +25,9 @@ public sealed record AppendRequest(string Path, int Plate, IReadOnlyList<(int Ob
 
     /// <summary>成员表里重复的项每份都按粘贴摆进空位（克隆一次粘贴多份，同逐份粘贴）；false 时只摆第一份、其余同位置（铺满打印板随后自己摆）。</summary>
     public bool PlaceCopies { get; init; }
+
+    /// <summary>克隆不勾排列（D-PERF-010 第 6 期 I2b）：粘贴的每份照原版放到离源最近的空格（<see cref="NearestCellPlacement"/>），成员表里重复的项按逐份粘贴的次序摆。只用于模型模式的粘贴，优先于 <see cref="PlaceCopies"/>。</summary>
+    public bool NearestCell { get; init; }
 
     /// <summary>
     /// 粘贴时 <see cref="Path"/> 这份文件是本会话复制时写出的剪贴板快照：写出它时的会话状态（调用方按文件内容的 SHA-256 认出）。非 null 且可用时不解析文件，
@@ -653,7 +658,24 @@ public static class DocumentAppend
             }
         }
 
-        string placement = AppendPlacement.Place(plan.Config, plan.Layout, plan.FixedItems, (-ox, -oy), appended, plan.Centre, plan.TowerPlate, obstacles, cancel);
+        string placement;
+        if (request.NearestCell && request.Members is not null && plan.Layout is not null && !plan.Project)
+        {
+            // 克隆不排列：每份照原版放到离源最近的空格（D-PERF-010 第 6 期 I2b），算出的是世界坐标，换回盘局部坐标交给下面统一平移。
+            appended = NearestCellPlacement.Place(current, plan.Config, plan.Layout, request.Plate, appended, copiesOf, cancel);
+            for (int o = 0; o < appended.Count; o++)
+            {
+                appended[o] = DocumentImport.Translate(appended[o], -ox, -oy, 0);
+            }
+
+            extraObjects = 0;
+            placement = AppendPlacement.NearestCell;
+        }
+        else
+        {
+            placement = AppendPlacement.Place(plan.Config, plan.Layout, plan.FixedItems, (-ox, -oy), appended, plan.Centre, plan.TowerPlate, obstacles, cancel);
+        }
+
         if (extraObjects > 0 && request.PlaceCopies)
         {
             // 其余份数再摆一次：已有件与刚摆好的第一份都当固定件（目标盘为空时第一份按整组居中，其余照粘贴摆进空位）。
@@ -948,8 +970,16 @@ public static class DocumentAppend
             return paint;
         }
 
+        // 同一涂色数组（粘贴本会话剪贴板时与原物体共用）再次追加：用过的状态已记下，全在规则下不变时不再逐串解析（D-PERF-010 第 6 期 I4）。
+        string?[] array = ImmutableCollectionsMarshal.AsArray(paint)!;
+        if (UsedPaintStates.TryGetValue(array, out int[]? used) && Unchanged(used, rule))
+        {
+            return paint;
+        }
+
         ImmutableArray<string?>.Builder? b = null;
         var states = new SortedSet<int>();
+        var all = new SortedSet<int>();
         var map = new Dictionary<int, int>();
         for (int t = 0; t < paint.Length; t++)
         {
@@ -960,6 +990,7 @@ public static class DocumentAppend
 
             states.Clear();
             PaintStates.Collect(text, states);
+            all.UnionWith(states);
             map.Clear();
             foreach (int st in states)
             {
@@ -990,7 +1021,54 @@ public static class DocumentAppend
             changed = true;
         }
 
+        UsedPaintStates.AddOrUpdate(array, [.. all]);
         return b is null ? paint : b.MoveToImmutable();
+    }
+
+    /// <summary>涂色数组（按底层数组认，数组不可变）用到的全部状态，<see cref="MapPaintStates"/> 解析过一次后记下；数组不再被引用时随之回收。</summary>
+    private static readonly ConditionalWeakTable<string?[], int[]> UsedPaintStates = [];
+
+    /// <summary>先记下部件涂色数组（有效与基础两份）用到的状态，粘贴时 <see cref="MapPaintStates"/> 不必再解析（打开后在后台预热，D-PERF-010 第 6 期 I3）。</summary>
+    internal static void WarmPaintStates(DocumentVolume volume)
+    {
+        foreach (ImmutableArray<string?> paint in (ReadOnlySpan<ImmutableArray<string?>>)[volume.PaintColor, volume.BasePaintColor])
+        {
+            if (paint.IsDefaultOrEmpty)
+            {
+                continue;
+            }
+
+            string?[] array = ImmutableCollectionsMarshal.AsArray(paint)!;
+            if (UsedPaintStates.TryGetValue(array, out _))
+            {
+                continue;
+            }
+
+            var all = new SortedSet<int>();
+            foreach (string? text in array)
+            {
+                if (text is { Length: > 0 })
+                {
+                    PaintStates.Collect(text, all);
+                }
+            }
+
+            UsedPaintStates.AddOrUpdate(array, [.. all]);
+        }
+    }
+
+    /// <summary>用到的状态在 <paramref name="rule"/> 下都映射到自身（不越界、映射不改号）：<see cref="MapPaintStates"/> 什么都不会改。</summary>
+    private static bool Unchanged(int[] used, FilamentRule rule)
+    {
+        foreach (int st in used)
+        {
+            if (st > 0 && rule.Target(st) != st)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static long Triangles(IEnumerable<DocumentObject> objects)

@@ -17,7 +17,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
 {
     private const string PathMessage = "append-model needs a model path.";
     private const string OwnedMessage = "append-model ownedPath must be a new owned .3mf path.";
-    private const string ShapeMessage = "append-model takes path, ownedPath, plate, members, placeCopies, snapshotOnly, sourceFile and filamentMap.";
+    private const string ShapeMessage = "append-model takes path, ownedPath, plate, members, placeCopies, nearestCell, snapshotOnly, sourceFile and filamentMap.";
 
     public WorkerCommandCapability Capability =>
         DocumentSessionHost.Capability("append-model", CommandHandling.Self, "document session: SliceCore appends into its own session");
@@ -53,7 +53,9 @@ internal sealed class AppendModelCommand : IWorkerCommand
         }
 
         DocumentSession session = DocumentSessionHost.Session;
-        if (!session.TryBeginEdit())
+        // 复制快照（snapshotOnly）不改状态：只占槽、不取消在途的切片前检查，检查正在冷生成的子模型由快照等它写完共用（D-PERF-010 第 6 期 I7）；
+        // 粘贴照旧取消检查，应用随后对新修订重新检查。
+        if (!(parsed.SnapshotOnly ? session.TryBeginOperation() : session.TryBeginEdit()))
         {
             DocumentSessionHost.Reply(request, context, "Busy", DocumentSessionHost.BusyMessage);
             return true;
@@ -67,7 +69,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
         }
         else
         {
-            var appendRequest = new AppendRequest(parsed.Path, parsed.Plate, parsed.Members) { SourceFile = parsed.SourceFile, FilamentMap = parsed.FilamentMap, PlaceCopies = parsed.PlaceCopies };
+            var appendRequest = new AppendRequest(parsed.Path, parsed.Plate, parsed.Members) { SourceFile = parsed.SourceFile, FilamentMap = parsed.FilamentMap, PlaceCopies = parsed.PlaceCopies, NearestCell = parsed.NearestCell };
             DocumentSessionHost.Track(Task.Run(() => Run(request, context, appendRequest, ownedFull, cts.Token)));
         }
 
@@ -187,6 +189,8 @@ internal sealed class AppendModelCommand : IWorkerCommand
                 {
                     string? report = committed.ImportReportJson;
                     DocumentSessionHost.OwnedRegistration? owned = written;
+                    // 粘贴：新对象的涂色是否逐份照搬源对象（D-PERF-010 第 6 期 I5），应用据此不再导出整模型涂色摘要核对。
+                    bool? paintCopies = appendRequest.Members is { } members ? PaintEdit.PastedPaintCopies(current, committed, members) : null;
                     frame = DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
                     {
                         w.WriteStartObject();
@@ -203,6 +207,11 @@ internal sealed class AppendModelCommand : IWorkerCommand
 
                         w.WritePropertyName("sceneValidation");
                         SceneValidation.WriteValue(w, committed);
+                        if (paintCopies is { } same)
+                        {
+                            w.WriteBoolean("paintCopies", same);
+                        }
+
                         w.WriteEndObject();
                     });
                 }
@@ -234,9 +243,9 @@ internal sealed class AppendModelCommand : IWorkerCommand
     }
 
     private sealed record Parsed(string Path, string? OwnedPath, int Plate, IReadOnlyList<(int, int)>? Members, bool SnapshotOnly, string? SourceFile, IReadOnlyList<int>? FilamentMap,
-        bool PlaceCopies);
+        bool PlaceCopies, bool NearestCell);
 
-    /// <summary>载荷：只收 path / ownedPath / plate / members / placeCopies / snapshotOnly / sourceFile / filamentMap；类型不对回 InvalidArgument。</summary>
+    /// <summary>载荷：只收 path / ownedPath / plate / members / placeCopies / nearestCell / snapshotOnly / sourceFile / filamentMap；类型不对回 InvalidArgument。</summary>
     private static bool TryParse(JsonElement payload, out Parsed? parsed, out string? error)
     {
         parsed = null;
@@ -248,7 +257,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
 
         string? path = null, owned = null, sourceFile = null;
         int plate = 0;
-        bool snapshot = false, placeCopies = false;
+        bool snapshot = false, placeCopies = false, nearestCell = false;
         List<(int, int)>? members = null;
         List<int>? filamentMap = null;
         foreach (JsonProperty p in payload.EnumerateObject())
@@ -305,6 +314,15 @@ internal sealed class AppendModelCommand : IWorkerCommand
 
                     placeCopies = v.ValueKind == JsonValueKind.True;
                     break;
+                case "nearestCell":
+                    // 克隆不排列：每份照原版放到离源最近的空格（D-PERF-010 第 6 期 I2b），优先于 placeCopies。
+                    if (v.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null))
+                    {
+                        return false;
+                    }
+
+                    nearestCell = v.ValueKind == JsonValueKind.True;
+                    break;
                 case "filamentMap":
                     // 源 → 目标耗材映射：null 或整数数组；项数与目标号的界在受理后校验。
                     if (v.ValueKind != JsonValueKind.Null && (filamentMap = FilamentMapField.Read(v)) is null)
@@ -351,7 +369,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
             return false;
         }
 
-        parsed = new Parsed(path!, owned, plate, members, snapshot, sourceFile, filamentMap, placeCopies);
+        parsed = new Parsed(path!, owned, plate, members, snapshot, sourceFile, filamentMap, placeCopies, nearestCell);
         error = null;
         return true;
     }
