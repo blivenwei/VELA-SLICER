@@ -51,7 +51,7 @@ internal sealed class ProjectAppendCommand : IWorkerCommand
         }
 
         DocumentSession model = DocumentSessionHost.Session;
-        if (!model.TryBeginOperation())
+        if (!model.TryBeginEdit())
         {
             ProjectCommandSupport.Reply(request, context, "Busy", null);
             return true;

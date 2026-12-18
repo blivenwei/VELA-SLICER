@@ -150,24 +150,18 @@ internal sealed class PlateLayout
                 continue;
             }
 
-            double[] c = v.Mesh.CoordinatesMm;
-            if (c.Length < 3)
+            // 逐部件包围盒按（网格, 矩阵）记忆（MeshBounds），合并取极值与逐顶点现算相同。
+            if (MeshBounds.Of(v.Mesh, i.Transform.Then(v.Transform)) is not { } b)
             {
                 continue;
             }
 
-            Affine34 m = i.Transform.Then(v.Transform);
-            for (int p = 0; p + 2 < c.Length; p += 3)
-            {
-                (double x, double y, double z) = m.Apply(c[p], c[p + 1], c[p + 2]);
-                minX = Math.Min(minX, x);
-                minY = Math.Min(minY, y);
-                minZ = Math.Min(minZ, z);
-                maxX = Math.Max(maxX, x);
-                maxY = Math.Max(maxY, y);
-                maxZ = Math.Max(maxZ, z);
-            }
-
+            minX = Math.Min(minX, b.MinX);
+            minY = Math.Min(minY, b.MinY);
+            minZ = Math.Min(minZ, b.MinZ);
+            maxX = Math.Max(maxX, b.MaxX);
+            maxY = Math.Max(maxY, b.MaxY);
+            maxZ = Math.Max(maxZ, b.MaxZ);
             any = true;
         }
 

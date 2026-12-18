@@ -503,7 +503,8 @@ public static class M4Inputs
         ArgumentNullException.ThrowIfNull(dimensions);
         var diagnostics = new List<(string, Messages.MessageText)>();
 
-        var source = new MemorySource(model);
+        // 读入可取消（作业或切片前检查被取消时不读完整个包再停）；未取消时读入不变。
+        IPackageSource source = runOptions.Cancellation.CanBeCanceled ? new CancellableSource(new MemorySource(model), runOptions.Cancellation) : new MemorySource(model);
         Scene? imported = ModelImporter.TryImport(source, modelFileName, out ImportError? importError);
         if (imported is null)
         {

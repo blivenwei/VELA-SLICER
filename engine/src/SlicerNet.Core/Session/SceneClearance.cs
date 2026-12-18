@@ -36,6 +36,7 @@ internal static class SceneClearance
         string? warning = null;
         string? warnedObject = null;
         var others = new List<List<C1.IntPoint>>();
+        PrepareHulls(s, objects);
         foreach (int o in objects)
         {
             DocumentObject obj = s.Objects[o];
@@ -146,48 +147,102 @@ internal static class SceneClearance
     /// <summary>模型部件在实例变换下（含部件自身变换）的世界 XY 凸包（原版 <c>get_convex_hull_2d</c> 后平移到实例位置）。</summary>
     /// <summary>
     /// 凸包按（网格对象, 世界矩阵）记忆：会话网格不可变，同一网格同一矩阵的凸包相同；移动一个物体时只有它的凸包重算（性能：77 万面的模型每次校验 0.7 s）。
-    /// 每个网格记最近 4 个矩阵；返回副本，调用方可随意改。
+    /// 每个网格记最近 <see cref="HullsPerMesh"/> 个矩阵（克隆的物体共用网格，每份一个矩阵）；返回副本，调用方可随意改。
     /// </summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DocumentMesh, List<(Affine34 Matrix, List<C1.IntPoint> Hull)>> Hulls = new();
 
-    private static List<C1.IntPoint> Hull(DocumentInstance inst, DocumentVolume v)
+    private const int HullsPerMesh = 64;
+
+    /// <summary>检查要用的（网格, 矩阵）凸包先并行算好放进记忆（逐个比较仍按次序；结果与逐个现算相同）。</summary>
+    private static void PrepareHulls(DocumentState s, IReadOnlyList<int> objects)
     {
-        Affine34 m = inst.Transform.Then(v.Transform);
-        List<(Affine34 Matrix, List<C1.IntPoint> Hull)> memo = Hulls.GetValue(v.Mesh, static _ => []);
+        var todo = new List<(DocumentMesh Mesh, Affine34 Matrix)>();
+        var seen = new HashSet<(DocumentMesh, Affine34)>();
+        foreach (int o in objects)
+        {
+            DocumentObject obj = s.Objects[o];
+            foreach (DocumentInstance inst in obj.Instances)
+            {
+                if (!inst.Printable)
+                {
+                    continue;
+                }
+
+                foreach (DocumentVolume v in obj.Volumes)
+                {
+                    Affine34 m = inst.Transform.Then(v.Transform);
+                    if (v.Type == DocumentVolumeType.ModelPart && Cached(v.Mesh, m) is null && seen.Add((v.Mesh, m)))
+                    {
+                        todo.Add((v.Mesh, m));
+                    }
+                }
+            }
+        }
+
+        if (todo.Count < 2)
+        {
+            return;
+        }
+
+        var fresh = new List<C1.IntPoint>[todo.Count];
+        System.Threading.Tasks.Parallel.For(0, todo.Count, k => fresh[k] = ComputeHull(todo[k].Mesh, todo[k].Matrix));
+        for (int k = 0; k < todo.Count; k++)
+        {
+            Remember(todo[k].Mesh, todo[k].Matrix, fresh[k]);
+        }
+    }
+
+    private static List<C1.IntPoint>? Cached(DocumentMesh mesh, Affine34 m)
+    {
+        List<(Affine34 Matrix, List<C1.IntPoint> Hull)> memo = Hulls.GetValue(mesh, static _ => []);
         lock (memo)
         {
             foreach ((Affine34 matrix, List<C1.IntPoint> hull) in memo)
             {
                 if (matrix.Equals(m))
                 {
-                    return [.. hull];
+                    return hull;
                 }
             }
         }
 
-        List<C1.IntPoint> fresh = ComputeHull(v.Mesh, m);
+        return null;
+    }
+
+    private static void Remember(DocumentMesh mesh, Affine34 m, List<C1.IntPoint> hull)
+    {
+        List<(Affine34 Matrix, List<C1.IntPoint> Hull)> memo = Hulls.GetValue(mesh, static _ => []);
         lock (memo)
         {
-            memo.Insert(0, (m, fresh));
-            if (memo.Count > 4)
+            memo.Insert(0, (m, hull));
+            if (memo.Count > HullsPerMesh)
             {
                 memo.RemoveAt(memo.Count - 1);
             }
         }
+    }
 
+    private static List<C1.IntPoint> Hull(DocumentInstance inst, DocumentVolume v)
+    {
+        Affine34 m = inst.Transform.Then(v.Transform);
+        if (Cached(v.Mesh, m) is { } hit)
+        {
+            return [.. hit];
+        }
+
+        List<C1.IntPoint> fresh = ComputeHull(v.Mesh, m);
+        Remember(v.Mesh, m, fresh);
         return [.. fresh];
     }
 
     private static List<C1.IntPoint> ComputeHull(DocumentMesh mesh, Affine34 m)
     {
-        double[] c = mesh.CoordinatesMm;
-        var pts = new List<Point2>(c.Length / 3);
-        for (int p = 0; p + 2 < c.Length; p += 3)
+        // 投影与预筛并行；先去掉严格在极点八边形内的点（不可能是凸包顶点，结果不变；同排布轮廓 ModelArrangeEdit.HullCandidates）。
+        List<Point2> pts = ProjectedHull.Project(mesh.CoordinatesMm, (px, py, pz) =>
         {
-            (double x, double y, _) = m.Apply(c[p], c[p + 1], c[p + 2]);
-            pts.Add(new Point2((long)(x / ScalingFactor), (long)(y / ScalingFactor)));
-        }
-
+            (double x, double y, _) = m.Apply(px, py, pz);
+            return new Point2((long)(x / ScalingFactor), (long)(y / ScalingFactor));
+        });
         return pts.Count == 0 ? [] : Clipper1Ops.ToPath(SlicePreparation.ConvexHull(pts));
     }
 

@@ -13,6 +13,12 @@ public sealed class DocumentSession
     private DocumentState current;
     private int operationBusy;
 
+    /// <summary>
+    /// 编辑开始的通知（D-PERF-010 第 5 期）：<see cref="TryBeginEdit"/> 占到槽时、<see cref="TryCommit"/> 进入时与换入成功后各调一次。
+    /// worker 宿主给自己的会话（模型会话、工程权威的会话）接上，用它取消在途的切片前检查（检查看的是编辑前的状态，结果应用不会用）；未接时不调。
+    /// </summary>
+    public Action? EditStarting { get; init; }
+
     public DocumentSession(DocumentMode mode)
     {
         current = DocumentState.Empty(mode);
@@ -43,6 +49,7 @@ public sealed class DocumentSession
     public bool TryCommit(ulong expectedRevision, DocumentState next, out DocumentState committed)
     {
         ArgumentNullException.ThrowIfNull(next);
+        EditStarting?.Invoke();
 
         // 贴花派生在进锁之前刷新：派生可能较慢，不在锁内做；CAS 失败时结果白算，记忆化使重试不重复计算。
         next = DecalDerivation.Refresh(next);
@@ -71,8 +78,11 @@ public sealed class DocumentSession
                 NextId = Math.Max(next.NextId, cur.NextId),
             };
             current = committed;
-            return true;
         }
+
+        // 换入后再通知一次：在进入时的通知之后才登记、读到换入前状态的检查也被取消。
+        EditStarting?.Invoke();
+        return true;
     }
 
     /// <summary>盘的切片输入是否变了：盘数（max(1, 记录数)，截到 36）或任一盘的盘层配置不同（没有记录的盘按空配置）。</summary>
@@ -120,6 +130,18 @@ public sealed class DocumentSession
 
     /// <summary>占用长操作槽；已被占用时返回 false（调用方回 Busy）。</summary>
     public bool TryBeginOperation() => Interlocked.CompareExchange(ref operationBusy, 1, 0) == 0;
+
+    /// <summary>为一次编辑占用长操作槽（同 <see cref="TryBeginOperation"/>），占到时通知 <see cref="EditStarting"/>。只读的长操作（保存、导出、计划、切片）用 <see cref="TryBeginOperation"/>。</summary>
+    public bool TryBeginEdit()
+    {
+        if (!TryBeginOperation())
+        {
+            return false;
+        }
+
+        EditStarting?.Invoke();
+        return true;
+    }
 
     /// <summary>释放长操作槽。</summary>
     public void EndOperation() => Volatile.Write(ref operationBusy, 0);

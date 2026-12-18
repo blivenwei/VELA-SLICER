@@ -771,27 +771,6 @@ public static class SceneValidation
 
     private readonly record struct Box(double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ);
 
-    private static Box? VolumeBox(DocumentVolume v, Affine34 m, bool local)
-    {
-        double[] c = v.Mesh.CoordinatesMm;
-        if (c.Length < 3)
-        {
-            return null;
-        }
-
-        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
-        double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
-        for (int p = 0; p + 2 < c.Length; p += 3)
-        {
-            (double x, double y, double z) = local ? (c[p], c[p + 1], c[p + 2]) : m.Apply(c[p], c[p + 1], c[p + 2]);
-            minX = Math.Min(minX, x);
-            minY = Math.Min(minY, y);
-            minZ = Math.Min(minZ, z);
-            maxX = Math.Max(maxX, x);
-            maxY = Math.Max(maxY, y);
-            maxZ = Math.Max(maxZ, z);
-        }
-
-        return new Box(minX, minY, minZ, maxX, maxY, maxZ);
-    }
+    private static Box? VolumeBox(DocumentVolume v, Affine34 m, bool local) =>
+        MeshBounds.Of(v.Mesh, m, local) is { } b ? new Box(b.MinX, b.MinY, b.MinZ, b.MaxX, b.MaxY, b.MaxZ) : null;
 }

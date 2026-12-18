@@ -29,6 +29,21 @@ public sealed class MemorySource(ReadOnlyMemory<byte> data) : IPackageSource
     }
 }
 
+/// <summary>
+/// 可取消的输入：每次读取前查 <paramref name="cancel"/>，已取消时抛 <see cref="OperationCanceledException"/>（D-PERF-010 第 5 期：编辑开始时取消后台切片检查，
+/// 检查里重读暂存包的那段原先不查取消）。读入照常进行时与 <paramref name="inner"/> 逐字节相同；取消异常不是导入错误，导入器不把它转成 <see cref="ImportException"/>。
+/// </summary>
+internal sealed class CancellableSource(IPackageSource inner, System.Threading.CancellationToken cancel) : IPackageSource
+{
+    public long Length => inner.Length;
+
+    public void ReadExactly(long offset, Span<byte> buffer)
+    {
+        cancel.ThrowIfCancellationRequested();
+        inner.ReadExactly(offset, buffer);
+    }
+}
+
 /// <summary>文件句柄输入（<see cref="RandomAccess"/>）。</summary>
 public sealed class FileSource : IPackageSource, IDisposable
 {

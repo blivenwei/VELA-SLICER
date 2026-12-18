@@ -687,9 +687,10 @@ public static class DecalDerivation
     private static DocumentVolume NormalizePlainPart(DocumentVolume v)
     {
         DocumentVolume n = v;
-        if (!DocumentImport.IsImportFixedPoint(v.Mesh))
+        bool centre = !BambuTextEdit.IsText(v.Emboss); // Bambu 文字零件读入不居中，归一也只重编号（DocumentImport.CenterVolumeGeometry）
+        if (!DocumentImport.IsImportFixedPoint(v.Mesh, centre))
         {
-            (DocumentMesh mesh, double x, double y, double z) = DocumentImport.NormalizeToFixedPoint(v.Mesh.CoordinatesMm, v.Mesh.Triangles);
+            (DocumentMesh mesh, double x, double y, double z) = DocumentImport.NormalizeToFixedPoint(v.Mesh.CoordinatesMm, v.Mesh.Triangles, centre);
             n = n with
             {
                 Mesh = mesh,

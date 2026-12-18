@@ -28,10 +28,12 @@ internal sealed class ProjectSliceCheckCommand : IWorkerCommand
             return true;
         }
 
-        // 状态与工程事实在读循环上取，检查在后台做（同 slice-check）。
+        // 状态与工程事实在读循环上取，检查在后台做（同 slice-check）；先登记取消源再读状态，编辑开始即取消（D-PERF-010 第 5 期）。
+        DocumentSessionHost.PreSliceCheck running = DocumentSessionHost.BeginPreSliceCheck();
         DocumentState current = authority.Session.Current;
         ProjectFacts facts = authority.Facts;
-        DocumentSessionHost.Track(Task.Run(() => SliceCheckCommand.Answer(request, context, () => SessionSliceCheck.Project(current, facts, plate, CancellationToken.None), project: true)));
+        CancellationToken token = running.Token;
+        DocumentSessionHost.Track(Task.Run(() => SliceCheckCommand.Answer(request, context, running, () => SessionSliceCheck.Project(current, facts, plate, token), project: true)));
         return true;
     }
 }

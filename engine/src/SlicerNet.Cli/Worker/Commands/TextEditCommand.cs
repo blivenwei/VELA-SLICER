@@ -45,7 +45,7 @@ internal sealed class TextEditCommand : IWorkerCommand
         }
 
         DocumentSession session = DocumentSessionHost.Session;
-        if (!session.TryBeginOperation())
+        if (!session.TryBeginEdit())
         {
             DocumentSessionHost.Reply(request, context, "Busy", DocumentSessionHost.BusyMessage);
             return true;

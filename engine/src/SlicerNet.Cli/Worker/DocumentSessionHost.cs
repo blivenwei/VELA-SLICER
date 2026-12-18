@@ -31,13 +31,17 @@ internal static class DocumentSessionHost
     private static readonly LinkedList<OwnedEntry> OwnedStates = new();
 
     private const int OwnedStateLimit = 8;
+
+    /// <summary>最近一次复制（<c>append-model snapshotOnly</c>）写出的剪贴板快照：内容 SHA-256 与写出时的状态。不随别的 owned 写出挤掉，克隆连续粘贴都能用（D-PERF-010 4.4）。</summary>
+    private static (string Sha, DocumentState State)? clipboardSnapshot;
     private static readonly SortedDictionary<string, CancellationTokenSource> Operations = new(StringComparer.Ordinal);
     private static readonly List<Task> Running = [];
     private static volatile bool enabled;
 
     public static bool Enabled => enabled;
 
-    public static DocumentSession Session { get; } = new(DocumentMode.Model);
+    /// <summary>模型会话；开始编辑即取消在途的切片前检查（<see cref="CancelPreSliceChecks"/>，D-PERF-010 第 5 期；工程权威的会话同样接上）。</summary>
+    public static DocumentSession Session { get; } = new(DocumentMode.Model) { EditStarting = CancelPreSliceChecks };
 
     /// <summary>
     /// owned 3MF 的 OrcaSlicer 标签，也是 project_settings 与内嵌预设的 version：取官方 Snapmaker Orca 2.4.1 的版本号
@@ -75,6 +79,11 @@ internal static class DocumentSessionHost
     {
         enabled = false;
         generator = null;
+        lock (Gate)
+        {
+            clipboardSnapshot = null;
+        }
+
         DocumentState cur = Session.Current;
         _ = Session.TryCommit(cur.Revision, DocumentState.Empty(DocumentMode.Model), out _);
     }
@@ -300,6 +309,59 @@ internal static class DocumentSessionHost
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
+    /// <summary>记下刚写出的剪贴板快照（复制成功后调用）。</summary>
+    internal static void RememberClipboard(OwnedRegistration registration, DocumentState state)
+    {
+        ArgumentNullException.ThrowIfNull(registration);
+        lock (Gate)
+        {
+            clipboardSnapshot = (registration.Sha256, state);
+        }
+    }
+
+    /// <summary>
+    /// 粘贴的输入文件是本会话写出的剪贴板快照（或仍登记着的 owned 文件）时，返回写出它时的状态；否则 null（调用方照常读文件）。
+    /// 按文件内容的 SHA-256 认：应用粘贴前把剪贴板文件复制成新的输入，路径不同而内容相同；对整份文件算 SHA 比解析快得多（santa 快照 41 MB）。
+    /// </summary>
+    public static DocumentState? ClipboardState(string path, CancellationToken cancel)
+    {
+        lock (Gate)
+        {
+            if (clipboardSnapshot is null && OwnedStates.Count == 0)
+            {
+                return null;
+            }
+        }
+
+        string sha;
+        try
+        {
+            sha = Sha256Of(Path.GetFullPath(path), cancel);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+
+        lock (Gate)
+        {
+            if (clipboardSnapshot is { } snap && string.Equals(snap.Sha, sha, StringComparison.Ordinal))
+            {
+                return snap.State;
+            }
+
+            foreach (OwnedEntry entry in OwnedStates)
+            {
+                if (string.Equals(entry.Sha, sha, StringComparison.Ordinal))
+                {
+                    return entry.State;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>删文件；删不掉不掩盖原结局。</summary>
     internal static void TryDeleteFile(string path)
     {
@@ -466,22 +528,90 @@ internal static class DocumentSessionHost
     /// <summary>在途的切片前检查数（<see cref="BeginPreSliceCheck"/> / <see cref="EndPreSliceCheck"/>，同 <see cref="Gate"/> 锁）。</summary>
     private static int preSliceChecks;
 
-    /// <summary>切片前检查开始（后台任务里调用，与 <see cref="EndPreSliceCheck"/> 成对）。</summary>
-    public static void BeginPreSliceCheck()
+    /// <summary>在途的切片前检查（同 <see cref="Gate"/> 锁）：编辑开始时全部取消（<see cref="CancelPreSliceChecks"/>，D-PERF-010 第 5 期）。</summary>
+    private static readonly List<PreSliceCheck> RunningPreSliceChecks = [];
+
+    /// <summary>一次在途的切片前检查：取消令牌，与是否已被编辑取消（同 <see cref="Gate"/> 锁内置位、读取，与登记和注销互斥）。</summary>
+    public sealed class PreSliceCheck : IDisposable
     {
+        private readonly CancellationTokenSource source = new();
+
+        public CancellationToken Token => source.Token;
+
+        /// <summary>已被编辑取消（<see cref="Gate"/> 锁内读写）。</summary>
+        internal bool Preempted { get; set; }
+
+        internal void Cancel()
+        {
+            try
+            {
+                source.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // 其间检查已结束并归还：它的结局按注销时的 Preempted 定，取消与否无关。
+            }
+        }
+
+        /// <summary>由 <see cref="EndPreSliceCheck"/> 调用。</summary>
+        public void Dispose() => source.Dispose();
+    }
+
+    /// <summary>
+    /// 切片前检查开始（读循环上、读会话状态之前调用，与 <see cref="EndPreSliceCheck"/> 成对）；返回的检查在编辑开始时被取消。
+    /// 先登记、后读状态：读到的状态若在登记之后被换掉，换入后的通知（<see cref="DocumentSession.EditStarting"/>）必定取消它。
+    /// </summary>
+    public static PreSliceCheck BeginPreSliceCheck()
+    {
+        var check = new PreSliceCheck();
         lock (Gate)
         {
             preSliceChecks++;
+            RunningPreSliceChecks.Add(check);
         }
+
+        return check;
     }
 
-    /// <summary>切片前检查结束。</summary>
-    public static void EndPreSliceCheck()
+    /// <summary>切片前检查结束；返回它是否在结束之前被编辑取消（与 <see cref="CancelPreSliceChecks"/> 的置位同锁，不会在读到"未取消"之后才被取消）。</summary>
+    public static bool EndPreSliceCheck(PreSliceCheck check)
     {
+        bool preempted;
         lock (Gate)
         {
             preSliceChecks--;
+            RunningPreSliceChecks.Remove(check);
+            preempted = check.Preempted;
             Monitor.PulseAll(Gate);
+        }
+
+        check.Dispose();
+        return preempted;
+    }
+
+    /// <summary>取消全部在途的切片前检查（编辑开始时，经 <see cref="DocumentSession.EditStarting"/>）：被取消的检查回 Busy，应用隔一个静止期对当时的修订重新检查。</summary>
+    public static void CancelPreSliceChecks()
+    {
+        PreSliceCheck[] running;
+        lock (Gate)
+        {
+            if (RunningPreSliceChecks.Count == 0)
+            {
+                return;
+            }
+
+            foreach (PreSliceCheck check in RunningPreSliceChecks)
+            {
+                check.Preempted = true;
+            }
+
+            running = [.. RunningPreSliceChecks];
+        }
+
+        // 锁外取消：取消回调同步运行，不在持锁时跑别人的回调。
+        foreach (PreSliceCheck check in running)
+        {
+            check.Cancel();
         }
     }
 

@@ -53,7 +53,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
         }
 
         DocumentSession session = DocumentSessionHost.Session;
-        if (!session.TryBeginOperation())
+        if (!session.TryBeginEdit())
         {
             DocumentSessionHost.Reply(request, context, "Busy", DocumentSessionHost.BusyMessage);
             return true;
@@ -84,7 +84,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
         try
         {
             cancel.ThrowIfCancellationRequested();
-            if (DocumentSessionHost.WriteOwned(session.Current, ownedPath, CancellationToken.None, out _, out written) is { } failed)
+            if (DocumentSessionHost.WriteOwned(session.Current, ownedPath, becomesSource: false, CancellationToken.None, out _, out written, out DocumentState? snapshotState) is { } failed)
             {
                 frame = DocumentSessionHost.Result(request, "IoError", failed);
             }
@@ -98,6 +98,7 @@ internal sealed class AppendModelCommand : IWorkerCommand
 
                 keep = true;
                 DocumentSessionHost.OwnedRegistration snapshot = written!;
+                DocumentSessionHost.RememberClipboard(snapshot, snapshotState!);
                 frame = DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>
                 {
                     w.WriteStartObject();
@@ -138,6 +139,12 @@ internal sealed class AppendModelCommand : IWorkerCommand
         try
         {
             DocumentState current = session.Current;
+            if (appendRequest.Members is not null)
+            {
+                // 粘贴本会话的剪贴板快照：用写出它时的状态，不解析文件（D-PERF-010 4.4）。
+                appendRequest = appendRequest with { Clipboard = DocumentSessionHost.ClipboardState(appendRequest.Path, cancel) };
+            }
+
             SessionOutcome outcome = DocumentAppend.Run(current, appendRequest, cancel);
             cancel.ThrowIfCancellationRequested();
             if (outcome.Succeeded && ownedPath is not null)

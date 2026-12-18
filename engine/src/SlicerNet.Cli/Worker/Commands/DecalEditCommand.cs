@@ -39,7 +39,7 @@ internal sealed class DecalEditCommand : IWorkerCommand
 
         // 占用长操作槽 → 登记可取消操作 → 回 accepted → 后台执行（照 import）。读循环不再被派生占住，cancel 帧随到随处理。
         DocumentSession session = DocumentSessionHost.Session;
-        if (!session.TryBeginOperation())
+        if (!session.TryBeginEdit())
         {
             DocumentSessionHost.Reply(request, context, "Busy", DocumentSessionHost.BusyMessage);
             return true;

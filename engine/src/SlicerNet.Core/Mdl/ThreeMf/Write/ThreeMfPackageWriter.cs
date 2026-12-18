@@ -295,21 +295,29 @@ public static class ThreeMfPackageWriter
 
         public void Add(string name, Action<Stream> write, List<(string Name, byte[] Sha256)>? hashes, Func<long>? sizeHint, SubModelCache.Key? key)
         {
-            if (key is not null && SubModelCache.TryGet(key, out SubModelCache.Entry hit))
+            SubModelCache.Claim? claim = null;
+            if (key is not null && SubModelCache.TryGetOrClaim(key, cancel, out SubModelCache.Entry hit, out claim))
             {
                 zip.AddCompressed(name, hit.Crc, hit.Length, hit.CompressedLength, hit.Chunks, hit.LastChunkLength, cancel);
                 hashes?.Add((name, (byte[])hit.Sha256.Clone())); // 副本：回调改动收到的摘要不影响缓存
                 return;
             }
 
-            bool reserve = sizeHint is not null && sizeHint() >= Zip64Threshold;
-            ChunkCapture? capture = key is null || compression == CompressionLevel.NoCompression ? null : new ChunkCapture(SubModelCache.Budget / 2);
-            byte[]? sha = null;
-            ZipWriter.Written w = zip.Add(name, compression, reserve, s => sha = Hashed(s, write, name, hashes ?? (key is null ? null : [])), capture);
-            if (key is not null && capture is { Abandoned: false } && sha is not null)
+            try
             {
-                capture.Seal();
-                SubModelCache.Put(key, new SubModelCache.Entry(capture.Chunks, capture.LastChunkLength, capture.Length, w.Crc, w.Length, (byte[])sha.Clone()));
+                bool reserve = sizeHint is not null && sizeHint() >= Zip64Threshold;
+                ChunkCapture? capture = key is null || compression == CompressionLevel.NoCompression ? null : new ChunkCapture(SubModelCache.Budget / 2);
+                byte[]? sha = null;
+                ZipWriter.Written w = zip.Add(name, compression, reserve, s => sha = Hashed(s, write, name, hashes ?? (key is null ? null : [])), capture);
+                if (key is not null && capture is { Abandoned: false } && sha is not null)
+                {
+                    capture.Seal();
+                    SubModelCache.Put(key, new SubModelCache.Entry(capture.Chunks, capture.LastChunkLength, capture.Length, w.Crc, w.Length, (byte[])sha.Clone()));
+                }
+            }
+            finally
+            {
+                SubModelCache.Release(claim);
             }
         }
 

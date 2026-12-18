@@ -23,6 +23,12 @@ public sealed record AppendRequest(string Path, int Plate, IReadOnlyList<(int Ob
 
     /// <summary>成员表里重复的项每份都按粘贴摆进空位（克隆一次粘贴多份，同逐份粘贴）；false 时只摆第一份、其余同位置（铺满打印板随后自己摆）。</summary>
     public bool PlaceCopies { get; init; }
+
+    /// <summary>
+    /// 粘贴时 <see cref="Path"/> 这份文件是本会话复制时写出的剪贴板快照：写出它时的会话状态（调用方按文件内容的 SHA-256 认出）。非 null 且可用时不解析文件，
+    /// 直接取状态里的对象（网格、涂色对象共用），见 <see cref="DocumentAppend"/>（D-PERF-010 4.4）。
+    /// </summary>
+    public DocumentState? Clipboard { get; init; }
 }
 
 /// <summary>追加对象用到的一个耗材号：模型零件数与面数（未涂的面计入零件的号，涂了的面按其出现的每个状态计一次）。</summary>
@@ -363,6 +369,119 @@ public static class DocumentAppend
         }
     }
 
+    /// <summary>
+    /// 粘贴本会话的剪贴板快照（<see cref="AppendRequest.Clipboard"/>）：取快照状态里的对象，不解析文件。原版复制、粘贴都在内存里拷 ModelObject，部件网格是共享指针
+    /// 〔Snapmaker Orca 2.4.1 Selection.cpp 2038–2085、3130–3159，Model.hpp 1119–1125〕，于是克隆出的物体与原物体共用网格，owned 包按共用网格只写一份（D-PERF-010 4.4）。
+    /// 文件只读工程配置一项（照文件路径记 Discarded）。对象带贴花、浮雕或成员不合规时返回 false，调用方照常读文件。
+    /// </summary>
+    private static bool TryClipboardObjects(AppendRequest request, AppendPlan plan, CancellationToken cancel, out ImmutableArray<DocumentObject>.Builder appended,
+        out List<int> ordinals, out List<KeyValuePair<string, string>>? projectConfig, out long fileBytes)
+    {
+        appended = ImmutableArray.CreateBuilder<DocumentObject>();
+        ordinals = [];
+        projectConfig = null;
+        fileBytes = 0;
+        if (request.Clipboard is not { } clip || request.Members is not { Count: > 0 } members || plan.Project)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var source = new FileSource(request.Path);
+            fileBytes = source.Length;
+            if (!DocumentImport.TryReadProjectSettings(source, out projectConfig))
+            {
+                return false;
+            }
+        }
+        catch (ImportException)
+        {
+            return false;
+        }
+
+        int maxFilament = DocumentImport.MaxFilamentId(projectConfig);
+        if (!clip.DetachedDecalEntries.IsDefaultOrEmpty || clip.Objects.Any(o => !o.Decals.IsDefaultOrEmpty))
+        {
+            return false; // 贴花条目（含脱钩的）随文件整包读入：照常读文件
+        }
+
+        var selected = new HashSet<(int, int)>();
+        foreach ((int o, int i) in members)
+        {
+            if (o < 0 || o >= clip.Objects.Length || i < 0 || i >= clip.Objects[o].Instances.Length)
+            {
+                return false; // 照文件路径报错
+            }
+
+            selected.Add((o, i));
+        }
+
+        for (int oi = 0; oi < clip.Objects.Length; oi++)
+        {
+            DocumentObject o = clip.Objects[oi];
+            var instances = ImmutableArray.CreateBuilder<DocumentInstance>();
+            for (int k = 0; k < o.Instances.Length; k++)
+            {
+                if (!selected.Contains((oi, k)))
+                {
+                    continue;
+                }
+
+                // 读回的实例只带写出的东西：变换、可打印、自动落床，已记录的装配位置与偏移（ModelSettingsParts.WriteAssemble）。
+                DocumentInstance inst = o.Instances[k];
+                instances.Add(new DocumentInstance(0, inst.Transform, inst.Printable, inst.AutoDrop)
+                {
+                    Assemble = inst.AssembleInitialized ? AssemblePose.Instance(inst) : null,
+                    AssembleInitialized = inst.AssembleInitialized,
+                    OffsetToAssembly = inst.AssembleInitialized ? inst.OffsetToAssembly : default,
+                });
+            }
+
+            if (instances.Count == 0)
+            {
+                continue;
+            }
+
+            if (o.Manifest is not null || o.Volumes.Any(v => v.Emboss is not null))
+            {
+                return false; // 浮雕条目、装配清单随文件读入：照常读文件
+            }
+
+            appended.Add(AsReadBack(o with { Instances = instances.ToImmutable(), SourceObject = 0 }, request.SourceFile, oi, maxFilament));
+            ordinals.Add(oi);
+            cancel.ThrowIfCancellationRequested();
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 快照里的对象按"写出再读回"整理，使内存粘贴与读文件结果相同：写出不带的 <c>Exact</c> 去掉；来源照 <c>ModelSettingsParts.WriteSource</c> 写出、读回的样子（清空的来源读回为
+    /// 未记录）；再照读文件补 <paramref name="sourceFile"/>（<see cref="DocumentImport.FillSource"/>）、规整耗材号（<see cref="DocumentImport.NormalizeExtruders"/>）。
+    /// </summary>
+    private static DocumentObject AsReadBack(DocumentObject o, string? sourceFile, int objectIndex, int maxFilament)
+    {
+        var vols = o.Volumes.ToBuilder();
+        for (int v = 0; v < vols.Count; v++)
+        {
+            DocumentVolume vol = vols[v];
+            bool hasFile = !vol.SourceCleared && !string.IsNullOrEmpty(vol.SourceFile);
+            vols[v] = vol with
+            {
+                Exact = vol.Exact.Clear(),
+                SourceCleared = false,
+                SourceFile = hasFile ? vol.SourceFile : null,
+                SourceObjectIndex = hasFile ? vol.SourceObjectIndex : -1,
+                SourceVolumeIndex = hasFile ? vol.SourceVolumeIndex : -1,
+                SourceOffset = vol.SourceCleared ? null : hasFile ? vol.SourceOffset ?? default(MeshOffset) : vol.SourceOffset,
+            };
+        }
+
+        DocumentObject plain = o with { Exact = o.Exact.Clear(), Volumes = vols.ToImmutable() };
+        return DocumentImport.NormalizeExtruders(DocumentImport.FillSource(plain, SourceFormat.ThreeMf, sourceFile, objectIndex), maxFilament);
+    }
+
     /// <summary>读文件、收对象、核对与摆放（模型模式与工程模式共用）：成功时 <paramref name="placed"/> 为摆好并已分配 ID 的新对象（世界坐标），<paramref name="report"/> 为导入报告。
     /// <paramref name="progress"/> 收原版工程追加的进度点（5、25、85），模型模式为 null。</summary>
     internal static SessionOutcome Build(DocumentState current, AppendRequest request, AppendPlan plan, Action<int>? progress, CancellationToken cancel,
@@ -376,13 +495,22 @@ public static class DocumentAppend
         }
 
         progress?.Invoke(5);
-        if (Gather(request, progress, cancel, out DocumentImport.LoadedModel? loaded, out List<KeyValuePair<string, string>>? projectConfig, out Func<int, Instance, int, bool>? keep)
-            is { } gatherFailed)
+        bool fromClipboard = TryClipboardObjects(request, plan, cancel, out ImmutableArray<DocumentObject>.Builder appended, out List<int> ordinals,
+            out List<KeyValuePair<string, string>>? projectConfig, out long fileBytes);
+        Scene? scene = null;
+        IPackageSource? source = null;
+        Func<int, Instance, int, bool>? keep = null;
+        if (!fromClipboard)
         {
-            return gatherFailed;
-        }
+            if (Gather(request, progress, cancel, out DocumentImport.LoadedModel? loaded, out projectConfig, out keep) is { } gatherFailed)
+            {
+                return gatherFailed;
+            }
 
-        Scene scene = loaded!.Scene;
+            scene = loaded!.Scene;
+            source = loaded.Source;
+            fileBytes = loaded.Bytes.LongLength;
+        }
 
         // 标定键：工程与盘层在这里判断，对象与部件层在建对象时剥离（G5）。
         bool calibrationStripped = false;
@@ -400,7 +528,7 @@ public static class DocumentAppend
             }
         }
 
-        foreach (KeyValuePair<int, IReadOnlyList<KeyValuePair<string, string>>> plate in scene.PlateSettings)
+        foreach (KeyValuePair<int, IReadOnlyList<KeyValuePair<string, string>>> plate in scene?.PlateSettings ?? new Dictionary<int, IReadOnlyList<KeyValuePair<string, string>>>())
         {
             foreach (KeyValuePair<string, string> kv in plate.Value)
             {
@@ -408,12 +536,14 @@ public static class DocumentAppend
             }
         }
 
-        var ordinals = new List<int>();
-        ImmutableArray<DocumentObject>.Builder appended = DocumentImport.CollectObjects(scene, keep, sourceIndex: false, ref calibrationStripped, cancel, projectConfig,
-            ordinals: ordinals, sourceFile: request.SourceFile, initializeAssemble: false);
+        if (scene is not null)
+        {
+            appended = DocumentImport.CollectObjects(scene, keep, sourceIndex: false, ref calibrationStripped, cancel, projectConfig,
+                ordinals: ordinals, sourceFile: request.SourceFile, initializeAssemble: false);
 
-        // 加入的 STL / OBJ / AMF 等部件网格同导入一样居中：否则模型模式切片换入重读 3MF 时网格被居中，应用按旧的部件局部坐标涂色落空。
-        DocumentImport.CentreVolumeMeshes(scene.SourceFormat, appended);
+            // 加入的 STL / OBJ / AMF 等部件网格同导入一样居中：否则模型模式切片换入重读 3MF 时网格被居中，应用按旧的部件局部坐标涂色落空。
+            DocumentImport.CentreVolumeMeshes(scene.SourceFormat, appended);
+        }
 
         // 加模型文件（不是粘贴）只带几何：对象与部件自带的参数清空、只留 extruder（照 Bambu Plater.cpp）；粘贴照原样。
         if (request.Members is null)
@@ -437,7 +567,9 @@ public static class DocumentAppend
         }
 
         // 贴花条目挂到追加的对象上（Key 原样保留、ID 随后重分配）；脱钩条目加进会话列表。
-        if (DocumentImport.AttachDecals(scene, loaded.Source, appended, ordinals, out ImmutableArray<DetachedDecalEntry> detached, out ImmutableArray<string> decalNotices) is { } decalFailed)
+        ImmutableArray<DetachedDecalEntry> detached = [];
+        ImmutableArray<string> decalNotices = [];
+        if (scene is not null && DocumentImport.AttachDecals(scene, source!, appended, ordinals, out detached, out decalNotices) is { } decalFailed)
         {
             return decalFailed;
         }
@@ -465,7 +597,7 @@ public static class DocumentAppend
         }
 
         // 浮雕 SVG 条目：与现有状态占用的同名条目字节不同者改名，读入提示一并报出。
-        var embossNotices = new List<string>(scene.EmbossNotices);
+        var embossNotices = new List<string>(scene?.EmbossNotices ?? []);
         ResolveEmbossFiles(current, appended, embossNotices);
         decalNotices = (decalNotices.IsDefault ? [] : decalNotices).AddRange(embossNotices);
 
@@ -578,8 +710,8 @@ public static class DocumentAppend
         ulong nextId = current.NextId;
         placed = DocumentImport.AssignIds(placed, ref nextId);
         int firstObjectIndex = current.Objects.Length;
-        int sourcePlates = DocumentImport.FilePlates(scene);
-        report = DocumentImport.ImportReportJson(loaded.Bytes.LongLength, placed, calibrationStripped, changes, decalNotices: decalNotices, extra: w =>
+        int sourcePlates = scene is null ? 0 : DocumentImport.FilePlates(scene);
+        report = DocumentImport.ImportReportJson(fileBytes, placed, calibrationStripped, changes, decalNotices: decalNotices, extra: w =>
         {
             w.WriteString("mode", "append");
             if (request.FilamentMap is { } filamentMap)

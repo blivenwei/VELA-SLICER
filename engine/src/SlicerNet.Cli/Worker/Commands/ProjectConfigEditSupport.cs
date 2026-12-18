@@ -28,7 +28,7 @@ internal static class ProjectConfigEditSupport
     public static void Run(WorkerRequest request, WorkerCommandContext context, Func<string> work)
     {
         DocumentSession model = DocumentSessionHost.Session;
-        if (!model.TryBeginOperation())
+        if (!model.TryBeginEdit())
         {
             ProjectCommandSupport.Reply(request, context, "Busy", null);
             return;

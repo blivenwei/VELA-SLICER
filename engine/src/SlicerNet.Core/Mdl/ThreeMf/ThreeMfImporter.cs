@@ -299,6 +299,15 @@ public static class ThreeMfImporter
                 failures[i] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
             }
         });
+        // 读入被取消（可取消的输入，D-PERF-010 第 5 期）时先抛取消：取消不是导入错误，不能被排在前面的条目错误盖掉。
+        foreach (System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure in failures)
+        {
+            if (failure?.SourceException is OperationCanceledException)
+            {
+                failure.Throw();
+            }
+        }
+
         foreach (System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure in failures)
         {
             failure?.Throw();

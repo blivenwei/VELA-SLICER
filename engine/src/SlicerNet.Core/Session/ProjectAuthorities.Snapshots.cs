@@ -451,7 +451,7 @@ public static partial class ProjectAuthorities
         }
 
         charge = c;
-        var session = new DocumentSession(lease.State with { Revision = sourceState.Revision + 1 });
+        var session = new DocumentSession(lease.State with { Revision = sourceState.Revision + 1 }) { EditStarting = source.Session.EditStarting };
         ProjectIdentity identity = source.Identity with { RequestId = requestId, SceneRevision = b.ExpectedSceneRevision };
         var candidate = new ProjectAuthority(Guid.NewGuid(), identity, checked(b.ExpectedSceneRevision + 1), session, lease.Facts with { BundleCloned = true }, source.InputPath)
         {

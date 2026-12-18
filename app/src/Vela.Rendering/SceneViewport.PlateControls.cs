@@ -17,6 +17,7 @@ public sealed partial class SceneViewport
     // As Lix PartPlate: the plate icons/numbers are world-space geometry at GROUND_Z.
     private const float PlateControlZ = -.03f;
     private PlateSurfaceItem[] plateSurfaceItems = [];
+    private CameraBounds? plateSurfaceBounds;   // the icons, numbers and names, for the near/far planes
     private BedTexture? plateSurfaceAtlas;
     private float[] plateSurfaceVertices = [];
     private int plateSurfaceArray, plateSurfaceBuffer, plateSurfaceTexture, plateSurfaceVertexCount;
@@ -46,15 +47,21 @@ public sealed partial class SceneViewport
     public void SetPlateControls(BedTexture? atlas, IReadOnlyList<PlateSurfaceItem> items)
     {
         var vertices = new List<float>(items.Count * 30);
+        CameraBounds? bounds = null;
         foreach (var item in items)
         {
+            if (CameraBounds.IsFinite(new(item.Minimum, PlateControlZ)) && CameraBounds.IsFinite(new(item.Maximum, PlateControlZ)))
+            {
+                var box = new CameraBounds(new(Vector2.Min(item.Minimum, item.Maximum), PlateControlZ), new(Vector2.Max(item.Minimum, item.Maximum), PlateControlZ));
+                bounds = bounds is { } all ? all.Merge(box) : box;
+            }
             var a = item.Minimum; var b = item.Maximum; var uv = item.Uv;
             Vertex(a.X, a.Y, uv.X, uv.W); Vertex(b.X, a.Y, uv.Z, uv.W); Vertex(b.X, b.Y, uv.Z, uv.Y);
             Vertex(a.X, a.Y, uv.X, uv.W); Vertex(b.X, b.Y, uv.Z, uv.Y); Vertex(a.X, b.Y, uv.X, uv.Y);
         }
         lock (paintGate)
         {
-            plateSurfaceItems = items.ToArray(); plateSurfaceAtlas = atlas;
+            plateSurfaceItems = items.ToArray(); plateSurfaceAtlas = atlas; plateSurfaceBounds = bounds;
             plateSurfaceVertices = vertices.ToArray(); plateSurfaceDirty = true;
             if (keyboardPlateSurface >= items.Count) keyboardPlateSurface = -1;
         }

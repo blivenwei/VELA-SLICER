@@ -499,13 +499,18 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         var scale=(VisualRoot as Avalonia.Controls.TopLevel)?.RenderScaling ?? 1;
         return (Math.Max(10,(int)(Bounds.Width*scale)),Math.Max(10,(int)(Bounds.Height*scale)));
     }
-    private CameraBounds ClippingBounds()
+    internal CameraBounds ClippingBounds()
     {
         var result=modelBounds ?? new CameraBounds(new(-1,-1,-1),new(1,1,1));
         if(bedBounds is { } bed)
             result=result.Merge(new(new(bed.Minimum.X,bed.Minimum.Y,-printableHeight),new(bed.Maximum.X,bed.Maximum.Y,printableHeight)));
-        CameraBounds? bedModel; lock(paintGate) bedModel=bedModelBounds;
+        CameraBounds? bedModel, plates, controls; lock(paintGate) { bedModel=bedModelBounds; plates=bedPlatesBounds; controls=plateSurfaceBounds; }
         if(bedModel is { } stl) result=result.Merge(stl);   // the bed model counts
+        // Every plate, not only the selected one: GLCanvas3D::_max_bounding_box(include_plates) merges PartPlateList::get_bounding_box().
+        // A plate nearer the camera than the selected one was cut off by the near plane (owner 12-17). The plates' icons, numbers and
+        // names are world geometry here (Lix PartPlate), so they count as well.
+        if(plates is { } all) result=result.Merge(all);
+        if(controls is { } icons) result=result.Merge(icons);
         if(showToolpaths && previewRequest is { ClippingBounds: { } paths } shown)   // the toolpaths' box where they are drawn
             result=result.Merge(new(paths.Minimum+shown.PlateOrigin,paths.Maximum+shown.PlateOrigin));
         return result;

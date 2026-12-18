@@ -43,7 +43,7 @@ internal sealed class ProjectOrientCommand : IWorkerCommand
 
         // Busy 在受理之前。
         DocumentSession model = DocumentSessionHost.Session;
-        if (!model.TryBeginOperation())
+        if (!model.TryBeginEdit())
         {
             ProjectCommandSupport.Reply(request, context, "Busy", null);
             return true;

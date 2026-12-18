@@ -719,7 +719,18 @@ public static class BambuTextEdit
     public static BambuTextInfo? InfoOf(DocumentVolume volume)
     {
         ArgumentNullException.ThrowIfNull(volume);
-        if (volume.Emboss is not { } e)
+        return InfoOf(volume.Emboss);
+    }
+
+    /// <summary>
+    /// 零件是 Bambu 文字（有文字非空的 <c>text_info</c>）：3MF 读入时网格不居中，零件变换保持为文字坐标系〔Bambu 2.9.2.62 bbs_3mf.cpp:5803–5804
+    /// <c>modify_to_center_geometry = is_text ? false : true</c>〕。
+    /// </summary>
+    internal static bool IsText(EmbossPassthrough? emboss) => InfoOf(emboss) is not null;
+
+    private static BambuTextInfo? InfoOf(EmbossPassthrough? emboss)
+    {
+        if (emboss is not { } e)
         {
             return null;
         }

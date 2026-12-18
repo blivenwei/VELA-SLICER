@@ -40,31 +40,54 @@ internal sealed class SliceCheckCommand : IWorkerCommand
         }
 
         // 读循环上取会话的当前状态（不可变），检查在后台做：大模型一次要几秒，读循环与其他命令不被占住（同 decal-outline）。
+        // 先登记取消源再读状态（DocumentSessionHost.BeginPreSliceCheck）：编辑一开始就取消这次检查（D-PERF-010 第 5 期）。
+        DocumentSessionHost.PreSliceCheck running = DocumentSessionHost.BeginPreSliceCheck();
         DocumentState state = DocumentSessionHost.Session.Current;
         bool standalone = context.Standalone;
-        DocumentSessionHost.Track(Task.Run(() => Answer(request, context, () => SessionSliceCheck.Model(state, plate, standalone, CancellationToken.None), project: false)));
+        CancellationToken token = running.Token;
+        DocumentSessionHost.Track(Task.Run(() => Answer(request, context, running, () => SessionSliceCheck.Model(state, plate, standalone, token), project: false)));
         return true;
     }
 
-    /// <summary>后台求出并回帧；意外异常回 InternalError（应用按"检查不可用"处理，不出卡），不让请求没有结局。</summary>
-    internal static void Answer(WorkerRequest request, WorkerCommandContext context, Func<SessionSliceCheck.Outcome> check, bool project)
+    /// <summary>
+    /// 后台求出并回帧；意外异常回 InternalError（应用按"检查不可用"处理，不出卡），不让请求没有结局。<paramref name="running"/> 为 <see cref="DocumentSessionHost.BeginPreSliceCheck"/>
+    /// 登记的检查，本处结束时注销；检查期间编辑开始而被取消时，不论检查怎样收场都回 Busy：应用对 Busy 不记"已检查"，隔一个静止期对当时的修订重新检查（不漏检）。
+    /// </summary>
+    internal static void Answer(WorkerRequest request, WorkerCommandContext context, DocumentSessionHost.PreSliceCheck running, Func<SessionSliceCheck.Outcome> check, bool project)
     {
-        SessionSliceCheck.Outcome outcome;
-        DocumentSessionHost.BeginPreSliceCheck();
+        SessionSliceCheck.Outcome? outcome = null;
+        Exception? failure = null;
+        bool preempted;
         try
         {
             outcome = check();
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            context.Reply(WorkerFrames.Response(request.RequestId, "result", "InternalError", "pre-slice check failed: " + e.Message));
-            return;
+            failure = e;
         }
         finally
         {
-            DocumentSessionHost.EndPreSliceCheck();
+            // 是否被取消在注销时与取消同锁判定：注销之后的编辑不再取消本次检查，注销之前的一定算数。
+            preempted = DocumentSessionHost.EndPreSliceCheck(running);
         }
 
-        context.Reply(WorkerFrames.Response(request.RequestId, "result", SessionOutcome.Success, null, w => SessionSliceCheck.Write(w, outcome, project)));
+        if (preempted)
+        {
+            ReplyPreempted(request, context, project);
+            return;
+        }
+
+        if (failure is not null)
+        {
+            context.Reply(WorkerFrames.Response(request.RequestId, "result", "InternalError", "pre-slice check failed: " + failure.Message));
+            return;
+        }
+
+        context.Reply(WorkerFrames.Response(request.RequestId, "result", SessionOutcome.Success, null, w => SessionSliceCheck.Write(w, outcome!, project)));
     }
+
+    /// <summary>被编辑取消的检查回 Busy，帧形照各自命令槽忙时的应答：<c>slice-check</c> 带 <see cref="DocumentSessionHost.BusyMessage"/>，<c>project-slice-check</c> 不带消息（<see cref="ProjectCommandSupport.ReplyIfBusy"/>）。</summary>
+    private static void ReplyPreempted(WorkerRequest request, WorkerCommandContext context, bool project) =>
+        context.Reply(project ? WorkerFrames.Response(request.RequestId, "result", "Busy") : WorkerFrames.Response(request.RequestId, "result", "Busy", DocumentSessionHost.BusyMessage));
 }

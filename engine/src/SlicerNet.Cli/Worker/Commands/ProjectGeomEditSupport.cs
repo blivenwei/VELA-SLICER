@@ -29,7 +29,7 @@ internal static class ProjectGeomEditSupport
     public static void Inline(WorkerRequest request, WorkerCommandContext context, Func<string> work)
     {
         DocumentSession model = DocumentSessionHost.Session;
-        if (!model.TryBeginOperation())
+        if (!model.TryBeginEdit())
         {
             ProjectCommandSupport.Reply(request, context, "Busy", null);
             return;
@@ -239,7 +239,7 @@ internal static class ProjectGeomEditSupport
         Func<(string? Refusal, ProjectAuthority? Authority, Binding? Binding, Func<DocumentState, ProjectFacts, Action<int>, CancellationToken, ProjectGeomOutcome>? Edit)> prepare)
     {
         DocumentSession model = DocumentSessionHost.Session;
-        if (!model.TryBeginOperation())
+        if (!model.TryBeginEdit())
         {
             ProjectCommandSupport.Reply(request, context, "Busy", null);
             return;

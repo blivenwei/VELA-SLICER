@@ -22,6 +22,7 @@ internal static class SubModelCache
     private static readonly object Gate = new();
     private static readonly Dictionary<Key, LinkedListNode<(Key Key, Entry Entry)>> Index = [];
     private static readonly LinkedList<(Key Key, Entry Entry)> Order = new();
+    private static readonly Dictionary<Key, System.Threading.Tasks.TaskCompletionSource> Pending = [];
     private static long held;
 
     /// <summary>命中次数（测试用）。</summary>
@@ -40,6 +41,61 @@ internal static class SubModelCache
 
         return new Key(refs, (int[])volumeIds.Clone(), level);
     }
+
+    /// <summary>
+    /// 查缓存；不命中时若别的写出正在生成同一条目（D-PERF-010 第 4 期：后台切片检查的暂存写出与剪贴板快照同时写同一网格），等它写完再查，不重复生成。
+    /// 返回 false 时 <paramref name="claim"/> 为本次认领，调用方生成后（不论成败）必须 <see cref="Release"/>。
+    /// </summary>
+    internal static bool TryGetOrClaim(Key key, System.Threading.CancellationToken cancel, out Entry entry, out Claim? claim)
+    {
+        while (true)
+        {
+            System.Threading.Tasks.Task pending;
+            lock (Gate)
+            {
+                if (TryGet(key, out entry))
+                {
+                    claim = null;
+                    return true;
+                }
+
+                if (!Pending.TryGetValue(key, out System.Threading.Tasks.TaskCompletionSource? other))
+                {
+                    var mine = new System.Threading.Tasks.TaskCompletionSource(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+                    Pending[key] = mine;
+                    claim = new Claim(key, mine);
+                    return false;
+                }
+
+                pending = other.Task;
+            }
+
+            // 对方写完（成功记入、取消或放弃缓存）后再查一次；放弃时由本方认领、照常生成。
+            pending.Wait(cancel);
+        }
+    }
+
+    /// <summary>撤销 <see cref="TryGetOrClaim"/> 的认领并唤醒等它的写出（条目已 <see cref="Put"/> 或放弃）。</summary>
+    internal static void Release(Claim? claim)
+    {
+        if (claim is null)
+        {
+            return;
+        }
+
+        lock (Gate)
+        {
+            if (Pending.TryGetValue(claim.Key, out System.Threading.Tasks.TaskCompletionSource? current) && ReferenceEquals(current, claim.Source))
+            {
+                Pending.Remove(claim.Key);
+            }
+        }
+
+        claim.Source.TrySetResult();
+    }
+
+    /// <summary><see cref="TryGetOrClaim"/> 的认领：键与等它的写出所等的任务。</summary>
+    internal sealed record Claim(Key Key, System.Threading.Tasks.TaskCompletionSource Source);
 
     internal static bool TryGet(Key key, out Entry entry)
     {

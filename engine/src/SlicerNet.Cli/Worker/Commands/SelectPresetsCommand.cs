@@ -30,7 +30,7 @@ internal sealed class SelectPresetsCommand : IWorkerCommand
 
         // 占住会话的长操作位直到应答：选择期间导入等长操作回 Busy，不与选择交错。
         DocumentSession session = DocumentSessionHost.Session;
-        if (!session.TryBeginOperation())
+        if (!session.TryBeginEdit())
         {
             DocumentSessionHost.Reply(request, context, "Busy", DocumentSessionHost.BusyMessage);
             return true;

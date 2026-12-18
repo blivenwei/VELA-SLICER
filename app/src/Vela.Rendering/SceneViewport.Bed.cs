@@ -90,6 +90,8 @@ public sealed partial class SceneViewport
     private float[] bedTriangles = [], bedLines = [], bedBottomLines = [], bedModel = [], bedLogo = [];
     private BedTexture? bedTexture;
     private CameraBounds? bedModelBounds;
+    // Every plate of the grid (PartPlateList::get_bounding_box: each plate's extended box), for the near/far planes.
+    private CameraBounds? bedPlatesBounds;
     private bool bedDirty = true, bedTextureDirty = true;
     private int bedVertexArray, bedVertexBuffer, bedTriangleVertices, bedLineVertices, bedBottomLineVertices;
     private int bedModelVertexArray, bedModelVertexBuffer, bedModelVertices, bedLogoVertexArray, bedLogoVertexBuffer, bedLogoVertices;
@@ -117,7 +119,7 @@ public sealed partial class SceneViewport
         if (selected < 0 || selected >= origins.Count) selected = 0;
         lastBedPlates = (contour, origins, selected, style); bedBuiltDark = DarkTheme;
         var triangles = new List<float>(); var lines = new List<float>(); var bottomLines = new List<float>(); float[] model = [], logo = [];
-        CameraBounds? stlBounds = null;
+        CameraBounds? stlBounds = null, platesBounds = null;
         if (contour is { Count: >= 3 })
             for (var plate = 0; plate < origins.Count; plate++)
             {
@@ -127,6 +129,8 @@ public sealed partial class SceneViewport
                 var minimum = new PreparePoint(shifted.Min(p => p.X), shifted.Min(p => p.Y));
                 var maximum = new PreparePoint(shifted.Max(p => p.X), shifted.Max(p => p.Y));
                 var current = plate == selected;
+                var extended = PlateExtendedBounds(minimum, maximum);
+                platesBounds = platesBounds is { } all ? all.Merge(extended) : extended;
                 if (current && style?.Model is { } stl)
                 {
                     // Bed3D::update_model_offset: origin to the printable bounding box centre, z -0.41 + GROUND_Z.
@@ -159,7 +163,7 @@ public sealed partial class SceneViewport
         var texture = logo.Length == 0 ? null : style?.Texture;
         lock (paintGate)
         {
-            bedTriangles = triangles.ToArray(); bedLines = lines.ToArray(); bedBottomLines = bottomLines.ToArray(); bedModel = model; bedLogo = logo; bedModelBounds = stlBounds;
+            bedTriangles = triangles.ToArray(); bedLines = lines.ToArray(); bedBottomLines = bottomLines.ToArray(); bedModel = model; bedLogo = logo; bedModelBounds = stlBounds; bedPlatesBounds = platesBounds;
             bedPlateOrigins = origins.ToArray(); bedSelectedPlate = selected;
             if (!ReferenceEquals(texture, bedTexture)) { bedTexture = texture; bedTextureDirty = true; }
             bedDirty = true;
@@ -172,6 +176,16 @@ public sealed partial class SceneViewport
             Add(target, new((float)line.Start.X, (float)line.Start.Y, (float)line.Start.Z), c);
             Add(target, new((float)line.End.X, (float)line.End.Y, (float)line.End.Z), c);
         }
+    }
+
+    /// <summary>PartPlate::calc_bounding_boxes: the plate's printable box at z 0 merged with its grabber box (x centre +- 20 % of the
+    /// width, the 6 % of the depth in front of it, z +- 0.5; GRABBER_X_FACTOR 0.20, GRABBER_Y_FACTOR 0.03, GRABBER_Z_VALUE 0.5).</summary>
+    internal static CameraBounds PlateExtendedBounds(PreparePoint minimum, PreparePoint maximum)
+    {
+        var plate = new CameraBounds(new((float)minimum.X, (float)minimum.Y, 0), new((float)maximum.X, (float)maximum.Y, 0));
+        var halfX = (maximum.X - minimum.X) * .20; var halfY = (maximum.Y - minimum.Y) * .03;
+        var centerX = (minimum.X + maximum.X) / 2; var centerY = minimum.Y - halfY;
+        return plate.Merge(new(new((float)(centerX - halfX), (float)(centerY - halfY), -.5f), new((float)(centerX + halfX), (float)(centerY + halfY), .5f)));
     }
 
     public (IReadOnlyList<Vector2> Origins, int Selected) BedPlates { get { lock (paintGate) return (bedPlateOrigins, bedSelectedPlate); } }

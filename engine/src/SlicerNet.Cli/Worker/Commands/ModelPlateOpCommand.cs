@@ -31,7 +31,7 @@ internal sealed class ModelPlateOpCommand : IWorkerCommand
         DocumentSession session = DocumentSessionHost.Session;
         if (ModelPlateEdit.IsOrient(request.Payload))
         {
-            if (!session.TryBeginOperation())
+            if (!session.TryBeginEdit())
             {
                 DocumentSessionHost.Reply(request, context, "Busy", DocumentSessionHost.BusyMessage);
                 return true;

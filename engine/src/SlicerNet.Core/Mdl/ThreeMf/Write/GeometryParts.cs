@@ -31,6 +31,7 @@ public sealed class GeometryParts : IPartPolicy
     private const string VersionValue = "1";
 
     private const string ObjectUuidSuffix = "-61cb-4c03-9d28-80fed5dfa1dc";
+    private const string SharedObjectUuidSuffix = "-71cb-4c03-9d28-80fed5dfa1dc"; // 有共用网格部件的对象〔Snapmaker Orca 2.4.1 bbs_3mf.cpp 265、6888〕
     private const string SubObjectUuidSuffix = "-81cb-4c03-9d28-80fed5dfa1dc";
     private const string ComponentUuidSuffix = "-b206-40ff-9872-83e8017abed1";
     private const string BuildUuid = "2c7c17d8-22b5-4d84-8835-1976022ea369";
@@ -72,8 +73,28 @@ public sealed class GeometryParts : IPartPolicy
             // 子模型内对象的 UUID：部件编号取部件 ID 时按部件 ID（不随物体序号），否则照原版按物体序号与部件序号。
             uint? uuidBase = ids.StableIds ? null : (uint)(i + 1) << 16;
             System.Threading.CancellationToken cancel = context.Cancel;
-            SubModelCache.Key? key = ids.StableIds ? SubModelCache.KeyOf(o, volumeIds, context.Compression) : null;
-            context.AddEntry(ids.SubModelPaths[i], s => WriteSubModel(s, o, volumeIds, uuidBase, cancel), () => SizeEstimate(o), key);
+
+            // 共用网格的部件不写进本物体的子模型（原版照样写出这个子模型，部件全共用时为空〔bbs_3mf.cpp 6719–6722、7011–7013〕）。
+            int[] owners = ids.SharedOwner[i];
+            DocumentObject written = o;
+            int[] writtenIds = volumeIds;
+            if (ids.SharesMesh(i))
+            {
+                var keep = new List<int>();
+                for (int k = 0; k < owners.Length; k++)
+                {
+                    if (owners[k] < 0)
+                    {
+                        keep.Add(k);
+                    }
+                }
+
+                written = o with { Volumes = [.. keep.ConvertAll(k => o.Volumes[k])] };
+                writtenIds = [.. keep.ConvertAll(k => volumeIds[k])];
+            }
+
+            SubModelCache.Key? key = ids.StableIds ? SubModelCache.KeyOf(written, writtenIds, context.Compression) : null;
+            context.AddEntry(ids.SubModelPaths[i], s => WriteSubModel(s, written, writtenIds, uuidBase, cancel), () => SizeEstimate(written), key);
             context.AddRelationship(RootModel, ids.SubModelPaths[i], ModelRelType);
         }
     }
@@ -146,11 +167,13 @@ public sealed class GeometryParts : IPartPolicy
         {
             DocumentObject o = state.Objects[i];
             uint ordinal = (uint)(i + 1);
-            sb.Append("  <object id=\"").Append(XmlText.Number(ids.ObjectIds[i])).Append("\" p:UUID=\"").Append(Uuid(ordinal, ObjectUuidSuffix)).Append("\" type=\"model\">\n");
+            sb.Append("  <object id=\"").Append(XmlText.Number(ids.ObjectIds[i])).Append("\" p:UUID=\"").Append(Uuid(ordinal, ids.SharesMesh(i) ? SharedObjectUuidSuffix : ObjectUuidSuffix))
+                .Append("\" type=\"model\">\n");
             sb.Append("   <components>\n");
             for (int k = 0; k < o.Volumes.Length; k++)
             {
-                sb.Append("    <component p:path=\"/").Append(XmlText.Escape(ids.SubModelPaths[i])).Append("\" objectid=\"").Append(XmlText.Number(ids.VolumeIds[i][k]))
+                int owner = ids.SharedOwner[i][k];
+                sb.Append("    <component p:path=\"/").Append(XmlText.Escape(ids.SubModelPaths[owner < 0 ? i : owner])).Append("\" objectid=\"").Append(XmlText.Number(ids.VolumeIds[i][k]))
                     .Append("\" p:UUID=\"").Append(Uuid((uint)k + (ordinal << 16), ComponentUuidSuffix))
                     .Append("\" transform=\"").Append(Transform(o.Volumes[k].Transform)).Append("\"/>\n");
             }
@@ -200,13 +223,163 @@ public sealed class GeometryParts : IPartPolicy
         XmlText.Number(a.A02), XmlText.Number(a.A12), XmlText.Number(a.A22),
         XmlText.Number(a.A03), XmlText.Number(a.A13), XmlText.Number(a.A23));
 
+    /// <summary>子模型分块并行生成（D-PERF-010 第 5 期）；关掉时走原来的逐行写法 <see cref="WriteSubModelSerial"/>。两者写出的字节相同（测试比对），新写法实测认可后删旧的。</summary>
+    internal static bool ParallelSubModels { get; set; } = true;
+
+    /// <summary>并行生成时每块的顶点数或三角形数（约 1 MB 文本）。</summary>
+    internal const int BlockItems = 16384;
+
     /// <summary>
-    /// 一个物体的子模型：每个部件一个网格对象。取消：每个部件之前、每 4096 个顶点 / 三角形处查。
+    /// 一个物体的子模型：每个部件一个网格对象。顶点与三角形按 <see cref="BlockItems"/> 分块、在线程池上并行生成文本，按原次序写出（<see cref="OrderedTextBlocks"/>），
+    /// 文本逐字节同 <see cref="WriteSubModelSerial"/>。取消：每个部件之前、每块之前与写出之前、块内每 4096 个顶点 / 三角形处查。
     /// 引擎自读的包经 <see cref="SubModelCache"/>（写出器按条目登记的键查、记），这里只管生成。
     /// </summary>
     private static void WriteSubModel(Stream s, DocumentObject o, int[] volumeIds, uint? uuidBase, System.Threading.CancellationToken cancel)
     {
-        using var w = new StreamWriter(s, new UTF8Encoding(false), 1 << 16, leaveOpen: true);
+        // 并行写法按逐行写法的写入节奏交给压缩，两者压出相同的字节；节奏只在文本全为 ASCII 时对得上，涂色串有非 ASCII 字符时走逐行写法。
+        if (!ParallelSubModels || !AsciiPaint(o, cancel))
+        {
+            WriteSubModelSerial(s, o, volumeIds, uuidBase, cancel);
+            return;
+        }
+
+        using var output = new OrderedTextBlocks.WriterChunks(s);
+        using var w = new OrderedTextBlocks.Utf8Block();
+        w.Write(Header());
+        w.Write(" <metadata name=\"" + VersionKey + "\">" + VersionValue + "</metadata>\n");
+        w.Write(" <resources>\n");
+        for (int k = 0; k < o.Volumes.Length; k++)
+        {
+            cancel.ThrowIfCancellationRequested(); // 每个部件之前查取消
+            DocumentVolume v = o.Volumes[k];
+            w.Write("  <object id=\"");
+            w.Write(XmlText.Number(volumeIds[k]));
+            w.Write("\" p:UUID=\"");
+            w.Write(Uuid(uuidBase is { } b ? (uint)k + b : (uint)volumeIds[k], SubObjectUuidSuffix));
+            w.Write("\" type=\"model\">\n   <mesh>\n    <vertices>\n");
+            w.WriteTo(output);
+            w.Clear();
+
+            double[] c = v.Mesh.CoordinatesMm;
+            int vertices = c.Length / 3;
+            OrderedTextBlocks.Write(output, (vertices + BlockItems - 1) / BlockItems, (block, x) =>
+            {
+                int end = Math.Min(vertices, (block + 1) * BlockItems);
+                for (int p = block * BlockItems * 3; p < end * 3; p += 3)
+                {
+                    if ((p % (3 * 4096)) == 0)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                    }
+
+                    x.Write("     <vertex x=\"");
+                    x.Write(XmlText.Number(c[p]));
+                    x.Write("\" y=\"");
+                    x.Write(XmlText.Number(c[p + 1]));
+                    x.Write("\" z=\"");
+                    x.Write(XmlText.Number(c[p + 2]));
+                    x.Write("\"/>\n");
+                }
+            }, cancel);
+
+            w.Write("    </vertices>\n    <triangles>\n");
+            w.WriteTo(output);
+            w.Clear();
+
+            int[] t = v.Mesh.Triangles;
+            int triangles = v.Mesh.TriangleCount;
+            bool painted = v.PaintColor.Length == triangles;
+            OrderedTextBlocks.Write(output, (triangles + BlockItems - 1) / BlockItems, (block, x) =>
+            {
+                int end = Math.Min(triangles, (block + 1) * BlockItems);
+                for (int tri = block * BlockItems; tri < end; tri++)
+                {
+                    if ((tri & 0xFFF) == 0xFFF)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                    }
+
+                    x.Write("     <triangle v1=\"");
+                    x.Write(XmlText.Number(t[tri * 3]));
+                    x.Write("\" v2=\"");
+                    x.Write(XmlText.Number(t[(tri * 3) + 1]));
+                    x.Write("\" v3=\"");
+                    x.Write(XmlText.Number(t[(tri * 3) + 2]));
+                    x.Write('"');
+                    if (painted && v.PaintColor[tri] is { Length: > 0 } paint)
+                    {
+                        x.Write(" paint_color=\"");
+                        x.Write(XmlText.Escape(paint));
+                        x.Write('"');
+                    }
+
+                    // 支撑、接缝、绒毛涂色原样写回：任何逐三角形涂色都不得在 owned 3MF 里丢失。
+                    foreach (KeyValuePair<string, ImmutableArray<string?>> kv in v.OtherPaint)
+                    {
+                        if (kv.Value.Length == triangles && kv.Value[tri] is { Length: > 0 } other)
+                        {
+                            x.Write(' ');
+                            x.Write(kv.Key);
+                            x.Write("=\"");
+                            x.Write(XmlText.Escape(other));
+                            x.Write('"');
+                        }
+                    }
+
+                    x.Write("/>\n");
+                }
+            }, cancel);
+
+            w.Write("    </triangles>\n   </mesh>\n  </object>\n");
+        }
+
+        w.Write(" </resources>\n <build/>\n</model>\n");
+        w.WriteTo(output);
+        output.Finish();
+    }
+
+    /// <summary>涂色串与涂色键全为 ASCII（子模型其余文本恒为 ASCII）。每个部件之前查取消。</summary>
+    private static bool AsciiPaint(DocumentObject o, System.Threading.CancellationToken cancel)
+    {
+        foreach (DocumentVolume v in o.Volumes)
+        {
+            cancel.ThrowIfCancellationRequested();
+            foreach (string? p in v.PaintColor)
+            {
+                if (p is not null && !System.Text.Ascii.IsValid(p))
+                {
+                    return false;
+                }
+            }
+
+            foreach (KeyValuePair<string, ImmutableArray<string?>> kv in v.OtherPaint)
+            {
+                if (!System.Text.Ascii.IsValid(kv.Key))
+                {
+                    return false;
+                }
+
+                foreach (string? p in kv.Value)
+                {
+                    if (p is not null && !System.Text.Ascii.IsValid(p))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 一个物体的子模型：每个部件一个网格对象。取消：每个部件之前、每 4096 个顶点 / 三角形处查。
+    /// 引擎自读的包经 <see cref="SubModelCache"/>（写出器按条目登记的键查、记），这里只管生成。
+    /// </summary>
+    /// <remarks>原来的逐行写法，<see cref="ParallelSubModels"/> 关掉时用。</remarks>
+    private static void WriteSubModelSerial(Stream s, DocumentObject o, int[] volumeIds, uint? uuidBase, System.Threading.CancellationToken cancel)
+    {
+        using var w = new StreamWriter(s, new UTF8Encoding(false), OrderedTextBlocks.WriterChunks.CharsPerWrite, leaveOpen: true);
         w.Write(Header());
         w.Write(" <metadata name=\"" + VersionKey + "\">" + VersionValue + "</metadata>\n");
         w.Write(" <resources>\n");

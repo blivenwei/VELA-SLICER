@@ -690,7 +690,8 @@ public static class DocumentImport
             MeshOffset sourceOffset = default;
             if (threeMf)
             {
-                (double cx, double cy, double cz) = ImportCentre(mesh.CoordinatesMm);
+                // Bambu 文字零件读入不居中，源偏移不设（add_volume(mesh, false) 不调 center_geometry_after_creation）〔Bambu 2.9.2.62 bbs_3mf.cpp:5803–5804，Model.cpp:1475–1486〕。
+                (double cx, double cy, double cz) = BambuTextEdit.IsText(p.Emboss) ? (0, 0, 0) : ImportCentre(mesh.CoordinatesMm);
                 sourceOffset = new MeshOffset(offsetX ?? cx, offsetY ?? cy, offsetZ ?? cz);
             }
 
@@ -866,7 +867,8 @@ public static class DocumentImport
 
     /// <summary>读入不动点：读入的两步对这个网格都是恒等——顶点编号已是 <see cref="FirstUseOrder"/> 的结果，且 <see cref="ImportCentre"/> 求出的中心恰为零。不要求坐标本身是单精度值。
     /// </summary>
-    internal static bool IsImportFixedPoint(DocumentMesh mesh)
+    /// <param name="centre">读入会居中这个网格（Bambu 文字零件读入不居中，传 false 时只查顶点编号）。</param>
+    internal static bool IsImportFixedPoint(DocumentMesh mesh, bool centre = true)
     {
         ArgumentNullException.ThrowIfNull(mesh);
         int vertices = mesh.CoordinatesMm.Length / 3;
@@ -884,12 +886,13 @@ public static class DocumentImport
             }
         }
 
-        return ImportCentre(mesh.CoordinatesMm) == (0, 0, 0);
+        return !centre || ImportCentre(mesh.CoordinatesMm) == (0, 0, 0);
     }
 
     /// <summary>归一到读入不动点：顶点按 <see cref="FirstUseOrder"/> 重编号，坐标取单精度值，每轴平移 (min + max) / 2（双精度精确）；平移后 <see cref="ImportCentre"/> 恰为零，再归一不变。
     /// 返回归一后的网格与平移量。</summary>
-    internal static (DocumentMesh Mesh, double X, double Y, double Z) NormalizeToFixedPoint(double[] coordinates, int[] triangles)
+    /// <param name="centre">false：只重编号、取单精度，不平移（Bambu 文字零件，读入不居中）。</param>
+    internal static (DocumentMesh Mesh, double X, double Y, double Z) NormalizeToFixedPoint(double[] coordinates, int[] triangles, bool centre = true)
     {
         ArgumentNullException.ThrowIfNull(coordinates);
         ArgumentNullException.ThrowIfNull(triangles);
@@ -913,7 +916,7 @@ public static class DocumentImport
                 max = Math.Max(max, c[i]);
             }
 
-            double t = c.Length == 0 ? 0 : (min + max) / 2;
+            double t = c.Length == 0 || !centre ? 0 : (min + max) / 2;
             if (t != 0)
             {
                 for (int i = axis; i < c.Length; i += 3)
@@ -1031,7 +1034,7 @@ public static class DocumentImport
 
     /// <summary>3MF 读入后的耗材号规整〔Lix bbs_3mf.cpp〕：对象 <c>extruder</c> 缺省、为 0 或大于最大耗材号时写 "0"；单部件对象去掉部件的 <c>extruder</c>；多部件时部件为 0 的去掉、大于最大耗材号的写
     /// "0"。</summary>
-    private static DocumentObject NormalizeExtruders(DocumentObject o, int maxFilament)
+    internal static DocumentObject NormalizeExtruders(DocumentObject o, int maxFilament)
     {
         int own = ExtruderOf(o.Config);
         ImmutableSortedDictionary<string, string> cfg = own == 0 || own > maxFilament ? o.Config.SetItem("extruder", "0") : o.Config;
@@ -1261,11 +1264,18 @@ public static class DocumentImport
     }
 
     /// <param name="recordOffset">把居中位移加进部件的源偏移（网格格式；3MF 的源偏移在建对象时已定）。</param>
+    /// <remarks>Bambu 文字零件（<see cref="BambuTextEdit.IsText"/>）不居中：网格在文字坐标系里，零件变换就是文字坐标系，重读后再编辑才不挪位
+    /// 〔Bambu 2.9.2.62 bbs_3mf.cpp:5803–5804〕。</remarks>
     internal static DocumentObject CenterVolumeGeometry(DocumentObject o, bool recordOffset)
     {
         var vols = o.Volumes.ToBuilder();
         for (int v = 0; v < vols.Count; v++)
         {
+            if (BambuTextEdit.IsText(vols[v].Emboss))
+            {
+                continue;
+            }
+
             double[] c = vols[v].Mesh.CoordinatesMm;
             (double sx, double sy, double sz) = ImportCentre(c);
             if (sx == 0 && sy == 0 && sz == 0)

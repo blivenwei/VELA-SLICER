@@ -68,6 +68,9 @@ public readonly record struct PlateMember(int ObjectIndex, int InstanceIndex);
 /// 删掉别的物体、换序后再写出，内容不变。编号仍须全包唯一：原版读入按整数编号（不分子模型）查共享网格，子模型里编号相同的部件会被当成同一网格
 /// 〔Snapmaker Orca 2.4.1 bbs_3mf.cpp 4767–4783、4836–4841〕；原版自己的备份保存也按物体自身的不变量编号（<c>volume_count &lt;&lt; 16 | backup_id</c>，6749–6750）。
 /// 部件 ID 不全在 1..int.MaxValue 内或有重复时，整包退回原版的全局编号（<see cref="StableIds"/> 为 false）。对象编号总照原版。
+/// 引擎自读的包另照原版备份保存的共用网格（<c>SaveStrategy::ShareMesh</c>，Snapmaker Orca 2.4.1 Plater.cpp 17768）：部件的网格与前面某个部件是同一个对象、
+/// 各种逐三角形涂色也相同时，不再写网格，组件指向那个部件所在的子模型与编号（<see cref="SharedOwner"/>）〔bbs_3mf.cpp 6730–6748、6895–6901、7626–7627〕。
+/// D-PERF-010 第 3 期：克隆、粘贴出的物体与原物体共用网格对象，写出只写一份。
 /// </summary>
 public sealed class ObjectNumbering
 {
@@ -77,17 +80,51 @@ public sealed class ObjectNumbering
         var volumeIds = new int[objects.Length][];
         var paths = new string[objects.Length];
         bool stable = stableIds && EntityIdsUsable(objects);
+        var owners = new int[objects.Length][];
+        var firstOf = stable ? new Dictionary<DocumentMesh, List<(int Object, int Volume)>>(ReferenceEqualityComparer.Instance) : null;
         int next = 1;
         for (int i = 0; i < objects.Length; i++)
         {
             int[] v = new int[objects[i].Volumes.Length];
+            int[] owner = new int[v.Length];
             for (int k = 0; k < v.Length; k++)
             {
                 v[k] = stable ? (int)objects[i].Volumes[k].Id : next;
+                owner[k] = -1;
                 next++;
+                if (firstOf is null)
+                {
+                    continue;
+                }
+
+                // 原版按网格指针找先写过的部件，四种涂色都相等才共用〔bbs_3mf.cpp 6731–6745〕；同一物体内的部件不互相共用（组件路径须指向别的子模型）。
+                DocumentVolume vol = objects[i].Volumes[k];
+                if (firstOf.TryGetValue(vol.Mesh, out List<(int Object, int Volume)>? seen))
+                {
+                    foreach ((int o, int q) in seen)
+                    {
+                        if (o != i && SamePaint(objects[o].Volumes[q], vol))
+                        {
+                            owner[k] = o;
+                            v[k] = volumeIds[o][q];
+                            break;
+                        }
+                    }
+                }
+
+                if (owner[k] < 0)
+                {
+                    if (seen is null)
+                    {
+                        firstOf[vol.Mesh] = seen = [];
+                    }
+
+                    seen.Add((i, k));
+                }
             }
 
             volumeIds[i] = v;
+            owners[i] = owner;
             objectIds[i] = next++;
             paths[i] = "3D/Objects/object_" + XmlText.Number(i + 1) + ".model";
         }
@@ -96,6 +133,44 @@ public sealed class ObjectNumbering
         VolumeIds = volumeIds;
         SubModelPaths = paths;
         StableIds = stable;
+        SharedOwner = owners;
+    }
+
+    /// <summary>
+    /// 部件 (i, k) 共用网格时为网格所在物体的下标（编号 <see cref="VolumeIds"/>[i][k] 即该物体那个部件的编号，组件路径为其子模型），否则 −1。
+    /// 只在 <see cref="StableIds"/> 时出现；导出包不共用（原版工程保存不带 ShareMesh）。
+    /// </summary>
+    public IReadOnlyList<int[]> SharedOwner { get; }
+
+    /// <summary>物体 i 有部件共用别的物体的网格（原版其对象 UUID 换后缀，bbs_3mf.cpp 6888）。</summary>
+    public bool SharesMesh(int i) => Array.Exists(SharedOwner[i], o => o >= 0);
+
+    private static bool SamePaint(DocumentVolume a, DocumentVolume b)
+    {
+        if (!SameStates(a.PaintColor, b.PaintColor) || a.OtherPaint.Count != b.OtherPaint.Count)
+        {
+            return false;
+        }
+
+        foreach (KeyValuePair<string, ImmutableArray<string?>> kv in a.OtherPaint)
+        {
+            if (!b.OtherPaint.TryGetValue(kv.Key, out ImmutableArray<string?> other) || !SameStates(kv.Value, other))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SameStates(ImmutableArray<string?> a, ImmutableArray<string?> b)
+    {
+        if (a.IsDefaultOrEmpty || b.IsDefaultOrEmpty)
+        {
+            return a.IsDefaultOrEmpty && b.IsDefaultOrEmpty;
+        }
+
+        return a == b || a.AsSpan().SequenceEqual(b.AsSpan());
     }
 
     /// <summary>部件编号取部件自身的 ID（引擎自读的包），与物体位置无关。</summary>

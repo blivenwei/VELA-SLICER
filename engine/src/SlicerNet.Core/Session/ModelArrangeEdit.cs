@@ -772,16 +772,9 @@ public static class ModelArrangeEdit
         var pts = new List<Point2>();
         foreach (DocumentVolume v in obj.Volumes)
         {
-            if (v.Type != DocumentVolumeType.ModelPart)
+            if (v.Type == DocumentVolumeType.ModelPart)
             {
-                continue;
-            }
-
-            double[] coords = v.Mesh.CoordinatesMm;
-            for (int k = 0; k + 2 < coords.Length; k += 3)
-            {
-                (double x, double y, double z) = v.Transform.Apply(coords[k], coords[k + 1], coords[k + 2]);
-                pts.Add(new Point2(Arrangement.Scaled((r00 * x) + (r01 * y) + (r02 * z)), Arrangement.Scaled((r10 * x) + (r11 * y) + (r12 * z))));
+                pts.AddRange(VolumeHull(v, new HullProjection(r00, r01, r02, r10, r11, r12)));
             }
         }
 
@@ -907,86 +900,59 @@ public static class ModelArrangeEdit
     /// 用部件缓存的三维凸包顶点〔Snapmaker Orca 2.4.1 Model.cpp:1762-1780 ModelObject::convex_hull_2d、2813-2840 calculate_convex_hull / calculate_convex_hull_2d〕；
     /// 这里保持逐顶点的精确结果，只去掉不可能在凸包上的点（负责人 2026-12-17：上色大模型摆盘慢）。
     /// </summary>
-    internal static List<Point2> HullCandidates(List<Point2> pts)
+    /// <summary>部件网格经部件矩阵与实例的旋转缩放投到 XY 的六个系数。</summary>
+    private readonly record struct HullProjection(double R00, double R01, double R02, double R10, double R11, double R12);
+
+    /// <summary>一个网格最近用过的投影凸包（部件矩阵、投影系数 → 凸包顶点）。</summary>
+    private sealed class MeshHulls
     {
-        if (pts.Count < 64)
+        public readonly List<(Affine34 Volume, HullProjection Projection, Point2[] Hull)> Items = [];
+    }
+
+    private const int HullsPerMesh = 8;
+
+    private static readonly ConditionalWeakTable<DocumentMesh, MeshHulls> HullCache = new();
+
+    /// <summary>
+    /// 部件全部顶点经部件矩阵、投影系数取整后的凸包顶点：对象的排布轮廓是各部件这些点合起来的凸包，与直接取全部顶点相同（凸包外的点不影响结果）。
+    /// 按网格对象（不可变）缓存最近几种变换：克隆、粘贴的物体共用网格，摆盘不转动时变换不变，不再逐件投影全部顶点。原版同样缓存部件凸包
+    /// （<c>ModelVolume::m_convex_hull</c> 与网格一起共享，Snapmaker Orca 2.4.1 Model.hpp 1119–1125），排布多边形由凸包求〔Model.cpp ModelInstance::get_arrange_polygon〕。
+    /// 性能：173 万面的模型每件每次投影约 0.4 s（D-PERF-010 第 3 期）。
+    /// </summary>
+    private static Point2[] VolumeHull(DocumentVolume v, HullProjection r)
+    {
+        MeshHulls hulls = HullCache.GetValue(v.Mesh, static _ => new MeshHulls());
+        lock (hulls)
         {
-            return pts;
-        }
-
-        Point2 minX = pts[0], maxX = pts[0], minY = pts[0], maxY = pts[0], minS = pts[0], maxS = pts[0], minD = pts[0], maxD = pts[0];
-        foreach (Point2 p in pts)
-        {
-            if (p.X < minX.X)
+            foreach ((Affine34 volume, HullProjection projection, Point2[] hull) in hulls.Items)
             {
-                minX = p;
-            }
-
-            if (p.X > maxX.X)
-            {
-                maxX = p;
-            }
-
-            if (p.Y < minY.Y)
-            {
-                minY = p;
-            }
-
-            if (p.Y > maxY.Y)
-            {
-                maxY = p;
-            }
-
-            Int128 sum = (Int128)p.X + p.Y, diff = (Int128)p.X - p.Y;
-            if (sum < (Int128)minS.X + minS.Y)
-            {
-                minS = p;
-            }
-
-            if (sum > (Int128)maxS.X + maxS.Y)
-            {
-                maxS = p;
-            }
-
-            if (diff < (Int128)minD.X - minD.Y)
-            {
-                minD = p;
-            }
-
-            if (diff > (Int128)maxD.X - maxD.Y)
-            {
-                maxD = p;
-            }
-
-        }
-
-        Point2[] poly = SlicePreparation.ConvexHull([minX, maxX, minY, maxY, minS, maxS, minD, maxD]); // 逆时针，无共线点
-        if (poly.Length < 3)
-        {
-            return pts;
-        }
-
-        var kept = new List<Point2>(Math.Min(pts.Count, 4096));
-        foreach (Point2 p in pts)
-        {
-            bool inside = true;
-            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
-            {
-                if (Predicates.Orient(poly[j], poly[i], p) <= 0)
+                if (volume == v.Transform && projection == r)
                 {
-                    inside = false;
-                    break;
+                    return hull;
                 }
             }
+        }
 
-            if (!inside)
+        Affine34 t = v.Transform;
+        List<Point2> pts = ProjectedHull.Project(v.Mesh.CoordinatesMm, (px, py, pz) =>
+        {
+            (double x, double y, double z) = t.Apply(px, py, pz);
+            return new Point2(Arrangement.Scaled((r.R00 * x) + (r.R01 * y) + (r.R02 * z)), Arrangement.Scaled((r.R10 * x) + (r.R11 * y) + (r.R12 * z)));
+        });
+        Point2[] result = pts.Count > 0 ? [.. SlicePreparation.ConvexHull(pts)] : [];
+        lock (hulls)
+        {
+            hulls.Items.Insert(0, (v.Transform, r, result));
+            if (hulls.Items.Count > HullsPerMesh)
             {
-                kept.Add(p);
+                hulls.Items.RemoveAt(hulls.Items.Count - 1);
             }
         }
 
-        return kept;
+        return result;
     }
+
+    internal static List<Point2> HullCandidates(List<Point2> pts) => pts.Count < 64 ? pts : ProjectedHull.Candidates([.. pts]);
 
     /// <summary>ModelVolume::get_extruders：涂色用到的状态（1 起、升序），有未涂（状态 0）的三角形时再加部件的耗材（extruder_id，0 按 1）。</summary>
     private static void AddVolumeExtruders(DocumentObject obj, DocumentVolume v, int filamentCount, List<int> ids)
@@ -1442,6 +1408,10 @@ public static class ModelArrangeEdit
     {
         private readonly List<Point2[]> _occupied = [];
         private readonly List<(long MinX, long MinY, long MaxX, long MaxY)> _boxes = [];
+
+        // 与 _occupied 一一对应：单环区域的凸包信息，供免求交的判定（OverlapProof）；多环（可能带孔）为 null，照常求交。
+        private readonly List<OverlapProof.Shape?> _shapes = [];
+
         private readonly Point2[] _bed;
         private readonly (long MinX, long MinY, long MaxX, long MaxY) _bedBox;
         private readonly bool _rectangular;
@@ -1498,6 +1468,7 @@ public static class ModelArrangeEdit
             {
                 _occupied.Add(r);
                 _boxes.Add(Box(r));
+                _shapes.Add(rings.Count == 1 ? new OverlapProof.Shape(r) : null);
             }
         }
 
@@ -1511,6 +1482,7 @@ public static class ModelArrangeEdit
             {
                 Raw = Rotated(ap.Contour, ap.Rotation, default);
                 Padded = Inflated(Raw, ap.Inflation);
+                PaddedShape = Padded.Count == 1 ? new OverlapProof.Shape(Padded[0]) : null;
                 RawBox = Box(Raw);
                 PaddedBox = (long.MaxValue, long.MaxValue, long.MinValue, long.MinValue);
                 foreach (Point2[] r in Padded)
@@ -1523,6 +1495,8 @@ public static class ModelArrangeEdit
             public Point2[] Raw { get; }
 
             public List<Point2[]> Padded { get; }
+
+            public OverlapProof.Shape? PaddedShape { get; }
 
             public (long MinX, long MinY, long MaxX, long MaxY) RawBox { get; }
 
@@ -1542,16 +1516,32 @@ public static class ModelArrangeEdit
             {
                 (long MinX, long MinY, long MaxX, long MaxY) box = (prepared.PaddedBox.MinX + t.X, prepared.PaddedBox.MinY + t.Y, prepared.PaddedBox.MaxX + t.X, prepared.PaddedBox.MaxY + t.Y);
                 List<Point2[]>? nearby = null;
+                List<OverlapProof.Shape>? shapes = prepared.PaddedShape is null ? null : [];
                 for (int i = 0; i < _occupied.Count; i++)
                 {
                     (long MinX, long MinY, long MaxX, long MaxY) o = _boxes[i];
                     if (box.MinX <= o.MaxX && o.MinX <= box.MaxX && box.MinY <= o.MaxY && o.MinY <= box.MaxY)
                     {
                         (nearby ??= []).Add(_occupied[i]);
+                        if (_shapes[i] is { } shape)
+                        {
+                            shapes?.Add(shape);
+                        }
+                        else
+                        {
+                            shapes = null;
+                        }
                     }
                 }
 
-                if (nearby is not null)
+                // 能证明有无正面积交集时不求交（结果与求交相同，见 OverlapProof）。
+                bool? proven = nearby is not null && shapes is not null ? OverlapProof.Overlaps([prepared.PaddedShape!], t, shapes) : null;
+                if (proven == true)
+                {
+                    return false;
+                }
+
+                if (nearby is not null && proven is null)
                 {
                     var moved = new List<Point2[]>(prepared.Padded.Count);
                     foreach (Point2[] r in prepared.Padded)

@@ -90,7 +90,7 @@ internal sealed class ProjectOpenCommand : IWorkerCommand
         }
 
         DocumentSession model = DocumentSessionHost.Session;
-        if (!model.TryBeginOperation())
+        if (!model.TryBeginEdit())
         {
             ProjectCommandSupport.Reply(request, context, "Busy", null);
             return true;
@@ -290,7 +290,7 @@ internal sealed class ProjectOpenCommand : IWorkerCommand
     {
         registered = false;
         cancel.ThrowIfCancellationRequested();
-        var session = new DocumentSession(DocumentMode.Project);
+        var session = new DocumentSession(DocumentMode.Project) { EditStarting = DocumentSessionHost.CancelPreSliceChecks };
         if (!session.TryCommit(0, loaded.State!, out DocumentState state))
         {
             return Fail(request, "InternalError", SlicerNet.Core.Messages.MessageTable.Format("E-WRK-PRJ-INTERNAL"));
