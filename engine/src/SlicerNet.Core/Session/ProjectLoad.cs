@@ -182,7 +182,7 @@ public static class ProjectLoad
             return ProjectLoadOutcome.Fail("IoError", "Project source not found");
         }
 
-        if (length > DocumentImport.MaxFileBytes)
+        if (length > DocumentImport.MaxFileBytes) // 只剩容量上限（DocumentImport.MaxFileBytes，负责人 2026-12-18 选甲撤掉 500 MB）
         {
             return ProjectLoadOutcome.Fail("Unsupported", "Import budget exceeded: fileBytes " + length.ToString(CultureInfo.InvariantCulture) + " > limit "
                 + DocumentImport.MaxFileBytes.ToString(CultureInfo.InvariantCulture));

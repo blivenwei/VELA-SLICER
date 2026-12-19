@@ -101,6 +101,15 @@ internal static class OperationFailureText
         (["Only an empty plate can be deleted"], "Only an empty plate can be deleted.", "Move or delete the objects on the plate first."),
         (["Only one plate left"], "Only one plate left, it cannot be deleted.", "A project keeps at least one plate."),
         (["The project has the most plates"], "The project has the most plates (36).", "Delete a plate you do not need, then add one."),
+        // The engine's limits (DocumentImport.MaxObjects / MaxFileBytes; no triangle limit and no 500 MB file limit since owner 12-18, as the
+        // original; MaxFileBytes is now only what one byte array holds, about 2 GB), its
+        // out-of-memory refusal (MemoryCheck: the scene is left as it was) and the per-part mesh snapshot limit (OmshWriter, 1 GiB).
+        (["Not enough memory"], "There is not enough memory for this.", "Close other programs, or work with fewer or simpler models, then try again. Nothing was changed."),
+        // Out of disk space while a file is opened (ProjectInputFailure; no expanded-size limit on a 3MF since owner 12-18).
+        (["Not enough disk space"], "There is not enough disk space for this.", "Free up some disk space, then try again."),
+        (["Mesh exceeds snapshot limit"], "This part is too large to show.", "Simplify the part or split it into smaller parts, then try again."),
+        (["Import budget exceeded: objects ", "Import budget exceeded: objectCount "], "There would be more than 2000 objects.", "Delete some objects, then try again."),
+        (["Import budget exceeded: fileBytes "], "The file is too large to open (over 2 GB).", "Split the model into several files, or simplify it and save it again."),
     ];
 
     // Engine sentences whose plain wording depends on the operation: checked before Known.

@@ -323,7 +323,7 @@ public sealed partial class EditorSession
                 await using var stream = new FileStream(mergedInput, FileMode.Open, FileAccess.Read, FileShare.Read);
                 mergedSha = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct));
             }
-            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or OperationCanceledException)
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or OperationCanceledException or OutOfMemoryException)
             {
                 try { assets.Release(mergedInput); } catch (IOException) { }
                 if (ex is InvalidDataException) return (null, new(ErrorCode.ImportFailed, "Remapping the project's filaments: " + ex.Message));
@@ -340,7 +340,7 @@ public sealed partial class EditorSession
                 await using var stream = new FileStream(mergedInput, FileMode.Open, FileAccess.Read, FileShare.Read);
                 mergedSha = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct));
             }
-            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or OperationCanceledException)
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or OperationCanceledException or OutOfMemoryException)
             {
                 try { assets.Release(mergedInput); } catch (IOException) { }
                 if (ex is InvalidDataException) return (null, new(ErrorCode.ImportFailed, "Carrying the project's plate settings: " + ex.Message));

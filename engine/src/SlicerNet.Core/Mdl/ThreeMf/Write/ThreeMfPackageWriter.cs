@@ -633,9 +633,8 @@ internal sealed class SourcePackage
 
         try
         {
-            using var m = new MemoryStream();
-            CopyTo(hit.Entry, m);
-            bytes = m.ToArray();
+            using var src = new ZipEntryStream(data, hit.Entry, ZipLimits.Default, hit.Before, ThreeMfImporter.IsModel(hit.Entry.Name));
+            bytes = src.ReadAllBytes();
             return true;
         }
         catch (ImportException e)

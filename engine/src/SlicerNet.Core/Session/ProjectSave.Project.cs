@@ -83,7 +83,7 @@ public static partial class ProjectSave
         {
             // 源包颜色来源不合同应用 Worker 回 Unsupported（ProjectColourTransfer.Save）。
             return plan.Colour?.Problem is not null ? new("Unsupported", plan.Colour.Problem)
-                : difference is not null ? new("InternalError", difference)
+                : difference is not null ? new(MemoryCheck.IsMemoryText(difference) ? "Unsupported" : "InternalError", difference) // 读回时内存不够：同其他命令回 Unsupported
                 // 改名失败（目标已存在且不覆盖等）：原版原生层存到应用的暂存文件（改名不会失败），再由应用 File.Move(stage, target, overwrite) 换上，回其 .NET 异常原文。
                 : verified ? new("IoError", MoveFailureMessage(e.InnerException ?? e, target))
                 : new("IoError", "Native 3MF writer failed");

@@ -484,6 +484,7 @@ internal static class StyleB
             }
 
             _triangles += triangles;
+            MemoryCheck.Reserve(32L * triangles); // 同 Expander：内存不够时先报（MemoryCheck）
             if (_triangles > opt.MaxTriangles)
             {
                 throw new ImportException(MdlCodes.LimitExpandTriangles, string.Create(CultureInfo.InvariantCulture, $"expanded triangle count exceeds {opt.MaxTriangles}"), path);

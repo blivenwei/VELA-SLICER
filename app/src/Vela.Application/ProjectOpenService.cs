@@ -117,6 +117,7 @@ public sealed class ProjectOpenService : IAsyncDisposable
         }
         catch(OperationCanceledException) { return new(ErrorCode.Cancelled,null); }
         catch(ProjectInputException ex) { return new(ex.ErrorCode,null,ex.Message); }
+        catch(Exception ex) when(ProjectInputFailure.From(ex) is { } plain) { return new(plain.ErrorCode,null,plain.Message); }
         catch(InvalidDataException ex) { return new(ErrorCode.ImportFailed,null,ex.Message); }
         catch(Exception ex) when(ex is System.Text.Json.JsonException or System.Text.DecoderFallbackException)
         { return new(ErrorCode.ImportFailed,null,ex.Message); }
@@ -137,7 +138,7 @@ public sealed class ProjectOpenService : IAsyncDisposable
 
     private static void ValidateLimits(ProjectInputLimits value)
     {
-        if(value.MaximumFileBytes<1 || value.MaximumEntries<1 || value.MaximumEntryBytes<1 || value.MaximumExpandedBytes<1 ||
+        if(value.MaximumFileBytes<1 || value.MaximumEntries<1 ||
             value.MaximumCentralDirectoryBytes<1 || value.RatioCheckMinimumBytes<1 || value.MaximumSettingsBytes<1 ||
             !double.IsFinite(value.MaximumCompressionRatio) || value.MaximumCompressionRatio<1)
             throw new ArgumentException("Input budgets must be positive and finite.");

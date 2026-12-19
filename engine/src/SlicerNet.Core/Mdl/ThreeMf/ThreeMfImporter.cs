@@ -7,7 +7,9 @@ using SlicerNet.Core.Mesh;
 
 namespace SlicerNet.Core.Mdl.ThreeMf;
 
-public sealed record ImportOptions(int MaxEntries = 20_000, int MaxParts = 100_000, long MaxTriangles = 50_000_000, int MaxObjects = 100_000)
+/// <summary>读入上限。<paramref name="MaxTriangles"/> 缺省不设上限（long.MaxValue）：原版不按三角形数拒绝，负责人 2026-12-18 选甲撤掉原来的 5000 万
+/// （原为本库的资源防护）；内存不够时报 "Not enough memory"（SlicerNet.Core.MemoryCheck），单个部件超出数组容量时分配本身抛 OutOfMemoryException，同样报内存不够。</summary>
+public sealed record ImportOptions(int MaxEntries = 20_000, int MaxParts = 100_000, long MaxTriangles = long.MaxValue, int MaxObjects = 100_000)
 {
     public ZipLimits Zip { get; init; } = ZipLimits.Default;
 
@@ -160,6 +162,7 @@ public static class ThreeMfImporter
             style = ProjectStyle.StyleA;
             if (ctx.Find(ModelSettings) is ZipEntry ms)
             {
+                ZipEntryStream.ReserveText(ms.UncompressedSize);
                 styleA = StyleAConfig.Read(ctx.OpenGuarded(ms), ms.Name, ctx.MaxChars(ms), ctx.EmbossFile);
                 if (ctx.Find(SliceInfo) is ZipEntry si)
                 {
@@ -200,6 +203,7 @@ public static class ThreeMfImporter
         List<string> profileUnusable = [];
         if (ctx.Find(LayerHeightsProfile.EntryName) is ZipEntry lhp)
         {
+            ZipEntryStream.ReserveText(lhp.UncompressedSize);
             LayerHeightsProfile.Result profiles = LayerHeightsProfile.Read(ctx.Open(lhp), built.Objects);
             profileUnusable = profiles.Unusable;
             foreach ((int o, long[] profile) in profiles.ByObject)
@@ -212,6 +216,7 @@ public static class ThreeMfImporter
         // 手绘 brim 耳朵点条目：按物体序号（从 1 起）挂到物体上；条目本身照常原样保留。
         if (ctx.Find(BrimEarPoints.EntryName) is ZipEntry bep)
         {
+            ZipEntryStream.ReserveText(bep.UncompressedSize);
             foreach ((int o, BrimPoint[] points) in BrimEarPoints.Read(ctx.Open(bep), built.Objects.Count))
             {
                 ModelObject obj = built.Objects[o];
@@ -633,6 +638,8 @@ public static class ThreeMfImporter
                 return null;
             }
 
+            ZipEntryStream.ReserveText(entry.Bytes.Length);
+
             string text = System.Text.Encoding.UTF8.GetString(entry.Bytes);
             return text.StartsWith((char)0xFEFF) ? text[1..] : text;
         }
@@ -646,9 +653,7 @@ public static class ThreeMfImporter
             }
 
             using ZipEntryStream s = Open(e);
-            using var m = new System.IO.MemoryStream();
-            s.CopyTo(m);
-            return (e.Name, m.ToArray());
+            return (e.Name, s.ReadAllBytes());
         }
     }
 }

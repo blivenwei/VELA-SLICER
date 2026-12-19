@@ -219,7 +219,7 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
                 // 源包颜色来源不合同应用 Worker 回 Unsupported（ProjectColourTransfer.Save）。写出、核对都过了而最后改名失败（目标已存在且不覆盖等）：
                 // 原版原生层存到暂存文件，再由 File.Move(stage, target, overwrite) 换上，回其 .NET 异常原文。
                 return colour.Problem is not null ? ("Unsupported", colour.Problem)
-                    : difference is not null ? ("InternalError", difference)
+                    : difference is not null ? (SlicerNet.Core.MemoryCheck.IsMemoryText(difference) ? "Unsupported" : "InternalError", difference) // 读回时内存不够：同其他命令回 Unsupported
                     : verified && e.InnerException is IOException or UnauthorizedAccessException ? ("IoError", ProjectSave.MoveFailureMessage(e.InnerException!, path))
                     : ("IoError", "Native 3MF writer failed");
             }

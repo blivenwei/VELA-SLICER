@@ -59,12 +59,12 @@ internal sealed class FillBedPlanCommand : IWorkerCommand
             prepared = Prepare(r, out code, out message);
         }
 #pragma warning disable CA1031 // 任何意外都以错误应答结束（G8）
-        catch (Exception)
+        catch (Exception e)
 #pragma warning restore CA1031
         {
             prepared = null;
-            code = "InternalError";
-            message = "Fill bed failed unexpectedly.";
+            code = SlicerNet.Core.MemoryCheck.Code(e, "InternalError");
+            message = SlicerNet.Core.MemoryCheck.Text(e, "Fill bed failed unexpectedly.");
         }
 
         if (prepared is null)
@@ -122,10 +122,10 @@ internal sealed class FillBedPlanCommand : IWorkerCommand
                 frame = DocumentSessionHost.Result(request, "ImportFailed", "Fill bed failed. Found some exceptions when processing object geometries.");
             }
 #pragma warning disable CA1031 // 后台任务的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）
-            catch (Exception)
+            catch (Exception e)
 #pragma warning restore CA1031
             {
-                frame = DocumentSessionHost.Result(request, "InternalError", "Fill bed failed unexpectedly.");
+                frame = DocumentSessionHost.Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, "Fill bed failed unexpectedly."));
             }
             finally
             {

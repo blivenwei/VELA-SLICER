@@ -51,9 +51,7 @@ public static class ThreeMfWriter
                 using var src = new ZipEntryStream(package.Source, e, package.Limits, before, ThreeMfImporter.IsModel(e.Name));
                 if (string.Equals(e.Name, ProjectSettingsEntry, StringComparison.Ordinal))
                 {
-                    using var whole = new MemoryStream();
-                    src.CopyTo(whole);
-                    dst.Write(Write.ProjectSettingsWriteback.Apply(whole.ToArray()));
+                    dst.Write(Write.ProjectSettingsWriteback.Apply(src.ReadAllBytes()));
                     continue;
                 }
 

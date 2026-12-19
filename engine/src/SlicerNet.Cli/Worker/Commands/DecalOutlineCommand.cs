@@ -37,10 +37,10 @@ internal sealed class DecalOutlineCommand : IWorkerCommand
         {
             data = DecalEdit.Outline(payload, out code, out error);
         }
-        catch (System.Exception e) when (e is not System.OutOfMemoryException)
+        catch (System.Exception e)
         {
             // 编译里漏出的意外异常：照派生失败同码回帧（G7），不让请求没有结局。
-            (data, code, error) = (null, "ImportFailed", e.Message);
+            (data, code, error) = (null, SlicerNet.Core.MemoryCheck.Code(e, "ImportFailed"), SlicerNet.Core.MemoryCheck.Text(e, e.Message));
         }
 
         if (data is null)

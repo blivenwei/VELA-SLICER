@@ -614,6 +614,13 @@ public sealed partial class EditorSession : IAsyncDisposable
         }
         catch (ProjectInputException ex) { return new(ex.ErrorCode,ex.Message); }
         catch (OperationCanceledException) { return new(ErrorCode.Cancelled); }
+        catch (Exception ex) when (ProjectInputFailure.From(ex) is { } plain)
+        {
+            // Out of memory or disk while opening: the engine may already hold the new model (a later step of a U1 conversion failed), so
+            // the next edit reloads the document's model into it.
+            Volatile.Write(ref nativeModelDiverged, true);
+            return plain;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { return new(ErrorCode.IoError, ex.Message); }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException or InvalidOperationException or KeyNotFoundException)

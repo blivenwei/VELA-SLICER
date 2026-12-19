@@ -213,6 +213,13 @@ internal static class WorkerSliceJob
         byte[] modelBytes;
         try
         {
+            // 输入超过一个字节数组的容量（DocumentImport.MaxFileBytes，约 2 GB）时读不进来：回同 import 的"文件太大"（负责人 2026-12-18 选甲），不当作读不出交原版。
+            if (snapshot is null && new FileInfo(inputPath).Length is var inputBytes && inputBytes > SlicerNet.Core.Session.DocumentImport.MaxFileBytes)
+            {
+                string tooLarge = SlicerNet.Core.Session.DocumentImport.FileTooLarge(inputBytes);
+                return new SliceVerdict(SliceClass.R3, ExitCode.InputError, [new WorkerReason("input", "E-IO", Path.GetFileName(inputPath), tooLarge)], tooLarge) { ReplyCode = "Unsupported" };
+            }
+
             modelBytes = snapshot ?? File.ReadAllBytes(inputPath);
             File.WriteAllBytes(model, modelBytes);
         }

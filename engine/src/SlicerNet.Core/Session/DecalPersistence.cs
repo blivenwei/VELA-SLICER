@@ -551,15 +551,14 @@ internal static class DecalPersistence
             }
 
             using var s = new ZipEntryStream(source, e, ZipLimits.Default, 0, false);
-            using var m = new MemoryStream();
-            s.CopyTo(m);
+            byte[] bytes = s.ReadAllBytes();
             if (PartNames.FoldAscii(e.Name) == "metadata/u1_decals.json")
             {
-                main ??= m.ToArray();
+                main ??= bytes;
             }
             else
             {
-                detached.Add(m.ToArray());
+                detached.Add(bytes);
             }
         }
 

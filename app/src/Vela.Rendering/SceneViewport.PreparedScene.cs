@@ -78,8 +78,14 @@ public sealed partial class SceneViewport
         var ranges = new int[scene.Count + 1];
         var vertices = SceneVertices(ranges);
         var plan = TakeUploadPlan(ranges);
+        // as UploadSceneVertices without the GPU: a whole upload takes the old segments it can (TakeReusePlan) and writes the others
+        var reuse = plan is null ? TakeReusePlan(ranges, SegmentsOnGpu()) : null;
+        LastReusedMeshes = reuse?.Count(x => x >= 0) ?? 0;
+        LastWrittenMeshes = plan?.Length ?? scene.Count - LastReusedMeshes;
+        var baked = reuse is null ? null : BakedAfterReuse(reuse);
         if (plan is null) uploadedRanges = ranges;
-        NoteSceneBaked(scene, plan);
+        bufferRanges = ranges;
+        NoteSceneBaked(scene, plan, baked);
         dirty = false;
         return vertices.Length;
     }

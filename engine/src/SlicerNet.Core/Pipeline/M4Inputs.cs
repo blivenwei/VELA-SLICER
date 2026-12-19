@@ -2280,9 +2280,7 @@ public static class M4Inputs
     private static byte[] ReadEntry(IPackageSource source, ZipEntry entry)
     {
         using var s = new ZipEntryStream(source, entry, ZipLimits.Default, 0, false);
-        using var m = new MemoryStream();
-        s.CopyTo(m);
-        return m.ToArray();
+        return s.ReadAllBytes();
     }
 
     private static List<(string, Messages.MessageText)> ErrorsOf(ConfigDiagnostics d)

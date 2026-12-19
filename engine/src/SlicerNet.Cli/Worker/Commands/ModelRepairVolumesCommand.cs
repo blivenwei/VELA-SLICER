@@ -117,10 +117,10 @@ internal sealed class ModelRepairVolumesCommand : IWorkerCommand
             frame = DocumentSessionHost.Result(request, "Cancelled", CancelledMessage);
         }
 #pragma warning disable CA1031 // 后台任务的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）
-        catch (Exception)
+        catch (Exception e)
 #pragma warning restore CA1031
         {
-            frame = DocumentSessionHost.Result(request, "InternalError", "Repair failed unexpectedly.");
+            frame = DocumentSessionHost.Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, "Repair failed unexpectedly."));
         }
         finally
         {

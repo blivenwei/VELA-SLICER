@@ -47,6 +47,7 @@ public sealed record ImportRequest(string Path, int PlateIndex)
 
     /// <summary>用户文件的真实路径（应用读的是自己复制出的副本）：只当作来源记录的文字，不打开。null 时只读 3MF 元数据，不补任何来源。</summary>
     public string? SourceFile { get; init; }
+
 }
 
 /// <summary>工程模式载入另要的读入结果：读入的场景与文件的工程配置原文（没有为 null）。</summary>
@@ -56,9 +57,10 @@ internal sealed record ImportSource(Scene Scene, List<KeyValuePair<string, strin
 /// 文件配置 + 所选盘配置"，预设选择清空，保持文件坐标。</summary>
 public static class DocumentImport
 {
-    public const long MaxFileBytes = 500_000_000;
+    /// <summary>文件大小只剩容量上限：整份读进一个字节数组（<see cref="File.ReadAllBytes(string)"/>）能放下的最大字节数（Array.MaxLength，约 2 GB）。
+    /// 原版不限文件大小；负责人 2026-12-18 选甲撤掉原来的 500,000,000，超过容量时回看得懂的"文件太大"（应用按 "Import budget exceeded: fileBytes " 换成白话）。</summary>
+    public const long MaxFileBytes = 0x7FFFFFC7;
     public const int MaxObjects = 2000;
-    public const long MaxTriangles = 20_000_000;
 
     private const string ProjectSettingsEntryFolded = "metadata/project_settings.config";
     internal const string CalibrationKey = "u1tco_machine_calibration";
@@ -102,6 +104,20 @@ public static class DocumentImport
     /// </summary>
     internal static SessionOutcome Run(DocumentState current, ImportRequest request, CancellationToken cancel, out ImportSource? read)
     {
+        try
+        {
+            return RunCore(current, request, cancel, out read);
+        }
+        catch (OutOfMemoryException)
+        {
+            // 内存不够（MemoryCheck）：建到一半的状态随之丢弃，会话不变。
+            read = null;
+            return MemoryCheck.Fail("to read the model file.");
+        }
+    }
+
+    private static SessionOutcome RunCore(DocumentState current, ImportRequest request, CancellationToken cancel, out ImportSource? read)
+    {
         read = null;
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(request);
@@ -124,19 +140,7 @@ public static class DocumentImport
             return Budget("objects", scene.Objects.Count, MaxObjects);
         }
 
-        long triangles = 0;
-        foreach (ModelObject o in scene.Objects)
-        {
-            foreach (Part p in o.Parts)
-            {
-                triangles += p.TriangleCount;
-            }
-        }
-
-        if (triangles > MaxTriangles)
-        {
-            return Budget("triangles", triangles, MaxTriangles);
-        }
+        // 三角形数不设上限（负责人 2026-12-18 选甲，照原版：原版导入、粘贴、克隆、铺满打印板都不按三角形数拒绝）；内存不够时报 "Not enough memory"（MemoryCheck）。
 
         // 工程配置（只有 3MF 有）。
         List<KeyValuePair<string, string>>? projectConfig = null;
@@ -340,11 +344,16 @@ public static class DocumentImport
                 return Budget("fileBytes", length, MaxFileBytes);
             }
 
+            MemoryCheck.Reserve(length);
             bytes = File.ReadAllBytes(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return SessionOutcome.Fail("IoError", "Model file could not be read");
+        }
+        catch (OutOfMemoryException)
+        {
+            return MemoryCheck.Fail("to read the model file.");
         }
 
         cancel.ThrowIfCancellationRequested();
@@ -363,6 +372,10 @@ public static class DocumentImport
         catch (ImportException e)
         {
             return SessionOutcome.Fail("ImportFailed", "Model file could not be imported (" + e.Error.Code + ")");
+        }
+        catch (OutOfMemoryException)
+        {
+            return MemoryCheck.Fail("to read the model file.");
         }
     }
 
@@ -582,6 +595,9 @@ public static class DocumentImport
 
         return true;
     }
+
+    /// <summary>文件超过 <see cref="MaxFileBytes"/> 时的固定消息（import、project-open 与切片输入共用）。</summary>
+    public static string FileTooLarge(long bytes) => Budget("fileBytes", bytes, MaxFileBytes).Message!;
 
     internal static SessionOutcome Budget(string field, long n, long limit) =>
         SessionOutcome.Fail("Unsupported", "Import budget exceeded: " + field + " " + n.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -1543,9 +1559,7 @@ public static class DocumentImport
             }
 
             using var s = new ZipEntryStream(source, entry, ZipLimits.Default, 0, false);
-            using var m = new MemoryStream();
-            s.CopyTo(m);
-            ReadOnlyMemory<byte> bytes = m.GetBuffer().AsMemory(0, (int)m.Length);
+            ReadOnlyMemory<byte> bytes = s.ReadAllBytes();
             if (bytes.Span.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]))
             {
                 bytes = bytes[3..];

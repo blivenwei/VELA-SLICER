@@ -52,6 +52,42 @@ internal static class BakedTransforms
         && a.MaterialSlot == b.MaterialSlot && a.VolumeType == b.VolumeType && a.ObjectIndex == b.ObjectIndex && a.VolumeIndex == b.VolumeIndex
         && a.InstanceIndex == b.InstanceIndex;
 
+    /// <summary>Per mesh of <paramref name="current"/> (segments <paramref name="ranges"/>), the mesh of <paramref name="baked"/> (segments
+    /// <paramref name="bakedRanges"/>, on the GPU) whose segment it can take as it is: the same mesh data, colour, slot and volume type, the
+    /// same vertex count, and a transform reachable by a matrix (Delta); -1 for the others; null when no segment can be taken. Several meshes
+    /// may take the same segment (copies of one object share its mesh); one built with the same transform is preferred (no float
+    /// rounding of another placement carried over). <paramref name="written"/>: per baked mesh whether its segment is complete (null: all).</summary>
+    public static int[]? Reusable(IReadOnlyList<RenderMesh> baked, int[] bakedRanges, IReadOnlyList<RenderMesh> current, int[] ranges, bool[]? written = null)
+    {
+        if (bakedRanges.Length != baked.Count + 1 || ranges.Length != current.Count + 1) return null;
+        var byMesh = new Dictionary<MeshData, List<int>>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < baked.Count; i++)
+        {
+            if (bakedRanges[i + 1] <= bakedRanges[i] || written is not null && (i >= written.Length || !written[i])) continue;
+            if (!byMesh.TryGetValue(baked[i].Mesh, out var list)) byMesh[baked[i].Mesh] = list = [];
+            list.Add(i);
+        }
+        int[]? source = null;
+        for (var j = 0; j < current.Count; j++)
+        {
+            var count = ranges[j + 1] - ranges[j];
+            if (count <= 0 || !byMesh.TryGetValue(current[j].Mesh, out var candidates)) continue;
+            var chosen = -1;
+            foreach (var i in candidates)
+            {
+                RenderMesh a = baked[i], b = current[j];
+                if (bakedRanges[i + 1] - bakedRanges[i] != count || a.Color != b.Color || a.MaterialSlot != b.MaterialSlot || a.VolumeType != b.VolumeType
+                    || Delta(a.Transform, b.Transform) is not { } delta) continue;
+                if (chosen < 0) chosen = i;
+                if (delta.IsIdentity) { chosen = i; break; }
+            }
+            if (chosen < 0) continue;
+            if (source is null) { source = new int[current.Count]; Array.Fill(source, -1); }
+            source[j] = chosen;
+        }
+        return source;
+    }
+
     /// <summary>True when the paint overlay built for <paramref name="a"/> serves <paramref name="b"/> up to the transform (same meshes
     /// in the same order by part).</summary>
     public static bool SameParts(IReadOnlyList<RenderMesh> a, IReadOnlyList<RenderMesh> b)

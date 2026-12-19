@@ -62,8 +62,9 @@ internal sealed class SliceCheckCommand : IWorkerCommand
         {
             outcome = check();
         }
-        catch (Exception e) when (e is not OutOfMemoryException)
+        catch (Exception e)
         {
+            // 内存不够也照"检查不可用"回 InternalError（负责人 2026-12-18：不得卡死）；原先放过 OutOfMemoryException，后台任务出错后这条请求没有应答。
             failure = e;
         }
         finally
@@ -84,7 +85,15 @@ internal sealed class SliceCheckCommand : IWorkerCommand
             return;
         }
 
-        context.Reply(WorkerFrames.Response(request.RequestId, "result", SessionOutcome.Success, null, w => SessionSliceCheck.Write(w, outcome!, project)));
+        try
+        {
+            context.Reply(WorkerFrames.Response(request.RequestId, "result", SessionOutcome.Success, null, w => SessionSliceCheck.Write(w, outcome!, project)));
+        }
+        catch (OutOfMemoryException e)
+        {
+            // 写结果时内存不够：同样要有应答（负责人 2026-12-18：不得卡死）。
+            context.Reply(WorkerFrames.Response(request.RequestId, "result", "InternalError", "pre-slice check failed: " + e.Message));
+        }
     }
 
     /// <summary>被编辑取消的检查回 Busy，帧形照各自命令槽忙时的应答：<c>slice-check</c> 带 <see cref="DocumentSessionHost.BusyMessage"/>，<c>project-slice-check</c> 不带消息（<see cref="ProjectCommandSupport.ReplyIfBusy"/>）。</summary>

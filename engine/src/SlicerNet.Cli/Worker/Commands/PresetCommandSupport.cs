@@ -83,9 +83,11 @@ internal static class PresetCommandSupport
                     frame = WorkerFrames.Response(request.RequestId, "result", "Unsupported", "Response exceeds control frame budget.");
                 }
             }
-            catch (Exception e) when (e is not OutOfMemoryException)
+            catch (Exception e)
             {
-                frame = WorkerFrames.Response(request.RequestId, "result", "InternalError", "Worker error: " + e.GetType().Name + ".");
+                // 内存不够也要有应答（负责人 2026-12-18：不得卡死），回 "Unsupported" + MemoryCheck 句。
+                frame = WorkerFrames.Response(request.RequestId, "result", SlicerNet.Core.MemoryCheck.Code(e, "InternalError"),
+                    SlicerNet.Core.MemoryCheck.Text(e, "Worker error: " + e.GetType().Name + "."));
             }
 
             context.Reply(frame);

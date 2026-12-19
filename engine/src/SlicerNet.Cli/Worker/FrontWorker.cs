@@ -223,6 +223,14 @@ internal sealed class FrontWorker
             {
                 break;
             }
+            catch (OutOfMemoryException)
+            {
+                // 内联命令里内存不够：回应答而不是让读循环随异常结束、进程退出（负责人 2026-12-18：不得崩溃或卡死）。
+                if (WorkerFrames.ParseRequest(line) is { } failed)
+                {
+                    _toApp.Write(WorkerFrames.Response(failed.RequestId, "result", "Unsupported", SlicerNet.Core.MemoryCheck.Message + " to finish the operation."));
+                }
+            }
 
             finally
             {
@@ -1062,6 +1070,12 @@ internal sealed class FrontWorker
         catch (OperationCanceledException)
         {
             verdict = new SliceVerdict(SliceClass.R4, ExitCode.Cancelled, []);
+        }
+        catch (OutOfMemoryException)
+        {
+            // 读模型或切片时内存不够：看得懂的 "Not enough memory" 句（MemoryCheck，负责人 2026-12-18），会话不变；R3 直接应答，不转原版。
+            const string Text = SlicerNet.Core.MemoryCheck.Message + " to slice.";
+            verdict = new SliceVerdict(SliceClass.R3, ExitCode.Internal, [new WorkerReason("internal", "OutOfMemory", string.Empty, Text)], Text) { ReplyCode = "Unsupported" };
         }
 #pragma warning disable CA1031 // Worker 自身出错按内部错误回退（S-WRK-001 第 3 节 R1：70），不让会话断开。
         catch (Exception e)

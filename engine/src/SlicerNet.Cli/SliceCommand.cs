@@ -111,7 +111,10 @@ internal static class SliceCommand
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            RunError[] io = [RunError.Io("cannot read input file: " + Path.GetFileName(options.Input))];
+            // 超过一个字节数组的容量（约 2 GB）时在原句后注明"文件太大"（同 import 的 fileBytes 句），退出码不变。
+            string why = e is IOException && new FileInfo(options.Input) is { Exists: true, Length: > Core.Session.DocumentImport.MaxFileBytes } big
+                ? " (" + Core.Session.DocumentImport.FileTooLarge(big.Length) + ")" : string.Empty;
+            RunError[] io = [RunError.Io("cannot read input file: " + Path.GetFileName(options.Input) + why)];
             return Finish(options, stderr, ExitCode.InputError, null, generated, io, cancellationToken);
         }
 

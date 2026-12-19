@@ -70,10 +70,10 @@ internal sealed class ProjectAppendCommand : IWorkerCommand
             refused = Prepare(request, out authority, out b, out path, out plate, out sourceFile, out members, out filamentMap);
         }
 #pragma warning disable CA1031 // 任何意外都以错误应答结束（G8）
-        catch (Exception)
+        catch (Exception e)
 #pragma warning restore CA1031
         {
-            refused = ProjectGeomEditSupport.Result(request, "InternalError", SlicerNet.Core.Messages.MessageTable.Format("E-WRK-PRJ-INTERNAL"));
+            refused = ProjectGeomEditSupport.Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, SlicerNet.Core.Messages.MessageTable.Format("E-WRK-PRJ-INTERNAL")));
         }
 
         if (refused is not null)

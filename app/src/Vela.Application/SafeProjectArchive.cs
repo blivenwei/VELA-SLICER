@@ -41,11 +41,9 @@ internal static class SafeProjectArchive
             if(mode==0xa000 || ((uint)entry.ExternalAttributes&0x400)!=0)
                 throw new ProjectInputException(ErrorCode.InvalidArgument,"ZIP links and reparse entries are not accepted.");
             if(entry.Length<0 || entry.CompressedLength<0) throw new InvalidDataException("Negative ZIP size.");
-            if(entry.Length>limits.MaximumEntryBytes) throw new ProjectInputException(ErrorCode.Unsupported,"ZIP entry exceeds expanded byte budget.");
             if(entry.FullName=="Metadata/project_settings.config" && entry.Length>limits.MaximumSettingsBytes)
                 throw new ProjectInputException(ErrorCode.Unsupported,"Project settings exceed the control metadata budget.");
             declaredTotal=checked(declaredTotal+entry.Length);
-            if(declaredTotal>limits.MaximumExpandedBytes) throw new ProjectInputException(ErrorCode.Unsupported,"ZIP total expanded bytes exceed budget.");
             if(entry.Length>=limits.RatioCheckMinimumBytes &&
                 (entry.CompressedLength==0 || (double)entry.Length/entry.CompressedLength>limits.MaximumCompressionRatio))
                 throw new ProjectInputException(ErrorCode.Unsupported,"ZIP entry compression ratio exceeds budget.");
@@ -65,7 +63,6 @@ internal static class SafeProjectArchive
         }
         var manifest=new List<ArchiveEntryManifest>(zip.Entries.Count);
         var buffer=ArrayPool<byte>.Shared.Rent(65536);
-        long expanded=0;
         try
         {
             foreach(var entry in zip.Entries)
@@ -77,10 +74,8 @@ internal static class SafeProjectArchive
                 int read;
                 while((read=await source.ReadAsync(buffer.AsMemory(0,65536),ct))!=0)
                 {
-                    bytes=checked(bytes+read); expanded=checked(expanded+read);
+                    bytes=checked(bytes+read);
                     if(bytes>entry.Length) throw new InvalidDataException("Actual ZIP entry exceeds declared size.");
-                    if(bytes>limits.MaximumEntryBytes || expanded>limits.MaximumExpandedBytes)
-                        throw new ProjectInputException(ErrorCode.Unsupported,"Actual expanded ZIP byte budget exceeded.");
                     hash.AppendData(buffer,0,read);
                     crc=UpdateCrc(crc,buffer.AsSpan(0,read));
                 }

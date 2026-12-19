@@ -114,10 +114,10 @@ internal sealed class AppendModelCommand : IWorkerCommand
             frame = DocumentSessionHost.Result(request, "Cancelled", "Snapshot cancelled");
         }
 #pragma warning disable CA1031 // 后台任务的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）
-        catch (Exception)
+        catch (Exception e)
 #pragma warning restore CA1031
         {
-            frame = DocumentSessionHost.Result(request, "InternalError", "Snapshot failed unexpectedly.");
+            frame = DocumentSessionHost.Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, "Snapshot failed unexpectedly."));
         }
         finally
         {
@@ -222,10 +222,10 @@ internal sealed class AppendModelCommand : IWorkerCommand
             frame = DocumentSessionHost.Result(request, "Cancelled", "Append cancelled before publish");
         }
 #pragma warning disable CA1031 // 后台追加的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）
-        catch (Exception)
+        catch (Exception e)
 #pragma warning restore CA1031
         {
-            frame = DocumentSessionHost.Result(request, "InternalError", "Append failed unexpectedly.");
+            frame = DocumentSessionHost.Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, "Append failed unexpectedly."));
         }
         finally
         {

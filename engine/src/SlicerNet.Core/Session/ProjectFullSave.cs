@@ -406,6 +406,12 @@ public static class ProjectFullSave
         progress(PhaseReopen, -1, 0, 1);
         cancel.ThrowIfCancellationRequested();
         string? difference = ProjectSave.VerifyProject(draft.StagePath, draft.State, draft.Facts, library, cancel);
+        if (difference is not null && MemoryCheck.IsMemoryText(difference))
+        {
+            // 读回时内存不够：回看得懂的 "Not enough memory" 句（负责人 2026-12-18），不换成固定的比较失败文字。
+            return new("Unsupported", difference);
+        }
+
         if (difference is not null)
         {
             // 原生：读不回为 IoError / InvalidArgument，语义不同为 Unsupported；托管侧文字固定。

@@ -67,10 +67,10 @@ internal sealed class ProjectOrientCommand : IWorkerCommand
             frame = Result(request, "Cancelled", "Orient cancelled");
         }
 #pragma warning disable CA1031 // 后台任务的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）
-        catch (Exception)
+        catch (Exception e)
 #pragma warning restore CA1031
         {
-            frame = Result(request, "InternalError", MessageTable.Format("E-WRK-PRJ-INTERNAL"));
+            frame = Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, MessageTable.Format("E-WRK-PRJ-INTERNAL")));
         }
         finally
         {

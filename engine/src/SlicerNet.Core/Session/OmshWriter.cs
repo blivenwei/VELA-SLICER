@@ -15,7 +15,7 @@ public static class OmshWriter
     internal const int Version = 1;
 
     /// <summary>
-    /// 快照上限 1 GiB（原 128 MiB，D-WRK-002）。会话只收场景三角形不超过 <see cref="DocumentImport.MaxTriangles"/>（2000 万）的文件，部件网格只含用到的顶点（V ≤ 3T），
+    /// 快照上限 1 GiB（原 128 MiB，D-WRK-002）。会话只收场景三角形不超过 DocumentImport.MaxTriangles（2000 万，2026-12-18 起撤掉）的文件，部件网格只含用到的顶点（V ≤ 3T），
     /// 所以导入能收的任何部件最大 16 + 12·6000 万 + 12·2000 万 = 960 000 016 字节，都在上限内；上限只挡坏计数。应用读取端 MeshExchange.MaximumBytes 同值，
     /// 两段数组各自的字节数（12V、12T）都小于 2 GiB，Span 不会溢出。原版没有快照，部件网格不设上限。
     /// </summary>

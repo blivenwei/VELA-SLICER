@@ -637,16 +637,7 @@ public static class VolumeEdit
             }
         }
 
-        long triangles = added.Sum(v => (long)v.Mesh.TriangleCount);
-        foreach (DocumentObject o in current.Objects)
-        {
-            triangles += o.Volumes.Sum(v => (long)v.Mesh.TriangleCount);
-        }
-
-        if (triangles > DocumentImport.MaxTriangles)
-        {
-            return DocumentImport.Budget("triangles", triangles, DocumentImport.MaxTriangles);
-        }
+        // 三角形数不设上限（负责人 2026-12-18 选甲，照原版：原版导入、粘贴、克隆、铺满打印板都不按三角形数拒绝）；内存不够时报 "Not enough memory"（MemoryCheck）。
 
         var list = obj.Volumes.ToList();
         list.AddRange(added);

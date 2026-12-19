@@ -43,10 +43,10 @@ internal static class ProjectGeomEditSupport
                 frame = work();
             }
 #pragma warning disable CA1031 // 后台任务的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）
-            catch (Exception)
+            catch (Exception e)
 #pragma warning restore CA1031
             {
-                frame = Result(request, "InternalError", MessageTable.Format("E-WRK-PRJ-INTERNAL"));
+                frame = Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, MessageTable.Format("E-WRK-PRJ-INTERNAL")));
             }
             finally
             {
@@ -199,10 +199,10 @@ internal static class ProjectGeomEditSupport
                 frame = Result(request, "Cancelled", cancelled);
             }
 #pragma warning disable CA1031 // 后台任务的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）
-            catch (Exception)
+            catch (Exception e)
 #pragma warning restore CA1031
             {
-                frame = Result(request, "InternalError", MessageTable.Format("E-WRK-PRJ-INTERNAL"));
+                frame = Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, MessageTable.Format("E-WRK-PRJ-INTERNAL")));
             }
             finally
             {
@@ -255,10 +255,10 @@ internal static class ProjectGeomEditSupport
             refused ??= authority is null || b is null || edit is null ? Result(request, "InternalError", MessageTable.Format("E-WRK-PRJ-INTERNAL")) : Release(request, command);
         }
 #pragma warning disable CA1031 // 任何意外都以错误应答结束（G8）
-        catch (Exception)
+        catch (Exception e)
 #pragma warning restore CA1031
         {
-            refused = Result(request, "InternalError", MessageTable.Format("E-WRK-PRJ-INTERNAL"));
+            refused = Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, MessageTable.Format("E-WRK-PRJ-INTERNAL")));
         }
 
         if (refused is not null)

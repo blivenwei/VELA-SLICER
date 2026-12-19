@@ -458,7 +458,6 @@ public static class VolumeReloadEdit
         }
 
         // 5. 每个改过的对象收尾：落床、排序。
-        long triangles = 0;
         foreach (int o in changedObjects)
         {
             DocumentObject obj = objects[o];
@@ -480,17 +479,7 @@ public static class VolumeReloadEdit
             objects[o] = obj with { Volumes = [.. list] };
         }
 
-        foreach (DocumentObject o in objects)
-        {
-            triangles += o.Volumes.Sum(v => (long)v.Mesh.TriangleCount);
-        }
-
-        if (triangles > DocumentImport.MaxTriangles)
-        {
-            report = VolumeReloadReport.None;
-            return DocumentImport.Budget("triangles", triangles, DocumentImport.MaxTriangles);
-        }
-
+        // 三角形数不设上限（负责人 2026-12-18 选甲，照原版：原版导入、粘贴、克隆、铺满打印板都不按三角形数拒绝）；内存不够时报 "Not enough memory"（MemoryCheck）。
         return SessionOutcome.Ok(current with { Objects = objects.ToImmutable(), NextId = next });
     }
 

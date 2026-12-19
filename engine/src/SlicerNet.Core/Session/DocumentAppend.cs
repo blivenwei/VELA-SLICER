@@ -606,18 +606,13 @@ public static class DocumentAppend
         ResolveEmbossFiles(current, appended, embossNotices);
         decalNotices = (decalNotices.IsDefault ? [] : decalNotices).AddRange(embossNotices);
 
-        // 预算按追加后的整个场景（G6）。
+        // 预算按追加后的整个场景（G6）：物体个数。三角形数不设上限（负责人 2026-12-18 选甲，照原版：原版导入、粘贴、克隆、铺满打印板都不按三角形数拒绝）；内存不够时报 "Not enough memory"（MemoryCheck）。
         long appendedTriangles = Triangles(appended) + extraTriangles;
         long sceneTriangles = Triangles(current.Objects) + appendedTriangles;
         long sceneObjects = current.Objects.Length + appended.Count + extraObjects;
         if (sceneObjects > DocumentImport.MaxObjects)
         {
             return DocumentImport.Budget("objects", sceneObjects, DocumentImport.MaxObjects);
-        }
-
-        if (sceneTriangles > DocumentImport.MaxTriangles)
-        {
-            return DocumentImport.Budget("triangles", sceneTriangles, DocumentImport.MaxTriangles);
         }
 
         // 越界耗材复位（先于 Discarded 报出）：会话耗材槽数之外或为负的，对象复位为 1，部件删除该键。

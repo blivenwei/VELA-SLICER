@@ -195,9 +195,7 @@ public static class RoundTripCheck
     private static byte[] ReadAll(PackageLayout p, ZipEntry e, long before)
     {
         using var s = new ZipEntryStream(p.Source, e, p.Limits, before, ThreeMfImporter.IsModel(e.Name));
-        using var ms = new System.IO.MemoryStream();
-        s.CopyTo(ms);
-        return ms.ToArray();
+        return s.ReadAllBytes();
     }
 
     private static byte[] Sha256(PackageLayout p, ZipEntry e, long before)

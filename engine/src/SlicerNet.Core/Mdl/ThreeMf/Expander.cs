@@ -299,6 +299,7 @@ internal sealed class Expander
                 }
 
                 triCount += m.TriangleCount;
+                MemoryCheck.Reserve(32L * m.TriangleCount); // 展开出的部件网格：下标与坐标约 32 字节一个三角形；内存不够时先报（MemoryCheck）
                 if (triCount > opt.MaxTriangles)
                 {
                     throw new ImportException(MdlCodes.LimitExpandTriangles, $"expanded triangle count exceeds {opt.MaxTriangles}", nodePart[v].Path);

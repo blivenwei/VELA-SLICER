@@ -172,6 +172,12 @@ internal sealed class ProjectSliceCommand : IWorkerCommand
         string model = Path.Combine(dir, "plate.3mf");
         ThreeMfPackageWriter.Write(view, DocumentSessionHost.StagingGenerator, model, PartPolicyTable.Geometry().Add(StagedPlatePolicy), null, true, false, System.IO.Compression.CompressionLevel.Fastest, System.Threading.CancellationToken.None,
             PackageUse.EngineOnly);
+        if (new FileInfo(model).Length is var modelBytes && modelBytes > DocumentImport.MaxFileBytes)
+        {
+            // 暂存包超过一个字节数组的容量（约 2 GB）读不进来：回同 import 的"文件太大"（负责人 2026-12-18 选甲撤掉 500 MB 后只剩这一项）。
+            return Refused("Unsupported", DocumentImport.FileTooLarge(modelBytes));
+        }
+
         byte[] bytes = File.ReadAllBytes(model);
         string configuration = Encoding.UTF8.GetString(derived.Config.ToJson());
 

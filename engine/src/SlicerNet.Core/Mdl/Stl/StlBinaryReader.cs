@@ -28,6 +28,7 @@ internal static class StlBinaryReader
             throw new ImportException(MdlCodes.LimitExpandTriangles, string.Create(CultureInfo.InvariantCulture, $"triangle count limit {maxTriangles} exceeded: binary STL declares {n}"));
         }
 
+        MemoryCheck.Reserve(36L * n); // 内存不够时先报（MemoryCheck），不分配到一半
         var coords = new float[9L * n];
         var chunk = new byte[Record * RecordsPerChunk];
         long done = 0;

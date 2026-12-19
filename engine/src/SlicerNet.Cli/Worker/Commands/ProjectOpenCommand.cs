@@ -222,10 +222,10 @@ internal sealed class ProjectOpenCommand : IWorkerCommand
             frame = WorkerFrames.Response(request.RequestId, "result", "IoError", e.Message);
         }
 #pragma warning disable CA1031 // 后台载入的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）
-        catch (Exception)
+        catch (Exception e)
 #pragma warning restore CA1031
         {
-            frame = WorkerFrames.Response(request.RequestId, "result", "InternalError", SlicerNet.Core.Messages.MessageTable.Format("E-WRK-PRJ-INTERNAL"));
+            frame = WorkerFrames.Response(request.RequestId, "result", SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, SlicerNet.Core.Messages.MessageTable.Format("E-WRK-PRJ-INTERNAL")));
         }
         finally
         {

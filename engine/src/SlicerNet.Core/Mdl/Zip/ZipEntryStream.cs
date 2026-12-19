@@ -3,20 +3,30 @@ using System.IO;
 
 namespace SlicerNet.Core.Mdl.Zip;
 
-/// <summary>导入选项中的容器上限。</summary>
+/// <summary>
+/// 导入选项中的容器上限。
+/// 负责人 2026-12-18：解压大小默认不设上限（原为模型部件 4 GiB、其他条目 256 MiB、总量 8 GiB），照原版：Snapmaker Orca 2.4.1
+/// <c>bbs_3mf.cpp</c> 2431–2476 模型部件经 <c>mz_zip_reader_extract_to_callback</c> 流式读，只拒绝解压大小为 0 的条目，
+/// 2499–2501 配置条目按 <c>m_uncomp_size</c> 整条读进 <c>std::string</c>，都不设大小上限。字段留着给测试与调用方显式传入。
+/// 压缩比上限保留，与应用打开工程的检查一致（ProjectInputLimits：10 MiB 起、100:1）：原版（bbs_3mf.cpp 与 deps_src/miniz）没有压缩比检查，
+/// 去掉大小上限后它是防解压炸弹（极小文件解出极大数据、占满内存或卡住解压）的唯一一道，登记为已知差异（D-PERF-010 §4.17）。
+/// 整条目读进内存的地方装不下一个数组或内存不够时报内存不够（<see cref="ZipEntryStream.ReadAllBytes"/>）。
+/// </summary>
 public sealed record ZipLimits(
-    long ModelPartBytes = 4L << 30,
-    long EntryBytes = 256L << 20,
-    long TotalBytes = 8L << 30,
-    long RatioFloorBytes = 64L << 20,
-    long Ratio = 250)
+    long ModelPartBytes = long.MaxValue,
+    long EntryBytes = long.MaxValue,
+    long TotalBytes = long.MaxValue,
+    long RatioFloorBytes = 10L << 20,
+    long Ratio = 100)
 {
     public static ZipLimits Default { get; } = new();
 }
 
 /// <summary>
 /// 条目的解压读取流：Stored 直读 / 自写 DEFLATE，边解压边按固定次序检查：(1) 超过声明的解压大小 → E-ZIP-STRUCT；(2) 单条目上限；
-/// (3) 总量上限（以前缀 <c>totalBefore</c> 为起点）；(4) 已解压 &gt; 64 MiB 后压缩比（分母为已读入解压器的压缩字节）。
+/// (3) 总量上限（以前缀 <c>totalBefore</c> 为起点）；(4) 压缩比：声明的解压大小不小于 <see cref="ZipLimits.RatioFloorBytes"/> 的条目，
+/// 声明的解压大小 ÷ 声明的压缩大小（与应用 SafeProjectArchive 同一算法，负责人 2026-12-18；实际解压多于声明报 E-ZIP-STRUCT、
+/// 实际读入的压缩字节须恰为声明值，所以声明值就是上界），读出第一块时判定。
 /// 结束时核对解压字节数、压缩数据恰好用完与 CRC32。
 /// </summary>
 public sealed class ZipEntryStream : Stream
@@ -74,6 +84,44 @@ public sealed class ZipEntryStream : Stream
         }
     }
 
+    /// <summary>
+    /// 整条目读成一个字节数组（同时校验 CRC 与上限）。解压大小不设上限后（负责人 2026-12-18），声明的解压大小装不下一个数组，
+    /// 或可用内存不够时抛 <see cref="InsufficientMemoryException"/>（<see cref="MemoryCheck"/>），读入边界报 "Not enough memory"。
+    /// </summary>
+    public byte[] ReadAllBytes()
+    {
+        ReserveWhole(entry.UncompressedSize);
+        using var m = new MemoryStream();
+        CopyTo(m);
+        return m.ToArray();
+    }
+
+    /// <summary>一个字符串最多的字符数（.NET 的字符串长度上限）。</summary>
+    private const long MaxStringChars = 0x3FFFFFDF;
+
+    /// <summary>要把 <paramref name="bytes"/> 字节的文本条目整条读成字符串之前调用：UTF-8 的字符数不多于字节数，字节数超过一个字符串的长度上限、
+    /// 装不下一个数组或内存不够时抛 <see cref="InsufficientMemoryException"/>（不让 <see cref="StreamReader.ReadToEnd"/> 在半途抛其他异常）。</summary>
+    public static void ReserveText(long bytes)
+    {
+        if (bytes > MaxStringChars)
+        {
+            throw new InsufficientMemoryException(MemoryCheck.Message);
+        }
+
+        ReserveWhole(bytes);
+    }
+
+    /// <summary>要把 <paramref name="bytes"/> 字节的条目整条读进内存之前调用：装不下一个数组或内存不够时抛 <see cref="InsufficientMemoryException"/>。</summary>
+    public static void ReserveWhole(long bytes)
+    {
+        if (bytes > Array.MaxLength)
+        {
+            throw new InsufficientMemoryException(MemoryCheck.Message);
+        }
+
+        MemoryCheck.Reserve(bytes);
+    }
+
     public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
 
     public override int Read(Span<byte> buffer)
@@ -84,7 +132,6 @@ public sealed class ZipEntryStream : Stream
         }
 
         int n;
-        long compressedRead;
         if (inflater is null)
         {
             long left = entry.CompressedSize - storedRead;
@@ -94,13 +141,10 @@ public sealed class ZipEntryStream : Stream
                 source.ReadExactly(entry.DataOffset + storedRead, buffer[..n]);
                 storedRead += n;
             }
-
-            compressedRead = storedRead;
         }
         else
         {
             n = inflater.Read(buffer);
-            compressedRead = inflater.CompressedRead;
         }
 
         if (n == 0)
@@ -110,7 +154,7 @@ public sealed class ZipEntryStream : Stream
         }
 
         produced += n;
-        Check(compressedRead);
+        Check();
         crc = Crc32.Update(crc, buffer[..n]);
         return n;
     }
@@ -125,7 +169,7 @@ public sealed class ZipEntryStream : Stream
 
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
-    private void Check(long compressedRead)
+    private void Check()
     {
         if (produced > entry.UncompressedSize)
         {
@@ -143,10 +187,10 @@ public sealed class ZipEntryStream : Stream
             throw Fail(MdlCodes.LimitTotalSize, $"total size limit {limits.TotalBytes} exceeded (at least {totalBefore + produced} bytes)");
         }
 
-        if (produced > limits.RatioFloorBytes && compressedRead > 0 && produced / limits.Ratio >= compressedRead
-            && produced > limits.Ratio * compressedRead)
+        if (entry.UncompressedSize >= limits.RatioFloorBytes
+            && (entry.CompressedSize == 0 || (double)entry.UncompressedSize / entry.CompressedSize > limits.Ratio))
         {
-            throw Fail(MdlCodes.LimitRatio, $"compression ratio limit {limits.Ratio}:1 exceeded ({produced} bytes from {compressedRead})");
+            throw Fail(MdlCodes.LimitRatio, $"compression ratio limit {limits.Ratio}:1 exceeded ({entry.UncompressedSize} bytes from {entry.CompressedSize})");
         }
     }
 

@@ -94,7 +94,7 @@ public sealed partial class SceneViewport
         var preview = DecalPreviewFrame().Preview;
         lock (paintGate)
         {
-            first = meshFirstVertex; layers = meshLayers; flags = selectedMeshes; movingFlags = movingMeshes; offset = moveOffset; deltas = sceneDeltas;
+            first = meshFirstVertex; layers = DrawnLayers(); flags = selectedMeshes; movingFlags = movingMeshes; offset = moveOffset; deltas = sceneDeltas;
             if (!layers.Contains((byte)1) || first.Length != layers.Length + 1 || flags.Length != layers.Length) return;
             for (var m = 0; m < layers.Length; m++)
             {

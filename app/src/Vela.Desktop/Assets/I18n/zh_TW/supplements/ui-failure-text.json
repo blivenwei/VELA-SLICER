@@ -125,6 +125,16 @@
     "Painting was kept by triangle index and may be misplaced; please check.": "塗色按三角形序號保留，可能錯位，請檢查。",
     "The assembly view did not update": "裝配視圖沒有更新",
     "The assembly could not be updated.": "裝配沒能更新。",
-    "Return to the prepare view and open the assembly view again.": "回到準備視圖，再打開裝配視圖。"
+    "Return to the prepare view and open the assembly view again.": "回到準備視圖，再打開裝配視圖。",
+    "There would be more than 2000 objects.": "物件會超過 2000 個。",
+    "Delete some objects, then try again.": "請刪掉一些物件後再試。",
+    "The file is too large to open (over 2 GB).": "檔案太大，打不開（超過 2 GB）。",
+    "Split the model into several files, or simplify it and save it again.": "請把模型拆成幾個檔案，或簡化後重新儲存。",
+    "There is not enough memory for this.": "記憶體不夠，做不了這一步。",
+    "Close other programs, or work with fewer or simpler models, then try again. Nothing was changed.": "請關掉其他程式，或減少、簡化模型後再試。這次沒有做任何改動。",
+    "There is not enough disk space for this.": "磁碟空間不夠，做不了這一步。",
+    "Free up some disk space, then try again.": "請清出一些磁碟空間後再試。",
+    "This part is too large to show.": "這個零件太大，顯示不了。",
+    "Simplify the part or split it into smaller parts, then try again.": "請簡化這個零件，或把它拆成幾個小零件後再試。"
   }
 }

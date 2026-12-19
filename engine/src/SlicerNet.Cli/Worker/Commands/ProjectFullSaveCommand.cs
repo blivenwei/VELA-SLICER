@@ -241,10 +241,10 @@ internal static class ProjectFullSaveSupport
                 frame = WorkerFrames.Response(request.RequestId, "result", "Cancelled");
             }
 #pragma warning disable CA1031 // 后台任务的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）
-            catch (Exception)
+            catch (Exception e)
 #pragma warning restore CA1031
             {
-                frame = WorkerFrames.Response(request.RequestId, "result", "InternalError", MessageTable.Format("E-WRK-PRJ-INTERNAL"));
+                frame = WorkerFrames.Response(request.RequestId, "result", SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, MessageTable.Format("E-WRK-PRJ-INTERNAL")));
             }
             finally
             {

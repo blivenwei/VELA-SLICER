@@ -98,7 +98,7 @@ public sealed partial class SceneViewport
         Matrix4x4[]? deltas, (float Factor, float Units)? baseOffset)
     {
         bool[] flags, movingFlags; byte[] partly, layers; Vector3 offset;
-        lock (paintGate) { flags = selectedMeshes; movingFlags = movingMeshes; partly = meshPartlyInside; offset = moveOffset; layers = meshLayers; }
+        lock (paintGate) { flags = selectedMeshes; movingFlags = movingMeshes; partly = meshPartlyInside; offset = moveOffset; layers = DrawnLayers(); }
         // Modifier-like volumes (layer 1) draw later in the transparent pass, hidden ones (2) not at all.
         var layered = layers.Length == flags.Length && layers.Any(x => x != 0);
         var vertexCount = total;

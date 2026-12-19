@@ -160,10 +160,10 @@ internal sealed class SdkTcoFileValidateCommand : IWorkerCommand
             frame = Result(request, "IoError", e.Message);
         }
 #pragma warning disable CA1031 // 后台任务的任何意外都以错误应答结束，不让 Worker 进程崩溃（G8）；上传门不放行
-        catch (Exception)
+        catch (Exception e)
 #pragma warning restore CA1031
         {
-            frame = Result(request, "InternalError", MessageTable.Format("E-TCO-FILE-VALIDATE.internal"));
+            frame = Result(request, SlicerNet.Core.MemoryCheck.Code(e, "InternalError"), SlicerNet.Core.MemoryCheck.Text(e, MessageTable.Format("E-TCO-FILE-VALIDATE.internal")));
         }
         finally
         {

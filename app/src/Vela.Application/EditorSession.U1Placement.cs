@@ -207,7 +207,9 @@ public sealed partial class EditorSession
             keep = true;
             return (placements, moved, sha, reply, meshes);
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or FormatException or OverflowException)
+        // A full disk is not an off-bed placement: it goes up as a plain failure (ProjectInputFailure).
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or FormatException or OverflowException
+            && !(ex is IOException io && ProjectInputFailure.IsDiskFull(io)))
         { return (failed, null, null, null, meshes); }
         finally { if (!keep) { try { assets.Release(moved); } catch (IOException) { } } }
     }
