@@ -1120,8 +1120,12 @@ internal static class NativeOptionCodec
         map.TryAdd(Mixed.MixedFilamentManager.AutoGenerateKey,
             new NativeOptionSpec(Mixed.MixedFilamentManager.AutoGenerateKey, NativeKind.Bool, false, false, null, "0", false, [], NoLoad));
 
-        // 顶面填充线重排的宿主开关：我方自加（官方无此键、恒开），不进缺省集合；作为已知键接受（应用调试模式下切片时叠入、命令行 --set）。
-        map.TryAdd(Infill.TopInfillReorder.Key, new NativeOptionSpec(Infill.TopInfillReorder.Key, NativeKind.Bool, false, false, null, "0", false, [], NoLoad));
+        // 退役的宿主开关（顶面填充线重排、换头回抽改短、塔首层填满墙内空隙；负责人 12-18 批准删除）：不进缺省集合；仍作为已知键，
+        // 读入时由 SessionConfig 接受并丢弃（U1tcoSwitches.IsRetired），不决定行为、不写回。
+        foreach (string k in Config.U1tcoSwitches.RetiredKeys)
+        {
+            map.TryAdd(k, new NativeOptionSpec(k, NativeKind.Bool, false, false, null, "0", false, [], NoLoad));
+        }
 
         // 擦拭塔避让物体的宿主开关：我方自加（官方 2.4.1 不避让、无此键），不进缺省集合；作为已知键接受（应用调试模式下切片时叠入、命令行 --set）。
         map.TryAdd(Pipeline.Stages.TowerPreCheck.ObjectAvoidKey, new NativeOptionSpec(Pipeline.Stages.TowerPreCheck.ObjectAvoidKey, NativeKind.Bool, false, false, null, "0", false, [], NoLoad));
@@ -1129,10 +1133,10 @@ internal static class NativeOptionCodec
         // 转换工程一次性挪塔的宿主开关（D-TWC-008 0.2 第 3 节）：我方自加，不进缺省集合；作为已知键接受（应用对转换工程的切片叠入、命令行 --set）。
         map.TryAdd(Pipeline.Stages.TowerPreCheck.AvoidOnceKey, new NativeOptionSpec(Pipeline.Stages.TowerPreCheck.AvoidOnceKey, NativeKind.Bool, false, false, null, "0", false, [], NoLoad));
 
-        // 换头省时两个试验开关：我方自加，不进缺省集合；作为已知键接受与保存（随工程）。
-        foreach (string k in (string[])[Config.U1tcoSwitches.SkipTowerIroningKey, Config.U1tcoSwitches.ShortToolchangeRetractKey, Config.U1tcoSwitches.BambuTreeSupportKey,
+        // 我方宿主开关（换头不起擦、有机树、塔宽线快起步、官方 2.4.1 塔、塔墙统一耗材）：不进缺省集合；作为已知键接受与保存（随工程）。
+        foreach (string k in (string[])[Config.U1tcoSwitches.SkipTowerIroningKey, Config.U1tcoSwitches.BambuTreeSupportKey,
             Config.U1tcoSwitches.TowerWideFastPurgeKey, Config.U1tcoSwitches.TowerOfficial241Key,
-            Config.U1tcoSwitches.TowerUnifiedWallFilamentKey, Config.U1tcoSwitches.TowerFirstLayerFillKey])
+            Config.U1tcoSwitches.TowerUnifiedWallFilamentKey])
         {
             map.TryAdd(k, new NativeOptionSpec(k, NativeKind.Bool, false, false, null, "0", false, [], NoLoad));
         }
@@ -1155,10 +1159,10 @@ internal static class NativeOptionCodec
         }
 
         foreach (string extra in (string[])["extruder_printable_area", "filament_volume_map", "thumb0", "thumb1", .. UtcoBoolSwitches, "u1tco_prime_flow", "u1tco_prime_first_speed",
-            Mixed.MixedFilamentManager.AutoGenerateKey, Infill.TopInfillReorder.Key, Pipeline.Stages.TowerPreCheck.ObjectAvoidKey, Pipeline.Stages.TowerPreCheck.AvoidOnceKey, GCode.CalibParams.Key,
-            Config.U1tcoSwitches.SkipTowerIroningKey, Config.U1tcoSwitches.ShortToolchangeRetractKey, Config.U1tcoSwitches.BambuTreeSupportKey,
+            Mixed.MixedFilamentManager.AutoGenerateKey, .. Config.U1tcoSwitches.RetiredKeys, Pipeline.Stages.TowerPreCheck.ObjectAvoidKey, Pipeline.Stages.TowerPreCheck.AvoidOnceKey, GCode.CalibParams.Key,
+            Config.U1tcoSwitches.SkipTowerIroningKey, Config.U1tcoSwitches.BambuTreeSupportKey,
             Config.U1tcoSwitches.TowerWideFastPurgeKey, Config.U1tcoSwitches.TowerOfficial241Key,
-            Config.U1tcoSwitches.TowerUnifiedWallFilamentKey, Config.U1tcoSwitches.TowerFirstLayerFillKey])
+            Config.U1tcoSwitches.TowerUnifiedWallFilamentKey])
         {
             if (!keys.Contains(extra))
             {

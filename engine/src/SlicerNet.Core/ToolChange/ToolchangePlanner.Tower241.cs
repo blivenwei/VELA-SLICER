@@ -696,12 +696,6 @@ internal static partial class ToolchangePlanner
         WriteGappedWall(walls, bedPieces, here, drawnWall, h, first, feed, s.Filament(fc), arcFitting: false, startSegment: startSegment);
 
         float spacing = Tower241Planner.F(lineWidth) - (Tower241Planner.F(h) * (float)(1.0 - (Math.PI / 4)));
-        if (first && s.FirstLayerFill)
-        {
-            // 试验开关（D-TCO-041 D）：首层墙内除补挤区外的空隙用同心圈填满〔Bambu 2.9.2.62 WipeTower.cpp 4291–4338〕。
-            FirstLayerVoidFill241(plan, insertSkip, spacing, lineWidth, h, feed, TravelFeed(s, fc), LastPoint(walls, here), ToBed, ToLocal, walls);
-        }
-
         int loops = (int)((Tower241Planner.F(s.PrimeTowerBrimWidthNm) + (spacing / 2f)) / spacing);
         if (!closureFirst)
         {
@@ -737,113 +731,6 @@ internal static partial class ToolchangePlanner
         }
 
         return loops;
-    }
-
-    /// <summary>
-    /// 首层墙内空隙的同心圈（D-TCO-041 D）〔Bambu 2.9.2.62 WipeTower.cpp 4291–4338，原版只在开侧刮时做〕：补挤区 = 各块本层带
-    /// X ∈ [w, W − w]、Y ∈ [块起点, 块起点 + 本层块深 − w]，外扩一个圈距；空隙 = 墙多边形内缩一个圈距 − 补挤区；面积小于圈距² 的岛与孔丢掉；
-    /// 每轮写各岛的外轮廓与孔（离当前位置最近的段起，空移后挤出），再整体内缩一个圈距，至多 200 轮。线宽、流量、速度同墙。
-    /// </summary>
-    private static void FirstLayerVoidFill241(
-        Tower241Plan plan, List<C1.IntPoint> wall, float step, long lineWidth, long h, int feed, int travelFeed, Point2? pos,
-        Func<C1.IntPoint, Point2> toBed, Func<Point2, System.Numerics.Vector2> toLocal, List<TowerItem> walls)
-    {
-        if (!(step > 0f) || wall.Count < 3)
-        {
-            return;
-        }
-
-        float w = plan.PositionWidth;
-        static long Sc(float v) => (long)(v / (float)Type1.Type1Geometry.ScalingFactor);
-        var purged = new List<List<C1.IntPoint>>();
-        for (int b = 0; b < plan.Categories.Length; b++)
-        {
-            float y0 = plan.BlockStart[b], y1 = plan.BlockStart[b] + plan.BlockLayerDepth[b][0] - w;
-            if (y1 - y0 <= Tower241Float.WtEpsilon)
-            {
-                continue;
-            }
-
-            long x0 = Sc(w), x1 = Sc(plan.Width - w);
-            purged.Add([new C1.IntPoint(x0, Sc(y0)), new C1.IntPoint(x1, Sc(y0)), new C1.IntPoint(x1, Sc(y1)), new C1.IntPoint(x0, Sc(y1))]);
-        }
-
-        float stepScaled = step / (float)Type1.Type1Geometry.ScalingFactor;
-        List<List<C1.IntPoint>> grown = purged.Count == 0 ? [] : Clipper1Ops.Offset(purged, stepScaled, C1.JoinType.jtMiter, Clipper1Ops.DefaultMiterLimit);
-        List<List<C1.IntPoint>> inner = Clipper1Ops.Offset([wall], -stepScaled, C1.JoinType.jtMiter, Clipper1Ops.DefaultMiterLimit);
-        PolygonSet voids = Clipper1Ops.FromPaths(Clipper1Ops.Boolean(C1.ClipType.ctDifference, inner, grown));
-        double minArea = (double)stepScaled * stepScaled;
-        voids = RemoveSmallAndSmallHoles(voids, minArea);
-        System.Numerics.Vector2 cur = pos is Point2 pp ? toLocal(pp) : default;
-        for (int guard = 0; guard < 200 && voids.Count > 0; guard++)
-        {
-            for (int i = 0; i < voids.Count; i++)
-            {
-                Polygon island = voids[i];
-                cur = VoidLoop241(Clipper1Ops.ToPath(island.Outer), cur, lineWidth, h, feed, travelFeed, toBed, walls);
-                for (int k = 0; k < island.HoleCount; k++)
-                {
-                    cur = VoidLoop241(Clipper1Ops.ToPath(island.Hole(k)), cur, lineWidth, h, feed, travelFeed, toBed, walls);
-                }
-            }
-
-            voids = RemoveSmallAndSmallHoles(Clipper1Ops.OffsetExUnited(voids, -stepScaled, JoinKind.Miter, Clipper1Ops.DefaultMiterLimit, 0), minArea);
-        }
-    }
-
-    private static System.Numerics.Vector2 VoidLoop241(
-        List<C1.IntPoint> ring, System.Numerics.Vector2 cur, long lineWidth, long h, int feed, int travelFeed, Func<C1.IntPoint, Point2> toBed, List<TowerItem> walls)
-    {
-        List<C1.IntPoint> path = Tower241Wall.PolygonPath(ring, cur);
-        if (path.Count < 2)
-        {
-            return cur;
-        }
-
-        Point2[] bed = path.ConvertAll(q => toBed(q)).ToArray();
-        walls.Add(TowerItem.MoveInherit(TowerMotionFamily.Wall, [bed[0]], travelFeed));
-        walls.Add(TowerItem.Extrude(TowerMotionFamily.Wall, new ExtrusionPath(bed, closed: false, lineWidth, h, ExtrusionRole.PrimeTower, true, default, source: null), feed));
-        return Type1.Type1Geometry.UnscaledF(path[^1]);
-    }
-
-    /// <summary>原版 <c>remove_small_and_small_holes</c>：|外轮廓面积 − 孔面积| &lt; <paramref name="minArea"/> 的岛整个丢掉，余下岛中面积 &lt; <paramref name="minArea"/> 的孔丢掉。</summary>
-    private static PolygonSet RemoveSmallAndSmallHoles(PolygonSet set, double minArea)
-    {
-        var kept = new List<(Point2[] Outer, Point2[][] Holes)>(set.Count);
-        for (int i = 0; i < set.Count; i++)
-        {
-            Polygon p = set[i];
-            double area = Math.Abs(RingArea(p.Outer));
-            var holes = new List<Point2[]>(p.HoleCount);
-            for (int k = 0; k < p.HoleCount; k++)
-            {
-                double ha = Math.Abs(RingArea(p.Hole(k)));
-                area -= ha;
-                if (ha >= minArea)
-                {
-                    holes.Add(p.Hole(k).ToArray());
-                }
-            }
-
-            if (Math.Abs(area) >= minArea)
-            {
-                kept.Add((p.Outer.ToArray(), [.. holes]));
-            }
-        }
-
-        return kept.Count == 0 ? PolygonSet.Empty : PolygonSet.Create(kept);
-    }
-
-    private static double RingArea(ReadOnlySpan<Point2> r)
-    {
-        double sum = 0;
-        for (int i = 0; i < r.Length; i++)
-        {
-            Point2 a = r[i], b = r[(i + 1) % r.Length];
-            sum += ((double)a.X * b.Y) - ((double)b.X * a.Y);
-        }
-
-        return sum / 2.0;
     }
 
     /// <summary>

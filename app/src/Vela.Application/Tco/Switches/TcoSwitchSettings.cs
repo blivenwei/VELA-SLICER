@@ -40,7 +40,9 @@ public sealed class TcoSwitchSettingsStore(string path)
             if (!File.Exists(Path)) return TcoSwitchSettings.Empty;
             var dto = JsonSerializer.Deserialize<Dto>(File.ReadAllText(Path, new UTF8Encoding(false, true)), Options);
             if (dto is null) return TcoSwitchSettings.Empty;
-            var overrides = (dto.Overrides ?? new Dictionary<string, string>()).Where(p => p.Key.StartsWith("u1tco_", StringComparison.Ordinal) && p.Value is not null)
+            // A removed switch (TcoSwitchMatrix.RetiredSwitches) from an older file is dropped here, so the next save no longer writes it.
+            var overrides = (dto.Overrides ?? new Dictionary<string, string>())
+                .Where(p => p.Key.StartsWith("u1tco_", StringComparison.Ordinal) && p.Value is not null && !TcoSwitchMatrix.IsRetired(p.Key))
                 .ToImmutableDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
             return new()
             {

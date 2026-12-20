@@ -196,7 +196,8 @@ public static class GeometryToolsEdit
                 return Refuse("Topology tools require ordinary solid parts, without text, modifiers or negative volumes");
             }
 
-            if (!split && IsPainted(v))
+            // 简化不拒涂色：照原版 GLGizmoSimplify::apply_simplify 先 clear_before_change_mesh 清掉整个对象的涂色（见 Simplify）。
+            if (!split && r.Operation != "simplify" && IsPainted(v))
             {
                 return Refuse("Boolean and simplification cannot preserve facet painting; clear painting first");
             }
@@ -466,7 +467,8 @@ public static class GeometryToolsEdit
     // ---------------------------------------------------------------- 简化
 
     /// <summary>简化〔RC2 model_geometry_tools.inc；Lix QuadricEdgeCollapse.cpp〕：目标须小于当前三角形数；结果须非空、顶点有限，否则保留原网格回 ImportFailed（不要求封闭，同 Bambu
-    /// Studio）。</summary>
+    /// Studio）。换网格前照原版 <c>Plater::clear_before_change_mesh</c>〔Snapmaker Orca 2.4.1 Plater.cpp:23484〕清掉整个对象每个部件的四种涂色（支撑、Z 缝、多色、绒毛表面），
+    /// 不只是被简化的部件。</summary>
     private static (ImmutableArray<DocumentObject>, List<int>) Simplify(ImmutableArray<DocumentObject> objects, GeometryToolsRequest r, ref ulong next)
     {
         DocumentObject o = objects[r.ObjectIndex];
@@ -480,9 +482,26 @@ public static class GeometryToolsEdit
 
         // 简化不要求结果封闭：Bambu 的 apply_simplify 直接 set_mesh，不查开放边；原网格本就有开放边（扫描件、非流形边）时结果也开放。
         DocumentVolume edited = Replaced(v, verts, tris, ref next, requireClosed: false);
-        DocumentObject obj = o with { Volumes = o.Volumes.SetItem(r.A, edited) };
+        DocumentObject obj = o with { Volumes = ClearedPaint(o.Volumes).SetItem(r.A, edited) };
         return (objects.SetItem(r.ObjectIndex, obj), [r.ObjectIndex]);
     }
+
+    /// <summary>原版 <c>clear_before_change_mesh</c>：每个部件的 supported / seam / mmu_segmentation / fuzzy_skin 涂色清空。</summary>
+    private static ImmutableArray<DocumentVolume> ClearedPaint(ImmutableArray<DocumentVolume> volumes)
+    {
+        ImmutableArray<DocumentVolume>.Builder b = volumes.ToBuilder();
+        for (int i = 0; i < b.Count; i++)
+        {
+            foreach (PaintTarget t in ChangeMeshClears)
+            {
+                b[i] = PaintEdit.WithStrings(b[i], t, []);
+            }
+        }
+
+        return b.ToImmutable();
+    }
+
+    private static readonly PaintTarget[] ChangeMeshClears = [PaintTarget.Support, PaintTarget.Seam, PaintTarget.Color, PaintTarget.FuzzySkin];
 
     // ---- 布尔运算 ----
 

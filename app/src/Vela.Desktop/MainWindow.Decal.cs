@@ -191,7 +191,6 @@ public sealed partial class MainWindow
         CloseGizmo(); CloseCutPanel();
         // the Bambu handle shows whenever the text is placed and editable
         decalOpen = true; decalObject = target; decalHandle = TransformGizmoMode.SurfaceText;
-        decalCloseMode = DecalCommitCloseOverride ?? DebugSettings.DecalCommitClose;
         decalSessionTemp = loaded is null ? Guid.NewGuid() : null; decalRetainedReason = null; decalOwnSelection = editor.Selection;
         decalReplyWarnings = null; decalReplyRevision = -1; decalSeenRevision = snapshot.Revision;
         decalInstance = WorkingInstanceFor(snapshot, target);
@@ -325,7 +324,7 @@ public sealed partial class MainWindow
         if (decalSettling is { } settling) { settling.Next = next; return false; }
         if (!decalOpen) { CancelDeferredDecalOpen(); return true; }
         // the tool closes now and generates; the switch runs once the result is read back (or not, on a failure)
-        if (decalCloseMode && !closing) { CancelDeferredDecalOpen(); return CloseDecalToolGenerating(next) == DecalCloseOutcome.ClosedNow; }
+        if (!closing) { CancelDeferredDecalOpen(); return CloseDecalToolGenerating(next) == DecalCloseOutcome.ClosedNow; }
         if (decalClosing)
         {
             decalAfterClose.Defer(next);
@@ -346,7 +345,7 @@ public sealed partial class MainWindow
             decalClosing = false; decalAfterClose.Drop();
             status.Text = LocalText.Get(DecalClose.SwitchDropped);
         }
-        var lost = decalCloseMode && DecalSessionChanged;
+        var lost = DecalSessionChanged;
         CloseDecalTool(flush: false);
         // nothing is sent; the status says the changes were not generated
         if (lost) status.Text = LocalText.Get(DecalSettleObjectChanged);
@@ -378,7 +377,7 @@ public sealed partial class MainWindow
         CancelDeferredDecalOpen();
         if (!decalOpen) return true;
         // a user close generates the session's last state once; the panel goes at once
-        if (decalCloseMode && flush && !closing) return CloseDecalToolGenerating(null) != DecalCloseOutcome.Refused;
+        if (flush && !closing) return CloseDecalToolGenerating(null) != DecalCloseOutcome.Refused;
         switch (DecalCloseDecision(flush))
         {
             case DecalCloseAction.FixEntries: return RefuseDecalClose(DecalTexts.FixInvalidFirst);
@@ -439,31 +438,7 @@ public sealed partial class MainWindow
         if (decalDragging) { decalDragging = false; decalQuiet.Release(changed: false); ArmDecalQuiet(); viewport.CancelPaintGesture(); if (viewport.SurfaceTextMoving) viewport.CancelTransformGizmo(); if (decalState is { } s) s.Placement = decalDragStart; RefreshDecalOverlay(); return true; }
         if (decalHandle != TransformGizmoMode.None && viewport.TransformGizmoDragging) { viewport.CancelTransformGizmo(); RefreshDecalOverlay(); return true; }
         // Esc closes the tool and keeps the changes, generated as on the close button (as Orca).
-        if (decalCloseMode) { CloseDecalTool(); return true; }
-        // Esc drops a change waiting for the pause and the queued one and withdraws the one in flight. Edits enter the state at once, so
-        // the state goes back to what is in flight (it may still have published: the cancel can arrive too late) or last committed, its
-        // flags clear and the panel refills; a withdrawn one that did not publish puts it back to the committed values when its outcome
-        // arrives (OnDecalWithdrawn). A waiting change that could not be sent anyway does not take an Esc of its own.
-        var waiting = decalQuiet.Pending && decalState is { } ws && (ws.Key is not null || ws.Creating || ws.Projected && ws.Placement is not null);
-        decalQuiet.Cancel(); decalDebounce?.Stop();
-        var inFlight = decalQueue?.InFlight;
-        if (decalQueue?.Withdraw() == true | waiting)
-        {
-            if (inFlight is not null) WithdrawDecalBusyByEsc();
-            if (decalState is { } st)
-            {
-                // Back to the last published values at once, every unsent change flag cleared: the withdrawn request's own changes are gone from
-                // the state, so a later edit never carries them. If the cancel is too late, its outcome rebases what was edited after the Esc on
-                // the published values (OnDecalCompleted).
-                st.Revert(null);
-                decalSentEdit = decalCommittedEdit = st.EditNumber; decalPendingNumber = null; decalSizeByPanel = false; decalMetricChange = null;
-                if (inFlight is not null) { decalEscRequest = inFlight; decalEscBase = DecalFields.Of(st); }
-                decalFillResets = true; FillDecalPanel();
-            }
-            SetDecalStatus(DecalCommitting ? LocalText.Get(DecalTexts.Generating) : ""); RefreshDecalOverlay();
-            return true;
-        }
-        CloseDecalTool(flush: false);
+        CloseDecalTool();
         return true;
     }
 
@@ -587,7 +562,7 @@ public sealed partial class MainWindow
         {
             decalReloadWanted = false;
             // someone else's revision while the session has changes: they go on top of the reloaded decal
-            var carry = decalCloseMode && DecalSessionChanged ? SessionFields(state) : null;
+            var carry = DecalSessionChanged ? SessionFields(state) : null;
             decalObject = found.Object.Object;
             decalInstance = WorkingInstanceFor(editor.Document.Snapshot(), decalObject);
             LoadDecal(found.Decal, found.Object);
@@ -652,11 +627,7 @@ public sealed partial class MainWindow
     private void SubmitDecal(DecalEditOp? op = null)
     {
         if (decalState is not { } state || decalQueue is not { } queue || decalLocked) return;
-        if (decalCloseMode && op is null) { RecordDecalStep(); return; }
-        if (op is null && !DecalPanelValid()) return;
-        if (op is null && state.Key is null && !state.Creating && (state.Projected ? state.Placement is null : true)) return;
-        if (op is null && state.TextDirty && state.FontPath is null)
-        { SetDecalStatus(string.Format(CultureInfo.InvariantCulture, LocalText.Get(DecalTexts.FontMissing), decalFontFile ?? "?")); return; }
+        if (op is null) { RecordDecalStep(); return; }
         // Waiting for a list of the current revision: the change stays in the panel; this edit is a manual retry of the read. A delete
         // waits as well.
         if (DecalWaiting) { SetDecalStatus(LocalText.Get(state.Unresolved is not null ? DecalTexts.ReadBackPending : DecalTexts.WaitingForList)); RequestDecalRead(); return; }
@@ -766,7 +737,7 @@ public sealed partial class MainWindow
         // A reload wanted while our own request was in flight happens once the queue is idle (from a current list only).
         if (current && !queue.Busy && decalReloadWanted) ReloadDecalAfterRevision();
         // a selection made while "Place on plate" was on its way is handled now that it is done
-        if (current && decalCloseMode && !queue.Busy && decalOpen) OnDecalSelectionChanged();
+        if (current && !queue.Busy && decalOpen) OnDecalSelectionChanged();
         // A close waiting for the save: done when the queue is idle; a failure keeps the tool open with its message.
         if (current && decalClosing && !queue.Busy && !DecalCompletionsWaiting)
         {
@@ -1043,7 +1014,7 @@ public sealed partial class MainWindow
     private bool decalPendingIsText;
 
     /// <summary>A change: the pause starts again.</summary>
-    private void ReportDecalChange() { decalQuiet.Change(); ArmDecalQuiet(); if (decalCloseMode) RefreshDecalSessionUi(); }
+    private void ReportDecalChange() { decalQuiet.Change(); ArmDecalQuiet(); RefreshDecalSessionUi(); }
 
     private void ArmDecalQuiet()
     {
@@ -1068,7 +1039,7 @@ public sealed partial class MainWindow
         if (decalQuiet.Fire())
         {
             // the pause records an undo step instead of sending
-            if (decalCloseMode) RecordDecalStep(); else SendDecalEdits();
+            RecordDecalStep();
             RefreshDecalPreview();
         }
         else ArmDecalQuiet();

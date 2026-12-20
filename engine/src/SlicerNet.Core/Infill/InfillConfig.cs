@@ -157,7 +157,6 @@ public static class InfillConfig
         keys.Add(("raft_layers", ConfigAccess.Typed));
         keys.Add((SeparatedInfillsKey, ConfigAccess.Text));
         keys.Add((CalibTopSpecialOrderKey, ConfigAccess.Text));
-        keys.Add((TopInfillReorder.Key, ConfigAccess.Text)); // 顶面填充线重排（我方宿主开关）
         foreach (string k in SurfaceKeys)
         {
             keys.Add((k, ConfigAccess.Text));
@@ -385,7 +384,6 @@ public static class InfillConfig
             CalibTopSpecialOrder = ReadBool01(view, CalibTopSpecialOrderKey),
             TopFillOrder = ReadFillOrder(view, FillOrderKeys[0]),
             BottomFillOrder = ReadFillOrder(view, FillOrderKeys[1]),
-            TopInfillReorder = ReadBool01(view, TopInfillReorder.Key),
             CombineInfill = ReadBool01(view, CombineKeys[0]),
             CombineMaxHeightNm = ReadCombineCap(view, nozzle),
             Ironing = ReadIroning(view, (topFilament ?? descriptor.FilamentOf(Slicing.FilamentRole.Top)).Value, NozzleAt(topHead), objectH),

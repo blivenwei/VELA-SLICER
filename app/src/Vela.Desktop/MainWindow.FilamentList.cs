@@ -305,7 +305,6 @@ public sealed partial class MainWindow
         }
         panel.Children.Add(rows);
         panel.Children.Add(CreateMixedFilamentList(colourEditable));
-        if (FilamentSettingsInPanel && CreateFilamentSettings(snapshot) is { } settings) panel.Children.Add(settings);
         var hint = snapshot.ProjectAuthority is not null ? countEditable ? null : LocalText.Get(colourEditable ? ProjectColoursOnlyText : EditorSession.ProjectFilamentListUnsupported)
             : snapshot.Presets is null ? LocalText.Get(FilamentListNoPrinterHint) : selection is null ? LocalText.Get(FilamentListMismatchHint) : null;
         if (hint is not null)

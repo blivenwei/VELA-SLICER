@@ -80,9 +80,9 @@ public static class TcoSwitchMatrix
 
     public static bool IsNotReleased(string key) => NotReleasedSwitches.Contains(key);
 
-    /// <summary>Switches put away but kept to come back (none at the moment; tower only on filament-change layers was here from 12-11
-    /// until it was removed from the panel on 12-12). Outside debug mode the row is hidden and the slice always sends the switch off; a stored override
-    /// is kept. In debug mode the switch works as before (its other gates still apply).</summary>
+    /// <summary>Switches put away but kept to come back. Empty since 12-12 (tower only on filament-change layers was here from 12-11 until it
+    /// moved to <see cref="NotReleasedSwitches"/>); the mechanism stays for the next one. Outside debug mode the row is hidden and the slice
+    /// always sends the switch off; a stored override is kept. In debug mode the switch works as before (its other gates still apply).</summary>
     public static ImmutableHashSet<string> ShelvedSwitches { get; } = ImmutableHashSet<string>.Empty.WithComparer(StringComparer.Ordinal);
 
     public static bool IsShelved(string key) => ShelvedSwitches.Contains(key);
@@ -90,17 +90,25 @@ public static class TcoSwitchMatrix
     /// <summary>Trial switches: original behaviour by default, shown in every mode on the process page with "(experimental)" in the
     /// name; unlike a shelved switch not gated: the value the project carries decides the slice.</summary>
     public static ImmutableHashSet<string> TrialSwitches { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
-        "u1tco_skip_tower_ironing", "u1tco_short_toolchange_retract", "u1tco_tower_wide_fast_purge");
+        "u1tco_skip_tower_ironing");
 
     public static bool IsTrial(string key) => TrialSwitches.Contains(key);
 
-    /// <summary>Debug-only trial switches (tower wall with one filament for the whole tower, first tower layer filled inside the wall):
-    /// off by default, the row shows only in debug mode and is marked "(experimental)"; unlike a shelved switch not gated: the value the
-    /// project carries decides the slice in either mode.</summary>
+    /// <summary>Debug-only trial switch (tower wall with one filament for the whole tower): off by default, the row shows only in debug
+    /// mode and is marked "(experimental)"; unlike a shelved switch not gated: the value the project carries decides the slice in either
+    /// mode.</summary>
     public static ImmutableHashSet<string> DebugOnlySwitches { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
-        "u1tco_tower_unified_wall_filament", "u1tco_tower_first_layer_fill");
+        "u1tco_tower_unified_wall_filament");
 
     public static bool IsDebugOnly(string key) => DebugOnlySwitches.Contains(key);
+
+    /// <summary>Switches removed (owner 2026-12-18): wide tower lines with a fast purge start (now always on, D-TCO-038 section 8), and with
+    /// their feature shorter retraction at head change, first tower layer filled inside the wall, top surface line reorder. The engine no longer lists them and ignores old values; old projects and an old
+    /// tco-switches.json may still hold them: they are not read, not sent and not written back.</summary>
+    public static ImmutableHashSet<string> RetiredSwitches { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
+        "u1tco_tower_wide_fast_purge", "u1tco_short_toolchange_retract", "u1tco_tower_first_layer_fill", "u1tco_top_infill_reorder");
+
+    public static bool IsRetired(string key) => RetiredSwitches.Contains(key);
 
     public static TcoGateCheck ShelvedGate { get; } = new(TcoGateStatus.Forbidden,
         "Put away (owner 2026-11-22): only debug mode shows and applies this option.", [TcoGateIssue.Shelved]);
@@ -128,7 +136,7 @@ public static class TcoSwitchMatrix
     /// oozing risk was only judged on the U1. Not released switches are off everywhere and are not listed.</summary>
     public static ImmutableHashSet<string> U1SpecificSwitches { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
         "u1tco_time_model", "u1tco_progress_markers", "u1tco_adaptive_mesh", "u1tco_prime_by_material", "u1tco_tower_change_layers_only",
-        "u1tco_short_toolchange_retract", "u1tco_skip_tower_ironing", "u1tco_lane_tower", "u1tco_hidden_prime");
+        "u1tco_skip_tower_ironing", "u1tco_lane_tower", "u1tco_hidden_prime");
 
     public static bool IsU1Specific(string key) => U1SpecificSwitches.Contains(key);
 

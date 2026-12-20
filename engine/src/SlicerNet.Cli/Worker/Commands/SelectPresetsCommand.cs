@@ -195,6 +195,11 @@ internal sealed class SelectPresetsCommand : IWorkerCommand
 
         foreach (KeyValuePair<string, string> kv in values)
         {
+            if (SlicerNet.Core.Config.U1tcoSwitches.IsRetired(kv.Key))
+            {
+                continue;   // 退役开关（负责人 12-18）：旧本机默认里可能还有，接受并忽略（PresetSelection 只看清单里的开关）
+            }
+
             if (!SlicerNet.Core.Config.U1tcoSwitches.IsSwitch(kv.Key) || SlicerNet.Core.Config.U1tcoSwitches.Canonical(kv.Key, kv.Value) is null)
             {
                 error = "Invalid switch default: " + kv.Key;

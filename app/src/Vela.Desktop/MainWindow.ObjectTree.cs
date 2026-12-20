@@ -691,7 +691,7 @@ public sealed partial class MainWindow
     /// <summary>Selects the decal's object and opens the text tool on it (an open tool generates first).</summary>
     private void OpenDecalFromList(int objectIndex, string key)
     {
-        if (decalOpen && decalCloseMode && decalState?.Key != key && !CloseDecalToolFor(() => { editor.SelectObjects([objectIndex]); OpenDecalTool(key); })) return;
+        if (decalOpen && decalState?.Key != key && !CloseDecalToolFor(() => { editor.SelectObjects([objectIndex]); OpenDecalTool(key); })) return;
         editor.SelectObjects([objectIndex]);
         OpenDecalTool(key);
     }

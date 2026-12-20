@@ -422,6 +422,11 @@ public static class PresetSelection
             var rest = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (KeyValuePair<string, string> kv in projectOverrides)
             {
+                if (U1tcoSwitches.IsRetired(kv.Key))
+                {
+                    continue;   // 退役开关（负责人 12-18）：旧应用仍可能发来，接受并丢弃
+                }
+
                 if (U1tcoSwitches.IsSwitch(kv.Key))
                 {
                     (switchOverrides ??= new Dictionary<string, string>(StringComparer.Ordinal))[kv.Key] = kv.Value;

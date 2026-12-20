@@ -128,6 +128,6 @@ public sealed partial class MainWindow
         FillDecalPanel(); RefreshDecalOverlay();
         if (decalReloadWanted) ReloadDecalAfterRevision();
         // a selection made while "Place on plate" was on its way is handled now
-        if (decalCloseMode && decalOpen) OnDecalSelectionChanged();
+        if (decalOpen) OnDecalSelectionChanged();
     }
 }

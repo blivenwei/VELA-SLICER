@@ -72,6 +72,11 @@ public static class ProjectConfigEdit
         ImmutableSortedDictionary<string, string>.Builder layer = DocumentState.EmptySettings.ToBuilder();
         foreach ((string key, JsonElement value) in request)
         {
+            if (U1tcoSwitches.IsRetired(key))
+            {
+                continue;   // 退役开关（负责人 12-18）：任何值都接受并丢弃，不进编辑层（D-TCO-036 第 8 节）
+            }
+
             if (value.ValueKind != JsonValueKind.String)
             {
                 return Fail(ConfigInvalid, "Option values must be native serialized strings");

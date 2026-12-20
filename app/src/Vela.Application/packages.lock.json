@@ -20,10 +20,9 @@
       "vela.f11": {
         "type": "Project",
         "dependencies": {
-          "Vela.Contracts": "[1.0.0, )"
+          "Vela.Contracts": "[1.0.3, )"
         }
       }
-    },
-    "net10.0/win-x64": {}
+    }
   }
 }

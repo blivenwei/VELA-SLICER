@@ -541,9 +541,7 @@ public static class InfillUnit
     }
 
     /// <summary>第三段：按写回后的面与内部桥列表出线、产出单元结果。<paramref name="writeback"/> 按区域序给出该区域的写回（没有为 null）。</summary>
-    /// <remarks><paramref name="solidUnderTop"/>：按区域序给出"上一层同区域有顶面"（原版 Fill::solid_under_top），只在该区域开了顶面填充线重排时取用；null 为恒假。</remarks>
-    internal static InfillUnitResult Finish(InfillPrepared prep, Func<int, BridgeWriteback?>? writeback, GeoWorkspace? workspace, bool judgeDynamic, CancellationToken ct, Func<int, int, CombineWriteback?>? combine = null,
-        Func<int, bool>? solidUnderTop = null)
+    internal static InfillUnitResult Finish(InfillPrepared prep, Func<int, BridgeWriteback?>? writeback, GeoWorkspace? workspace, bool judgeDynamic, CancellationToken ct, Func<int, int, CombineWriteback?>? combine = null)
     {
         ArgumentNullException.ThrowIfNull(prep);
         InfillUnitInput input = prep.Input;
@@ -591,13 +589,6 @@ public static class InfillUnit
             LayerRegion region = regions[r];
             InfillParameters p = input.Parameters[r];
             IReadOnlyList<InfillParameters> partParameters = usesParts[r] ? input.FillPartParameters[r] : [];
-            if (solidUnderTop is not null && (p.TopInfillReorder || AnyReorder(partParameters)) && solidUnderTop(r))
-            {
-                // 顶面填充线重排：上一层同区域有顶面时内部实心也重排；墙组成员沿用承载区域的判定。
-                p = p.TopInfillReorder ? p with { SolidUnderTop = true } : p;
-                partParameters = WithSolidUnderTop(partParameters);
-            }
-
             Point2 anchor = Anchor(input.Objects, region.Descriptor);
             long extendedHalf = ExtendedHalf(input.Objects, region.Descriptor);
             Point2 objectHalf = ObjectHalf(input.Objects, region.Descriptor);
@@ -651,35 +642,6 @@ public static class InfillUnit
         var fallbacks = new List<PipelineFailureException>();
 
         return new InfillUnitResult(results) { Fallbacks = fallbacks };
-    }
-
-    private static bool AnyReorder(IReadOnlyList<InfillParameters> parameters)
-    {
-        foreach (InfillParameters q in parameters)
-        {
-            if (q.TopInfillReorder)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static IReadOnlyList<InfillParameters> WithSolidUnderTop(IReadOnlyList<InfillParameters> parameters)
-    {
-        if (!AnyReorder(parameters))
-        {
-            return parameters;
-        }
-
-        var list = new List<InfillParameters>(parameters.Count);
-        foreach (InfillParameters q in parameters)
-        {
-            list.Add(q.TopInfillReorder ? q with { SolidUnderTop = true } : q);
-        }
-
-        return list;
     }
 
     /// <summary>熨烫路径接在区域路径之后：链号、集合号各续在已有最大值之后（每块一条链、一个集合）。同心熨烫的块不成链（不排序的集合，集合内次序从 0 起），

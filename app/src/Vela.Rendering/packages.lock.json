@@ -78,15 +78,8 @@
           "Silk.NET.WebGPU": "[2.23.0, )",
           "Silk.NET.WebGPU.Extensions.WGPU": "[2.23.0, )",
           "Silk.NET.WebGPU.Native.WGPU": "[2.23.0, )",
-          "Vela.Contracts": "[1.0.0, )"
+          "Vela.Contracts": "[1.0.3, )"
         }
-      }
-    },
-    "net10.0/win-x64": {
-      "Silk.NET.WebGPU.Native.WGPU": {
-        "type": "Transitive",
-        "resolved": "2.23.0",
-        "contentHash": "4ykgWVboF23XndBKR92E7313BcbReOqaC80Vo201KrFReKV3CAdkskiX5m7EqYaidwN+Dnvl4ZKiGSdLzI1Ldw=="
       }
     }
   }

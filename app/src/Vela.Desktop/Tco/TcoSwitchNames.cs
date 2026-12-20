@@ -26,16 +26,12 @@ public static class TcoSwitchNames
         ["u1tco_time_model"] = ("U1 time estimate", true, "S7", "Only changes the estimate, not how the printer moves."),
         // On for new projects, shown in every mode.
         ["u1tco_bambu_tree_support"] = ("Lighter, easier-to-remove organic tree support", true, "D-SUP-005", "Thin tall trunks have a single wall. Check a tall, thin support on a first print."),
-        // Trial switches (debug mode only).
+        // Trial switch (advanced mode, marked experimental).
         ["u1tco_skip_tower_ironing"] = ("Skip nozzle scrub after head change", true, "D-TCO-037", "May bring back strings on the part. Try a small print first."),
-        ["u1tco_short_toolchange_retract"] = ("Shorter retraction at head change", true, "D-TCO-037", "A parked head may ooze more. Check the part after a first print."),
         // On for new projects, shown in every mode.
         ["u1tco_tower_official_241"] = ("Quick tower exit after head change", true, "D-TCO-033", "Turn off to go back to the previous tower moves."),
-        // Trial switch (debug mode only).
-        ["u1tco_tower_wide_fast_purge"] = ("Wide tower lines with a fast purge start", true, "D-TCO-038", "Tower surface is coarser and the first lines after a head change may be thin. Try a small print first."),
-        // Debug-only trial switches.
+        // Debug-only trial switch.
         ["u1tco_tower_unified_wall_filament"] = ("One filament for the whole tower wall", true, "", null),
-        ["u1tco_tower_first_layer_fill"] = ("Fill the first tower layer inside the wall", true, "", null),
     };
 
     public static string NameSource(string key) => Known.TryGetValue(key, out var entry) ? entry.Name : key;

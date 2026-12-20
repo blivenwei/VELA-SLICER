@@ -120,28 +120,18 @@ public sealed partial class MainWindow
     private (int Tab, Vector Offset) filamentSettingsScroll;
     internal Window? FilamentSettingsWindow => filamentSettingsWindow;
     internal Task? FilamentSettingsWindowShown { get; private set; }
-    /// <summary>Tests: true = the old sidebar panel, false = the window; null: the stored app.filament_edit.</summary>
-    internal bool? FilamentSettingsInPanelOverride { get; set; }
-    private bool FilamentSettingsInPanel => FilamentSettingsInPanelOverride ?? DebugSettings.FilamentEditInPanel;
 
-    /// <summary>Opens the settings of slot <paramref name="slot"/> (0-based) in their own modal window, or below the filament list in
-    /// panel mode. An open window switches to the slot.</summary>
+    /// <summary>Opens the settings of slot <paramref name="slot"/> (0-based) in their own modal window; an open window switches to the slot.
+    /// The old sidebar panel (app.filament_edit) was removed (owner 2026-12-18, D-FIL-UI-003).</summary>
     internal void EditFilament(int slot)
     {
         if (closing) return;
         editingFilamentSlot = slot;
-        if (FilamentSettingsInPanel) { collapsedSections.Remove(FilamentSection); RefreshScene(); return; }
         if (filamentSettingsWindow is not null) { filamentSettingsScroll = default; RefreshFilamentSettingsWindow(editor.Document.Snapshot()); return; }
         FilamentSettingsWindowShown = ShowFilamentSettingsWindowAsync();
     }
 
-    internal void CloseFilamentSettings()
-    {
-        if (filamentSettingsWindow is not null) { CloseFilamentSettingsWindow(); return; }
-        if (editingFilamentSlot is null) return;
-        editingFilamentSlot = null;
-        RefreshScene();
-    }
+    internal void CloseFilamentSettings() => CloseFilamentSettingsWindow();
 
     // One window, 75 x 60 em, resizable, centred on the main window; modal as Bambu's ParamsDialog (the other windows are disabled).
     private async Task ShowFilamentSettingsWindowAsync()
@@ -177,7 +167,7 @@ public sealed partial class MainWindow
     private void RefreshFilamentSettingsWindow(SceneSnapshot snapshot)
     {
         if (filamentSettingsWindow is not { } window) return;
-        if (closing || CreateFilamentSettings(snapshot, inWindow: true) is not { } content) { CloseFilamentSettingsWindow(); return; }
+        if (closing || CreateFilamentSettings(snapshot) is not { } content) { CloseFilamentSettingsWindow(); return; }
         var wasRebuilding = rebuildingSidebar; rebuildingSidebar = true;
         try { window.Content = content; }
         finally { rebuildingSidebar = wasRebuilding; }
@@ -193,24 +183,19 @@ public sealed partial class MainWindow
     private Task<KernelResult<IReadOnlyList<OptionDefinition>>> FilamentSchema(IReadOnlyList<string>? keys) =>
         (FilamentSchemaSource ?? (k => editor.GetOptionSchemaAsync(k)))(keys);
 
-    // ---- the panel ----
+    // ---- the window's content ----
 
-    /// <summary>The settings of the open slot, or null (closed, or the slot left the list): the sidebar panel, or with
-    /// <paramref name="inWindow"/> the window's content (no close button, scrolled pages, the visibility switch).</summary>
-    private Control? CreateFilamentSettings(SceneSnapshot snapshot, bool inWindow = false)
+    /// <summary>The window's content for the open slot (scrolled pages, the visibility switch), or null (closed, or the slot left the list).</summary>
+    private Control? CreateFilamentSettings(SceneSnapshot snapshot)
     {
         if (editingFilamentSlot is not { } slot) return null;
         var count = FilamentSlots.Count(snapshot.ConfigurationJson);
         if (slot >= count || configuration.ValueKind != JsonValueKind.Object || !configuration.EnumerateObject().Any()) { editingFilamentSlot = null; return null; }
         EnsureParameterSchema();
-        Panel panel = inWindow ? new Grid { Name = "FilamentSettings", RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 6, Margin = new Thickness(8, 8, 8, 4) }
-            : new StackPanel { Name = "FilamentSettings", Spacing = 4 };
+        var panel = new Grid { Name = "FilamentSettings", RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 6, Margin = new Thickness(8, 8, 8, 4) };
         var edits = CurrentPresetEdits(snapshot);
         var names = FilamentPresetNames(snapshot, count);
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions(inWindow ? "Auto,*,Auto,Auto" : "Auto,*,Auto"), Margin = new Thickness(6, 2, 0, 0) };
-        if (!inWindow)
-            header.Children.Add(localized.Bind(new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0), Name = "FilamentSettingsTitle" }, FilamentSettingsTitle, LocalizedTarget.Text));
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), Margin = new Thickness(6, 2, 0, 0) };
         var slots = new List<ComboBoxItem>();
         var colours = FilamentSlots.SplitColours(Config("filament_colour"));
         for (var i = 0; i < count; i++)
@@ -243,21 +228,13 @@ public sealed partial class MainWindow
         var discard = Tool("undo", layoutOk ? DiscardFilamentTip : DiscardLayoutTip, enabled: loaded && edits.Slots.Contains(slot) && layoutOk, size: 16);
         discard.Name = "FilamentSettingsDiscard"; ToolTip.SetShowOnDisabled(discard, true);
         discard.Click += (_, _) => { if (!busy && !closing && !filamentSettingsStep) FilamentSettingsOperation = DiscardFilamentEditsAsync(slot); };
-        var close = new Button { Content = new TextBlock { Text = "✕", FontSize = 13, Foreground = ShellStyles.MutedInk }, Name = "FilamentSettingsClose",
-            MinWidth = 26, MinHeight = 26, Padding = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
-        close.Classes.Add("tool"); localized.Bind(close, "Close", LocalizedTarget.Tooltip);
-        close.Click += (_, _) => CloseFilamentSettings();
         buttons.Children.Add(save); buttons.Children.Add(saveAs); buttons.Children.Add(discard);
-        if (!inWindow) buttons.Children.Add(close);
         AddAt(header, buttons, column: 2);
-        if (inWindow)
-        {
-            var mode = CreateParameterModeSwitch();
-            foreach (var named in mode.GetLogicalDescendants().OfType<Control>().Prepend(mode).Where(c => c.Name?.StartsWith("ParameterMode", StringComparison.Ordinal) == true))
-                named.Name = "FilamentSettings" + named.Name!["Parameter".Length..];
-            mode.Margin = new Thickness(12, 0, 0, 0);
-            AddAt(header, mode, column: 3);
-        }
+        var mode = CreateParameterModeSwitch();
+        foreach (var named in mode.GetLogicalDescendants().OfType<Control>().Prepend(mode).Where(c => c.Name?.StartsWith("ParameterMode", StringComparison.Ordinal) == true))
+            named.Name = "FilamentSettings" + named.Name!["Parameter".Length..];
+        mode.Margin = new Thickness(12, 0, 0, 0);
+        AddAt(header, mode, column: 3);
         panel.Children.Add(header);
         JsonElement? baseline = null;
         if (snapshot.PresetBaselineJson is { } presetJson)
@@ -276,8 +253,8 @@ public sealed partial class MainWindow
             foreach (var page in FilamentParameterPages)
             {
                 var enabled = page.Groups.SelectMany(g => g.Lines).Any(line => ResolveParameterKeys(VisibleFilamentKeys(line.Keys, slot, count)).Length > 0);
-                var values = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, inWindow ? 12 : 0, 8), Name = "FilamentPage_" + page.Title };
-                var tab = localized.Bind(new TabItem { Content = inWindow ? FilamentPageScroll(values, tabs) : values, IsEnabled = enabled, Name = "FilamentTab_" + page.Title },
+                var values = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 12, 8), Name = "FilamentPage_" + page.Title };
+                var tab = localized.Bind(new TabItem { Content = FilamentPageScroll(values, tabs), IsEnabled = enabled, Name = "FilamentTab_" + page.Title },
                     page.Title, LocalizedTarget.Header);
                 pending.Add(tab, () =>
                 {
@@ -295,15 +272,9 @@ public sealed partial class MainWindow
         surface.Children.Add(indicator); surface.Children.Add(tabs);
         tabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.Source, tabs)) indicator.Select(tabs.SelectedItem as Control); };
         indicator.Select(tabs.SelectedItem as Control);
-        if (inWindow)
-        {
-            Grid.SetRow(surface, 1);
-            panel.Children.Add(surface);
-            return panel;
-        }
+        Grid.SetRow(surface, 1);
         panel.Children.Add(surface);
-        return new Border { Child = panel, BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 4, 0, 0),
-            Margin = new Thickness(0, 4, 0, 0), Name = "FilamentSettingsPanel" };
+        return panel;
     }
 
     /// <summary>A window page in its own scroll area (the tab row stays on top); the position is kept over the rebuild after each commit.</summary>

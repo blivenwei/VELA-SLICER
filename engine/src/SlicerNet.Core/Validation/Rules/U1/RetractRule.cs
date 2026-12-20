@@ -51,8 +51,7 @@ public sealed class RetractRule : ValidationRule
         string? bad = null;
         bool mapUnknown = context.Config is { } mc && !mc.Contains("filament_map"); // 缺映射时按全部头取大
         ConfigView? view = context.Config is { } cfg
-            ? ValidatorConfigView.TryBuildWithText(cfg, "validator X-RETRACT", context.Rules.Machine("head_count_default").TryGetInt32(out int hd) ? hd : 0,
-                [U1tcoSwitches.ShortToolchangeRetractKey], // 换头回抽封顶开关：不写进配置块，读出为缺键 = 关，上限照原值，只会更宽
+            ? ValidatorConfigView.TryBuild(cfg, "validator X-RETRACT", context.Rules.Machine("head_count_default").TryGetInt32(out int hd) ? hd : 0,
                 ["filament_map", "filament_retract_length_toolchange", "retract_length_toolchange", "filament_retraction_length", "retraction_length"])
             : null;
         if (view is null || view.FilamentCount < 1)

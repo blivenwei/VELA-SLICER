@@ -272,14 +272,6 @@ public readonly record struct InfillParameters(
         };
     }
 
-    /// <summary>顶面填充线重排〔照 Snapmaker Orca v2.4.2-alpha FillBase.cpp〕：我方自加的宿主开关 <c>u1tco_top_infill_reorder</c>（缺省 0；原版恒开）。
-    /// 开时外部顶面与"上一层同区域有顶面"的内部实心按原版重排折线次序。</summary>
-    public bool TopInfillReorder { get; init; }
-
-    /// <summary>上一层同区域有顶面（原版 <c>Fill::solid_under_top</c>：上一层同一打印区域的 fill_surfaces 有任一 stTop）。
-    /// 只在 <see cref="TopInfillReorder"/> 开时由 P6 第三段求，其余恒假。</summary>
-    public bool SolidUnderTop { get; init; }
-
     /// <summary><c>only_one_wall_top</c>：顶面扩展的墙带按一圈墙计。</summary>
     public bool OnlyOneWallTop { get; init; }
 

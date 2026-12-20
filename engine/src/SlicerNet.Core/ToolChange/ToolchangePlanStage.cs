@@ -108,7 +108,7 @@ public sealed partial class ToolchangePlanStage : StageBody
         ("extruder_clearance_height_to_lid", KeyDimension.ZLength),
         ("machine_max_speed_z", KeyDimension.NonLength),
         ("initial_layer_print_height", KeyDimension.Length),
-        // 塔宽线快起步：只在 u1tco_tower_wide_fast_purge = 1 时读取，作冲刷目标速度上限。
+        // 塔宽线快起步（恒开，D-TCO-038 第 8 节）：作冲刷目标速度上限。
         ("machine_max_speed_x", KeyDimension.NonLength),
         ("machine_max_speed_y", KeyDimension.NonLength),
         ("single_extruder_multi_material_priming", KeyDimension.Boolean),
@@ -128,10 +128,8 @@ public sealed partial class ToolchangePlanStage : StageBody
         TowerPrime.ByMaterialKey, TowerPrime.FlowKey, TowerPrime.FirstSpeedKey, TowerPrime.UnloadCapKey, "filament_colour",
         PurgeExactKey,
         U1tcoSwitches.SkipTowerIroningKey,
-        U1tcoSwitches.TowerWideFastPurgeKey,
         U1tcoSwitches.TowerOfficial241Key,
         U1tcoSwitches.TowerUnifiedWallFilamentKey,
-        U1tcoSwitches.TowerFirstLayerFillKey,
         // 料架起挤开关：只在闸门打开时声明，闸门关闭时读集与此前相同（P2 判 TC_OPTIMIZER_SWITCH）。
         .. (TowerlessGate.DockPrimeOpen ? (string[])[ToolChangeSupportRules.DockPrimeKey] : []),
         // 开打调平范围：打开时本阶段留下首层凸包点。
@@ -869,11 +867,10 @@ public sealed partial class ToolchangePlanStage : StageBody
             UnloadFlowCap = PrimeSwitchOn(view, TowerPrime.UnloadCapKey),
             PurgeExact = PrimeSwitchOn(view, PurgeExactKey),
             SkipTowerIroning = PrimeSwitchOn(view, U1tcoSwitches.SkipTowerIroningKey),
-            WideFastPurge = PrimeSwitchOn(view, U1tcoSwitches.TowerWideFastPurgeKey),
+            WideFastPurge = TowerWideFastPurge.On,
             UnifiedWallFilament = PrimeSwitchOn(view, U1tcoSwitches.TowerUnifiedWallFilamentKey),
-            FirstLayerFill = PrimeSwitchOn(view, U1tcoSwitches.TowerFirstLayerFillKey),
             TowerGenerator = GeneratorOf(view),
-            MachineMaxSpeedMmS = PrimeSwitchOn(view, U1tcoSwitches.TowerWideFastPurgeKey) ? MachineXyMaxSpeed(view) : 500,
+            MachineMaxSpeedMmS = TowerWideFastPurge.On ? MachineXyMaxSpeed(view) : 500,
             TowerFramework = TowerFrameworkOf(view),
             ObjectBrimEnabled = brim.Enabled,
             BrimAuto = brim.Auto,
@@ -1867,7 +1864,7 @@ public sealed partial class ToolchangePlanStage : StageBody
             ToolOrder = ToolOrder(view, filamentCount),
             Categories = differ ? categories : null,
             TowerFramework = TowerFrameworkOf(view),
-            WideTowerLine = PrimeSwitchOn(view, U1tcoSwitches.TowerWideFastPurgeKey),
+            WideTowerLine = TowerWideFastPurge.On,
             Generator = GeneratorOf(view),
         };
     }

@@ -14,7 +14,8 @@ internal enum DecalRetainedChoice { Cancel, BackToTool, Discard }
 
 // The text and shapes tool generates once, when it closes or switches to another decal; while open, changes stay in the panel
 // and the preview. The window owns the generation once the panel is gone: the request finishes, the scene refreshes and a
-// failure keeps the change for a retry. The old path (a commit after every pause) stays behind app.decal_commit = "pause".
+// failure keeps the change for a retry. The older path (a commit after every pause, app.decal_commit = "pause") was removed with its
+// preference (owner 2026-12-18, D-DCL-008 section 10).
 public sealed partial class MainWindow
 {
     internal const string DecalSettleGenerating = "Generating \"{0}\"…";
@@ -34,11 +35,8 @@ public sealed partial class MainWindow
     internal const string DecalRetainedQuestion = "{0} text change(s) were not generated ({1}). Going on uses the state before the change.";
     internal const string DecalRetainedDiscard = "Discard these changes and go on";
 
-    internal bool? DecalCommitCloseOverride { get; set; }
     internal Func<IReadOnlyList<string>, Task<DecalRetainedChoice>>? DecalRetainedPrompt { get; set; }
 
-    /// <summary>The mode of the open tool session, fixed when the tool opens (a changed preference applies next time).</summary>
-    private bool decalCloseMode;
     private DecalSessionHistory<DecalFields>? decalHistory;
     private Guid? decalSessionTemp;
     private DecalSettlement? decalSettling;
@@ -48,7 +46,6 @@ public sealed partial class MainWindow
     private TextBlock? decalSessionNote;
     private Button? decalDiscard;
 
-    internal bool DecalCloseMode => decalCloseMode;
     internal bool DecalSettling => decalSettling is not null;
     internal int DecalRetainedCount => decalRetained.Count;
     internal Task DecalSettled => decalSettling?.Done.Task ?? Task.CompletedTask;
@@ -117,13 +114,12 @@ public sealed partial class MainWindow
 
     private void ResetDecalSession(DecalEditState state)
     {
-        if (!decalCloseMode) { decalHistory = null; return; }
         decalHistory = new(SessionFields(state));
     }
 
     private void RebaseDecalSessionOnSaved(DecalEditState state)
     {
-        if (!decalCloseMode || SavedSessionFields(state) is not { } saved) return;
+        if (SavedSessionFields(state) is not { } saved) return;
         decalHistory = new(saved);
         decalHistory.Record(SessionFields(state));
         RefreshDecalSessionUi();
@@ -131,7 +127,7 @@ public sealed partial class MainWindow
 
     private void RecordDecalStep()
     {
-        if (!decalCloseMode || decalState is not { } s || decalHistory is not { } h) return;
+        if (decalState is not { } s || decalHistory is not { } h) return;
         CommitDecalNumber();
         h.Record(SessionFields(s));
         RefreshDecalSessionUi();
@@ -139,15 +135,15 @@ public sealed partial class MainWindow
 
     private void RefreshDecalSessionUi()
     {
-        var changed = decalCloseMode && DecalSessionChanged;
+        var changed = DecalSessionChanged;
         if (decalDiscard is not null)
         {
-            decalDiscard.IsVisible = decalOpen && decalCloseMode && decalState is { } ds && (ds.Key is not null || ds.Projected);
+            decalDiscard.IsVisible = decalOpen && decalState is { } ds && (ds.Key is not null || ds.Projected);
             decalDiscard.IsEnabled = changed && !decalReloadWanted && decalState?.Unresolved is null;
         }
         if (decalSessionNote is not null)
         {
-            var shape = decalCloseMode && decalState is { } s && decalHistory is { } h && (s.Params != h.Base.Params || SessionFields(s).Rows != h.Base.Rows) && (s.Key is not null || s.Placement is not null);
+            var shape = decalState is { } s && decalHistory is { } h && (s.Params != h.Base.Params || SessionFields(s).Rows != h.Base.Rows) && (s.Key is not null || s.Placement is not null);
             decalSessionNote.Text = shape ? LocalText.Get(DecalSettleParamsNote) : "";
             decalSessionNote.IsVisible = shape;
         }
@@ -158,7 +154,7 @@ public sealed partial class MainWindow
     /// when the session changed nothing. Null: the tool does not decide.</summary>
     private (bool Undo, bool Redo)? DecalHistoryAvailability()
     {
-        if (!decalOpen || !decalCloseMode || decalState is not { } s || decalHistory is not { } h) return null;
+        if (!decalOpen || decalState is not { } s || decalHistory is not { } h) return null;
         var now = SessionFields(s);
         var changed = DecalSessionChanged;
         return (h.CanUndo(now) || !changed && editor.Document.CanUndo, h.CanRedo(now) || !changed && editor.Document.CanRedo);
@@ -168,7 +164,7 @@ public sealed partial class MainWindow
     /// true when the tool handled it (a step of its own list, or refused because the session has changes).</summary>
     private bool TryDecalSessionHistory(SceneHistoryCommand command)
     {
-        if (!decalOpen || !decalCloseMode || decalState is not { } state || decalHistory is not { } history || closing) return false;
+        if (!decalOpen || decalState is not { } state || decalHistory is not { } history || closing) return false;
         // Input not recorded yet (the pause had not come) is recorded first, so the undo takes back exactly that input.
         CommitDecalNumber(); decalQuiet.Cancel(); decalDebounce?.Stop();
         var now = SessionFields(state);
@@ -276,7 +272,7 @@ public sealed partial class MainWindow
     private void OnDecalSelectionChanged()
     {
         CancelDeferredDecalOpen();
-        if (!decalOpen || !decalCloseMode || closing) return;
+        if (!decalOpen || closing) return;
         if (editor.Selection.IsEmpty) { decalOwnSelection = editor.Selection; return; }
         if (decalObject is not { } o)
         {
@@ -383,7 +379,7 @@ public sealed partial class MainWindow
     internal Task<bool> SettleDecalToolAsync()
     {
         if (decalSettling is { } running) return running.Done.Task;
-        if (!decalOpen || !decalCloseMode) return Task.FromResult(true);
+        if (!decalOpen) return Task.FromResult(true);
         CloseDecalTool();
         if (decalSettling is { } started) return started.Done.Task;
         return Task.FromResult(!decalOpen);
@@ -470,7 +466,7 @@ public sealed partial class MainWindow
     {
         var reopening = decalReopening;
         decalReopening = null;
-        if (!decalCloseMode || decalState is not { } state || decalHistory is not { } history) return;
+        if (decalState is not { } state || decalHistory is not { } history) return;
         DecalRetained? entry = null;
         if (state.Key is { } key) entry = decalRetained.FirstOrDefault(r => r.Key == key);
         else if (reopening is { Temp: { } temp } && state.Projected && reopening.ObjectId == HostObjectId(decalObject)) { entry = reopening; decalSessionTemp = temp; decalInstance = reopening.Instance; }
@@ -555,7 +551,7 @@ public sealed partial class MainWindow
 
     internal void DiscardDecalSession()
     {
-        if (!decalOpen || !decalCloseMode || !DecalSessionChanged || decalQueue?.Saving == true) return;
+        if (!decalOpen || !DecalSessionChanged || decalQueue?.Saving == true) return;
         ForgetRetained(DecalSessionId());
         CloseDecalTool(flush: false);
         RefreshSidebar();

@@ -5,7 +5,9 @@ namespace Vela.Contracts.TcoHeaderCandidate;
 public static class TcoHeaderFileReader
 {
     public const long MaximumFileBytes = 1024L * 1024 * 1024;
-    public const int MaximumHeaderBlockBytes = 64 * 1024, FixedHeaderLineBytes = 1536;
+    // The leading comment block carries the base64 thumbnails (a busy 300x300 PNG is ~60 KB+);
+    // 64 KiB blocked a real nine-part plate (owner 12-19). 4 MiB covers large thumbnail sizes.
+    public const int MaximumHeaderBlockBytes = 4 * 1024 * 1024, FixedHeaderLineBytes = 1536;
     private static ReadOnlySpan<byte> Prefix => "; TCO_HEADER "u8;
     private static ReadOnlySpan<byte> SwitchPrefix => "; u1tco_switches = "u8;
 

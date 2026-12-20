@@ -26,7 +26,7 @@ public sealed partial class MainWindow
     internal static IEnumerable<string> SwitchRowKeys => ParameterPages.SelectMany(p => p.Groups).SelectMany(g => g.Lines)
         .Where(l => l.Keys is [var only] && IsSwitchRowKey(only)).Select(l => l.Keys[0][1..]);
 
-    /// <summary>The visibility level of a switch row: the three trial switches are "advanced", the others "simple" (every mode). The
+    /// <summary>The visibility level of a switch row: the trial switches are "advanced", the others "simple" (every mode). The
     /// debug-only switches are "simple": debug mode alone decides whether they show.</summary>
     internal static string SwitchRowMode(string key) => TcoSwitchMatrix.IsTrial(key) ? "advanced" : "simple";
 

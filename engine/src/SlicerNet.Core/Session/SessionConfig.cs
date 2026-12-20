@@ -189,6 +189,11 @@ public sealed class SessionConfig
         var given = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (KeyValuePair<string, JsonElement> kv in request)
         {
+            if (Config.U1tcoSwitches.IsRetired(kv.Key))
+            {
+                continue;   // 退役开关（负责人 12-18）：旧应用或插件仍可能发来，任何值都接受并丢弃，不决定行为
+            }
+
             if (kv.Value.ValueKind != JsonValueKind.String)
             {
                 return Fail(ConfigurationInvalid, "Option values must be native serialized strings");
@@ -445,6 +450,12 @@ public sealed class SessionConfig
             if (string.Equals(kv.Key, CalibrationKey, StringComparison.Ordinal))
             {
                 calibrationStripped = true;
+                continue;
+            }
+
+            // 退役开关（负责人 12-18）：旧工程、旧配置里的值接受并丢弃，不进会话、不报告、不写回。
+            if (Config.U1tcoSwitches.IsRetired(kv.Key))
+            {
                 continue;
             }
 

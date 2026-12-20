@@ -444,7 +444,6 @@ internal sealed class ToolChangeSupportRules : ISupportRules, ISupportWarnings
         keys.AddRange([WipeTowerFilamentKey, "nozzle_diameter", "filament_diameter", "filament_is_mixed"]);
         keys.AddRange([Pipeline.Stages.WrappingDetection.SwitchKey, Pipeline.Stages.WrappingArea.Key]); // 缠绕检测禁区有效时出塔
         keys.AddRange([FilamentRetractToolchangeKey, RetractToolchangeKey]); // 闸门打开后才读
-        keys.Add(U1tcoSwitches.ShortToolchangeRetractKey); // 换头回抽封顶开关，共用取法读它
         return [.. keys];
     }
 }

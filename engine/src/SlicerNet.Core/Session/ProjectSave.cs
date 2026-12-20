@@ -468,6 +468,11 @@ public static partial class ProjectSave
         }
 
         saved.Remove(CalibrationKey);
+        foreach (string retired in U1tcoSwitches.RetiredKeys)
+        {
+            saved.Remove(retired);   // 退役开关（负责人 12-18）：旧工程带来的值不写回
+        }
+
         saved["project_schema_version"] = ConfigValue.Scalar(SchemaVersion(saved).ToString(CultureInfo.InvariantCulture));
         return Json(saved, version);
     }

@@ -122,9 +122,6 @@ internal sealed partial class PreferencesWindow : Window
         other.Children.Add(Indented(GcodeWarningsRow(noGcodeWarnings, noGcodeWarningsChanged)));
         if (OperatingSystem.IsWindows()) AddShellRows(other);
         other.Children.Add(Heading(DeveloperModeTitle));
-        var topReorder = TopInfillReorderRow();
-        var decalCommit = DecalCommitCloseRow();
-        var filamentPanel = FilamentEditPanelRow();
         var oldTextTool = OldTextToolRow();
         var debug = new CheckBox { Name = "PreferenceDebug", IsChecked = DebugSettings.Enabled,
             Content = new TextBlock { Text = LocalText.Get("Debug mode"), TextWrapping = Avalonia.Media.TextWrapping.Wrap } };
@@ -145,10 +142,9 @@ internal sealed partial class PreferencesWindow : Window
                 }
                 else ToolTip.SetTip(debug, LocalText.Get(debugTip));
             }
-            finally { debug.IsEnabled = true; debugSettingUpdating = false; topReorder.IsVisible = DebugSettings.Enabled; decalCommit.IsVisible = DebugSettings.Enabled;
-                filamentPanel.IsVisible = DebugSettings.Enabled; oldTextTool.IsVisible = DebugSettings.Enabled; }
+            finally { debug.IsEnabled = true; debugSettingUpdating = false; oldTextTool.IsVisible = DebugSettings.Enabled; }
         };
-        other.Children.Add(new StackPanel { Name = "PreferenceDebugRows", Spacing = 8, Margin = new Thickness(RowLeft, 0, RowRight, 0), Children = { debug, topReorder, decalCommit, filamentPanel, oldTextTool } });
+        other.Children.Add(new StackPanel { Name = "PreferenceDebugRows", Spacing = 8, Margin = new Thickness(RowLeft, 0, RowRight, 0), Children = { debug, oldTextTool } });
         other.Children.Add(Indented(CliDisabledRow()));
 
         var tabs = new TabControl { Name = "PreferenceTabs", Items =
@@ -218,69 +214,6 @@ internal sealed partial class PreferencesWindow : Window
         return box;
     }
 
-    internal const string TopInfillReorderLabel = "Reorder top surface lines (trial)";
-    internal const string TopInfillReorderTip = "Prints the top surface lines, and the solid infill right below a top surface, in a "
-        + "new order (trial, not yet verified by prints). Only the order of the lines changes. Shown only in debug mode; "
-        + "once turned on it stays on for every slice, also after debug mode is turned off, until it is turned off here.";
-
-    // Shown under "Debug mode" only while debug mode is on; the stored value alone decides whether slices reorder, so hiding the row
-    // does not turn it off. A change is stored at once, one at a time.
-    private CheckBox TopInfillReorderRow()
-    {
-        var box = new CheckBox { Name = "PreferenceTopInfillReorder", IsChecked = DebugSettings.TopInfillReorder, IsVisible = DebugSettings.Enabled,
-            Margin = new Thickness(24, 0, 0, 0),
-            Content = new TextBlock { Text = LocalText.Get(TopInfillReorderLabel), TextWrapping = Avalonia.Media.TextWrapping.Wrap } };
-        ToolTip.SetTip(box, new TextBlock { Text = LocalText.Get(TopInfillReorderTip), TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 420 });
-        var applying = false;
-        box.IsCheckedChanged += async (_, _) =>
-        {
-            if (applying) return;
-            applying = true; box.IsEnabled = false;
-            try
-            {
-                var result = await DebugSettings.SetTopInfillReorderAsync(box.IsChecked == true);
-                if (!result.IsSuccess)
-                {
-                    box.IsChecked = DebugSettings.TopInfillReorder;
-                    ToolTip.SetTip(box, result.ErrorCode + ": " + result.Message);
-                }
-            }
-            finally { box.IsEnabled = true; applying = false; }
-        };
-        return box;
-    }
-
-    internal const string DecalCommitCloseLabel = "Generate text and shapes when the tool closes";
-    internal const string DecalCommitCloseTip = "On: while the text and shapes tool is open, changes are only previewed; the text is generated once "
-        + "when the tool closes or another decal is opened. Off: the old way, the text is generated after every pause. Shown only in debug mode; "
-        + "the stored value decides also while debug mode is off. A change applies the next time the tool opens.";
-
-    // app.decal_commit, shown under "Debug mode" only while debug mode is on; the stored value alone decides.
-    private CheckBox DecalCommitCloseRow()
-    {
-        var box = new CheckBox { Name = "PreferenceDecalCommitClose", IsChecked = DebugSettings.DecalCommitClose, IsVisible = DebugSettings.Enabled,
-            Margin = new Thickness(24, 0, 0, 0),
-            Content = new TextBlock { Text = LocalText.Get(DecalCommitCloseLabel), TextWrapping = Avalonia.Media.TextWrapping.Wrap } };
-        ToolTip.SetTip(box, new TextBlock { Text = LocalText.Get(DecalCommitCloseTip), TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 420 });
-        var applying = false;
-        box.IsCheckedChanged += async (_, _) =>
-        {
-            if (applying) return;
-            applying = true; box.IsEnabled = false;
-            try
-            {
-                var result = await DebugSettings.SetDecalCommitCloseAsync(box.IsChecked == true);
-                if (!result.IsSuccess)
-                {
-                    box.IsChecked = DebugSettings.DecalCommitClose;
-                    ToolTip.SetTip(box, result.ErrorCode + ": " + result.Message);
-                }
-            }
-            finally { box.IsEnabled = true; applying = false; }
-        };
-        return box;
-    }
-
     internal const string OldTextToolLabel = "Use the old text tool (text and shapes)";
     internal const string OldTextToolTip = "On: the toolbar's text button and the Text items of the right-click menus open the old text and shapes tool. "
         + "Off (default): they open the text tool. Shown only in debug mode; the stored value decides also while debug mode is off.";
@@ -303,36 +236,6 @@ internal sealed partial class PreferencesWindow : Window
                 if (!result.IsSuccess)
                 {
                     box.IsChecked = DebugSettings.OldTextTool;
-                    ToolTip.SetTip(box, result.ErrorCode + ": " + result.Message);
-                }
-            }
-            finally { box.IsEnabled = true; applying = false; }
-        };
-        return box;
-    }
-
-    internal const string FilamentEditPanelLabel = "Open filament settings in the sidebar (old way)";
-    internal const string FilamentEditPanelTip = "On: Edit in a filament's menu opens its settings below the filament list, as before. Off (default): they open "
-        + "in their own window. Shown only in debug mode; the stored value decides also while debug mode is off.";
-
-    // The old sidebar panel stays switchable until the settings window is verified (app.filament_edit).
-    private CheckBox FilamentEditPanelRow()
-    {
-        var box = new CheckBox { Name = "PreferenceFilamentEditPanel", IsChecked = DebugSettings.FilamentEditInPanel, IsVisible = DebugSettings.Enabled,
-            Margin = new Thickness(24, 0, 0, 0),
-            Content = new TextBlock { Text = LocalText.Get(FilamentEditPanelLabel), TextWrapping = Avalonia.Media.TextWrapping.Wrap } };
-        ToolTip.SetTip(box, new TextBlock { Text = LocalText.Get(FilamentEditPanelTip), TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 420 });
-        var applying = false;
-        box.IsCheckedChanged += async (_, _) =>
-        {
-            if (applying) return;
-            applying = true; box.IsEnabled = false;
-            try
-            {
-                var result = await DebugSettings.SetFilamentEditInPanelAsync(box.IsChecked == true);
-                if (!result.IsSuccess)
-                {
-                    box.IsChecked = DebugSettings.FilamentEditInPanel;
                     ToolTip.SetTip(box, result.ErrorCode + ": " + result.Message);
                 }
             }

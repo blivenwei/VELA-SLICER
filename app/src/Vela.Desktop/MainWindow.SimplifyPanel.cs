@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Vela.Application;
 using Vela.Contracts;
+using Vela.Desktop.Notifications;
 
 namespace Vela.Desktop;
 
@@ -28,7 +29,9 @@ public sealed partial class MainWindow
     internal static readonly string[] SimplifyDetailCaptions = ["Extra high", "High", "Medium", "Low", "Extra low"];
     /// <summary>Model names longer than this are shortened.</summary>
     internal const int SimplifyMaxNameChars = 30;
-    internal const string SimplifyPaintedText = "Simplification cannot keep painting. Clear the painting of this part first.";
+    /// <summary>The original's notice when the mesh change cleared painting (Snapmaker Orca 2.4.1 Plater::clear_before_change_mesh,
+    /// Plater.cpp:23484; the catalogue carries its translation).</summary>
+    internal const string SimplifyPaintRemovedText = "Custom supports and color painting were removed before repairing.";
 
     private static readonly IBrush SimplifyLine = ThemePalette.Brush("#EEEEEE", "#45454C");
     private static readonly IBrush SimplifyBlock = ThemePalette.Brush("#F5F5F5", "#38383E");
@@ -90,7 +93,8 @@ public sealed partial class MainWindow
 
     // ---- availability, opening ----
 
-    /// <summary>Why the tool cannot open now, else null (one whole object or one part; one instance, ordinary parts only, no painting).</summary>
+    /// <summary>Why the tool cannot open now, else null (one whole object or one part; one instance, ordinary parts only). A painted part
+    /// opens as in the original (GLGizmoSimplify::on_is_activable has no paint check); Apply clears the object's painting.</summary>
     private string? SimplifyReason() => SimplifyTargetOf(out var reason) is null ? reason : null;
 
     private SimplifyTarget? SimplifyTargetOf(out string? reason)
@@ -109,8 +113,6 @@ public sealed partial class MainWindow
         if (meshes.Where(m => m.ObjectIndex == item.ObjectIndex).Select(m => m.InstanceIndex).Distinct().Count() != 1)
         { reason = LocalText.Get("Topology tools require an object with one instance."); return null; }
         if (editor.GeometryToolsUnavailableReason("simplify", item.ObjectIndex) is { } native) { reason = LocalText.Get(native); return null; }
-        if (editor.Document.Snapshot().Paint is { IsEmpty: false } paint && paint.Volumes.Any(p => p.ObjectIndex == item.ObjectIndex && p.VolumeIndex == volume))
-        { reason = LocalText.Get(SimplifyPaintedText); return null; }
         var mesh = meshes.FirstOrDefault(m => m.ObjectIndex == item.ObjectIndex && m.VolumeIndex == volume);
         if (mesh is null || mesh.Mesh.Indices.Length < 3) { reason = LocalText.Get("Please select single object."); return null; }
         return new(item.ObjectIndex, volume, mesh, SimplifyPartName(item.ObjectIndex, volume), mesh.Mesh.Indices.Length / 3);
@@ -300,7 +302,6 @@ public sealed partial class MainWindow
             if (meshes[i].ObjectIndex == r.Target.Object && meshes[i].VolumeIndex == r.Target.Volume) hidden[i] = null;
         viewport.SetMeshPreview(hidden, null);
         viewport.SetDecalSolid(new(r.Shown, [], [], [Matrix4x4.Identity]));
-        viewport.PaintOverlaySuppressed = true;
         UpdateSimplifyWireframe();
     }
 
@@ -320,13 +321,13 @@ public sealed partial class MainWindow
         viewport.SetWireframe(null);
         viewport.SetDecalSolid(null);
         viewport.SetMeshPreview(null, null);
-        viewport.PaintOverlaySuppressed = false;
     }
 
     // ---- apply ----
 
     /// <summary>The part gets the preview's mesh in one undo step and the tool closes. The engine makes the mesh again with the
-    /// preview's triangle count.</summary>
+    /// preview's triangle count and, as the original's clear_before_change_mesh, clears the painting of every part of the object in
+    /// the same step (one undo brings back mesh and painting); a notice then says so.</summary>
     private async Task ApplySimplifyAsync()
     {
         if (!simplifyOpen || simplifyApplying || simplifyRunning || !SimplifyPreviewCurrent || simplifyResult is not { } r) return;
@@ -336,6 +337,7 @@ public sealed partial class MainWindow
         simplifyApplying = false;
         if (count >= target.Triangles || count < 4) { UpdateAvailability(); return; }
         if (busy || closing || !(await PrepareWorkspaceNavigationAsync()).IsSuccess) { UpdateAvailability(); return; }
+        var painted = editor.Document.Snapshot().Paint is { IsEmpty: false } paint && paint.Volumes.Any(p => p.ObjectIndex == target.Object);
         busy = true; UpdateAvailability(); KernelResult result;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try { result = await SceneWorkAsync("Processing model...", () => SimplifyRunner?.Invoke(target.Object, target.Volume, count) ?? editor.SimplifyPartAsync(target.Object, target.Volume, count)); }
@@ -344,7 +346,13 @@ public sealed partial class MainWindow
         Vela.Application.Diagnostics.AppLog.Info("simplify", $"applied {target.Triangles} -> {count} triangles: {result.ErrorCode} in "
             + $"{System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms");
         if (closing) return;
-        if (result.IsSuccess) ApplySceneChange();
+        if (result.IsSuccess)
+        {
+            ApplySceneChange();
+            if (painted)
+                Notifications.Push(new Notification { Kind = NotificationKind.Custom, Level = NotificationLevel.PrintInfo, Text = LocalText.Get(SimplifyPaintRemovedText),
+                    Key = "simplify-paint", DurationSeconds = NotificationCenter.StandardDuration(NotificationLevel.PrintInfo) });
+        }
         else { UpdateAvailability(); await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.Simplify); }
     }
 

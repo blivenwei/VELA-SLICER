@@ -221,8 +221,7 @@ public sealed class InfillStage : StageBody
 
                 InfillUnitResult result = SlicerNet.Core.Infill.InfillUnit.Finish(
                     prep, r => writebacks.TryGetValue((slot, r), out BridgeWriteback? wb) ? wb : null, ws, JudgeDynamicFallbacks, ctx.Cancellation,
-                    combines.Count == 0 ? null : (r, j) => combines.TryGetValue((slot, r, j), out CombineWriteback? cw) ? cw : null,
-                    SolidUnderTop(plan, prepared, slot, prep));
+                    combines.Count == 0 ? null : (r, j) => combines.TryGetValue((slot, r, j), out CombineWriteback? cw) ? cw : null);
 
                 // 先判后报：动态兜底项只写旁路记录，本单元照常产出；P6r 报告。
                 foreach (PipelineFailureException f in result.Fallbacks)
@@ -253,56 +252,6 @@ public sealed class InfillStage : StageBody
                 }
             }
         }, progressWeight: progressWeights is null ? null : slot => progressWeights[slot]);
-    }
-
-    /// <summary>
-    /// 顶面填充线重排的"上一层同区域有顶面"〔Snapmaker Orca v2.4.2-alpha Fill/Fill.cpp：上一层同一打印区域的 fill_surfaces 有任一 stTop，整层粗判〕：
-    /// 上一层取本区域组的下一层单元，同区域按区域配置号与耗材认，顶面取第一段（A）的区域划分（外部面处理之后）。本单元没有区域开重排时为 null（不求）。
-    /// </summary>
-    private static Func<int, bool>? SolidUnderTop(LayerPlan plan, InfillPrepared?[] prepared, int slot, InfillPrepared prep)
-    {
-        bool any = false;
-        foreach (SlicerNet.Core.Infill.InfillParameters q in prep.Input.Parameters)
-        {
-            any |= q.TopInfillReorder;
-        }
-
-        foreach (IReadOnlyList<SlicerNet.Core.Infill.InfillParameters> parts in prep.Input.FillPartParameters)
-        {
-            foreach (SlicerNet.Core.Infill.InfillParameters q in parts)
-            {
-                any |= q.TopInfillReorder;
-            }
-        }
-
-        if (!any)
-        {
-            return null;
-        }
-
-        UnitRef u = plan.UnitOfSlot(slot);
-        if (u.GroupLayer + 1 >= plan.LayerSet(u.Group).Count || prepared[plan.Slot(u.Group, u.GroupLayer + 1)] is not { } above)
-        {
-            return static _ => false;
-        }
-
-        ReadOnlySpan<LayerRegion> mine = prep.Input.Own.Regions;
-        var result = new bool[mine.Length];
-        ReadOnlySpan<LayerRegion> upper = above.Input.Own.Regions;
-        for (int r = 0; r < mine.Length; r++)
-        {
-            for (int ra = 0; ra < upper.Length && ra < above.RegionRoles.Length; ra++)
-            {
-                if (upper[ra].Descriptor.Config == mine[r].Descriptor.Config && upper[ra].Descriptor.Filament == mine[r].Descriptor.Filament
-                    && above.RegionRoles[ra].Top.Count > 0)
-                {
-                    result[r] = true;
-                    break;
-                }
-            }
-        }
-
-        return r => r >= 0 && r < result.Length && result[r];
     }
 
     /// <summary>单元输入（参数、窗口、岛）；本单元没有区域时为 null。</summary>

@@ -65,17 +65,17 @@ public static class KeyConventions
         new("file_start_gcode", KeyConventionKind.Value, string.Empty),
         new("process_change_extrusion_role_gcode", KeyConventionKind.Value, string.Empty),
         new("wrapping_detection_gcode", KeyConventionKind.Value, string.Empty),
-        new("u1tco_top_infill_reorder", KeyConventionKind.Absent, string.Empty),
+        new("u1tco_top_infill_reorder", KeyConventionKind.Absent, string.Empty), // 退役开关（负责人 12-18），仍为已知键
         new("u1tco_calib", KeyConventionKind.Absent, string.Empty),
         new("u1tco_tower_object_avoid", KeyConventionKind.Absent, string.Empty),
         new("u1tco_tower_avoid_once", KeyConventionKind.Absent, string.Empty),
-        new(U1tcoSwitches.ShortToolchangeRetractKey, KeyConventionKind.Absent, string.Empty),
+        new("u1tco_short_toolchange_retract", KeyConventionKind.Absent, string.Empty), // 退役开关（负责人 12-18），仍为已知键
         new(U1tcoSwitches.SkipTowerIroningKey, KeyConventionKind.Absent, string.Empty),
         new(U1tcoSwitches.BambuTreeSupportKey, KeyConventionKind.Absent, string.Empty),
         new(U1tcoSwitches.TowerWideFastPurgeKey, KeyConventionKind.Absent, string.Empty),
         new(U1tcoSwitches.TowerOfficial241Key, KeyConventionKind.Absent, string.Empty),
         new(U1tcoSwitches.TowerUnifiedWallFilamentKey, KeyConventionKind.Absent, string.Empty),
-        new(U1tcoSwitches.TowerFirstLayerFillKey, KeyConventionKind.Absent, string.Empty),
+        new("u1tco_tower_first_layer_fill", KeyConventionKind.Absent, string.Empty), // 退役开关（负责人 12-18），仍为已知键
         new("impact_strength_z", KeyConventionKind.Absent, string.Empty), // 缺键按 10
     ];
 

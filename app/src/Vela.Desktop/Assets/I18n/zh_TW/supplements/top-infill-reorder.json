@@ -1,8 +1,0 @@
-{
-  "schema": "orca.ui_supplement/1",
-  "feature": "top-infill-reorder",
-  "messages": {
-    "Reorder top surface lines (trial)": "頂面線重排（試驗）",
-    "Prints the top surface lines, and the solid infill right below a top surface, in a new order (trial, not yet verified by prints). Only the order of the lines changes. Shown only in debug mode; once turned on it stays on for every slice, also after debug mode is turned off, until it is turned off here.": "按新的次序列印頂面線和緊貼頂面下方的實心填充線（試驗功能，尚未經實際列印驗證），只改線的先後次序。只在偵錯模式下顯示；開啟後每次切片都生效，關掉偵錯模式也照樣生效，要停用須在這裡關掉。"
-  }
-}

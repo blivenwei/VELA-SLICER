@@ -239,8 +239,8 @@ public sealed partial class MainWindow
         // pause, or a request queued or in flight. Once the result is back and matches, only the real parts show.
         var unsettled = decalDragging || decalPressed || DecalHandleActive && viewport.TransformGizmoDragging || decalQuiet.Pending || decalQuiet.Held
             || DecalCommitting || decalQueue?.Pending is not null
-            // in the close-time mode the session's changes are generated only when the tool closes
-            || decalCloseMode && DecalSessionChanged;
+            // the session's changes are generated only when the tool closes
+            || DecalSessionChanged;
         // The solid in the solid and both modes while unsettled; when it cannot be built the first slot is the grey stand-in again
         // (with a note when it failed, none while the first build is on its way).
         var solidWanted = DebugSettings.DecalSolid && unsettled && mode != DecalPreviewMode.Projection;

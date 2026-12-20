@@ -18536,14 +18536,15 @@
    },
    "granularity": "Scalar",
    "key": "u1tco_short_toolchange_retract",
-   "no_effect": [],
-   "origin": [],
-   "readers": [
+   "no_effect": [
     {
      "clause": "S-WRK-001 附录K",
-     "stage": "P8"
+     "condition": "官方也不用：退役的宿主开关，换头回抽恒按 `retract_length_toolchange`（默认 10 mm），键只照常读入、不读取（D-TCO-037 第 3 节，负责人 12-18）",
+     "kind": "official_unused"
     }
    ],
+   "origin": [],
+   "readers": [],
    "support_rows": [],
    "type": "Bool",
    "type_checked": "true",
@@ -18591,12 +18592,32 @@
    },
    "granularity": "Scalar",
    "key": "u1tco_top_infill_reorder",
+   "no_effect": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "condition": "官方也不用：退役的宿主开关，顶面线照常排序，键只照常读入、不读取（D-FIL-002，负责人 12-18）",
+     "kind": "official_unused"
+    }
+   ],
+   "origin": [],
+   "readers": [],
+   "support_rows": [],
+   "type": "Bool",
+   "type_checked": "true",
+   "u1_default": null
+  },
+  {
+   "default_convention": {
+    "kind": "absent"
+   },
+   "granularity": "Scalar",
+   "key": "u1tco_tower_avoid_once",
    "no_effect": [],
    "origin": [],
    "readers": [
     {
      "clause": "S-WRK-001 附录K",
-     "stage": "P6"
+     "stage": "P1"
     }
    ],
    "support_rows": [],
@@ -18620,6 +18641,26 @@
    "type": "Bool",
    "type_checked": "true",
    "u1_default": "0"
+  },
+  {
+   "default_convention": {
+    "kind": "absent"
+   },
+   "granularity": "Scalar",
+   "key": "u1tco_tower_first_layer_fill",
+   "no_effect": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "condition": "官方也不用：退役的宿主开关，塔首层不再填墙内空隙，键只照常读入、不读取（D-TCO-041 第 4 节，负责人 12-18）",
+     "kind": "official_unused"
+    }
+   ],
+   "origin": [],
+   "readers": [],
+   "support_rows": [],
+   "type": "Bool",
+   "type_checked": "true",
+   "u1_default": null
   },
   {
    "default_convention": {
@@ -18664,7 +18705,7 @@
     "kind": "absent"
    },
    "granularity": "Scalar",
-   "key": "u1tco_tower_wide_fast_purge",
+   "key": "u1tco_tower_unified_wall_filament",
    "no_effect": [],
    "origin": [],
    "readers": [
@@ -18673,6 +18714,26 @@
      "stage": "P7t"
     }
    ],
+   "support_rows": [],
+   "type": "Bool",
+   "type_checked": "true",
+   "u1_default": null
+  },
+  {
+   "default_convention": {
+    "kind": "absent"
+   },
+   "granularity": "Scalar",
+   "key": "u1tco_tower_wide_fast_purge",
+   "no_effect": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "condition": "官方也不用：退役的宿主开关，塔宽线快起步自 2026-12-18 恒开（`ToolChange/TowerWideFastPurge.cs`），键只照常读入、不读取（D-TCO-038 第 8 节）",
+     "kind": "official_unused"
+    }
+   ],
+   "origin": [],
+   "readers": [],
    "support_rows": [],
    "type": "Bool",
    "type_checked": "true",
@@ -24341,7 +24402,7 @@
   {
    "path": "Book/10-规格/S-CFG-001 配置系统与预设.md",
    "section": "3.6.11",
-   "sha256": "fd32ffe1d72e56ad370e50f28592c273ad050ea8396acfbd4095d320e1e9a4b5"
+   "sha256": "a9009bf3eb045f0cf25933e53d66efff4c476ffbc7fa5f71c1d60979fd1fae31"
   },
   {
    "path": "Book/10-规格/S-FIL-000 直线填充与顶底实心.md",
@@ -24366,7 +24427,7 @@
   {
    "path": "Book/10-规格/S-TC-001 换刀序列与擦拭塔.md",
    "section": "keys-read",
-   "sha256": "b65ca39332a76037d44db8364a0dd6c28153c6b6cfea232657f9c01e4605377a"
+   "sha256": "bc4b15f3f28d8c612d2eb6b82eb47e47c8a7d976f561d9da1a15d6eb46fb1c51"
   },
   {
    "path": "Book/10-规格/S-WAL-000 基本墙线.md",
@@ -24381,12 +24442,12 @@
   {
    "path": "Book/10-规格/S-WRK-001 附录K 键目录补登表.md",
    "section": "catalog-k",
-   "sha256": "f2a46070b6cda4de087d7bc2e8efc080e9516a53f8eaf07350dd2ce4a4c1568e"
+   "sha256": "f78fd0cfd60747c90443c438f7ce8042d5cb92acdc3db18944a3c8fa719ceaaa"
   },
   {
    "path": "Book/10-规格/S-WRK-001 附录L 原版键集合.md",
    "section": "keysets-l",
-   "sha256": "31ac78b7aee69629a79d24f48a945f61debb953d8d89b7c2e9a9618dec4eff29"
+   "sha256": "b5591cd722098dc728200f6323fff7ffde86e2de6e9d44b1dd7647564bf25b16"
   }
  ],
  "strict_catalog": "on",

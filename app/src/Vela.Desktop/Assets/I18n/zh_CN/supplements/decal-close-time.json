@@ -17,8 +17,6 @@
     "The object of a text that was not generated is gone; that change was dropped.": "未生成的文字所在的物体已不在，这处修改已丢弃。",
     "Text changes not generated": "文字修改未生成",
     "{0} text change(s) were not generated ({1}). Going on uses the state before the change.": "有 {0} 处文字修改没有生成（{1}），继续会用修改前的状态。",
-    "Discard these changes and go on": "放弃这些修改并继续",
-    "Generate text and shapes when the tool closes": "关闭文字工具时再生成文字 / 图形",
-    "On: while the text and shapes tool is open, changes are only previewed; the text is generated once when the tool closes or another decal is opened. Off: the old way, the text is generated after every pause. Shown only in debug mode; the stored value decides also while debug mode is off. A change applies the next time the tool opens.": "打开：文字 / 图形工具打开期间只预览修改，关闭工具或打开另一个贴花时生成一次。关闭：旧做法，每次停顿后就生成。只在调试模式下显示；关掉调试模式也按保存的值生效。改动在下次打开工具时生效。"
+    "Discard these changes and go on": "放弃这些修改并继续"
   }
 }

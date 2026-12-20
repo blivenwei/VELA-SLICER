@@ -18,7 +18,7 @@ public sealed partial class MainWindow
     {
         // the text tool closes and its text is generated first; a failure keeps the window open. Changes kept from an earlier failure
         // are asked about; then the usual unsaved-changes question.
-        if (!unsavedCloseConfirmed && !preserveManagedSessionOnClose && (DecalSettling || DecalToolOpen && decalCloseMode && DecalSessionChanged || DecalRetainedCount > 0))
+        if (!unsavedCloseConfirmed && !preserveManagedSessionOnClose && (DecalSettling || DecalToolOpen && DecalSessionChanged || DecalRetainedCount > 0))
         {
             if (!settlingDecalForClose) { settlingDecalForClose = true; _ = SettleDecalThenCloseAsync(); }
             return true;
@@ -40,7 +40,7 @@ public sealed partial class MainWindow
         try { go = await SettleDecalAndConfirmAsync(); }
         finally { settlingDecalForClose = false; }
         // Nothing left in the tool (closed without changes leaves nothing to ask either): the close goes on.
-        if (go && !closing && !DecalSettling && !(DecalToolOpen && decalCloseMode && DecalSessionChanged) && DecalRetainedCount == 0) Close();
+        if (go && !closing && !DecalSettling && !(DecalToolOpen && DecalSessionChanged) && DecalRetainedCount == 0) Close();
     }
 
     private async Task DrainThenCloseAsync()

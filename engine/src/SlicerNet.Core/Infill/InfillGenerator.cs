@@ -1861,28 +1861,6 @@ internal static class InfillGenerator
         return LixFillFrame.Angle(p.SolidAngleDeg, alternate: !(pattern == InfillPattern.AlignedRectilinear || PlanePathPattern.Is(pattern) || p.SolidFixedAngle), role is ExtrusionRole.TopSurface or ExtrusionRole.BottomSurface ? p.ExternalAngleLayer : p.AngleLayer);
     }
 
-    /// <summary>顶面填充线重排的适用判定〔照 Snapmaker Orca v2.4.2-alpha FillBase.cpp〕：开关开时，外部顶面（top_surface_pattern ≠ lightning）
-    /// 或"上一层同区域有顶面"的内部实心（本面写法 ≠ lightning）的折线按原版重排；fill_angle 取原版 <c>Fill::angle</c>（float 基准角，未加逐层角与 π/2，
-    /// 同 <see cref="SolidLixAngle"/> 的基准），scale_width = float 角色线宽（mm）÷ 0.45f。只作用于原版 polylines 一支（Arachne 变宽线不进）。</summary>
-    private static List<Point2[]> TopReorder(List<Point2[]> paths, in InfillParameters p, ExtrusionRole role, Point2 anchor)
-    {
-        if (!p.TopInfillReorder || paths.Count == 0)
-        {
-            return paths;
-        }
-
-        bool top = role == ExtrusionRole.TopSurface && p.Top != InfillPattern.Lightning;
-        bool underTop = role == ExtrusionRole.InternalSolidInfill && p.SolidUnderTop && p.Solid != InfillPattern.Lightning;
-        if (!top && !underTop)
-        {
-            return paths;
-        }
-
-        double baseDeg = role == ExtrusionRole.TopSurface && p.TopLayerDirectionDeg >= 0 ? p.TopDirectionDeg : p.SolidAngleDeg; // 含按模型对齐
-        float scaleWidth = (float)(RoleWidth(p, role) / 1e6) / 0.45f;
-        return TopInfillReorder.Reorder(paths, (float)(baseDeg * Math.PI / 180.0), scaleWidth, anchor);
-    }
-
     /// <summary>面整体旋转（原版 ExPolygon::rotate 逐点四舍五入远离零，原点 <paramref name="origin"/>），取整后按非零规则重新规范化。</summary>
     private static PolygonSet RotatedArea(InfillGeometry geo, PolygonSet area, double angle, Point2 origin)
     {
@@ -2200,12 +2178,12 @@ internal static class InfillGenerator
         if (pattern is InfillPattern.Monotonic or InfillPattern.MonotonicLine)
         {
             // 单调区域串链；monotonicline 不连接（原版 anchor_length_max = 0 即 dont_connect）。
-            AddMonotonicChain(units, TopReorder(TraverseConnect.ConnectMonotonic(outer, inner, dir, levels, 0, pattern == InfillPattern.MonotonicLine || DontConnect(p), geo.Cancellation), p, role, anchor),
+            AddMonotonicChain(units, TraverseConnect.ConnectMonotonic(outer, inner, dir, levels, 0, pattern == InfillPattern.MonotonicLine || DontConnect(p), geo.Cancellation),
                 island, rank, role, w, pattern, section);
             return true;
         }
 
-        foreach (Point2[] path in TopReorder(TraverseConnect.Connect(outer, inner, dir, levels, 0, DontConnect(p), geo.Cancellation), p, role, anchor))
+        foreach (Point2[] path in TraverseConnect.Connect(outer, inner, dir, levels, 0, DontConnect(p), geo.Cancellation))
         {
             units.Add(new Unit
             {
@@ -2394,7 +2372,7 @@ internal static class InfillGenerator
             // 填充顺序：特殊顺序只在 default 时成立〔照 OrcaSlicer 2.5.2 FillPlanePath.cpp〕。
             options = options with { FlowCalib = role == ExtrusionRole.TopSurface && p.CalibTopSpecialOrder, FillOrder = p.FillOrderOf(role, surfacePattern) };
             List<Point2[]> planePaths = PlanePathPattern.Generate(geo, area, surfacePattern, SolidDegrees(p, role), InfillSpacing.LineSpacingNm(ws, p.LayerHeightNm), surfaceDensity, p.ResolutionNm, anchor, options);
-            foreach (Point2[] path in TopReorder(planePaths, p, role, anchor)) // FillPlanePath 走基类 fill_surface_extrusion 的 polylines
+            foreach (Point2[] path in planePaths) // FillPlanePath 走基类 fill_surface_extrusion 的 polylines
             {
                 units.Add(new Unit
                 {
@@ -2544,13 +2522,12 @@ internal static class InfillGenerator
             // 单调区域串链：相连端与连接段在内圈 C，自由端在外圈 O；monotonicline 不连接（原版 anchor_length_max = 0 即 dont_connect）。
             // 已在原版旋转系、整数点上出线，两向长度照原版取整数点。
             List<Point2[]> chain = TraverseConnect.ConnectMonotonic(outer, inner, dir, levels, 0, pattern == InfillPattern.MonotonicLine || DontConnect(p), geo.Cancellation, integerLengths: true);
-            AddMonotonicChain(units, TopReorder(RotateBackAll(chain, a, anchor), p, role, anchor), island, rank, role, lay.WidthNm, pattern, section);
+            AddMonotonicChain(units, RotateBackAll(chain, a, anchor), island, rank, role, lay.WidthNm, pattern, section);
             return true;
         }
 
         // rectilinear 写法（内部实心、内部桥，及选 rectilinear 的顶 / 底面）照原版 traverse_graph。
-        // 顶面填充线重排在存储方向重定之前：原版重排看的是 fill_surface 出来的折线方向。
-        foreach (Point2[] path in TopReorder(RotateBackAll(TraverseConnect.Connect(outer, inner, dir, levels, 0, DontConnect(p), geo.Cancellation), a, anchor), p, role, anchor))
+        foreach (Point2[] path in RotateBackAll(TraverseConnect.Connect(outer, inner, dir, levels, 0, DontConnect(p), geo.Cancellation), a, anchor))
         {
             // 存储方向：TraverseConnect 在旋转系里按字典序定了起点，转回之后两端的先后可能变了，按原坐标重定。
             if (path[^1].CompareTo(path[0]) < 0)

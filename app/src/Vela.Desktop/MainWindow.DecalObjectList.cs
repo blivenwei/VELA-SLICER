@@ -73,7 +73,7 @@ public sealed partial class MainWindow
         {
             if (IsPreviewMode || e.Source is Visual source && source.FindAncestorOfType<ComboBox>(true) is not null) return;
             if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed) return;
-            if (decalOpen && decalCloseMode && decalState?.Key != row.DecalKey && !CloseDecalToolFor(() => { editor.SelectObjects([row.ObjectIndex]); OpenDecalTool(row.DecalKey); })) return;
+            if (decalOpen && decalState?.Key != row.DecalKey && !CloseDecalToolFor(() => { editor.SelectObjects([row.ObjectIndex]); OpenDecalTool(row.DecalKey); })) return;
             editor.SelectObjects([row.ObjectIndex]);
             OpenDecalTool(row.DecalKey);
         };
@@ -87,10 +87,10 @@ public sealed partial class MainWindow
     {
         // The same guard as the panel's handlers; the row's box goes back to the state's filament.
         if (decalOpen && decalState?.Key == decal.Key && !DecalEditable()) { status.Text = LocalText.Get(DecalClose.WaitForReadBack); RefreshSidebar(); return; }
-        if (decalOpen && decalState?.Key == decal.Key) { decalState.SetFilament(filament); FillDecalPanel(); if (decalCloseMode) ReportDecalChange(); else SubmitDecal(); return; }
+        if (decalOpen && decalState?.Key == decal.Key) { decalState.SetFilament(filament); FillDecalPanel(); ReportDecalChange(); return; }
         // Another decal's change while the tool is open: the open one closes and generates first; this change runs only once that
         // succeeded (the row shows the stored filament again meanwhile).
-        if (decalOpen && decalCloseMode && !CloseDecalToolFor(() => SetDecalFilament(decal, owner, filament))) { RefreshSidebar(); return; }
+        if (decalOpen && !CloseDecalToolFor(() => SetDecalFilament(decal, owner, filament))) { RefreshSidebar(); return; }
         var font = DecalFonts.ForDecal(decal.Source.FontFile, decal.Source.FontSha256, InstalledTextFonts());
         var state = DecalEditState.Load(decal, owner.Object, font.Match == DecalFontMatch.Missing ? null : font.Font?.Path);
         state.SetFilament(filament);

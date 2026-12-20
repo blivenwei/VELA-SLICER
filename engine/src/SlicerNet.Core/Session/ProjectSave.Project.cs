@@ -141,7 +141,7 @@ public static partial class ProjectSave
                 var saved = new Dictionary<string, ConfigValue>(StringComparer.Ordinal);
                 foreach (KeyValuePair<string, string> kv in layer)
                 {
-                    if (kv.Key != CalibrationKey)
+                    if (kv.Key != CalibrationKey && !U1tcoSwitches.IsRetired(kv.Key))
                     {
                         saved[kv.Key] = Value(kv.Key, NativeOptionCodec.TryCanonicalize(kv.Key, kv.Value, out string canonical, out _) ? canonical : kv.Value);
                     }
@@ -237,7 +237,7 @@ public static partial class ProjectSave
             var saved = new Dictionary<string, ConfigValue>(StringComparer.Ordinal);
             foreach (KeyValuePair<string, string> kv in facts.GlobalConfig)
             {
-                if (kv.Key != CalibrationKey)
+                if (kv.Key != CalibrationKey && !U1tcoSwitches.IsRetired(kv.Key))
                 {
                     saved[kv.Key] = Value(kv.Key, kv.Value);
                 }
@@ -251,7 +251,7 @@ public static partial class ProjectSave
         bool changed = root.Remove(CalibrationKey);
         foreach (KeyValuePair<string, string> kv in facts.GlobalConfig)
         {
-            if (kv.Key == CalibrationKey || (loaded.TryGetValue(kv.Key, out string? before) && before == kv.Value))
+            if (kv.Key == CalibrationKey || U1tcoSwitches.IsRetired(kv.Key) || (loaded.TryGetValue(kv.Key, out string? before) && before == kv.Value))
             {
                 continue;
             }
@@ -268,6 +268,14 @@ public static partial class ProjectSave
             if (!facts.GlobalConfig.ContainsKey(kv.Key))
             {
                 changed |= root.Remove(kv.Key);
+            }
+        }
+
+        if (changed)
+        {
+            foreach (string retired in U1tcoSwitches.RetiredKeys)
+            {
+                root.Remove(retired);   // 退役开关（D-TCO-038 第 8 节；负责人 12-18 删的三个）：要重写时不写回；原样拷贝（changed = false）时照旧保留
             }
         }
 

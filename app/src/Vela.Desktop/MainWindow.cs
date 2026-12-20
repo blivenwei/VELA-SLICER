@@ -105,13 +105,9 @@ public sealed partial class MainWindow : Window
         InitializeTcoSafety();
         InitializeNozzleRules();
         InitializeAutoGradients();
-        editor.TopInfillReorderSource ??= () => DebugSettings.TopInfillReorder; // the stored value alone decides
-        // The lane tower is put away; only debug mode shows and applies it.
+        // Debug mode shows the debug-only switch rows (TcoSwitchMatrix.DebugOnlySwitches); the stored values alone decide the slice.
         editor.TcoSwitches.DebugMode = DebugSettings.Enabled;
         DebugSettings.EnabledChanged += OnDebugModeChanged;
-        _ = DebugSettings.WarmTopInfillReorderAsync();
-        _ = DebugSettings.WarmDecalCommitAsync();   // read once off the UI thread
-        _ = DebugSettings.WarmFilamentEditAsync();
         InitializeViewPreferences();
         AddViewTooltipTarget(viewport);
         this.recentProjects = recentProjects;

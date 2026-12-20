@@ -264,7 +264,7 @@ internal static class TowerClampPlanner
             SkipPoints = Bool(cfg, "prime_tower_skip_points"),
             WallGap = Bool(cfg, "wipe_tower_wall_gap"),
             RammingLineWidthRatio = Scalar(cfg, "ramming_line_width_ratio", 1),
-            WideTowerLine = Bool(cfg, Config.U1tcoSwitches.TowerWideFastPurgeKey),
+            WideTowerLine = TowerWideFastPurge.On,
             Generator = TowerGeneratorSwitch.FromText(Text(cfg, Config.U1tcoSwitches.TowerOfficial241Key)),
             PrimeTowerBrimWidth = Scalar(cfg, "prime_tower_brim_width", 3),
             FilamentMap = Ints(cfg, "filament_map"),

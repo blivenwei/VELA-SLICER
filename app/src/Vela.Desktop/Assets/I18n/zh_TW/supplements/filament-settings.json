@@ -9,8 +9,6 @@
     "Saved as {0}. The project keeps its previous preset: it cannot take this preset here.": "已存為 {0}。專案仍用原來的預設：這裡不能為專案換上此預設。",
     "Cool Steel Plate": "低溫冷打鋼板",
     "Smooth PEI Plate": "光面PEI熱床",
-    "Graphic Effect Plate": "特效紋理熱床",
-    "Open filament settings in the sidebar (old way)": "線材設定在側欄展開（舊做法）",
-    "On: Edit in a filament's menu opens its settings below the filament list, as before. Off (default): they open in their own window. Shown only in debug mode; the stored value decides also while debug mode is off.": "開啟：線材選單裡的「編輯」照舊在線材清單下方展開設定。關閉（預設）：在獨立視窗中開啟。只在除錯模式下顯示；關掉除錯模式也按儲存的值生效。"
+    "Graphic Effect Plate": "特效紋理熱床"
   }
 }

@@ -49,14 +49,6 @@
       "vela.contracts": {
         "type": "Project"
       }
-    },
-    "net10.0/win-x64": {
-      "Silk.NET.WebGPU.Native.WGPU": {
-        "type": "Direct",
-        "requested": "[2.23.0, )",
-        "resolved": "2.23.0",
-        "contentHash": "4ykgWVboF23XndBKR92E7313BcbReOqaC80Vo201KrFReKV3CAdkskiX5m7EqYaidwN+Dnvl4ZKiGSdLzI1Ldw=="
-      }
     }
   }
 }

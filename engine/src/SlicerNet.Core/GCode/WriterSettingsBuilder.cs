@@ -285,9 +285,6 @@ internal static partial class WriterSettingsBuilder
         // 逐件打印的打印结束出口抬升（按文本读，缺键按 by layer）
         Pipeline.Stages.SequentialPrint.Key,
 
-        // 换头回抽封顶试验开关（宿主开关，按文本读，缺键为 0）
-        U1tcoSwitches.ShortToolchangeRetractKey,
-
         // 校准件参数（宿主键，按文本读，缺键或空为不是校准件）
         CalibParams.Key,
 
@@ -968,12 +965,10 @@ internal static partial class WriterSettingsBuilder
     /// <summary>
     /// 换头回抽生效值：耗材 <c>filament_retract_length_toolchange</c> 优先，nil / 缺省时取所在头 <paramref name="h"/> 的 <c>retract_length_toolchange</c>。
     /// 读不出抛 <see cref="PipelineFailureException"/>（不支持）；头号越界由 <see cref="ConfigView"/> 抛 <see cref="ConfigAccessException"/>。
-    /// 试验开关 <c>u1tco_short_toolchange_retract</c> 打开时取 min(生效值, 5 mm)：只缩短不加长，回填按同一值，各使用方同一取法。
     /// </summary>
     private static long RetractLengthToolchange(Reader r, int f, int h)
     {
-        long nm = r.FilamentLengthOverride("filament_retract_length_toolchange", f, h) ?? r.LengthNm("retract_length_toolchange", h);
-        return r.SubstitutedBool(U1tcoSwitches.ShortToolchangeRetractKey, false) ? Math.Min(nm, U1tcoSwitches.ShortToolchangeRetractNm) : nm;
+        return r.FilamentLengthOverride("filament_retract_length_toolchange", f, h) ?? r.LengthNm("retract_length_toolchange", h);
     }
 
     /// <summary>同 <see cref="RetractLengthToolchange(Reader, int, int)"/>，头号按 <c>filament_map</c> 取（与 <see cref="Build"/> 同一读法；&lt; 1 不支持）。</summary>

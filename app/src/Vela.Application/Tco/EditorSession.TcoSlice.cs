@@ -12,11 +12,11 @@ public sealed partial class EditorSession
     {
         TcoSliceRequest? request = await BuildTcoSliceRequestAsync(ct);
         var fallback = TcoFallbackOverrides;
-        // The lane tower is put away: outside debug mode every slice sends it off, also when there is no factory table, so a project
-        // configuration that carries it on cannot turn it on.
+        // Shelved switches (none at the moment): outside debug mode every slice sends them off, also when there is no factory table, so a
+        // project configuration that carries one on cannot turn it on.
         bool shelve = !TcoSwitches.DebugMode;
         if (fallback.IsEmpty && !shelve)
-            return WithCalibration(WithTopInfillReorder(WithAutoGradients(request)));
+            return WithCalibration(WithAutoGradients(request));
         JsonObject overrides = request?.ConfigurationOverridesJson is { Length: > 0 } json
             ? JsonNode.Parse(json) as JsonObject ?? new JsonObject()
             : new JsonObject();
@@ -26,7 +26,7 @@ public sealed partial class EditorSession
             foreach (var key in Tco.Switches.TcoSwitchMatrix.ShelvedSwitches)
                 overrides[key] = "0";
         string merged = overrides.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
-        return WithCalibration(WithTopInfillReorder(WithAutoGradients(request is null ? new TcoSliceRequest(ConfigurationOverridesJson: merged, SessionId: SessionId)
-                               : request with { ConfigurationOverridesJson = merged })));
+        return WithCalibration(WithAutoGradients(request is null ? new TcoSliceRequest(ConfigurationOverridesJson: merged, SessionId: SessionId)
+                               : request with { ConfigurationOverridesJson = merged }));
     }
 }

@@ -302,7 +302,7 @@
       "slicer-cli": {
         "type": "Project",
         "dependencies": {
-          "Vela.Application": "[1.0.0, )"
+          "Vela.Application": "[1.0.3, )"
         }
       },
       "vela.application": {
@@ -310,8 +310,8 @@
         "dependencies": {
           "LibTessDotNet": "[1.1.15, )",
           "System.Security.Cryptography.ProtectedData": "[8.0.0, )",
-          "Vela.Contracts": "[1.0.0, )",
-          "Vela.F11": "[1.0.0, )"
+          "Vela.Contracts": "[1.0.3, )",
+          "Vela.F11": "[1.0.3, )"
         }
       },
       "vela.contracts": {
@@ -320,21 +320,21 @@
       "vela.f11": {
         "type": "Project",
         "dependencies": {
-          "Vela.Contracts": "[1.0.0, )"
+          "Vela.Contracts": "[1.0.3, )"
         }
       },
       "vela.localization": {
         "type": "Project",
         "dependencies": {
-          "Vela.Contracts": "[1.0.0, )"
+          "Vela.Contracts": "[1.0.3, )"
         }
       },
       "vela.rendering": {
         "type": "Project",
         "dependencies": {
           "Avalonia": "[11.3.9, )",
-          "Vela.Contracts": "[1.0.0, )",
-          "Vela.Rendering.WebGpu": "[1.0.0, )"
+          "Vela.Contracts": "[1.0.3, )",
+          "Vela.Rendering.WebGpu": "[1.0.3, )"
         }
       },
       "vela.rendering.webgpu": {
@@ -343,70 +343,11 @@
           "Silk.NET.WebGPU": "[2.23.0, )",
           "Silk.NET.WebGPU.Extensions.WGPU": "[2.23.0, )",
           "Silk.NET.WebGPU.Native.WGPU": "[2.23.0, )",
-          "Vela.Contracts": "[1.0.0, )"
+          "Vela.Contracts": "[1.0.3, )"
         }
       },
       "vela.update": {
         "type": "Project"
-      }
-    },
-    "net10.0/win-x64": {
-      "Microsoft.Web.WebView2": {
-        "type": "Direct",
-        "requested": "[1.0.4314.35, )",
-        "resolved": "1.0.4314.35",
-        "contentHash": "x5MFf2W03xueU1mMNvivXfHSsQ+ODo7vJ36qw/dLtU5Gs+8d7+7N7zzmNNDoT3ffosmcvZNBtUnlzyiDUuBkSQ=="
-      },
-      "Avalonia.Angle.Windows.Natives": {
-        "type": "Transitive",
-        "resolved": "2.1.25547.20250602",
-        "contentHash": "ZL0VLc4s9rvNNFt19Pxm5UNAkmKNylugAwJPX9ulXZ6JWs/l6XZihPWWTyezaoNOVyEPU8YbURtW7XMAtqXH5A=="
-      },
-      "Avalonia.Native": {
-        "type": "Transitive",
-        "resolved": "11.3.9",
-        "contentHash": "l8hIlbLOMRVPM0RPX1Er+qnhoGi8TcfTe60f7sxsAbVbvVFC1hdzCya0SyU+F2nWLoFH8AF2/KRPbkM2f4OjXw==",
-        "dependencies": {
-          "Avalonia": "11.3.9"
-        }
-      },
-      "HarfBuzzSharp.NativeAssets.Linux": {
-        "type": "Transitive",
-        "resolved": "8.3.1.1",
-        "contentHash": "3EZ1mpIiKWRLL5hUYA82ZHteeDIVaEA/Z0rA/wU6tjx6crcAkJnBPwDXZugBSfo8+J3EznvRJf49uMsqYfKrHg=="
-      },
-      "HarfBuzzSharp.NativeAssets.macOS": {
-        "type": "Transitive",
-        "resolved": "8.3.1.1",
-        "contentHash": "jbtCsgftcaFLCA13tVKo5iWdElJScrulLTKJre36O4YQTIlwDtPPqhRZNk+Y0vv4D1gxbscasGRucUDfS44ofQ=="
-      },
-      "HarfBuzzSharp.NativeAssets.Win32": {
-        "type": "Transitive",
-        "resolved": "8.3.1.1",
-        "contentHash": "UsJtQsfAJoFDZrXc4hCUfRPMqccfKZ0iumJ/upcUjz/cmsTgVFGNEL5yaJWmkqsuFYdMWbj/En5/kS4PFl9hBA=="
-      },
-      "Silk.NET.WebGPU.Native.WGPU": {
-        "type": "Transitive",
-        "resolved": "2.23.0",
-        "contentHash": "4ykgWVboF23XndBKR92E7313BcbReOqaC80Vo201KrFReKV3CAdkskiX5m7EqYaidwN+Dnvl4ZKiGSdLzI1Ldw=="
-      },
-      "SkiaSharp.NativeAssets.Linux": {
-        "type": "Transitive",
-        "resolved": "2.88.9",
-        "contentHash": "cWSaJKVPWAaT/WIn9c8T5uT/l4ETwHxNJTkEOtNKjphNo8AW6TF9O32aRkxqw3l8GUdUo66Bu7EiqtFh/XG0Zg==",
-        "dependencies": {
-          "SkiaSharp": "2.88.9"
-        }
-      },
-      "SkiaSharp.NativeAssets.macOS": {
-        "type": "Transitive",
-        "resolved": "3.116.1",
-        "contentHash": "3KPvpKysDmEMt0NnAZPX5U6KFk0LmG/72/IjAIJemIksIZ0Tjs9pGpr3L+zboVCv1MLVoJLKl3nJDXUG6Jda6A=="
-      },
-      "SkiaSharp.NativeAssets.Win32": {
-        "type": "Transitive",
-        "resolved": "3.116.1",
-        "contentHash": "dRQ75MCI8oz6zAs2Y1w6pq6ARs4MhdNG+gf3doOxOxdnueDXffQLGQIxON54GDoxc0WjKOoHMKBR4DhaduwwQw=="
       }
     }
   }

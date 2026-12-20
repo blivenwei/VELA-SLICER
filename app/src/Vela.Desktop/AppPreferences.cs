@@ -32,14 +32,19 @@ internal static class AppPreferences
         internal static readonly Values Defaults = new(true, false, true, "medium", GrabberDefault, 0, 0, false, null, false, true, RecentDefault);
     }
 
+    /// <summary>Preferences of removed options (owner 2026-12-18): top surface line reorder, generating text when the tool closes, filament
+    /// settings in the sidebar. Old files may still hold them; nothing reads or writes them, and "Reset preferences" removes them.</summary>
+    // Declared before ResetKeys: static fields initialise in text order.
+    internal static readonly string[] RetiredKeys = ["top_infill_reorder", "decal_commit", "filament_edit"];
+
     /// <summary>Keys "Reset preferences" removes; the remembered colour scheme switch is not in the original list.</summary>
     internal static readonly string[] ResetKeys =
     [
         "language", DarkModeKey, DownloadFolderSetting.Key, Use12hKey, AutoTransferKey, ZoomToMouseKey, ReverseWheelZoomKey, DragToMoveKey, RotateSensitivityKey,
         GrabberSizeKey, TooltipOffsetXKey, TooltipOffsetYKey, MaxRecentKey, GcodeWarningPreferenceStore.Key, "debug",
         "reduce_motion", NozzleRulePreferenceStore.FilamentKey, NozzleRulePreferenceStore.ProcessKey, AutoGradientPreferenceStore.Key,
-        DebugSettings.TopInfillReorderKey, Vela.Application.Decals.DecalCommitMode.Key, DebugSettings.CliDisabledKey,
-        WebView2PromptPreferenceStore.Key, CheckForUpdatesKey, Vela.Desktop.Updates.UpdatePreferences.SkipKey,
+        DebugSettings.CliDisabledKey, WebView2PromptPreferenceStore.Key, CheckForUpdatesKey, Vela.Desktop.Updates.UpdatePreferences.SkipKey,
+        .. RetiredKeys,
     ];
 
     private static readonly object gate = new();

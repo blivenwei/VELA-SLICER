@@ -129,11 +129,7 @@
       "Determines whether the fuzzy effect is also applied to the first layer.": "决定第一层是否也应用绒毛效果",
       "When on, the first-layer side walls also get the fuzzy texture.\nUsually keep it off; enable it only when the bottom edge needs a consistent texture and bed adhesion is good.": "开启后首层侧壁也有绒毛纹理。\n一般保持关闭；仅当底部边缘外观也需要统一纹理，且粘床条件良好时再开启。",
       "After a head change the nozzle no longer circles on the prime tower to wipe itself; it starts purging at once.": "换头后喷头不再在擦拭塔上转一圈擦嘴，直接开始补挤。",
-      "A little more stringing may reach the part. Try a small print first.": "零件上可能多一点拉丝，先用小件试。",
-      "At a head change the nozzle pulls its filament back only a short way, so the change is a little faster.": "换头时喷头里的料只往回抽一小截，换头稍快一点。",
-      "A parked nozzle may drip a little. Check the part after a first print.": "停着的喷头可能滴一点料，第一次打完看看零件。",
-      "The prime tower is printed with thicker lines and goes fast right after a head change, which saves time.": "擦拭塔用更粗的线打，换头后直接快速打，省时间。",
-      "The first one or two lines after a head change may come out thin, and the tower surface is rougher.": "换头后头一两条线可能偏细，塔面也更粗糙。"
+      "A little more stringing may reach the part. Try a small print first.": "零件上可能多一点拉丝，先用小件试。"
     }
   }
 }

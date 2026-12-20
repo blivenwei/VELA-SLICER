@@ -1,17 +1,5 @@
 namespace Vela.Application.Decals;
 
-/// <summary>When the text and shapes tool generates: <see cref="Close"/> once when the tool closes or
-/// switches to another decal (the default), <see cref="Pause"/> after each pause (kept to switch back to).</summary>
-public static class DecalCommitMode
-{
-    public const string Key = "decal_commit";
-    public const string Close = "close";
-    public const string Pause = "pause";
-
-    /// <summary>The stored value: only "pause" selects the old path; missing, unreadable or anything else is "close".</summary>
-    public static bool IsClose(string? stored) => !string.Equals(stored, Pause, StringComparison.Ordinal);
-}
-
 /// <summary>The undo list of one tool session: the first step is the session base, each pause and release records the panel
 /// values after the cursor (later steps dropped), at most <see cref="Limit"/> steps; an equal value is not recorded. Undo and
 /// redo only move the cursor and hand back values for the panel. Values are compared by <see cref="EqualityComparer{T}.Default"/>.</summary>

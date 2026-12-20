@@ -364,7 +364,7 @@ public static class WipeTowerEstimate
             SkipPoints = SessionLookup.Bool(cfg, "prime_tower_skip_points"),
             WallGap = SessionLookup.Bool(cfg, "wipe_tower_wall_gap"),
             RammingLineWidthRatio = SessionLookup.Number(cfg, "ramming_line_width_ratio", 1),
-            WideTowerLine = SessionLookup.Bool(cfg, Config.U1tcoSwitches.TowerWideFastPurgeKey),
+            WideTowerLine = ToolChange.TowerWideFastPurge.On,
             Generator = ToolChange.TowerGeneratorSwitch.FromText(SessionLookup.Text(cfg, Config.U1tcoSwitches.TowerOfficial241Key)),
             PrimeTowerBrimWidth = SessionLookup.Number(cfg, "prime_tower_brim_width", 3),
             FilamentMap = SessionLookup.Numbers(cfg, "filament_map").ConvertAll(v => (int)v),
