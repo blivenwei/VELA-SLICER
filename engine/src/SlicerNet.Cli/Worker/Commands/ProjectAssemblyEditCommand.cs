@@ -7,7 +7,7 @@ namespace SlicerNet.Cli.Worker.Commands;
 
 /// <summary>
 /// <c>project-assembly-edit</c>：工程模式的 <c>assembly-edit</c>。字段为工程编辑绑定五项加 <c>edit</c>；检查与发布同 <c>project-transforms</c>（回 accepted、后台执行、可取消）；
-/// 读回另带 <c>workflowReport</c> <c>{baselineReset, token}</c>。本库新增。
+/// 读回另带 <c>workflowReport</c> <c>{baselineReset, token, projectChanged}</c>。本库新增。
 /// </summary>
 internal sealed class ProjectAssemblyEditCommand : IWorkerCommand
 {

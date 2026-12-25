@@ -263,16 +263,30 @@ public sealed partial class MainWindow
     private async Task CommitObjectFilament(int objectIndex, int volumeIndex, int filament)
     {
         if (busy || closing) { RefreshSidebar(); return; }
+        var result = await ApplyObjectFilamentAsync(objectIndex, volumeIndex, filament);
+        if (closing || result.IsSuccess) return;
+        await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.ObjectFilament);
+    }
+
+    /// <summary>The filament of an object (<paramref name="volumeIndex"/> -1) or of a part, as one step on the busy card; the scene is
+    /// drawn again and the status line says what happened. The caller has tested that nothing else runs and reports a failure (the
+    /// window in a dialog, the command line in its reply).</summary>
+    private async Task<KernelResult> ApplyObjectFilamentAsync(int objectIndex, int volumeIndex, int filament)
+    {
         busy = true; UpdateAvailability();
         KernelResult result;
         try { result = await SceneWorkAsync(ApplyingEditText, () => ObjectFilamentCommitter is { } committer ? committer(objectIndex, volumeIndex, filament) : editor.SetObjectFilamentAsync(objectIndex, volumeIndex, filament)); }
         catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
         finally { busy = false; }
-        if (closing) return;
+        if (closing) return result;
         ApplySceneChange();
-        if (result.IsSuccess) { status.Text = volumeIndex < 0 ? $"已将对象 {objectIndex + 1} 设为耗材 {filament}" : filament == 0
-            ? $"零件已改为跟随对象耗材" : $"已将零件设为耗材 {filament}"; return; }
-        status.Text = OperationFailureText.Line(SceneOperation.ObjectFilament, result.ErrorCode, result.Message);
-        await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.ObjectFilament);
+        status.Text = !result.IsSuccess ? OperationFailureText.Line(SceneOperation.ObjectFilament, result.ErrorCode, result.Message)
+            : volumeIndex < 0 ? $"已将对象 {objectIndex + 1} 设为耗材 {filament}" : filament == 0 ? $"零件已改为跟随对象耗材" : $"已将零件设为耗材 {filament}";
+        return result;
     }
+
+    /// <summary>The command line's param.set extruder on an object or a part: the step of the object list's filament box (and of a
+    /// number key on the selected object or part). Busy while another operation runs.</summary>
+    internal async Task<KernelResult> CliSetObjectFilamentAsync(int objectIndex, int volumeIndex, int filament) =>
+        busy || closing ? new(ErrorCode.Busy, "The project is busy.") : await ApplyObjectFilamentAsync(objectIndex, volumeIndex, filament);
 }

@@ -110,10 +110,17 @@ public sealed class PluginPrinterSession
     private ImmutableArray<AgentPrinter> printers = [];
     private int connecting;
 
-    public PluginPrinterSession(PluginAgentDeclaration declaration, IPluginAgentChannel channel, PrinterCredentialStore credentials)
+    /// <param name="connectionsWithheld">Null: this process's rule (<see cref="Upload.RealPrinterAccess.Withheld"/>).</param>
+    public PluginPrinterSession(PluginAgentDeclaration declaration, IPluginAgentChannel channel, PrinterCredentialStore credentials, bool? connectionsWithheld = null)
     {
         Declaration = declaration; this.channel = channel; Credentials = credentials;
+        ConnectionsWithheld = connectionsWithheld ?? Upload.RealPrinterAccess.Withheld;
     }
+
+    /// <summary>A test instance without the opt-in (<see cref="Upload.RealPrinterAccess"/>): no printer of the plugin is connected,
+    /// whatever its address (a printer reached through a cloud has none to judge), and the plugin never gets "connect". Its start
+    /// (the discovery) and its setup actions run as in every process: they are the plugin's own code.</summary>
+    public bool ConnectionsWithheld { get; }
 
     public PluginAgentDeclaration Declaration { get; }
     public PrinterCredentialStore Credentials { get; }
@@ -170,6 +177,7 @@ public sealed class PluginPrinterSession
     /// printer and its credential are saved and it becomes the printer reconnected next time.</summary>
     public async Task<PrinterConnectResult> ConnectAsync(AgentPrinter printer, string credential, CancellationToken ct)
     {
+        if (ConnectionsWithheld) return new(PrinterConnectOutcome.Failed, Upload.RealPrinterAccess.RefusedText);
         if (State != PluginAgentState.Ready) return new(PrinterConnectOutcome.NotReady);
         if (string.IsNullOrWhiteSpace(credential)) return new(PrinterConnectOutcome.WrongCredential);
         if (Interlocked.Exchange(ref connecting, 1) != 0) return new(PrinterConnectOutcome.Busy);

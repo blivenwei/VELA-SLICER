@@ -50,7 +50,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Selects the object (or part) like a click on its object list row (the same queue: values typed in the sidebar stop it
-    /// with pending_edits).</summary>
+    /// with pending_edits). A part always on the first copy: a command does not depend on what was selected before it.</summary>
     internal async Task<KernelResult> CliSelectAsync(int obj, int? part)
     {
         for (var attempt = 0; attempt < 3 && !CliSelected(obj, part); attempt++)
@@ -59,7 +59,7 @@ public sealed partial class MainWindow
             QueueProcessObjectSelection(() =>
             {
                 layerRangeSelection = null;
-                if (part is { } p) editor.SelectPart(obj, p); else editor.SelectObjects([obj]);
+                if (part is { } p) editor.SelectPart(obj, p, copy: 0); else editor.SelectObjects([obj]);
             });
             if (processObjectSelection is { } selecting) await selecting;
             if (Cli.CliCall.Current?.NeedsAnswer is not null) return new(ErrorCode.Cancelled, "pending_edits");

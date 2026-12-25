@@ -171,6 +171,8 @@ public static class ProjectSummary
         w.WriteBoolean("cut", CutModelEdit.IsCutObject(state, o));
         // 本库扩展：无贴花为空串，否则为贴花派生输入哈希（按物体记忆）；应用据此判断要不要重导有效涂色。
         w.WriteString("decalKey", o.Decals.IsDefaultOrEmpty ? string.Empty : DecalDerivation.InputHash(o));
+        // 本库扩展：贴花记录里上面那个哈希没有盖住的字段；应用据此在撤销 / 重做时比较并重放贴花的记录。
+        DecalEdit.WriteSummary(w, o);
         w.WriteNumber("id", o.Id);
         w.WriteStartArray("instances");
         foreach (DocumentInstance i in o.Instances)

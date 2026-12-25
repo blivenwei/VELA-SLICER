@@ -60,11 +60,12 @@ public interface IPluginAgentChannel
 /// purpose: the registry's combined LAN scan feeds the Moonraker printer address dialog.</summary>
 public sealed class PluginPrinterAgent : IPrinterAgent
 {
-    public PluginPrinterAgent(PluginAgentDeclaration declaration, IPluginAgentChannel channel, PrinterCredentialStore credentials)
+    /// <param name="connectionsWithheld">Null: this process's rule (see <see cref="PluginPrinterSession.ConnectionsWithheld"/>).</param>
+    public PluginPrinterAgent(PluginAgentDeclaration declaration, IPluginAgentChannel channel, PrinterCredentialStore credentials, bool? connectionsWithheld = null)
     {
         Declaration = declaration;
         Info = new PrinterAgentInfo(declaration.AgentId, declaration.Name, declaration.PluginVersion, declaration.Description) { PluginIdentifier = declaration.PluginIdentifier };
-        Session = new PluginPrinterSession(declaration, channel, credentials);
+        Session = new PluginPrinterSession(declaration, channel, credentials, connectionsWithheld);
     }
 
     public PluginAgentDeclaration Declaration { get; }

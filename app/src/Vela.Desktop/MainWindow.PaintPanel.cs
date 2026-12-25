@@ -174,7 +174,7 @@ public partial class MainWindow
         content.Children.Add(paintKeepHorizontal);
         AddPaintValueRow(content, "Rotate", "PaintRotateHorizontally", -180, 180, 0, decimals: 0, unit: "°");
         paintValueRows["Rotate"].Slider.PropertyChanged += (_, e) =>
-        { if (e.Property == RangeBase.ValueProperty && !paintPanelLoading && paintKeepHorizontal.IsChecked == true) viewport.LookHorizontal(paintValueRows["Rotate"].Slider.Value * Math.PI / 180); };
+        { if (e.Property == RangeBase.ValueProperty && !paintPanelLoading && paintKeepHorizontal.IsChecked == true) viewport.LookHorizontal(paintValueRows["Rotate"].Slider.Value * Math.PI / 180, PaintPivot); };
         viewport.CameraDirectionChanged += () => { if (paintKeepHorizontal.IsChecked == true && !viewport.CameraLevel) paintKeepHorizontal.IsChecked = false; };
         paintKeepSeparator = PaintSeparator();
         content.Children.Add(paintKeepSeparator);
@@ -216,6 +216,7 @@ public partial class MainWindow
             // The visual tree is being torn down here: do not rebuild its swatch children.
             StopPaintInteraction();
             anchoredPanel.IsVisible = false;
+            Dispatcher.UIThread.Post(() => { if (!closing) RefreshToolView(); });
         };
         viewport.PaintWheel += OnPaintWheel;
         viewport.PaintSectionWheel += OnPaintSectionWheel;
@@ -486,11 +487,11 @@ public partial class MainWindow
     private Vector3? paintSectionNormal;
 
     /// <summary>As ObjectClipper::set_position: the normal toward the camera when first moved (or after "Reset direction"), then
-    /// kept; d = n.c + R - 2R ratio over the model parts' box.</summary>
+    /// kept; d = n.c + R - 2R ratio over the box of the painted object's model parts (the ones drawn).</summary>
     private void ApplyPaintSection()
     {
         var ratio = PaintSectionValue;
-        if (ratio <= 0 || !PaintModeActive || viewport.ModelPartBounds() is not { } bounds) { viewport.PaintClipPlane = null; RefreshSectionCaption(); return; }
+        if (ratio <= 0 || !PaintModeActive || viewport.ModelPartBounds(shownOnly: true) is not { } bounds) { viewport.PaintClipPlane = null; RefreshSectionCaption(); return; }
         var normal = paintSectionNormal ??= Vector3.Normalize(viewport.Camera.Backward);
         var centre = bounds.Center;
         var radius = (bounds.Maximum - bounds.Minimum).Length() / 2;
@@ -526,8 +527,11 @@ public partial class MainWindow
         paintPanelLoading = true;
         try { if (viewport.CameraLevel) rotate.Slider.Value = Math.Round(viewport.CameraHorizontalRadians * 180 / Math.PI); }
         finally { paintPanelLoading = false; }
-        viewport.LookHorizontal(rotate.Slider.Value * Math.PI / 180);
+        viewport.LookHorizontal(rotate.Slider.Value * Math.PI / 180, PaintPivot);
     }
+
+    /// <summary>What "keep horizontal" and "Rotate horizontally" turn about: the centre of the selection's box, as Bambu.</summary>
+    private Vector3 PaintPivot => (viewport.SelectionBounds ?? viewport.ModelPartBounds(shownOnly: true))?.Center ?? viewport.Camera.Target;
 
     private DispatcherTimer? paintDigitTimer;
 
@@ -681,29 +685,29 @@ public partial class MainWindow
     private int gapPreviewGeneration;
     private bool gapPreviewChanged;
 
-    /// <summary>The gap fill's preview: the fragments below the area drawn in their neighbour's colour; Perform is available only
-    /// when there is one.</summary>
+    /// <summary>The gap fill's preview on the painted object: the fragments below the area drawn in their neighbour's colour; Perform is
+    /// available only when there is one.</summary>
     private async Task RefreshGapPreviewAsync()
     {
         if (paintPerform is null) return;
         var generation = ++gapPreviewGeneration;
-        if (!PaintModeActive || paintPanelTool != PaintPanelTool.GapFill || paintStroke is not null)
+        if (!PaintModeActive || paintPanelTool != PaintPanelTool.GapFill || paintStroke is not null || PaintObject(paintTarget) is not { } painted)
         { gapPreviewChanged = false; paintPerform.IsEnabled = false; RefreshPaintButton(paintPerform); return; }
         var target = paintTarget; var area = (float)PaintGapArea;
         KernelResult<GapFillResult> result;
-        try { result = await editor.GapFillAsync(target, area, apply: false); }
+        try { result = await editor.GapFillAsync(painted, target, area, apply: false); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException) { result = new(ErrorCode.InternalError, null, ex.Message); }
         if (generation != gapPreviewGeneration || closing || !PaintModeActive || paintPanelTool != PaintPanelTool.GapFill || target != paintTarget) return;
         gapPreviewChanged = result.IsSuccess && result.Value!.Changed;
         paintPerform.IsEnabled = gapPreviewChanged;
         RefreshPaintButton(paintPerform);
-        if (result.IsSuccess) { viewport.SetPaintOverlays(result.Value!.Overlays, PaintStateColors()); shownOverlayKey = null; }
+        if (result.IsSuccess) { viewport.SetPaintOverlays(ViewPaintOverlays(result.Value!.Overlays), PaintStateColors()); shownOverlayKey = null; }
     }
 
     private async Task PerformGapFill()
     {
-        if (!gapPreviewChanged || paintStroke is not null) return;
-        var result = await editor.GapFillAsync(paintTarget, (float)PaintGapArea, apply: true);
+        if (!gapPreviewChanged || paintStroke is not null || PaintObject(paintTarget) is not { } painted) return;
+        var result = await editor.GapFillAsync(painted, paintTarget, (float)PaintGapArea, apply: true);
         if (!result.IsSuccess) status.Text = result.ErrorCode + ": " + LocalText.Get(result.Message ?? "");
         shownOverlayKey = null;
         RefreshPaint();
@@ -779,7 +783,7 @@ public partial class MainWindow
         heightBottomInput = new TextBox { Name = "PaintHeightBottomInput", FontSize = GizmoFontSize, MinHeight = 0, MinWidth = 0, Height = GizmoFrameHeight,
             Width = GizmoTextWidth("-100.00") + 12, Padding = new Thickness(4, 0), VerticalContentAlignment = VerticalAlignment.Center,
             HorizontalContentAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(1) };
-        heightBottomInput.TextChanged += (_, _) => { if (!heightBottomFilling) ShowTypedHeightBand(); };
+        heightBottomInput.TextChanging += (_, _) => { if (!heightBottomFilling) ShowTypedHeightBand(); };   // TextChanged comes after the filling
         var confirm = PaintFlatButton("PaintHeightConfirm");
         confirm.Content = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M 1,6 L 5,10 L 12,2"), Stroke = ShellStyles.Ink, StrokeThickness = 1.6, Stretch = Stretch.None };
         confirm.Width = GizmoFrameHeight; confirm.Height = GizmoFrameHeight; confirm.Padding = new Thickness(2); confirm.BorderThickness = new Thickness(0);
@@ -844,7 +848,7 @@ public partial class MainWindow
     {
         if (heightBottomHit is not { } hit || TypedHeightBottom() is not { } z) return;
         var moved = hit with { WorldHit = new Vector3(hit.WorldHit.X, hit.WorldHit.Y, (float)z) };
-        viewport.BrushCursor = viewport.HeightRangeCursor(moved, (float)PaintHeightValue, CursorColor(false));
+        viewport.BrushCursor = viewport.HeightRangeCursor(moved, (float)PaintHeightValue, PaintFilamentColor);
     }
 
     /// <summary>The check button: one height band at the typed bottom when it meets the object.</summary>

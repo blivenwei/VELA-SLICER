@@ -19,11 +19,15 @@ internal static class WorkspaceCommands
         return Task.FromResult(error ?? CliContext.Ok(window!.CliProjectInfo()));
     }
 
-    [CliCommand("plate", Description = "Plates of a project tab with their slice state (current, stale, none).", Tags = ["read"])]
+    [CliCommand("plate", Description = "Plates of a project tab: name, active, locked, \"origin\" (where the plate's bed sits in world "
+        + "coordinates), the objects on it and the slice state (current, stale, none). \"objects\" is the engine's scene: while "
+        + "\"transforms_pending\" is true it does not have the moves the app still holds (a move without --wait, an undo or redo of one), so "
+        + "an object just moved to another plate is still listed on the old one. A command with --wait (object.move --wait, edit.undo "
+        + "--wait) synchronises first.", Tags = ["read"])]
     private static Task<CliReply> List(CliContext c)
     {
         var (window, error) = c.Workspace();
-        return Task.FromResult(error ?? CliContext.Ok(new JsonObject { ["plates"] = window!.CliPlates() }));
+        return Task.FromResult(error ?? CliContext.Ok(new JsonObject { ["plates"] = window!.CliPlates(), ["transforms_pending"] = window.TransformsPending }));
     }
 
     [CliCommand("view", Description = "Select a notebook tab (home, prepare, preview, device, project, calibration) like clicking it.", Tags = ["mutating"])]
@@ -38,14 +42,34 @@ internal static class WorkspaceCommands
             : pressed.ErrorCode == ErrorCode.InvalidArgument ? CliContext.Usage(pressed.Message!) : CliContext.Refused(pressed.ErrorCode, "unavailable", pressed.Message!));
     }
 
-    [CliCommand("object", Name = "list", Description = "Objects: name, parts (type: model_part, negative_volume, modifier, ...; the box each is drawn in), filament, plate (and plate_origin: where its bed sits in world coordinates), world bounding box and whether it is inside the bed.", Tags = ["read"])]
-    private static Task<CliReply> ObjectsList(CliContext c) => Task.FromResult(ObjectList(c));
-
-    private static CliReply ObjectList(CliContext c)
+    [CliCommand("object", Name = "list", Description = "Objects: name, parts (type: model_part, negative_volume, modifier, ...; \"shown\": "
+        + "the box each is drawn in), filament, plate (and plate_origin: where its bed sits in world coordinates), world bounding box (min, "
+        + "max) and whether it is inside the bed. Two boxes per object: \"shown\" (min, max, size) is the box the object's model parts are "
+        + "drawn in now, with the moves the app still holds; \"min\" / \"max\", \"plate\", \"plate_origin\" and \"inside_bed\" are the engine's "
+        + "scene. While \"transforms_pending\" is true the engine's values lag: they do not have a move, rotation or scale made without "
+        + "--wait, nor an undo or redo of one. A command with --wait (object.move --wait, edit.undo --wait) synchronises, and both boxes "
+        + "agree afterwards; left alone, the app synchronises 2 s after the last such change when nothing else runs. \"filament\": the "
+        + "filament an object prints with; a model part's own filament, else its object's; a modifier's own filament, else -1 (it changes "
+        + "none); -1 for the other part types.", Tags = ["read"])]
+    private static Task<CliReply> ObjectsList(CliContext c)
     {
         var (window, error) = c.Workspace();
-        if (error is not null) return error;
-        var editor = window!.CliEditor;
+        return Task.FromResult(error ?? ObjectListOn(window!));
+    }
+
+    /// <summary>One entry of an object's "parts": name, filament, type and the box the part is drawn in (world coordinates).
+    /// "filament" as <see cref="EditorSession.ShownFilament"/> reads it, the same in a model-mode scene and a complete project.</summary>
+    internal static JsonObject PartEntry(MainWindow window, int o, int k, JsonElement v) => new()
+    {
+        ["name"] = v.TryGetProperty("name", out var n) ? n.GetString() : null,
+        ["filament"] = window.CliEditor.Document.Snapshot().Geometry is { } shown ? EditorSession.ShownFilament(shown.Json, o, k) : null,
+        ["type"] = ObjectAssembleCommands.VolumeType(v),
+        ["shown"] = window.CliShownBounds(o, k),
+    };
+
+    internal static CliReply ObjectListOn(MainWindow window)
+    {
+        var editor = window.CliEditor;
         var snapshot = editor.Document.Snapshot();
         var list = new JsonArray();
         if (snapshot.Geometry is not { } geometry || !geometry.Json.TryGetProperty("objects", out var objects))
@@ -82,26 +106,23 @@ internal static class WorkspaceCommands
                 ["index"] = o,
                 ["id"] = obj.TryGetProperty("id", out var id) ? id.GetUInt64() : obj.TryGetProperty("object_id", out var oid) ? oid.GetUInt64() : null,
                 ["name"] = obj.TryGetProperty("name", out var name) ? name.GetString() : null,
-                ["filament"] = obj.TryGetProperty("extruder", out var extruder) && extruder.ValueKind == JsonValueKind.Number ? extruder.GetInt32() : null,
-                ["parts"] = obj.TryGetProperty("volumes", out var volumes) ? new JsonArray(volumes.EnumerateArray().Select((v, k) => (JsonNode?)new JsonObject
-                {
-                    ["name"] = v.TryGetProperty("name", out var n) ? n.GetString() : null,
-                    ["filament"] = v.TryGetProperty("extruder", out var e) && e.ValueKind == JsonValueKind.Number ? e.GetInt32() : null,
-                    ["type"] = ObjectAssembleCommands.VolumeType(v),
-                    ["shown"] = window.CliShownBounds(o, k),
-                }).ToArray()) : new JsonArray(),
+                ["filament"] = EditorSession.ShownFilament(geometry.Json, o, -1),
+                ["parts"] = obj.TryGetProperty("volumes", out var volumes)
+                    ? new JsonArray(volumes.EnumerateArray().Select((v, k) => (JsonNode?)PartEntry(window, o, k, v)).ToArray()) : new JsonArray(),
                 ["instances"] = obj.TryGetProperty("instances", out var instances) ? instances.GetArrayLength() : 0,
                 ["plate"] = plate?.Index,
                 // where the plate's bed sits in world coordinates: the plate's printable area is "bed" moved by this
-                ["plate_origin"] = plate is { } owner ? new JsonArray(Math.Round(owner.OriginX, 3), Math.Round(owner.OriginY, 3)) : null,
+                ["plate_origin"] = plate is { } owner ? new JsonArray(Math.Round(owner.OriginX, 3) + 0.0, Math.Round(owner.OriginY, 3) + 0.0) : null,   // + 0.0: no "-0"
                 ["min"] = hasBox ? Box(min) : null,
                 ["max"] = hasBox ? Box(max) : null,
                 ["inside_bed"] = inside,
+                // the box the object's model parts are drawn in, moves not synchronised yet included (min / max above are the engine's)
+                ["shown"] = window.CliShownBounds(o, null),
             });
         }
         // The engine's scene: moves typed or dragged and not yet synchronised are not in these boxes while transforms_pending is true.
         return CliContext.Ok(new JsonObject { ["objects"] = list, ["bed"] = bed is { } b ? new JsonArray(b.MinX, b.MinY, b.MaxX, b.MaxY) : null,
-            ["transforms_pending"] = window!.TransformsPending });
+            ["transforms_pending"] = window.TransformsPending });
     }
 
     private static (double MinX, double MinY, double MaxX, double MaxY)? PrintableArea(string configuration)

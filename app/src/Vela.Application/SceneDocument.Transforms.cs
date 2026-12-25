@@ -75,10 +75,14 @@ public sealed partial class SceneDocument
     }
 
     /// <summary>Publishes a complete-project synchronisation in place, as EditReadAuthority without the history step. False when the
-    /// confirmed scene is no longer the one sent from.</summary>
+    /// confirmed scene is no longer the one sent from. <paramref name="derivedOnly"/>: the engine reported that the step changed
+    /// nothing in the project (an assembly view step that only derived or synchronised data). The revision still follows the
+    /// engine's, but the content key stays, so the document is as saved as it was, and the slice revision does not move.
+    /// <paramref name="keepRestorePoint"/>: the prepare model is as it was, so the current state keeps its native restore point.</summary>
     internal bool PublishProjectTransformFlush(SceneGeometry? expectedBase, ProjectReadAuthority expectedAuthority,
         ImmutableDictionary<TransformKey, TransformTarget> sent, ProjectReadAuthority next, SceneGeometry? geometry,
-        PaintMap? paint, bool replacePaint, PaintMap? effectivePaint, Action<long, long>? moved = null, bool assembleOnly = false)
+        PaintMap? paint, bool replacePaint, PaintMap? effectivePaint, Action<long, long>? moved = null, bool assembleOnly = false, bool derivedOnly = false,
+        bool keepRestorePoint = false)
     {
         ArgumentNullException.ThrowIfNull(next);
         var selected = next.Plates.Single(x => x.EntityId == next.ActivePlateId);
@@ -91,10 +95,12 @@ public sealed partial class SceneDocument
             var remaining = expectedBase is null ? current.Transforms : TransformOverlay.Remaining(current.Transforms, sent, expectedBase.Json);
             current = current with { ProjectAuthority = next, ConfigurationJson = selected.ConfigurationJson, Geometry = frozen ?? current.Geometry,
                 Paint = replacePaint ? paint : current.Paint, EffectivePaint = replacePaint ? effectivePaint : current.EffectivePaint,
-                Transforms = TransformOverlay.Prune((frozen ?? current.Geometry)?.Json ?? default, remaining), ContentKey = Guid.NewGuid(), NativeRestorePoint = Guid.Empty };
+                Transforms = TransformOverlay.Prune((frozen ?? current.Geometry)?.Json ?? default, remaining),
+                ContentKey = derivedOnly ? current.ContentKey : Guid.NewGuid(),
+                NativeRestorePoint = keepRestorePoint ? current.NativeRestorePoint : Guid.Empty };
             var from = revision;
             revision = next.PublishedSceneRevision;
-            if (assembleOnly) assembleOnlyPublishes += revision - from;
+            if (assembleOnly || derivedOnly) assembleOnlyPublishes += revision - from;
             moved?.Invoke(from, revision);
             return true;
         }
@@ -116,18 +122,26 @@ public sealed partial class SceneDocument
         }
     }
 
-    /// <summary>Test engine (EditorSession.TransformFlushEngine): <paramref name="geometry"/> becomes the confirmed scene in
-    /// place, as a synchronisation; a complete project keeps its authority and revision (no native state).</summary>
+    /// <summary>Test engine (EditorSession.TransformFlushEngine, EditorSession.AssemblyEditEngine): <paramref name="geometry"/>
+    /// becomes the confirmed scene in place, as a synchronisation; a complete project keeps its authority and revision (no native
+    /// state). <paramref name="assembleOnly"/> and <paramref name="derivedOnly"/> as in <see cref="PublishProjectTransformFlush"/>.</summary>
     internal bool PublishTestTransformFlush(SceneGeometry expectedBase, ImmutableDictionary<TransformKey, TransformTarget> sent, SceneGeometry geometry,
-        Action<long, long>? moved = null)
+        Action<long, long>? moved = null, bool assembleOnly = false, bool derivedOnly = false)
     {
         var frozen = FreezeGeometry(geometry);
         lock (sync)
         {
             if (!ReferenceEquals(current.Geometry, expectedBase)) return false;
             var remaining = TransformOverlay.Remaining(current.Transforms, sent, expectedBase.Json);
-            current = current with { Geometry = frozen, Transforms = TransformOverlay.Prune(frozen.Json, remaining), ContentKey = Guid.NewGuid() };
-            if (current.ProjectAuthority is null) { var from = revision; revision = checked(revision + 1); moved?.Invoke(from, revision); }
+            current = current with { Geometry = frozen, Transforms = TransformOverlay.Prune(frozen.Json, remaining),
+                ContentKey = derivedOnly ? current.ContentKey : Guid.NewGuid() };
+            if (current.ProjectAuthority is null)
+            {
+                var from = revision;
+                revision = checked(revision + 1);
+                if (assembleOnly || derivedOnly) assembleOnlyPublishes++;
+                moved?.Invoke(from, revision);
+            }
             return true;
         }
     }

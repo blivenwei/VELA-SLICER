@@ -129,6 +129,7 @@ public sealed partial class MainWindow
         if(assemblyPanel is not null)assemblyPanel.IsVisible=false;
         if(assemblePanel is not null)assemblePanel.IsVisible=false;
         if(assemblyButton is not null)MarkGizmoButton(assemblyButton,false);
+        RefreshToolView();
     }
     /// <summary>Leaves the assembly view; the tools opened in it close first.</summary>
     private void CloseAssemblyView()

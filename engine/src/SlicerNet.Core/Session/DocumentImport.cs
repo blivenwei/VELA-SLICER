@@ -33,6 +33,9 @@ public sealed record SessionOutcome(string ErrorCode, string? Message, DocumentS
 
     /// <summary>成功的编辑是否改变切片输入（盘的 lock / rename 不改）。</summary>
     public bool ChangesSliceInput { get; init; } = true;
+
+    /// <summary>import 读了整份 3MF：文件里各对象、零件、副本、贴花拿到的编号，按文件里的次序（贴花派生刷新之前）；调用方换入之后记下（D-SES-001 第 10 节）。其余为 null。</summary>
+    public DocumentNumbers? Numbers { get; init; }
 }
 
 /// <summary>import 的请求（S-WRK-001）。<see cref="PlateIndex"/> 为 -1 表示全部盘。</summary>
@@ -48,6 +51,9 @@ public sealed record ImportRequest(string Path, int PlateIndex)
     /// <summary>用户文件的真实路径（应用读的是自己复制出的副本）：只当作来源记录的文字，不打开。null 时只读 3MF 元数据，不补任何来源。</summary>
     public string? SourceFile { get; init; }
 
+    /// <summary>同一个文档再读一遍（切片按请求重建会话、撤销 / 重做后重新载入）：按文件内容的 SHA-256 查它在本会话里的编号，查到就用原来的编号，查不到（null）全部换新。
+    /// 不给时是打开文件，全部换新（D-SES-001 第 10 节）。只问 3MF。</summary>
+    public Func<string, DocumentNumbers?>? NumbersOf { get; init; }
 }
 
 /// <summary>工程模式载入另要的读入结果：读入的场景与文件的工程配置原文（没有为 null）。</summary>
@@ -291,12 +297,21 @@ public static class DocumentImport
             return SessionOutcome.Fail("ImportFailed", "Model contains a non-finite transform");
         }
 
-        placed = AssignIds(placed, ref nextId);
+        // 只有 3MF 记源文件（写出器拷贝其未认领的条目）；其他格式清掉上一个文档的源。
+        DocumentSource? file = scene.SourceFormat == SourceFormat.ThreeMf
+            ? new DocumentSource(Path.GetFullPath(request.Path), bytes.LongLength, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)))
+            : null;
+        // 编号按整份文件记：只读其中一块盘时不取也不记。
+        bool whole = file is not null && (request.PlateIndex < 0 || filePlates <= 1);
+        placed = AssignIds(placed, ref nextId, whole ? request.NumbersOf?.Invoke(file!.Sha256Hex) : null);
+        DocumentNumbers? numbers = whole ? DocumentNumbers.Of(placed) : null;
         // 独立装配模型：零件补 GUID；工程带 assembly_model.json 时读工程即派生（原版 Plater.cpp）。
         placed = AssemblyModel.EnsurePartGuids(placed);
         string? assemblyJson = scene.AssemblyModelJson;
         ImmutableArray<DocumentObject>? assembly = string.IsNullOrEmpty(assemblyJson) ? null : AssemblyModel.Derive(assemblyJson, placed, ref nextId);
-        string report = ImportReportJson(bytes.LongLength, placed, calibrationStripped, changes, decalNotices: (decalNotices.IsDefault ? [] : decalNotices).AddRange(scene.EmbossNotices));
+        // 爆炸方案条目不能用时报告里带一句提示（应用记进日志）；其余时候报告不变。
+        string report = ImportReportJson(bytes.LongLength, placed, calibrationStripped, changes, decalNotices: (decalNotices.IsDefault ? [] : decalNotices).AddRange(scene.EmbossNotices),
+            extra: scene.ExplosionPlanNotice is { } planNotice ? w => w.WriteString("explosionPlanNotice", planNotice) : null);
         DocumentState next = current with
         {
             Objects = placed,
@@ -305,22 +320,22 @@ public static class DocumentImport
             Config = config,
             Presets = geometryOnly ? current.Presets : null,
             ImportReportJson = report,
-            // 只有 3MF 记源文件（写出器拷贝其未认领的条目）；其他格式清掉上一个文档的源。
-            Source = scene.SourceFormat == SourceFormat.ThreeMf
-                ? new DocumentSource(Path.GetFullPath(request.Path), bytes.LongLength, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)))
-                : null,
+            Source = file,
             // 原版 curr_plate_index：全部盘时 0，选一块盘时为请求的盘号（盘记录本身重新编为 0）〔RC2 orca_bridge.cpp〕。
             PlateIndex = request.PlateIndex < 0 ? 0 : request.PlateIndex,
             NextId = nextId,
             DetachedDecalEntries = detached,
             AssemblyJson = string.IsNullOrEmpty(assemblyJson) ? null : assemblyJson,
             Assembly = assembly,
+            ExplosionPlan = scene.ExplosionPlanJson,
+            // 模型文档按读入时的宿主开关固定（DocumentState.MixConfig，D-MIX-008）。
+            AutoGenerateGradients = request.AutoGenerateGradients,
         };
 
         // 读完后刷新贴花派生：清单命中时对象原样；在记 Origin 之前做，写出器按引用判断的"未改"仍成立。
         next = DecalDerivation.Refresh(next);
         // Origin 本身不再带 Origin：连续导入不串起历代状态。
-        return SessionOutcome.Ok(next with { Origin = geometryOnly ? null : next with { Origin = null } }) with { GeometryOnly = geometryOnly };
+        return SessionOutcome.Ok(next with { Origin = geometryOnly ? null : next with { Origin = null } }) with { GeometryOnly = geometryOnly, Numbers = numbers };
     }
 
     /// <summary>import / append 读入的模型文件：字节数、原字节、包装源、读入的场景。</summary>
@@ -1052,8 +1067,11 @@ public static class DocumentImport
     /// "0"。</summary>
     internal static DocumentObject NormalizeExtruders(DocumentObject o, int maxFilament)
     {
-        int own = ExtruderOf(o.Config);
+        int own = SoleVolumeFilament.Number(o.Config);
         ImmutableSortedDictionary<string, string> cfg = own == 0 || own > maxFilament ? o.Config.SetItem("extruder", "0") : o.Config;
+
+        // 单部件对象上部件自带的号：读入只删不挪（外来文件，同原版）；提交把它挪到对象上（SoleVolumeFilament.MoveToObject）。两处共用这一个判定与同一种整数读法。
+        bool sole = SoleVolumeFilament.Applies(o);
         var vols = o.Volumes.ToBuilder();
         for (int v = 0; v < vols.Count; v++)
         {
@@ -1063,16 +1081,11 @@ public static class DocumentImport
                 continue;
             }
 
-            int e = ExtruderOf(vc);
-            vols[v] = vols[v] with { Config = vols.Count == 1 || e == 0 ? vc.Remove("extruder") : e > maxFilament ? vc.SetItem("extruder", "0") : vc };
+            int e = SoleVolumeFilament.Number(vc);
+            vols[v] = vols[v] with { Config = sole || e == 0 ? vc.Remove("extruder") : e > maxFilament ? vc.SetItem("extruder", "0") : vc };
         }
 
         return o with { Config = cfg, Volumes = vols.ToImmutable() };
-
-        // 原版取 ConfigOptionInt：读不成整数的值在读入时已经替换或丢弃，这里按缺省 0 计。
-        static int ExtruderOf(ImmutableSortedDictionary<string, string> c) =>
-            c.TryGetValue("extruder", out string? text)
-            && int.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : 0;
     }
 
     /// <summary>3MF 工程配置给出的最大耗材号〔Lix bbs_3mf.cpp〕：<c>filament_colour</c>（其次 <c>default_filament_colour</c>）的项数；都没有时依次取
@@ -1177,7 +1190,7 @@ public static class DocumentImport
     }
 
     /// <summary>定义串有一行的第 4 个逗号字段为 0（非自定义行；同 <see cref="SceneValidation.HasAutoMixRecipe"/> 的判法）。</summary>
-    private static bool HasAutoRow(string defs)
+    internal static bool HasAutoRow(string defs)
     {
         foreach (string row in defs.Trim('"').Split(';'))
         {
@@ -1414,19 +1427,35 @@ public static class DocumentImport
         return double.IsFinite(minX) ? (minX, minY, minZ, maxX, maxY, maxZ) : null;
     }
 
-    /// <summary>按对象、部件、实例、贴花的顺序分配会话 ID。贴花的 Key 原样保留；清单 LastGood 里的零件 ID 按派生标记改成所标零件的新 ID，没有对应零件的为 0。</summary>
-    internal static ImmutableArray<DocumentObject> AssignIds(ImmutableArray<DocumentObject> objects, ref ulong nextId)
+    /// <summary>按对象、部件、实例、贴花的顺序分配会话 ID。贴花的 Key 原样保留；清单 LastGood 里的零件 ID 按派生标记改成所标零件的新 ID，没有对应零件的为 0。
+    /// <paramref name="numbers"/> 与 <paramref name="objects"/> 对得上时用它的 ID，计数越过它们（D-SES-001 第 10 节）；没有或对不上时全部换新。</summary>
+    internal static ImmutableArray<DocumentObject> AssignIds(ImmutableArray<DocumentObject> objects, ref ulong nextId, DocumentNumbers? numbers = null)
     {
+        ImmutableArray<ulong> known = numbers?.For(objects) ?? [];
+        int taken = 0;
+        ulong next = nextId;
+        ulong NewId()
+        {
+            if (taken >= known.Length)
+            {
+                return next++;
+            }
+
+            ulong id = known[taken++];
+            next = Math.Max(next, id + 1);
+            return id;
+        }
+
         var b = objects.ToBuilder();
         for (int i = 0; i < b.Count; i++)
         {
             DocumentObject o = b[i];
-            ulong objectId = nextId++;
+            ulong objectId = NewId();
             var vols = o.Volumes.ToBuilder();
             var derived = new Dictionary<DecalOrigin, ulong>();
             for (int v = 0; v < vols.Count; v++)
             {
-                vols[v] = vols[v] with { Id = nextId++ };
+                vols[v] = vols[v] with { Id = NewId() };
                 if (vols[v].Derived is { } origin)
                 {
                     derived.TryAdd(origin, vols[v].Id);
@@ -1436,7 +1465,7 @@ public static class DocumentImport
             var insts = o.Instances.ToBuilder();
             for (int k = 0; k < insts.Count; k++)
             {
-                insts[k] = insts[k] with { Id = nextId++ };
+                insts[k] = insts[k] with { Id = NewId() };
             }
 
             ImmutableArray<DocumentDecal> decals = o.Decals;
@@ -1445,7 +1474,7 @@ public static class DocumentImport
                 var db = decals.ToBuilder();
                 for (int k = 0; k < db.Count; k++)
                 {
-                    db[k] = db[k] with { Id = nextId++ };
+                    db[k] = db[k] with { Id = NewId() };
                 }
 
                 decals = db.ToImmutable();
@@ -1474,6 +1503,7 @@ public static class DocumentImport
             b[i] = o with { Id = objectId, Volumes = vols.ToImmutable(), Instances = insts.ToImmutable(), Decals = decals, Manifest = manifest };
         }
 
+        nextId = next;
         return b.ToImmutable();
     }
 

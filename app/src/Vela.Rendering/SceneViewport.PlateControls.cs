@@ -76,12 +76,12 @@ public sealed partial class SceneViewport
         var distance = (PlateControlZ - ray.Origin.Z) / ray.Direction.Z;
         if (distance <= 0) return null;
         var p = ray.Origin + ray.Direction * distance;
-        PlateSurfaceItem[] items; lock (paintGate) items = plateSurfaceItems;
+        PlateSurfaceItem[] items; ShownPlates shown; lock (paintGate) { items = plateSurfaceItems; shown = platesShown; }
         foreach (var item in items)
         {
-            if (item.Action == PlateSurfaceAction.None && !labels || p.X < item.Minimum.X || p.X > item.Maximum.X || p.Y < item.Minimum.Y || p.Y > item.Maximum.Y) continue;
+            if (!shown.Includes(item.Plate) || item.Action == PlateSurfaceAction.None && !labels || p.X < item.Minimum.X || p.X > item.Maximum.X || p.Y < item.Minimum.Y || p.Y > item.Maximum.Y) continue;
             // A nearer model hides the plate control in both rendering and picking.
-            if (Pick(point) is { } hit && Vector3.Distance(hit.WorldHit, ray.Origin) < distance) return null;
+            if (ShownPick(point) is { } hit && Vector3.Distance(hit.WorldHit, ray.Origin) < distance) return null;
             return item;
         }
         return null;
@@ -130,23 +130,25 @@ public sealed partial class SceneViewport
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (!e.Handled && ViewShortcut(e)) { e.Handled = true; base.OnKeyDown(e); return; }   // Ctrl+0..6 views
-        if (!showToolpaths && !paintMode && e.Key == Key.F6)
+        // As a click on them: not while they are not drawn.
+        var usable = !showToolpaths && !paintMode && !assemblyView;
+        if (usable && e.Key == Key.F6)
         {
-            var items = PlateSurfaceItems;
+            var items = PlateSurfaceItems; var shown = PlatesShown;
             for (var n = 0; n < items.Count; n++)
             {
                 keyboardPlateSurface = (keyboardPlateSurface + 1) % items.Count;
                 var item = items[keyboardPlateSurface];
-                if (!item.Enabled || item.Action == PlateSurfaceAction.None) continue;
+                if (!item.Enabled || item.Action == PlateSurfaceAction.None || !shown.Includes(item.Plate)) continue;
                 ToolTip.SetTip(this, item.Label); ToolTip.SetIsOpen(this, true);
                 Avalonia.Automation.AutomationProperties.SetName(this, item.Label); break;
             }
             e.Handled = true;
         }
-        else if (!showToolpaths && !paintMode && e.Key is Key.Enter or Key.Space && keyboardPlateSurface >= 0 && keyboardPlateSurface < PlateSurfaceItems.Count)
+        else if (usable && e.Key is Key.Enter or Key.Space && keyboardPlateSurface >= 0 && keyboardPlateSurface < PlateSurfaceItems.Count)
         {
             var item = PlateSurfaceItems[keyboardPlateSurface];
-            if (item.Enabled && item.Action != PlateSurfaceAction.None) PlateControlClicked?.Invoke(item);
+            if (item.Enabled && item.Action != PlateSurfaceAction.None && PlatesShown.Includes(item.Plate)) PlateControlClicked?.Invoke(item);
             e.Handled = true;
         }
         base.OnKeyDown(e);
@@ -156,8 +158,10 @@ public sealed partial class SceneViewport
     private unsafe void RenderPlateControls(GlInterface gl, Matrix4x4 matrix, float opacity)
     {
         if (showToolpaths || assemblyView || bedTextureProgram == 0 || glBlendFunc == null) return;
+        PlateSurfaceItem[] items; ShownPlates shown;
         lock (paintGate)
         {
+            items = plateSurfaceItems; shown = platesShown;
             if (plateSurfaceDirty)
             {
                 if (plateSurfaceTexture != 0) { gl.DeleteTexture(plateSurfaceTexture); plateSurfaceTexture = 0; }
@@ -182,7 +186,15 @@ public sealed partial class SceneViewport
         gl.VertexAttribPointer(0, 3, 0x1406, 0, 20, 0); gl.VertexAttribPointer(1, 2, 0x1406, 0, 20, 12);
         gl.EnableVertexAttribArray(0); gl.EnableVertexAttribArray(1);
         gl.UseProgram(bedTextureProgram); gl.UniformMatrix4fv(bedTextureMatrixLocation, 1, false, &matrix); UniformBedTextureOpacity(gl, opacity);
-        gl.ActiveTexture(0x84C0); gl.BindTexture(0x0DE1, plateSurfaceTexture); gl.DrawArrays(0x0004, 0, plateSurfaceVertexCount);
+        gl.ActiveTexture(0x84C0); gl.BindTexture(0x0DE1, plateSurfaceTexture);
+        // six vertices per item, in their order: one call per run of shown ones
+        for (var first = 0; first < items.Length; first++)
+        {
+            var end = first;
+            while (end < items.Length && shown.Includes(items[end].Plate)) end++;
+            if (end > first) gl.DrawArrays(0x0004, first * 6, (end - first) * 6);
+            first = end;
+        }
         gl.BindTexture(0x0DE1, 0); gl.Disable(0x0BE2); gl.DepthMask(1);
     }
 

@@ -166,9 +166,13 @@ internal static partial class NormalSupport
             }
 
             // 有筏时首层在物体之下，不按物体首层轮廓判（同步层高组装同口径）。
-            SupportCommon.AssertNoOverlap(layers.Count, j => Violates(layers[j], firstAtBed && j == 0 && raft is null), _parallel);
+            bool First(int j) => firstAtBed && j == 0 && raft is null;
+            Trimmed = SupportCommon.EnforceNoOverlap(layers.Count, j => Violates(layers[j], First(j)), j => Trim(layers[j], First(j)), j => layers[j].PrintZNm, _parallel);
             return Output(layers, firstAtBed);
         }
+
+        /// <summary>不重叠断言在生产中削过的层（<see cref="Run"/> 写入；严格模式恒为空）。层号为合层后的序号，与断言报错用的同一编号。</summary>
+        internal List<SupportOverlapTrim> Trimmed { get; private set; } = [];
 
         /// <summary>
         /// 多层筏的筏基层与筏界面层（筏接触层不在内，它是顶部接触，照常合层）〔Lix SupportCommon.cpp generate_raft_base〕：
@@ -740,10 +744,19 @@ internal static partial class NormalSupport
             }
         }
 
-        // 不重叠断言（失败 70）：逐块（按来源层厚分组）取该块 Z 区间相交各物体层轮廓之并 ⊕ xy（方角；首层取 min(首层间隙, xy)）∪ 外部障碍。
+        // 断言的障碍（一层里来源层厚为 height 的各块）：该块 Z 区间相交各物体层轮廓之并 ⊕ xy（方角；首层取 min(首层间隙, xy)）∪ 外部障碍。
+        private PolygonSet Body(Layer layer, long height, bool first)
+        {
+            long xy = SupportCommon.AssertClearanceNm(first, _s.Common.FirstLayerGapNm, _s.AssertXyNm);
+            int[] ks = first ? [0] : ObjectLayersOf(layer.PrintZNm, height);
+            PolygonSet outline = UnionOver(ks, _v.ModelOutline);
+            PolygonSet ext = UnionOver(first ? ks : ExternalLayersOf(layer.PrintZNm, height), _v.ExternalObstacle);
+            return Ops(g => g.Union([g.Offset(outline, xy, JoinKind.Square, 2.0), ext]));
+        }
+
+        // 不重叠断言：逐块（按来源层厚分组）与 Body 按 5 µm 容差不重叠。严格模式（测试 / CI）违例即抛（失败 70）；生产中交给 Trim（ADR-057 4.2）。
         private bool Violates(Layer layer, bool first)
         {
-            long xy = first ? Math.Min(Math.Max(0, _s.Common.FirstLayerGapNm), _s.AssertXyNm) : _s.AssertXyNm;
             foreach (long height in Heights(layer))
             {
                 var a = new LayerAreas();
@@ -755,10 +768,7 @@ internal static partial class NormalSupport
                     }
                 }
 
-                int[] ks = first ? [0] : ObjectLayersOf(layer.PrintZNm, height);
-                PolygonSet outline = UnionOver(ks, _v.ModelOutline);
-                PolygonSet ext = UnionOver(first ? ks : ExternalLayersOf(layer.PrintZNm, height), _v.ExternalObstacle);
-                PolygonSet body = Ops(g => g.Union([g.Offset(outline, xy, JoinKind.Square, 2.0), ext]));
+                PolygonSet body = Body(layer, height, first);
                 if (SupportCommon.LayerOverlaps(a, first, body, () => body, body, null, null, OrganicSupportSettings.OverlapToleranceNm))
                 {
                     return true;
@@ -766,6 +776,43 @@ internal static partial class NormalSupport
             }
 
             return false;
+        }
+
+        // 生产中的违例层：各块与接触环（另算的线）按来源层厚分组，减去断言判它的同一份障碍。返回削掉的面积（nm²）。
+        private double Trim(Layer layer, bool first)
+        {
+            double removed = 0;
+            foreach (long height in Heights(layer))
+            {
+                PolygonSet body = Body(layer, height, first);
+                if (body.Count == 0)
+                {
+                    continue;
+                }
+
+                for (int p = 0; p < layer.Parts.Count; p++)
+                {
+                    (SupportAreaUse u, long h, PolygonSet r, bool b) = layer.Parts[p];
+                    if (h == height)
+                    {
+                        PolygonSet kept = SupportCommon.Cut(r, body, Ops);
+                        removed += TreeGeometry.Area(r) - TreeGeometry.Area(kept);
+                        layer.Parts[p] = (u, h, kept, b);
+                    }
+                }
+
+                for (int p = 0; p < layer.Loops.Count; p++)
+                {
+                    (long h, List<Point2[]> lines, PolygonSet keepout) = layer.Loops[p];
+                    if (h == height)
+                    {
+                        layer.Loops[p] = (h, ClipLoops(_pool, lines, body, inside: false, _parallel.CancellationToken), keepout);
+                    }
+                }
+            }
+
+            layer.Parts.RemoveAll(static p => p.Region.Count == 0);
+            return removed;
         }
 
         // 支撑层（只含非空层）；ObjectLayer 为支撑层序号（最低层不在首层时从 1 起），各块带来源层厚。

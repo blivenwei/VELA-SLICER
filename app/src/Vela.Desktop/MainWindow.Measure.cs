@@ -58,7 +58,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            if (viewport.ShowOnly is not null) viewport.ShowOnly = null;
+            if (viewport.ShowOnly == (Func<RenderMesh, bool>)MeasureShows) viewport.ShowOnly = null;   // not what another tool hides
             viewport.SurfacePickAccept = null; viewport.SurfacePickVolumes = false;
         }
     }

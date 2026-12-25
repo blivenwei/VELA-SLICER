@@ -8,7 +8,7 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- Product version, shared with the engine (engine repo ADR-061, ADR-062): raised with every release (each one ships installer, portable zip and update manifest). -->
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
   </PropertyGroup>
   <!-- D-PKG-003: test builds of the in-app update only (packaging/build-packages.ps1 -UpdateTestHooks): a local release feed, an extra
        trusted key and a simulated broken start, all read from the environment. Release builds never define it. -->

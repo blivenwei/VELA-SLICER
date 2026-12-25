@@ -119,6 +119,17 @@ internal sealed class PrinterAddressWindow : Window
 
     /// <summary>Test seam: the discovery (default: the registered agents' LAN scans).</summary>
     internal Func<Action<LanPrinter>, CancellationToken, Task<IReadOnlyList<LanPrinter>>> Discover { get; set; } = MainWindow.PrinterAgents.FindLanPrintersAsync;
+    /// <summary>Test seam: the read-only connection test of "Test connection" (default: the entry's printer agent).</summary>
+    internal Func<PrinterAddress, Task<KernelResult<string>>> Probe { get; set; }
+
+    /// <summary>A test instance without the opt-in (<see cref="RealPrinterAccess"/>): a printer that is not this computer is
+    /// neither saved nor probed, and the dialog stays open, so no caller gets the address. True when refused.</summary>
+    private bool Refuses(PrinterAddressStore store, PrinterAddress address)
+    {
+        if (store.Allows(address)) return false;
+        View.ShowMessage(false, LocalText.Get(RealPrinterAccess.RefusedText));
+        return true;
+    }
 
     private async Task ScanAsync()
     {
@@ -145,6 +156,7 @@ internal sealed class PrinterAddressWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner; FontFamily = ShellStyles.SourceFont; FontSize = 12;
         View = new PrinterAddressView(current);
         Content = View;
+        Probe = address => MainWindow.PrinterAgents.For(current?.AgentId).ProbeAsync(address);
         View.CancelButton.Click += (_, _) => Close(null);
         View.RemoveButton.Click += (_, _) =>
         {
@@ -159,6 +171,7 @@ internal sealed class PrinterAddressWindow : Window
             if (!parsed.IsSuccess) return;
             // The entry keeps its agent (null = the default agent).
             var address = parsed.Value! with { AgentId = current?.AgentId };
+            if (Refuses(store, address)) return;
             var saved = store.Save(address);
             if (!saved.IsSuccess) { View.ShowMessage(false, string.Format(CultureInfo.CurrentCulture, LocalText.Get("Save failed: {0} {1}"), saved.ErrorCode, saved.Message)); return; }
             Close(address);
@@ -169,12 +182,12 @@ internal sealed class PrinterAddressWindow : Window
         View.TestButton.Click += async (_, _) =>
         {
             var parsed = View.Read();
-            if (!parsed.IsSuccess) return;
+            if (!parsed.IsSuccess || Refuses(store, parsed.Value!)) return;
             View.TestButton.IsEnabled = false;
             View.ShowMessage(true, string.Format(CultureInfo.CurrentCulture, LocalText.Get("Connecting to {0}:{1} …"), parsed.Value!.Host, parsed.Value.Port));
             try
             {
-                var probe = await MainWindow.PrinterAgents.For(current?.AgentId).ProbeAsync(parsed.Value);
+                var probe = await Probe(parsed.Value!);
                 View.ShowMessage(probe.IsSuccess, probe.IsSuccess
                     ? string.Format(CultureInfo.CurrentCulture, LocalText.Get("Connected: {0}"), probe.Value)
                     : string.Format(CultureInfo.CurrentCulture, LocalText.Get("Connection failed: {0}"), probe.Message));

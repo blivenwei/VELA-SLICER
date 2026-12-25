@@ -93,7 +93,7 @@ public sealed partial class SceneViewport
     // Every plate of the grid (PartPlateList::get_bounding_box: each plate's extended box), for the near/far planes.
     private CameraBounds? bedPlatesBounds;
     private bool bedDirty = true, bedTextureDirty = true;
-    private int bedVertexArray, bedVertexBuffer, bedTriangleVertices, bedLineVertices, bedBottomLineVertices;
+    private int bedVertexArray, bedVertexBuffer, bedTriangleVertices, bedLineVertices;
     private int bedModelVertexArray, bedModelVertexBuffer, bedModelVertices, bedLogoVertexArray, bedLogoVertexBuffer, bedLogoVertices;
     private int bedTextureId, bedTextureProgram, bedTextureMatrixLocation = -1, bedTextureOpacityLocation = -1;
     private unsafe delegate* unmanaged<int, int, void> glBlendFunc;
@@ -109,6 +109,22 @@ public sealed partial class SceneViewport
     private Vector2[] bedPlateOrigins = [Vector2.Zero];
     private int bedSelectedPlate;
 
+    /// <summary>The first vertex of a plate in the fills, in the grids and in the grids seen from below.</summary>
+    internal readonly record struct PlateStart(int Fill, int Line, int BottomLine);
+    // Per plate, then the ends, so that one plate can be drawn without the others; the drawn* fields go with what the GL buffers hold.
+    private PlateStart[] bedPlateStarts = [], drawnPlateStarts = [];
+    private int drawnSelectedPlate;
+
+    /// <summary>The vertices of the plates shown: from the first to the second; both equal when none is.</summary>
+    internal static (PlateStart From, PlateStart To) ShownPlateVertices(PlateStart[] starts, ShownPlates shown)
+    {
+        var plates = starts.Length - 1;
+        if (plates < 1) return default;
+        if (shown.IsAll) return (starts[0], starts[plates]);
+        for (var plate = 0; plate < plates; plate++) if (shown.Includes(plate)) return (starts[plate], starts[plate + 1]);
+        return default;
+    }
+
     /// <summary>The plates of a multi-plate scene: the printable area at every plate origin (world offsets of the plate grid). The
     /// selected plate is drawn as the single plate above (bed model moved to it, logo); the others with Lix's unselected background
     /// and grid. With more than one plate each carries its number right of its front-right corner (a square of 16 * depth / 200 mm).</summary>
@@ -120,9 +136,11 @@ public sealed partial class SceneViewport
         lastBedPlates = (contour, origins, selected, style); bedBuiltDark = DarkTheme;
         var triangles = new List<float>(); var lines = new List<float>(); var bottomLines = new List<float>(); float[] model = [], logo = [];
         CameraBounds? stlBounds = null, platesBounds = null;
+        var starts = new List<PlateStart>(origins.Count + 1);
         if (contour is { Count: >= 3 })
             for (var plate = 0; plate < origins.Count; plate++)
             {
+                starts.Add(Written());
                 var origin = origins[plate];
                 var shifted = contour.Select(p => p + origin).ToArray();
                 var points = shifted.Select(p => new PreparePoint(p.X, p.Y)).ToArray();
@@ -160,16 +178,18 @@ public sealed partial class SceneViewport
                         Add(bottomLines, new(a.X, a.Y, -.26f), BedBottomLineColor); Add(bottomLines, new(b.X, b.Y, -.26f), BedBottomLineColor);
                     }
             }
+        starts.Add(Written());
         var texture = logo.Length == 0 ? null : style?.Texture;
         lock (paintGate)
         {
             bedTriangles = triangles.ToArray(); bedLines = lines.ToArray(); bedBottomLines = bottomLines.ToArray(); bedModel = model; bedLogo = logo; bedModelBounds = stlBounds; bedPlatesBounds = platesBounds;
-            bedPlateOrigins = origins.ToArray(); bedSelectedPlate = selected;
+            bedPlateOrigins = origins.ToArray(); bedSelectedPlate = selected; bedPlateStarts = starts.ToArray();
             if (!ReferenceEquals(texture, bedTexture)) { bedTexture = texture; bedTextureDirty = true; }
             bedDirty = true;
         }
         RequestNextFrameRendering();
 
+        PlateStart Written() => new(triangles.Count / 6, lines.Count / 6, bottomLines.Count / 6);
         static void Add(List<float> target, Vector3 p, Vector3 c) { target.Add(p.X); target.Add(p.Y); target.Add(p.Z); target.Add(c.X); target.Add(c.Y); target.Add(c.Z); }
         static void Line(List<float> target, PrepareLineSegment line, Vector3 c)
         {
@@ -226,6 +246,8 @@ public sealed partial class SceneViewport
     /// <summary>The grid drawn from below next frame: the same segments as the top grid, all in LINE_BOTTOM_COLOR.</summary>
     internal float[] BedBottomLinesSnapshot() { lock (paintGate) return bedBottomLines; }
 
+    internal PlateStart[] BedPlateStarts { get { lock (paintGate) return bedPlateStarts; } }
+
     private void InitBed(GlInterface gl, string prefix)
     {
         var vertexShader = gl.CreateShader(0x8B31);
@@ -279,6 +301,8 @@ public sealed partial class SceneViewport
     {
         if (flatProgram == 0 || assemblyView && !showToolpaths) return;
         gl.Disable(0x0BE2); // Opaque bed passes must not inherit the compositor's blending state.
+        var shown = showToolpaths ? ShownPlates.All : PlatesShown;
+        if (shown == ShownPlates.None) return;
         if (bedVertexArray == 0)
         {
             bedVertexArray = gl.GenVertexArray(); bedVertexBuffer = gl.GenBuffer();
@@ -289,12 +313,16 @@ public sealed partial class SceneViewport
         if (bedDirty)
         {
             float[] triangles, lines, bottomLines, model, logo;
-            lock (paintGate) { triangles = bedTriangles; lines = bedLines; bottomLines = bedBottomLines; model = bedModel; logo = bedLogo; bedDirty = false; }
+            lock (paintGate)
+            {
+                triangles = bedTriangles; lines = bedLines; bottomLines = bedBottomLines; model = bedModel; logo = bedLogo; bedDirty = false;
+                drawnPlateStarts = bedPlateStarts; drawnSelectedPlate = bedSelectedPlate;
+            }
             var all = new float[triangles.Length + lines.Length + bottomLines.Length];
             triangles.CopyTo(all, 0); lines.CopyTo(all, triangles.Length); bottomLines.CopyTo(all, triangles.Length + lines.Length);
             gl.BindVertexArray(bedVertexArray); gl.BindBuffer(0x8892, bedVertexBuffer);
             fixed (float* pointer = all) gl.BufferData(0x8892, all.Length * sizeof(float), (nint)pointer, 0x88E4);
-            bedTriangleVertices = triangles.Length / 6; bedLineVertices = lines.Length / 6; bedBottomLineVertices = bottomLines.Length / 6;
+            bedTriangleVertices = triangles.Length / 6; bedLineVertices = lines.Length / 6;
             gl.BindVertexArray(bedModelVertexArray); gl.BindBuffer(0x8892, bedModelVertexBuffer);
             fixed (float* pointer = model) gl.BufferData(0x8892, model.Length * sizeof(float), (nint)pointer, 0x88E4);
             bedModelVertices = model.Length / SceneGeometry.Stride;
@@ -303,10 +331,13 @@ public sealed partial class SceneViewport
             bedLogoVertices = logo.Length / 5;
         }
         if (bedTextureDirty) UploadBedTexture(gl);
-        if (look.Bottom) { RenderBedFromBelow(gl, matrix); return; }
+        var (from, to) = ShownPlateVertices(drawnPlateStarts, shown);
+        if (look.Bottom) { RenderBedFromBelow(gl, matrix, from.BottomLine, to.BottomLine - from.BottomLine); return; }
 
-        // Bed3D::render_model first (depth tested and written); the hotbed shader's lighting is the scene's.
-        if (bedModelVertices != 0 && program != 0)
+        // Bed3D::render_model first (depth tested and written); the hotbed shader's lighting is the scene's. It and the logo are at the
+        // selected plate.
+        var selectedShown = shown.Includes(drawnSelectedPlate);
+        if (selectedShown && bedModelVertices != 0 && program != 0)
         {
             gl.BindVertexArray(bedModelVertexArray); gl.BindBuffer(0x8892, bedModelVertexBuffer);
             BindSceneLayout(gl);
@@ -322,18 +353,18 @@ public sealed partial class SceneViewport
         }
         // Then the plate: fill, grid without depth writes, logo over the grid.
         gl.BindVertexArray(bedVertexArray); gl.BindBuffer(0x8892, bedVertexBuffer);
-        if (bedTriangleVertices + bedLineVertices != 0)
+        if (to != from)
         {
             gl.VertexAttribPointer(0, 3, 0x1406, 0, 24, 0);
             gl.VertexAttribPointer(1, 3, 0x1406, 0, 24, 12);
             gl.EnableVertexAttribArray(0); gl.EnableVertexAttribArray(1);
             gl.UseProgram(flatProgram);
             gl.UniformMatrix4fv(flatMatrixLocation, 1, false, &matrix);
-            if (bedTriangleVertices != 0) gl.DrawArrays(0x0004, 0, bedTriangleVertices);
+            if (to.Fill != from.Fill) gl.DrawArrays(0x0004, from.Fill, to.Fill - from.Fill);
             if (bedModelVertices != 0) gl.DepthMask(0);
-            if (bedLineVertices != 0) gl.DrawArrays(0x0001, bedTriangleVertices, bedLineVertices);
+            if (to.Line != from.Line) gl.DrawArrays(0x0001, bedTriangleVertices + from.Line, to.Line - from.Line);
         }
-        if (bedLogoVertices != 0 && bedTextureId != 0 && bedTextureProgram != 0 && glBlendFunc != null)
+        if (selectedShown && bedLogoVertices != 0 && bedTextureId != 0 && bedTextureProgram != 0 && glBlendFunc != null)
         {
             gl.DepthMask(0);
             gl.Enable(0x0BE2); glBlendFunc(1, 0x0303);
@@ -354,9 +385,9 @@ public sealed partial class SceneViewport
 
     /// <summary>The plate seen from below: only the grid, every line in LINE_BOTTOM_COLOR at 40 %, depth tested but not written,
     /// blended over what the opaque scene drew.</summary>
-    private unsafe void RenderBedFromBelow(GlInterface gl, Matrix4x4 matrix)
+    private unsafe void RenderBedFromBelow(GlInterface gl, Matrix4x4 matrix, int first, int count)
     {
-        if (bedBottomLineVertices == 0) return;
+        if (count == 0) return;
         if (glBlendColor == null) glBlendColor = (delegate* unmanaged<float, float, float, float, void>)gl.GetProcAddress("glBlendColor");
         if (glBlendColor == null || glBlendFunc == null) return;
         gl.BindVertexArray(bedVertexArray); gl.BindBuffer(0x8892, bedVertexBuffer);
@@ -368,7 +399,7 @@ public sealed partial class SceneViewport
         gl.DepthMask(0);
         // the flat program writes alpha 1: GL_CONSTANT_ALPHA / GL_ONE_MINUS_CONSTANT_ALPHA gives Bambu's (a, 1 - a) with a = 0.4
         gl.Enable(0x0BE2); glBlendColor(0, 0, 0, BedView.BottomLineAlpha); glBlendFunc(0x8003, 0x8004);
-        gl.DrawArrays(0x0001, bedTriangleVertices + bedLineVertices, bedBottomLineVertices);
+        gl.DrawArrays(0x0001, bedTriangleVertices + bedLineVertices + first, count);
         glBlendColor(0, 0, 0, 0); gl.Disable(0x0BE2);
         gl.DepthMask(1);
     }
@@ -398,7 +429,7 @@ public sealed partial class SceneViewport
             if (bedTextureId != 0) gl.DeleteTexture(bedTextureId);
             if (bedTextureProgram != 0) gl.DeleteProgram(bedTextureProgram);
         }
-        bedVertexArray = bedVertexBuffer = bedTriangleVertices = bedLineVertices = bedBottomLineVertices = 0;
+        bedVertexArray = bedVertexBuffer = bedTriangleVertices = bedLineVertices = 0;
         bedModelVertexArray = bedModelVertexBuffer = bedModelVertices = bedLogoVertexArray = bedLogoVertexBuffer = bedLogoVertices = 0;
         bedTextureId = bedTextureProgram = 0; bedTextureMatrixLocation = bedTextureOpacityLocation = -1;
         unsafe { glBlendFunc = null; glGenerateMipmap = null; }

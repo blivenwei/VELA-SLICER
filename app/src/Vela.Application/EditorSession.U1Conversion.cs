@@ -274,6 +274,55 @@ public sealed partial class EditorSession
             ? WithNozzleRules(selection) : null;
     }
 
+    /// <summary>Presets for the U1 project the engine holds whose embedded ones cannot be rebuilt, and the project's own values back on top
+    /// of them as parameter edits, as the original does when it skips such a preset. <paramref name="readByHeadRules"/>: the engine then
+    /// still names the presets of a project whose list of parents alone is damaged, and those are chosen. Else, or when they are refused,
+    /// the closest U1 system presets stand in and the warning says so. Without presets the project stays as the engine read it.</summary>
+    private async Task<(PresetState? Presets, string? BaselineJson, string? Warning)> PresetsForDamagedProjectAsync(string projectPath, bool readByHeadRules)
+    {
+        async Task<PresetState?> ChosenAsync(PresetSelection request)
+        {
+            var selected = await worker.RequestAsync("select-presets", request);
+            var resolved = selected.ErrorCode == ErrorCode.Success ? await worker.RequestAsync("selection", new { }) : selected;
+            if (resolved.ErrorCode == ErrorCode.Success && resolved.Data is { ValueKind: JsonValueKind.Object } selection)
+                return new(FilamentSlots.AdoptNativeSlots(request, selection), selection);
+            Diagnostics.AppLog.Warning("project-open", "presets of a damaged project refused (" + request.Process + "): " + resolved.ErrorCode + ": " + resolved.Message);
+            return null;
+        }
+
+        var read = await worker.RequestAsync("configuration", new { });
+        var own = read.ErrorCode == ErrorCode.Success && read.Data is { ValueKind: JsonValueKind.Object } values ? values.GetRawText() : null;
+        PresetState? chosen = null;
+        if (readByHeadRules && own is not null && (await HeldSelectionAsync(lifetime.Token)).Value is { } held)
+        {
+            PresetSelection? named = null;
+            // Without the changes it lists: they are among its own values, which all follow below.
+            try { named = ReopenedSelection(held, own) with { PrinterOverrides = null, ProcessOverrides = null }; }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or InvalidDataException)
+            { Diagnostics.AppLog.Warning("project-open", "presets of a damaged project not readable: " + ex.Message); }
+            if (named is not null) chosen = await ChosenAsync(named);
+        }
+        var warning = chosen is null ? U1FallbackPresetsWarning : null;
+        if (chosen is null && await U1FallbackRequestAsync(projectPath) is { } closest) chosen = await ChosenAsync(closest);
+        if (chosen is null) return (null, null, U1UncomposedProjectWarning);
+
+        if (own is null) return (chosen, null, ImportWarning(RestoreSettingsWarning, read.ErrorCode == ErrorCode.Success ? ErrorCode.ProtocolMismatch : read.ErrorCode, read.Message));
+        var baseline = await worker.RequestAsync("configuration", new { });
+        var configuration = System.Text.Json.Nodes.JsonNode.Parse(own)!.AsObject();
+        // The names stay those of the presets chosen, as in any other model: the file saved names what the user sees.
+        foreach (var name in new[] { "print_settings_id", "filament_settings_id", "printer_settings_id", "inherits_group", "different_settings_to_system" })
+            configuration.Remove(name);
+        // Many projects hold filament_volume_map with a single entry, whatever the number of slots. The engine composes them with Standard
+        // in every slot, as the original does when the length is not the number of slots (PresetBundle::full_fff_config), but keeps the
+        // list as written and refuses it in each later request: what the presets were chosen with takes its place.
+        var flows = chosen.Request.FilamentVolumeMaps;
+        if (configuration["filament_volume_map"] is { } listed && listed.ToString().Split(',').Length != flows.Length)
+            configuration["filament_volume_map"] = string.Join(',', flows);
+        var restored = await worker.RequestAsync("configure", new { configuration });
+        if (restored.ErrorCode != ErrorCode.Success) return (chosen, null, ImportWarning(RestoreSettingsWarning, restored.ErrorCode, restored.Message));
+        return (chosen, baseline.ErrorCode == ErrorCode.Success && baseline.Data is { ValueKind: JsonValueKind.Object } presetValues ? presetValues.GetRawText() : null, warning);
+    }
+
     /// <summary>Before the import (inside the scene gate): the U1 presets for the foreign project. More filaments than heads are merged
     /// first (<see cref="FilamentMergeProvider"/>) into an owned copy of <paramref name="input"/>. Nothing changes on failure; Cancelled
     /// with <see cref="U1ConversionCancelled"/> when the user cancelled.</summary>

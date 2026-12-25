@@ -84,10 +84,19 @@ public sealed record OrganicSupportReport(
 {
     /// <summary>原版会长树（见 <see cref="SupportPlan.OrganicTreeGroups"/>）。</summary>
     public bool Trees { get; init; }
+
+    /// <summary>不重叠断言在生产中削过的层（严格模式恒为空）；每层一条 <c>E-SELFCHECK.support_overlap</c>。</summary>
+    public IReadOnlyList<SupportOverlapTrim> Trimmed { get; init; } = [];
 }
 
 /// <summary>Clipper1 兼容通道的一组退回：库抛异常、改走现有内核的层号（未知为 −1）、运算名与次数；每组一条 <c>W-SUP-002</c>。</summary>
 public readonly record struct KernelFallback(int Layer, string Operation, int Count);
+
+/// <summary>
+/// 不重叠断言（S-SUP-001 第 6 节第 2 条）在生产中削过的一层（ADR-057 4.2 <c>E-SELFCHECK.support_overlap</c>）：支撑层号（从 0 起，与断言报错用的同一编号）、
+/// 层顶 Z（nm）与削掉的面积（nm²）。
+/// </summary>
+public readonly record struct SupportOverlapTrim(int Layer, long PrintZNm, double AreaNm2);
 
 /// <summary>有机树支撑的结果（P6s 内部形态）：支撑层集合（按（物体，实例）升序、任务坐标）与各复用组的报告。</summary>
 public sealed record OrganicSupportResult(SupportPlan Plan, IReadOnlyList<OrganicSupportReport> Reports);
@@ -98,4 +107,8 @@ internal sealed record GroupSupport(SupportReuseGroup Group, IReadOnlyList<Suppo
 /// <summary>一个复用组出线前的中间结果（物体坐标）：组装后的层、第 0 层基体在首层法兰外扩前的区域（多层筏时为空）、层网格、物体坐标原点、悬垂与生长 / 成形结果（报告用）、生效的支撑设置与 Clipper1 通道。</summary>
 internal sealed record GroupBuild(
     SupportReuseGroup Group, OrganicSupport.ObjectSettings Settings, List<SupportLayer> Layers, PolygonSet Layer0Body, LayerSet Grid, Point2 Frame,
-    OverhangResult Overhangs, TreeGrowthResult Trees, TreeShaping.Shaped Shaped, OrganicSupportSettings Support, Geo.Region.Clipper.Clipper1Channel Clipper1);
+    OverhangResult Overhangs, TreeGrowthResult Trees, TreeShaping.Shaped Shaped, OrganicSupportSettings Support, Geo.Region.Clipper.Clipper1Channel Clipper1)
+{
+    /// <summary>不重叠断言在生产中削过的层（<see cref="SupportAssembly.Assemble"/>）。</summary>
+    internal IReadOnlyList<SupportOverlapTrim> Trimmed { get; init; } = [];
+}

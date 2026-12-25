@@ -65,7 +65,7 @@ internal static class Program
             Vela.Application.Diagnostics.AppLog.Info("startup","data root "+DataRoot.Root+" ("+DataRoot.Source+"), temp run "+AppTemp.Run);
             DataRootStartup.StartTemporaryCleanup();
             DataRootStartup.RegisterProtocol();
-            var code=AppBuilder.Configure(()=>new App(launch)).UsePlatformDetect().LogToTrace()
+            var code=ConfigureApp(()=>new App(launch))
                 .StartWithClassicDesktopLifetime([],Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
             restart=Vela.Desktop.Plugins.PluginHost.RestartRequested&&Updates.AppUpdateService.PendingApply is null;
             return code;
@@ -73,38 +73,44 @@ internal static class Program
         catch(Exception ex){return StartupDialogs.Fail(ErrorCode.InternalError,ex.Message);}
         finally
         {
-            if(launch?.Runtime is { } runtime)
+            try
             {
-                try
+                if(launch?.Runtime is { } runtime)
                 {
-                    var cleanup=App.Current is App app?app.CleanupAfterFrameworkFailureAsync():runtime.DisposeAsync().AsTask();
-                    if(!cleanup.IsCompleted)
+                    try
                     {
-                        using var stop=new CancellationTokenSource();
-                        _=cleanup.ContinueWith(_=>Dispatcher.UIThread.Post(stop.Cancel),TaskScheduler.Default);
-                        Dispatcher.UIThread.MainLoop(stop.Token);
+                        var cleanup=App.Current is App app?app.CleanupAfterFrameworkFailureAsync():runtime.DisposeAsync().AsTask();
+                        if(!cleanup.IsCompleted)
+                        {
+                            using var stop=new CancellationTokenSource();
+                            _=cleanup.ContinueWith(_=>Dispatcher.UIThread.Post(stop.Cancel),TaskScheduler.Default);
+                            Dispatcher.UIThread.MainLoop(stop.Token);
+                        }
+                        cleanup.GetAwaiter().GetResult();
                     }
-                    cleanup.GetAwaiter().GetResult();
+                    catch(Exception ex){System.Diagnostics.Trace.WriteLine(ErrorCode.InternalError+": final owned cleanup: "+ex);}
+                    // The primary's run directory and lock go on a normal exit (live Worker folders stay).
+                    AppTemp.ReleaseRun();
                 }
-                catch(Exception ex){System.Diagnostics.Trace.WriteLine(ErrorCode.InternalError+": final owned cleanup: "+ex);}
-                // The primary's run directory and lock go on a normal exit (live Worker folders stay).
-                AppTemp.ReleaseRun();
-            }
-            // "Restart and update" / "Update when I close" (D-PKG-003): the updater applies the downloaded version after this process has ended.
-            if(launch?.IsPrimary==true&&Updates.AppUpdateService.PendingApply is { } pending)Updates.UpdateStartup.HandOver(pending);
-            if(restart&&Environment.ProcessPath is { } exe)
-            {
-                try
+                // "Restart and update" / "Update when I close" (D-PKG-003): the updater applies the downloaded version after this process has ended.
+                if(launch?.IsPrimary==true&&Updates.AppUpdateService.PendingApply is { } pending)Updates.UpdateStartup.HandOver(pending);
+                if(restart&&Environment.ProcessPath is { } exe)
                 {
-                    var start=new System.Diagnostics.ProcessStartInfo(exe){UseShellExecute=false};
-                    start.ArgumentList.Add(RestartArgument);start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    if(NoPlugins)start.ArgumentList.Add(Vela.Desktop.Plugins.PluginHost.NoPluginsArgument);
-                    // A root given by --datadir is given again; otherwise the same rule finds the same root.
-                    if(DataRoot.Source==Vela.Application.DataRootSource.CommandLine){start.ArgumentList.Add(Vela.Application.Startup.StartupArguments.DataDirArgument);start.ArgumentList.Add(DataRoot.Root);}
-                    System.Diagnostics.Process.Start(start)?.Dispose();
+                    try
+                    {
+                        var start=new System.Diagnostics.ProcessStartInfo(exe){UseShellExecute=false};
+                        start.ArgumentList.Add(RestartArgument);start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        if(NoPlugins)start.ArgumentList.Add(Vela.Desktop.Plugins.PluginHost.NoPluginsArgument);
+                        // A root given by --datadir is given again; otherwise the same rule finds the same root.
+                        if(DataRoot.Source==Vela.Application.DataRootSource.CommandLine){start.ArgumentList.Add(Vela.Application.Startup.StartupArguments.DataDirArgument);start.ArgumentList.Add(DataRoot.Root);}
+                        System.Diagnostics.Process.Start(start)?.Dispose();
+                    }
+                    catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException){System.Diagnostics.Trace.WriteLine("restart failed: "+ex.Message);}
                 }
-                catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException){System.Diagnostics.Trace.WriteLine("restart failed: "+ex.Message);}
             }
+            // Last, whatever the steps above did: this thread's hooks go before the process ends (NoActivateHook.Unblock says why).
+            // The clean-up above still pumps messages, so they stay until here. Only the primary created the App that installs them.
+            finally{if(launch?.IsPrimary==true)NoActivateHook.Unblock();}
         }
     }
     internal const string RestartArgument=Vela.Application.Startup.StartupArguments.RestartArgument;
@@ -114,5 +120,11 @@ internal static class Program
         var store=new Vela.Localization.NozzleRulePreferenceStore(Path.Combine(stateDirectory,"preferences.json"));
         return ()=>{var (process,filament)=store.Load();return new(process,filament);};
     }
-    public static AppBuilder BuildAvaloniaApp()=>AppBuilder.Configure<App>().UsePlatformDetect().WithSymbolFontFallback().LogToTrace();
+    /// <summary>Avalonia's design-time entry, found by this name.</summary>
+    public static AppBuilder BuildAvaloniaApp()=>ConfigureApp(()=>new App());
+    /// <summary>The only place that builds the app: platform, the app font's fallbacks (<see cref="SymbolFontFallback"/>), trace log.
+    /// The real start in <see cref="Main"/> and the design-time entry both go through it. Until 2026-12-23 the real start had a chain
+    /// of its own without the fallbacks, so what the tests and the design-time entry configured never reached the running app
+    /// (StartupFontFallbackTests).</summary>
+    internal static AppBuilder ConfigureApp(Func<App> app)=>AppBuilder.Configure(app).UsePlatformDetect().WithSymbolFontFallback().LogToTrace();
 }

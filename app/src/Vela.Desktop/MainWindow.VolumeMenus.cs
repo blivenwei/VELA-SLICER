@@ -16,6 +16,10 @@ public sealed partial class MainWindow
     /// (returns the chosen index, null on Cancel).</summary>
     internal Func<Task<IReadOnlyList<string>?>>? VolumeFilesPicker { get; set; }
     internal Func<IReadOnlyList<string>, int, Task<int?>>? VolumeTypePrompt { get; set; }
+    /// <summary>Test seams: the engine's add of a primitive and of model files as volumes (object, instance, type, shape or paths;
+    /// default: the editor's <see cref="EditorSession.AddPrimitiveVolumeAsync"/> and <see cref="EditorSession.AddVolumesFromFilesAsync"/>).</summary>
+    internal Func<int, int, VolumeType, string, CancellationToken, Task<KernelResult>>? PrimitiveVolumeAdder { get; set; }
+    internal Func<int, int, VolumeType, IReadOnlyList<string>, CancellationToken, Task<KernelResult>>? FileVolumesAdder { get; set; }
 
     private int[] VolumeTypes(int objectIndex) => Enumerable.Range(0, VolumeCount(objectIndex)).Select(v => VolumeType(objectIndex, v)).ToArray();
 
@@ -23,9 +27,27 @@ public sealed partial class MainWindow
     private async Task AddPrimitiveVolumeAsync(int type, string shape)
     {
         if (editor.VolumeAddTarget is not { } target) return;
-        if (await RunVolumeEditAsync(ct => editor.AddPrimitiveVolumeAsync(target.Object, target.Instance, (VolumeType)type, shape, ct), SceneOperation.AddVolume)
+        if (await RunVolumeEditAsync(ct => (PrimitiveVolumeAdder ?? editor.AddPrimitiveVolumeAsync)(target.Object, target.Instance, (VolumeType)type, shape, ct), SceneOperation.AddVolume)
             && !closing) await OpenObjectParametersAsync();
     }
+
+    // The command line's object.part_add: the same engine calls as the rows above for the object selected like its list row, on the
+    // same busy card with Cancel, one undo step; a failure is returned to the caller instead of a dialog.
+
+    /// <summary>The object menu's "Add ..." rows are enabled for the selection now (the rows' own test).</summary>
+    internal bool CliCanAddVolume => editor.VolumeAddTarget is not null && ModelEditAvailable();
+
+    /// <summary>As the Cube ... Torus rows: the primitive beside the instance, selected afterwards, the parameter panel switched to it.</summary>
+    internal async Task<KernelResult> CliAddPrimitiveVolumeAsync(int objectIndex, int instanceIndex, VolumeType type, string shape)
+    {
+        var result = await CliSceneEditAsync(ct => (PrimitiveVolumeAdder ?? editor.AddPrimitiveVolumeAsync)(objectIndex, instanceIndex, type, shape, ct), true);
+        if (result.IsSuccess && !closing) await OpenObjectParametersAsync();
+        return result;
+    }
+
+    /// <summary>As the Load... row after its file dialog: every file one volume, all in one undo step, selected afterwards.</summary>
+    internal Task<KernelResult> CliAddVolumesFromFilesAsync(int objectIndex, int instanceIndex, VolumeType type, IReadOnlyList<string> paths) =>
+        CliSceneEditAsync(ct => (FileVolumesAdder ?? editor.AddVolumesFromFilesAsync)(objectIndex, instanceIndex, type, paths, ct), true);
 
     /// <summary>Load...: the model file dialog, several files; Cancel does nothing; every file becomes one volume, all in one undo
     /// step, selected afterwards.</summary>
@@ -44,7 +66,7 @@ public sealed partial class MainWindow
         if (paths.Any(p => p.Length == 0)) { await ShowError(ErrorCode.InvalidArgument, "A local file is required."); return; }
         // The selection may have changed while the dialog was open: the target is read again.
         if (editor.VolumeAddTarget is not { } target) return;
-        await RunVolumeEditAsync(ct => editor.AddVolumesFromFilesAsync(target.Object, target.Instance, (VolumeType)type, paths, ct), SceneOperation.AddVolume);
+        await RunVolumeEditAsync(ct => (FileVolumesAdder ?? editor.AddVolumesFromFilesAsync)(target.Object, target.Instance, (VolumeType)type, paths, ct), SceneOperation.AddVolume);
     }
 
     /// <summary>Add part / negative part / modifier ▸ Text: the text tool opens on the selected object with the effect of the parent

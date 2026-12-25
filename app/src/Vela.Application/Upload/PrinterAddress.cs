@@ -44,15 +44,45 @@ public sealed record PrinterAddress(string Host, int Port, string? ApiKey = null
 /// <summary>Single-printer address file in the user data directory. On Windows and macOS the API key is encrypted for the
 /// current user (<see cref="Security.UserSecretProtection"/>: DPAPI CurrentUser scope / AES with a key file only the macOS user may read) and stored
 /// as <c>apiKeyProtected</c>; a legacy plaintext <c>apiKey</c> is migrated on load. On other systems the key is never written to disk
-/// and lives only in this process.</summary>
-public sealed class PrinterAddressStore(string path)
+/// and lives only in this process.
+/// <para><paramref name="loopbackOnly"/> (a test instance without the opt-in, <see cref="RealPrinterAccess"/>): the store hands
+/// on only an address of this computer. A stored address of another computer reads as "no printer configured", and while the
+/// file holds one (or cannot be read) nothing is saved or removed: the file stays byte for byte what it was.</para></summary>
+public sealed class PrinterAddressStore(string path, bool loopbackOnly = false)
 {
     public const string FileName = "printer-address.json";
     private static readonly byte[] Entropy = "VelaSlicer.printer-api-key.v1"u8.ToArray();
     private static readonly Dictionary<string, string> MemoryKeys = new(StringComparer.Ordinal);
-    public static PrinterAddressStore Default() => new(Path.Combine(DataRoot.Root, FileName));
+    /// <summary>The store of this process's data folder, with this process's printer rule (<see cref="RealPrinterAccess.Withheld"/>).</summary>
+    public static PrinterAddressStore Default() => new(Path.Combine(DataRoot.Root, FileName), RealPrinterAccess.Withheld);
     public string FilePath { get; } = Path.GetFullPath(path);
     public static bool PersistsApiKey => Security.UserSecretProtection.IsAvailable;
+    public bool LoopbackOnly { get; } = loopbackOnly;
+    private int withheldLogged;
+
+    /// <summary>Whether this store hands <paramref name="address"/> on, loads and saves it: every address, except in a test
+    /// instance without the opt-in, where only this computer is allowed. Whoever makes an address from a text or a file asks
+    /// here before using it (the address dialog, the job-history check).</summary>
+    public bool Allows(PrinterAddress address) => !LoopbackOnly || RealPrinterAccess.IsLoopback(address);
+
+    private static readonly KernelResult RefusedAddress = new(ErrorCode.Unsupported, RealPrinterAccess.RefusedText);
+    private static readonly KernelResult RefusedFile = new(ErrorCode.Unsupported,
+        "The data folder holds the address of a real printer (or an address file that cannot be read): a test instance does not replace or remove it.");
+
+    /// <summary>With <see cref="LoopbackOnly"/>: whether the file may be written or deleted, which is only when there is none or
+    /// it holds an address of this computer. A file that cannot be read is left alone like one of another computer.</summary>
+    private bool MayReplaceFile()
+    {
+        if (!LoopbackOnly) return true;
+        try
+        {
+            if (!File.Exists(FilePath)) return true;
+            var stored = JsonSerializer.Deserialize<Stored>(File.ReadAllText(FilePath));
+            return stored is not null && PrinterAddress.Parse(stored.Host, stored.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), null) is { IsSuccess: true } parsed
+                && RealPrinterAccess.IsLoopback(parsed.Value!);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return false; }
+    }
 
     private sealed record Stored(
         [property: JsonPropertyName("host")] string? Host,
@@ -73,6 +103,14 @@ public sealed class PrinterAddressStore(string path)
             if (stored is null) return new(ErrorCode.ConfigurationInvalid, null, "Printer address file is empty.");
             var parsed = PrinterAddress.Parse(stored.Host, stored.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), null);
             if (!parsed.IsSuccess) return new(ErrorCode.ConfigurationInvalid, null, parsed.Message);
+            // A test instance: a printer that is not this computer reads as "no printer configured". Decided before the key is
+            // touched: nothing is decrypted and the plaintext-key migration below does not write the file.
+            if (!Allows(parsed.Value!))
+            {
+                if (Interlocked.Exchange(ref withheldLogged, 1) == 0)
+                    Diagnostics.AppLog.Warning("test-hook", "test instance: the saved printer address is not this computer and is not loaded (" + FileName + " is left as it is)");
+                return new(ErrorCode.Success, null);
+            }
             var agent = string.IsNullOrWhiteSpace(stored.Agent) ? null : stored.Agent.Trim();
             if (agent is not null) parsed = new(parsed.ErrorCode, parsed.Value! with { AgentId = agent }, parsed.Message);
             string? key = null, warning = null;
@@ -107,6 +145,7 @@ public sealed class PrinterAddressStore(string path)
 
     public KernelResult Clear()
     {
+        if (!MayReplaceFile()) return RefusedFile;
         try
         {
             if (File.Exists(FilePath)) File.Delete(FilePath);
@@ -119,6 +158,9 @@ public sealed class PrinterAddressStore(string path)
     public KernelResult Save(PrinterAddress address)
     {
         ArgumentNullException.ThrowIfNull(address);
+        // A test instance saves only an address of this computer, and only over no file or over such an address.
+        if (!Allows(address)) return RefusedAddress;
+        if (!MayReplaceFile()) return RefusedFile;
         try
         {
             string? protectedKey = null;

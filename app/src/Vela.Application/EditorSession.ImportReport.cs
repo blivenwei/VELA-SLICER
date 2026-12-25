@@ -18,11 +18,16 @@ public sealed partial class EditorSession
 
     // Called only within the successful Document.TryPublish callback; cancelled/failed imports never publish a report.
     private void PublishImportReport(ProjectOpenRequest request, JsonElement? report, JsonElement? sceneValidation = null,
-        bool cancelArrivedAfterImport = false) =>
+        bool cancelArrivedAfterImport = false)
+    {
         Volatile.Write(ref lastImportReport, new ImportReportPresentation(request.RequestId,
             request.SourcePath, report is { } value ? value.Clone() : null,
             sceneValidation is { } validation ? validation.Clone() : null, cancelArrivedAfterImport)
             { ValidationRevision = Document.Revision });
+        // The project's explosion plan entry could not be read (not a JSON object, or over the size cap): the engine dropped it.
+        if (report is { ValueKind: JsonValueKind.Object } r && r.TryGetProperty("explosionPlanNotice", out var notice) && notice.ValueKind == JsonValueKind.String)
+            Diagnostics.AppLog.Warning("assembly", notice.GetString()!);
+    }
 
     // Conversion applies tower placement and process edits after the first publication; the final presentation must describe that revision.
     private async Task RefreshConvertedImportValidationAsync(ProjectOpenRequest request, CancellationToken ct)

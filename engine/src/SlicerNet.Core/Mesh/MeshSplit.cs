@@ -181,6 +181,50 @@ internal static class MeshSplit
         return n;
     }
 
+    /// <summary>
+    /// 只被一个面用到的边数：边不分方向，按顶点下标认（不合并同位置的顶点），每个面的三条边都计入（退化面也计入）。
+    /// 逐行译自 Bambu Studio 2.9.2.62 TriangleMesh.cpp 1919–1943 <c>its_num_open_edges</c>（该版本把它改成了排序后数只出现一次的边）。
+    /// 与 <see cref="OpenEdges"/> 不是同一个数：那一个按 Lix 的面邻接配对，两个面同向共用的边两侧各算一条，这里不算。
+    /// </summary>
+    internal static int EdgesUsedOnce(int[] triangles)
+    {
+        var edges = new long[triangles.Length - (triangles.Length % 3)];
+        for (int k = 0; k + 2 < triangles.Length; k += 3)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                int v0 = triangles[k + i];
+                int v1 = triangles[k + ((i + 1) % 3)];
+                if (v0 > v1)
+                {
+                    (v0, v1) = (v1, v0);
+                }
+
+                edges[k + i] = ((long)v0 << 32) | (uint)v1;
+            }
+        }
+
+        Collections.StableSort.Sort(edges);
+        int open = 0;
+        for (int i = 0; i < edges.Length;)
+        {
+            int j = i + 1;
+            while (j < edges.Length && edges[j] == edges[i])
+            {
+                j++;
+            }
+
+            if (j - i == 1)
+            {
+                open++;
+            }
+
+            i = j;
+        }
+
+        return open;
+    }
+
     private static int VertexIndex(int[] triangles, int face, int vertex)
     {
         for (int i = 0; i < 3; i++)

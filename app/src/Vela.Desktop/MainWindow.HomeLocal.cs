@@ -43,7 +43,10 @@ public sealed partial class MainWindow
 
         public PrinterAddress? ConfiguredPrinter() => window.LoadDeviceAddress();
 
-        public bool ReadsJobHistory(PrinterAddress address) => PrinterAgents.For(address) is Vela.Application.Device.Agents.MoonrakerPrinterAgent;
+        // The address may come from a printer key in the print history file: in a test instance the store's rule decides first
+        // whether that printer is asked at all (Vela.Application.Upload.RealPrinterAccess).
+        public bool ReadsJobHistory(PrinterAddress address) =>
+            window.PrinterAddresses.Allows(address) && PrinterAgents.For(address) is Vela.Application.Device.Agents.MoonrakerPrinterAgent;
 
         public Task OpenOnlinePluginsAsync() => window.closing ? Task.CompletedTask : window.ShowWorkspacePluginsAsync(onlinePage: true);
     }

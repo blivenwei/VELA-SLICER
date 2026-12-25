@@ -202,15 +202,31 @@ public sealed partial class MainWindow
             if(call.SavePath is { } given)return given;
             call.Ask("save_target","The project has no project file yet; give one with project.save --as <file.3mf>.");
         }
+        // As the original's get_export_file: the project's folder and name (ProjectSaveSuggestion). A copy suggests its original, a.3mf
+        // in a.3mf's folder (its file is <copies>/<n>-<random>/a.3mf).
+        var (folder,name)=SuggestedProjectFile();
+        IStorageFolder? start=null;
+        if(folder is not null)
+            try{start=await PresentationStorageProvider.TryGetFolderFromPathAsync(folder);}
+            catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or ArgumentException){}
         var target=await PresentationStorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title=LocalText.Get("Save Project as"),DefaultExtension="3mf",
-            // A copy suggests its original name, a.3mf (its file is <copies>/<n>-<random>/a.3mf).
-            SuggestedFileName=shared is not null?Path.GetFileName(shared):(current is null&&editor.UnsavedProjectTitle is{Length:>0}calibration?calibration:Path.GetFileNameWithoutExtension(current??"project"))+".3mf",
+            Title=LocalText.Get("Save Project as"),DefaultExtension="3mf",SuggestedFileName=name,SuggestedStartLocation=start,
             FileTypeChoices=[new FilePickerFileType("3MF"){Patterns=["*.3mf"]}]
         });
         if(target is null)return null;
         return target.TryGetLocalPath()??throw new ArgumentException("A local file is required.");
+    }
+
+    /// <summary>The save dialog's start folder (null: wherever the system opens it) and file name.</summary>
+    internal (string? Folder,string FileName) SuggestedProjectFile()
+    {
+        // The folders the program ships models in, as the original's shapes folders; not the whole program folder, which holds user-data.
+        var builtIn=new List<string>{PlatformFileNames.DataFolder(AppContext.BaseDirectory,ContextMenus.HandyModels.Folder),
+            Vela.Application.Calibration.CalibrationSuite.ModelDirectory};
+        try{builtIn.Add(AppTemp.Root);}catch(IOException){}   // a refused temporary folder only drops this check
+        return Vela.Application.ProjectSaveSuggestion.Suggest(editor.Document.SaveState.CurrentLocation,managedManager?.SharedSaveSource(editor.SessionId),
+            editor.UnsavedProjectTitle,LocalText.Get("Untitled"),builtIn);
     }
 
     private async Task StopFullSaveAsync()

@@ -235,6 +235,50 @@ internal static class DeviceCommands
         return Task.FromResult(CliContext.Ok(new JsonObject { ["typed"] = name, ["enter"] = c.Flag("enter") }));
     }
 
+    [CliCommand("ui", Name = "select", Description = "Test only: choose an item of a drop-down list of the project tab like the user, the list found by its "
+        + "Name or its automation name (e.g. DecalFilament_<object>_<key>, the filament box of a decal row in the object list; ui.tree lists "
+        + "the names). <index> is the item's position in the list, 0-based (ui.get shows the chosen one as \"selected_index\"). The choice is "
+        + "made on the list itself, so what the app does on a choice runs as for the user; no popup opens and nothing goes through the mouse "
+        + "or the keyboard. Only a visible, enabled list, and only an item the open list offers. Dialogs the choice opens are shown as for "
+        + "the user; with --answer the choice's flow answers them instead. Refused on the owner's instance unless --allow-owner-instance.",
+        Tags = ["test"])]
+    [CliArg("list", "The drop-down list's Name or automation name (the first visible, enabled match).", Positional = true, Required = true)]
+    [CliArg("index", "0-based position of the item to choose.", Positional = true, Required = true)]
+    [CliArg("allow_owner_instance", "Allow this on an instance slicer-cli did not start.", Flag = true)]
+    private static Task<CliReply> SelectItem(CliContext c)
+    {
+        if (!IsolatedInstance && !c.Flag("allow_owner_instance"))
+            return Task.FromResult(CliContext.Refused(ErrorCode.Unsupported, "owner_instance", "ui.select runs on isolated instances only (or give --allow-owner-instance)."));
+        var (window, error) = c.Workspace();
+        if (error is not null) return Task.FromResult(error);
+        if (CliContext.Admit(window!) is { } refused) return Task.FromResult(refused);
+        var index = c.Int("index");
+        if (!index.IsSuccess) return Task.FromResult(CliContext.Usage(index.Message!));
+        var roots = c.Host.CliRoots(window!).Append(window!).Concat(c.Host.HostWindow is { } tabs ? [tabs] : []);
+        return Task.FromResult(SelectItemOn(roots, c.Arg("list")!, index.Value ?? -1));
+    }
+
+    /// <summary>ui.select once the instance and the workspace admit it: item <paramref name="wanted"/> of the first visible, enabled
+    /// drop-down list called <paramref name="name"/> under <paramref name="roots"/> becomes the chosen one.</summary>
+    internal static CliReply SelectItemOn(IEnumerable<Control> roots, string name, int wanted)
+    {
+        if (CliCall.DeviceButtons.Contains(name)) return CliContext.Refused(ErrorCode.Unsupported, "refused_device", "The command line never presses " + name + ".");
+        var list = roots.SelectMany(r => r.GetLogicalDescendants().OfType<ComboBox>())
+            .FirstOrDefault(b => (b.Name == name || Avalonia.Automation.AutomationProperties.GetName(b) == name) && b.IsEffectivelyVisible && b.IsEffectivelyEnabled);
+        if (list is null) return CliContext.Failed(ErrorCode.InvalidArgument, "not_found", "No visible, enabled drop-down list " + name + ".");
+        if (wanted < 0 || wanted >= list.ItemCount)
+            return CliContext.Failed(ErrorCode.InvalidArgument, "no_item", name + " has " + list.ItemCount + " items (0-based index).");
+        // What the open list would not let the user choose: an item that is hidden or disabled.
+        var item = list.Items[wanted];
+        if (item is Control { IsVisible: false } or Control { IsEnabled: false } || MainWindow.HiddenFilamentChoice(item))
+            return CliContext.Refused(ErrorCode.Unsupported, "not_offered", "The list does not offer item " + wanted + ".");
+        var before = list.SelectedIndex;
+        // As ui.click: without --answer the choice's work runs as a user's, so its dialogs show.
+        if (CliCall.Current is { Answers.Count: > 0 }) list.SelectedIndex = wanted;
+        else CliCall.Detached(() => list.SelectedIndex = wanted);
+        return CliContext.Ok(new JsonObject { ["selected"] = name, ["index"] = wanted, ["was"] = before, ["items"] = list.ItemCount });
+    }
+
     [CliCommand("ui", Description = "Test only: press a button of the open dialog by its Name (or, without one, its automation name). Buttons that send to the printer are never pressed. "
         + "Dialogs the press opens are shown as for the user (answer them with ui.dialog_answer); with --answer the press's flow answers them instead. "
         + "Refused on the owner's instance unless --allow-owner-instance.", Tags = ["test"])]

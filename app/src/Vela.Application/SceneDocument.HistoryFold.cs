@@ -38,6 +38,28 @@ public sealed partial class SceneDocument
         }
     }
 
+    /// <summary>As <see cref="FoldHistorySince(HistoryMark)"/>, but only when exactly <paramref name="steps"/> steps were made since
+    /// the mark (a command that knows how many it made: the cut and the repair of its open edges are two).</summary>
+    internal bool FoldHistorySince(HistoryMark mark, int steps)
+    {
+        ArgumentNullException.ThrowIfNull(mark);
+        lock (sync) return undo.Count - mark.Depth == steps && FoldHistorySince(mark);
+    }
+
+    /// <summary>The restore point of the marked state as the history holds it now (it may have been attached after the mark was
+    /// taken). Guid.Empty: it has none, or the history no longer starts from the mark.</summary>
+    internal Guid MarkedRestorePoint(HistoryMark mark)
+    {
+        ArgumentNullException.ThrowIfNull(mark);
+        lock (sync)
+        {
+            var steps = undo.Count - mark.Depth;
+            if (steps <= 0) return Guid.Empty;
+            var state = undo.ElementAt(steps - 1);   // Stack enumerates from the top
+            return IsMarked(state, mark) ? state.NativeRestorePoint : Guid.Empty;
+        }
+    }
+
     /// <summary>Back to the marked state, the steps since it dropped (no redo). False when the history no longer starts from the
     /// mark; nothing changes then.</summary>
     internal bool RevertTo(HistoryMark mark)
@@ -50,7 +72,7 @@ public sealed partial class SceneDocument
             if (!IsMarked(undo.ElementAt(steps - 1), mark)) return false;
             for (var i = 0; i < steps; i++) undo.Pop();
             current = (Contents)mark.State; redo.Clear();
-            revision = checked(revision + 1);
+            revision = checked(revision + 1); historyMoves++;
             return true;
         }
     }

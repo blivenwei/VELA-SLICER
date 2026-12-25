@@ -31,9 +31,12 @@ public sealed partial class MainWindow
         layerHeightFeedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = ShellStyles.MutedInk };
         body.Children.Add(layerHeightFeedback);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        actions.Children.Add(TextButton("Auto", () => { layerHeightReset = false; layerHeightFeedback.Text = LocalText.Get("Apply to generate the adaptive layer-height profile."); return Task.CompletedTask; }));
-        actions.Children.Add(TextButton("Reset", () => { layerHeightReset = true; layerHeightFeedback.Text = LocalText.Get("Apply to restore the default layer-height profile."); return Task.CompletedTask; }));
-        actions.Children.Add(TextButton("Apply", () => ModelEditOperation = ApplyLayerHeightToolAsync()));
+        // Each of the three carries a name: the command line presses a button by its name, and their texts are no names (other panels
+        // have an "Apply" too, and the text follows the language).
+        static Button Named(Button button, string name) { button.Name = name; return button; }
+        actions.Children.Add(Named(TextButton("Auto", () => { layerHeightReset = false; layerHeightFeedback.Text = LocalText.Get("Apply to generate the adaptive layer-height profile."); return Task.CompletedTask; }), "VariableLayerHeightAuto"));
+        actions.Children.Add(Named(TextButton("Reset", () => { layerHeightReset = true; layerHeightFeedback.Text = LocalText.Get("Apply to restore the default layer-height profile."); return Task.CompletedTask; }), "VariableLayerHeightReset"));
+        actions.Children.Add(Named(TextButton("Apply", () => ModelEditOperation = ApplyLayerHeightToolAsync()), "VariableLayerHeightApply"));
         body.Children.Add(actions);
         layerHeightPanel = new Border { Child = body, Width = 320, Padding = new Thickness(16), CornerRadius = new CornerRadius(10),
             Background = ShellStyles.Surface, BorderBrush = ShellStyles.Outline, BorderThickness = new Thickness(1),

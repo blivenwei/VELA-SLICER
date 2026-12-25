@@ -62,9 +62,13 @@ public sealed partial class EditorSession
         var entered=false;FullSaveOwnedInput? oldSaved=null;
         try
         {
+            // As SaveProjectAsync: the assembly model the user last saw goes back to the engine first.
+            var putBack=await PutBackAssemblyModelBeforeSaveAsync(expectedRevision,linked.Token);
+            if(!putBack.IsSuccess)return new(putBack.ErrorCode,putBack.Message);
+            expectedRevision=putBack.Value;
             await sceneGate.WaitAsync(linked.Token);entered=true;
             var scene=Document.Snapshot();var savedState=Document.SaveState;
-            if(scene.Revision!=expectedRevision)return new(ErrorCode.Cancelled,"Scene changed before complete-save admission.");
+            if(scene.Revision!=expectedRevision||AssemblyPutBackNeeded)return new(ErrorCode.Cancelled,"Scene changed before complete-save admission.");
             if(IsSlicing)return new(ErrorCode.Busy);
             if(scene.ProjectAuthority is not{} authority||scene.KernelInputPath is null)
                 return new(ErrorCode.Unsupported,"Complete saving requires a native full-project authority.");

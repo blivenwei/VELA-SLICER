@@ -9,7 +9,8 @@ public sealed record PlateOpOutcome(PlateOp Op, int Plate, int PlateCount, int O
 
 // Plates of a model-mode scene: "model-plate-op" edits the live model and writes it as a geometry-only 3MF with the plate records into the
 // owned assets; that 3MF becomes the Document's single source and the edit is one undo step (the plate name edit and the orient job take
-// none). The active plate is selection state, not part of the step; adding keeps the current plate selected. Complete projects are Unsupported.
+// none). The active plate is selection state, not part of the step; adding keeps the current plate selected. Complete projects can only add
+// a plate (SliceCore "project-plate-add", one undo step like the other project edits); their other plate edits are Unsupported.
 public sealed partial class EditorSession
 {
     internal const string ProjectPlateEditUnsupported = "Plates cannot be edited in complete 3MF projects.";
@@ -21,7 +22,33 @@ public sealed partial class EditorSession
     public const string PlateNothingToOrient = "No printable objects on this plate.";
 
     /// <summary>Adds an empty plate at the end and keeps the current plate selected.</summary>
-    public Task<KernelResult<PlateOpOutcome>> AddPlateAsync(CancellationToken ct = default) => PlateOpAsync(PlateOp.Add, -1, ct: ct);
+    public Task<KernelResult<PlateOpOutcome>> AddPlateAsync(CancellationToken ct = default) =>
+        Document.Snapshot().ProjectAuthority is not null ? AddProjectPlateAsync(ct) : PlateOpAsync(PlateOp.Add, -1, ct: ct);
+
+    /// <summary>A complete project's plate add (OrcaSlicer 2.5.2 Plater::add_plate): SliceCore appends an empty plate and, when the plate
+    /// grid gets another column, moves every plate with its objects; the reply rebinds the project like an arrange.</summary>
+    private async Task<KernelResult<PlateOpOutcome>> AddProjectPlateAsync(CancellationToken ct)
+    {
+        var start = Document.Snapshot();
+        if (start.ProjectAuthority is not { } initial) return new(ErrorCode.Cancelled, null, "Project changed before adding a plate.");
+        if (!EngineServes(ProjectWorkflowProtocol.PlateAddCommand)) return new(ErrorCode.Unsupported, null, ProjectPlateEditUnsupported);
+        if (ReadPlates(start).Count >= PlateOpProtocol.MaximumPlates) return new(ErrorCode.InvalidArgument, null, PlateLimitReached);
+        PlateOpOutcome? outcome = null;
+        var changed = await ChangeWithRestorePointsAsync((scene, authority) =>
+        {
+            if (scene.Revision != start.Revision || authority.AuthorityId != initial.AuthorityId)
+                return (null, null, new(ErrorCode.Cancelled, "Scene changed before adding a plate."));
+            return (ProjectWorkflowProtocol.PlateAddCommand, new ProjectPlateAddInput(SessionId, authority.AuthorityId, authority.NativeRevision,
+                scene.Revision, checked(scene.Revision + 1)), null);
+        }, rebaseline: false, ct, reprojectGeometry: true,
+            onPublished: (response, _) =>
+            {
+                var report = response.Data!.Value.GetProperty("workflowReport").GetProperty("plateReport");
+                outcome = new(PlateOp.Add, report.GetProperty("plate").GetInt32(), report.GetProperty("plateCount").GetInt32(), 0);
+            });
+        if (!changed.IsSuccess) return new(changed.ErrorCode, null, changed.Message);
+        return new(ErrorCode.Success, outcome);
+    }
 
     /// <summary>Deletes the empty plate <paramref name="plate"/>; the plates after it move up.</summary>
     public Task<KernelResult<PlateOpOutcome>> DeletePlateAsync(int plate, CancellationToken ct = default) => PlateOpAsync(PlateOp.Delete, plate, ct: ct);

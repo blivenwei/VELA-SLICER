@@ -21,7 +21,9 @@ internal sealed class CliContext(DesktopUiHost host, CliRequest request, CliComm
         var positional = Command.Args.Where(a => a.Positional).ToArray();
         if (Request.Positional.Count > positional.Length)
             return Usage(Command.Id + " takes " + positional.Length + " word(s), got " + Request.Positional.Count + ".");
-        if (Command.Args.FirstOrDefault(a => a.Required && Arg(a.Name) is null) is { } missing)
+        if (Command.Args.FirstOrDefault(a => a.Flag && Arg(a.Name) is { } given && CliProtocol.FlagValue(given) is null) is { } flag)
+            return Usage(CliProtocol.FlagUsage(flag.Name, Arg(flag.Name)!));
+        if (Command.Args.FirstOrDefault(a => a.Required && !(a.Flag ? Flag(a.Name) : Arg(a.Name) is not null)) is { } missing)
             return Usage("Missing " + (missing.Positional ? "<" + missing.Name + ">" : "--" + missing.Name) + " for " + Command.Id + ".");
         return null;
     }
@@ -34,7 +36,8 @@ internal sealed class CliContext(DesktopUiHost host, CliRequest request, CliComm
         return index >= 0 && index < Request.Positional.Count ? Request.Positional[index] : null;
     }
 
-    public bool Flag(string name) => Arg(name) is { } value && value != "false";
+    /// <summary>Whether a flag says yes. "=false" is the same as no flag; <see cref="Validate"/> has refused any value that is neither.</summary>
+    public bool Flag(string name) => Arg(name) is { } value && CliProtocol.FlagValue(value) == true;
 
     public KernelResult<int?> Int(string name)
     {

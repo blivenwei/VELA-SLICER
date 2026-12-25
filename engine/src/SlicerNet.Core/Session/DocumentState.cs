@@ -269,7 +269,8 @@ public sealed record DocumentSource(string Path, long Length, string Sha256Hex);
 
 /// <summary>
 /// 文档会话的一个状态。不可变：一切编辑都是 状态 → 新状态，由 <see cref="DocumentSession.TryCommit"/> 一次换入。
-/// ID 在会话内单调分配、不复用；编辑不改下标与 ID，append 只在末尾追加，import 全部换新。
+/// ID 在会话内单调分配、不复用；编辑不改下标与 ID，append 只在末尾追加，import 全部换新；
+/// 同一个文档再读一遍（切片、撤销 / 重做后重新载入）取回原来的 ID（<see cref="DocumentNumbers"/>，D-SES-001 第 10 节）。
 /// </summary>
 public sealed record DocumentState
 {
@@ -336,6 +337,23 @@ public sealed record DocumentState
 
     /// <summary>装配模型在装配视图之外被删改过（准备视图删除的传播；原版 <c>m_assemble_undo_baseline_dirty</c>）：下次进入时应用清空装配撤销栈。</summary>
     public bool AssemblyStale { get; init; }
+
+    /// <summary>装配视图分组爆炸的方案（<see cref="ExplosionPlanEntry"/>）：<c>Metadata/u1_explosion_plan.json</c> 的 JSON 原文，引擎不解读；随准备状态走、
+    /// 也在装配快照里。没有时 null。</summary>
+    public string? ExplosionPlan { get; init; }
+
+    /// <summary>模型文档读入时宿主的"自动生成混色渐变"开关（import 请求的 <c>autoGenerateGradients</c>；照原版进程级开关
+    /// <c>s_mixed_filament_auto_generate_enabled</c>〔Lix 3bd21e04 MixedFilament.cpp 33、GUI_App.cpp 2975〕）。文档按读入时的取值固定，追加、编辑照带，
+    /// 下次读入才换。只在模型模式用（<see cref="MixConfig"/>）；工程模式用 <c>ProjectFacts.AutoGenerateGradients</c>。不进配置、不读回、不保存（D-MIX-008）。</summary>
+    public bool AutoGenerateGradients { get; init; }
+
+    /// <summary>混色建表用的配置：模型模式且 <see cref="AutoGenerateGradients"/> 为开、配置里没有宿主开关键时叠上 <c>u1tco_auto_generate_gradients</c> = 1，
+    /// 同工程模式的派生配置（<c>ProjectLoad.WithAutoGenerate</c>）；其余照 <see cref="Config"/>。只供读：结果不得写回 <see cref="Config"/>。</summary>
+    public SessionConfig MixConfig => MixSwitchAdded ? Config.With(Mixed.MixedFilamentManager.AutoGenerateKey, "1") : Config;
+
+    /// <summary><see cref="MixConfig"/> 叠了宿主开关键。</summary>
+    internal bool MixSwitchAdded =>
+        Mode == DocumentMode.Model && AutoGenerateGradients && !Config.TryGet(Mixed.MixedFilamentManager.AutoGenerateKey, out _);
 
     public bool IsEmpty => Objects.IsEmpty;
 

@@ -9,7 +9,8 @@ namespace Vela.Rendering;
 /// drawn flat (one colour, no lighting) with blending, back faces culled, in FLATTEN_COLOR (0.96, 0.93, 0.93, 0.5) or
 /// FLATTEN_HOVER_COLOR (1, 1, 1, 0.75) for the hovered one. The triangle mode draws the picked triangle alone, lifted 0.05 mm along
 /// its normal, in the hover colour with culling off. Here the depth test is left off for the same effect. Picking the hovered
-/// face is a ray test against the faces.</summary>
+/// face is a ray test against the faces. The faces go along while their object is dragged (there they are drawn at its instance's
+/// matrix, 188-193).</summary>
 public sealed partial class SceneViewport
 {
     internal static readonly Vector4 FlattenColor = new(0.96f, 0.93f, 0.93f, 0.5f), FlattenHoverColor = new(1f, 1f, 1f, 0.75f);
@@ -52,19 +53,19 @@ public sealed partial class SceneViewport
 
     public int FlattenPlaneAt(Point position)
     {
-        IReadOnlyList<FlattenPlane> planes;
-        lock (paintGate) planes = flattenPlanes;
+        IReadOnlyList<FlattenPlane> planes; Vector3 dragged;
+        lock (paintGate) { planes = flattenPlanes; dragged = moveOffset; }
         if (planes.Count == 0 || showToolpaths || PickRayAt(position) is not { } ray || ray.Direction.LengthSquared() <= 0) return -1;
-        var d = Vector3.Normalize(ray.Direction);
+        var d = Vector3.Normalize(ray.Direction); var from = ray.Origin - dragged;
         var best = -1; var nearest = float.PositiveInfinity;
         for (var i = 0; i < planes.Count; i++)
         {
             var plane = planes[i];
             var n = plane.Normal; var denominator = Vector3.Dot(n, d);
             if (denominator >= -1e-6f || plane.Outline.Length < 3) continue;
-            var t = Vector3.Dot(n, plane.Outline[0] - ray.Origin) / denominator;
+            var t = Vector3.Dot(n, plane.Outline[0] - from) / denominator;
             if (!(t > 0) || t >= nearest) continue;
-            var q = ray.Origin + d * t;
+            var q = from + d * t;
             var inside = true;
             for (var k = 0; k < plane.Outline.Length && inside; k++)
             {
@@ -78,12 +79,12 @@ public sealed partial class SceneViewport
 
     public Point? FlattenPlaneOnScreen(int index)
     {
-        IReadOnlyList<FlattenPlane> planes;
-        lock (paintGate) planes = flattenPlanes;
+        IReadOnlyList<FlattenPlane> planes; Vector3 dragged;
+        lock (paintGate) { planes = flattenPlanes; dragged = moveOffset; }
         if (index < 0 || index >= planes.Count || planes[index].Outline.Length == 0) return null;
         var c = Vector3.Zero;
         foreach (var p in planes[index].Outline) c += p;
-        return ProjectToViewport(c / planes[index].Outline.Length);
+        return ProjectToViewport(c / planes[index].Outline.Length + dragged);
     }
 
     /// <summary>Fan triangles of the faces (position + RGBA, 7 floats a vertex), the hovered one in the hover colour; then the triangle
@@ -149,8 +150,8 @@ public sealed partial class SceneViewport
 
     private unsafe void RenderFlattenPlanes(GlInterface gl, Matrix4x4 matrix)
     {
-        IReadOnlyList<FlattenPlane> planes; int hover; Vector3[]? triangle; bool upload;
-        lock (paintGate) { planes = flattenPlanes; hover = flattenHover; triangle = flattenTriangle; upload = flattenDirty; flattenDirty = false; }
+        IReadOnlyList<FlattenPlane> planes; int hover; Vector3[]? triangle; bool upload; Vector3 dragged;
+        lock (paintGate) { planes = flattenPlanes; hover = flattenHover; triangle = flattenTriangle; upload = flattenDirty; flattenDirty = false; dragged = moveOffset; }
         if (planes.Count == 0 && triangle is null && flattenArray == 0) return;
         if (showToolpaths || !EnsureFlattenProgram(gl)) return;
         if (flattenArray == 0) { flattenArray = gl.GenVertexArray(); flattenBuffer = gl.GenBuffer(); upload = true; }
@@ -166,6 +167,7 @@ public sealed partial class SceneViewport
         gl.VertexAttribPointer(0, 3, 0x1406, 0, 28, 0); gl.VertexAttribPointer(1, 4, 0x1406, 0, 28, 12);
         gl.EnableVertexAttribArray(0); gl.EnableVertexAttribArray(1);
         gl.UseProgram(flattenProgram);
+        matrix = Matrix4x4.CreateTranslation(dragged) * matrix;
         gl.UniformMatrix4fv(flattenMatrixLocation, 1, false, &matrix);
         if (glColorMask == null) glColorMask = (delegate* unmanaged<byte, byte, byte, byte, void>)gl.GetProcAddress("glColorMask");
         gl.Disable(0x0B71); gl.DepthMask(0); gl.Enable(0x0BE2);

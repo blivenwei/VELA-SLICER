@@ -19,7 +19,7 @@ internal static class DataRootStartup
         if (!writable.IsSuccess)
         {
             System.Diagnostics.Trace.WriteLine("startup: data root not writable: " + writable.ErrorCode + " " + writable.Message);
-            Console.Error.WriteLine(writable.ErrorCode + ": " + writable.Message);
+            StartupDialogs.Report(writable.ErrorCode + ": " + writable.Message);
             var text = StartupText.Format(StartupDialogs.NotWritableText, root) + "\n\n" + StartupText.Get(StartupDialogs.NotWritableHelp)
                 + "\n\n" + StartupText.Get(StartupDialogs.OpenFolderQuestion);
             if (StartupDialogs.AskErrorYesNo(ProductBrand.DisplayName + " - " + StartupText.Get(StartupDialogs.NotWritableTitle), text)) OpenFolder(root);
@@ -29,7 +29,7 @@ internal static class DataRootStartup
         if (DataRootCheck.RunsFromTemporaryFolder(AppContext.BaseDirectory) && DataRootCheck.IsBelow(root, AppContext.BaseDirectory))
         {
             var text = StartupText.Format(StartupDialogs.TemporaryText, AppContext.BaseDirectory) + "\n\n" + StartupText.Get(StartupDialogs.ContinueQuestion);
-            if (!StartupDialogs.AskYesNo(ProductBrand.DisplayName + " - " + StartupText.Get(StartupDialogs.TemporaryTitle), text, warning: true)) return false;
+            if (!StartupDialogs.AskYesNo(ProductBrand.DisplayName + " - " + StartupText.Get(StartupDialogs.TemporaryTitle), text, warning: true, noEndsStart: true)) return false;
         }
         return true;
     }

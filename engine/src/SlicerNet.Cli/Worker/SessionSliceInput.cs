@@ -10,6 +10,7 @@ namespace SlicerNet.Cli.Worker;
 /// 文档会话开时，受理的 slice 以请求自带的输入取代会话状态（原版同样以切片 context 取代会话）：
 /// 按会话的构造路径（import → configure → object-config 重放）建出状态，CAS 换入。
 /// 总是重新导入：源文件相同不足以说明会话未改（变换、对象设置），只看哈希复用会留下请求里没有的编辑。
+/// 对象、零件、副本、贴花的编号不因此换新：同一份文件取回本会话给过的编号，照原版切片不换 ID（D-SES-001 第 10 节）。
 /// 已知差异：本步不把所建状态经 <c>Derive</c> 交管线，管线仍由 CLI 按请求重新读入（结果相同的同一份输入）；
 /// <c>restrictPlate</c> 时会话保留全部盘（原版只留该盘，应用在下次编辑时本就整件重导）；<c>tco</c> 覆盖不写入会话配置；
 /// 导入或对象设置被拒时会话不变，切片照常由作业判定。
@@ -84,6 +85,7 @@ internal static class SessionSliceInput
         DocumentSession session = DocumentSessionHost.Session;
         DocumentState cur = session.Current;
         DocumentState next;
+        DocumentNumbers? numbers;
         try
         {
             using var config = JsonDocument.Parse(configBytes);
@@ -96,13 +98,14 @@ internal static class SessionSliceInput
             // 带设置的文件由导入换成文件配置，之后再套一次请求的配置。
             ConfigPatchResult pre = SessionConfig.ApplyPatch(cur.Config, config.RootElement);
             DocumentState basis = pre.Config is null ? cur : cur with { Config = pre.Config };
-            SessionOutcome imported = DocumentImport.Run(basis, new ImportRequest(copy, -1), cancel);
+            SessionOutcome imported = DocumentImport.Run(basis, new ImportRequest(copy, -1) { NumbersOf = sha => DocumentSessionHost.NumbersOf(inputPath, sha) }, cancel);
             if (!imported.Succeeded)
             {
                 return (null, null);
             }
 
             next = imported.State!;
+            numbers = imported.Numbers;
             if (next.Source is { } source)
             {
                 next = next with { Source = source with { Path = Path.GetFullPath(inputPath) } };
@@ -187,7 +190,7 @@ internal static class SessionSliceInput
             try
             {
                 using JsonDocument json = PaintEdit.Read(Path.GetFullPath(paintPath!));
-                next = PaintEdit.Import(next, json.RootElement, MixedFilamentEdit.MaterialCount(next.Config));
+                next = PaintEdit.Import(next, json.RootElement, MixedFilamentEdit.MaterialCount(next.MixConfig));
             }
             catch (Exception e) when (e is PaintException or MixedFilamentException or IOException or UnauthorizedAccessException or JsonException)
             {
@@ -196,6 +199,12 @@ internal static class SessionSliceInput
         }
 
         cancel.ThrowIfCancellationRequested();
-        return (null, session.TryCommit(cur.Revision, next, out DocumentState committed) ? committed : null);
+        if (!session.TryCommit(cur.Revision, next, out DocumentState committed))
+        {
+            return (null, null);
+        }
+
+        DocumentSessionHost.RememberNumbers(committed.Source, numbers);
+        return (null, committed);
     }
 }

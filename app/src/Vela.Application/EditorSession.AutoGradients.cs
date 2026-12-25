@@ -19,10 +19,15 @@ public sealed partial class EditorSession
     private readonly Dictionary<string,bool> projectOpenAutoGradients=new(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
     internal bool? ProjectOpenAutoGradientsOf(string? ownedPath)=>ownedPath is not null&&projectOpenAutoGradients.TryGetValue(ownedPath,out var value)?value:null;
 
+    // The value the current model document was imported with (-1: none yet, the preference): the engine keeps it with the document and
+    // shows the automatic mixed rows by it (D-MIX-008), so re-imports after a Worker restart and model slices send the same value.
+    private int modelOpenAutoGradients = -1;
+    internal bool ModelAutoGradients => Volatile.Read(ref modelOpenAutoGradients) is var value and >= 0 ? value == 1 : AutoGenerateGradients;
+
     private TcoSliceRequest? WithAutoGradients(TcoSliceRequest? request)
     {
         var snapshot = Document.Snapshot();
-        var on = snapshot.ProjectAuthority is not null ? ProjectOpenAutoGradientsOf(snapshot.KernelInputPath) ?? false : AutoGenerateGradients;
+        var on = snapshot.ProjectAuthority is not null ? ProjectOpenAutoGradientsOf(snapshot.KernelInputPath) ?? false : ModelAutoGradients;
         if (!on) return request;
         JsonObject overrides = request?.ConfigurationOverridesJson is { Length: > 0 } json
             ? JsonNode.Parse(json) as JsonObject ?? new JsonObject()

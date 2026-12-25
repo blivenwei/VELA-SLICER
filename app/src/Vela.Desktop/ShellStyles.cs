@@ -11,9 +11,10 @@ namespace Vela.Desktop;
 
 internal static class ShellStyles
 {
-    /// <summary>The app font (owner 12-08): Segoe UI for Latin and digits (macOS: the system font, <see cref="PlatformUi.AppFont"/>); Chinese
-    /// from the bundled Noto Sans SC and symbols from Segoe UI Symbol (macOS: Apple Symbols) through the app's font fallbacks (<see
-    /// cref="SymbolFontFallback"/>). Lines keep the old font's height (<see cref="LineHeightRatio"/>).</summary>
+    /// <summary>The app font: Segoe UI for Latin and digits (owner 12-08; macOS: Helvetica Neue, <see cref="PlatformUi.AppFont"/>). Chinese,
+    /// Japanese, Korean and Thai text and the symbols it lacks come from the families the system gives for them, through the app's
+    /// font fallbacks (<see cref="SymbolFontFallback"/>; 12-23: as the running app always drew them, the bundled Noto Sans SC of 12-08
+    /// never reached the real start). Lines keep the old font's height (<see cref="LineHeightRatio"/>).</summary>
     public static readonly FontFamily SourceFont = PlatformUi.AppFont();
     /// <summary>Line height / font size of every text in the app font (TextBlock, text box): what HarmonyOS Sans SC gave (hhea 928 + 244 per
     /// 1000), so rows sized for it keep fitting; Noto Sans SC alone would give 1.448 and Segoe UI 1.33 (<see cref="AppTextMetrics"/>).</summary>

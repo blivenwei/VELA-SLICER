@@ -22,11 +22,11 @@ public sealed partial class MainWindow
     internal string? TakeSelectionConflict() { var text = LastSelectionConflict; LastSelectionConflict = null; return text; }
 
     /// <summary>A left click on an object, part or instance row: Shift selects the range from the anchor, Ctrl toggles the row, a plain
-    /// click runs <paramref name="plain"/> (the row alone).</summary>
+    /// click runs <paramref name="plain"/> (the row alone). With a tool open that works on one object every click is a plain one.</summary>
     private void ListRowPressed(ListRow clicked, KeyModifiers modifiers, Action plain)
     {
-        var shift = (modifiers & KeyModifiers.Shift) != 0;
-        var ctrl = (modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        var shift = ListMultiSelectAllowed && (modifiers & KeyModifiers.Shift) != 0;
+        var ctrl = ListMultiSelectAllowed && (modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         QueueProcessObjectSelection(() =>
         {
             layerRangeSelection = null;

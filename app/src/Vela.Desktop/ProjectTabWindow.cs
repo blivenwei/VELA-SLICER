@@ -32,8 +32,8 @@ internal sealed class ProjectTabWindow : Window
     private readonly TextBlock message = new() { Foreground = ShellStyles.ErrorText, IsVisible = false, Margin = new Thickness(12, 3), TextWrapping = TextWrapping.Wrap };
     // The shown project's file in the title bar: shortened in the middle, never a hit target, so the title bar stays a caption under
     // it (no hover tip).
-    private readonly TextBlock path = new() { Name = "ProjectPathText", Foreground = ShellStyles.TopbarText, FontSize = ShellStyles.SmallFontSize,
-        TextTrimming = TextTrimming.PrefixCharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+    private readonly PathTextBlock path = new() { Name = "ProjectPathText", Foreground = ShellStyles.TopbarText, FontSize = ShellStyles.SmallFontSize,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(16, 0), IsHitTestVisible = false };
     private readonly Dictionary<Guid, string> customNames = [];
     private bool allowClose;
@@ -51,10 +51,15 @@ internal sealed class ProjectTabWindow : Window
     internal bool CanNavigate => !transitionBusy && IsEnabled && !OwnedWindows.Any(BlocksNavigation);
     private static bool BlocksNavigation(Window w) =>
         w.IsVisible && (w is not IProjectToolWindow || w.OwnedWindows.Any(o => o.IsVisible));
+    /// <summary>The owned window that is in the way of navigation now, or null (slicer-cli names it when it refuses a tab change).</summary>
+    internal Window? NavigationBlocker => OwnedWindows.LastOrDefault(BlocksNavigation);
     internal bool IsTransitionBusy => transitionBusy;
     internal void SetTransitionBusy(bool value) { transitionBusy=value; workspace.IsEnabled=!value; tools.IsEnabled=!value; }
 
-    internal ProjectTabWindow()
+    internal ProjectTabWindow() : this(NoActivateHook.TestInstance) { }
+
+    /// <param name="testInstance">The title bar carries <see cref="TestInstanceMark"/> (D-AUT-001 20.6).</param>
+    internal ProjectTabWindow(bool testInstance)
     {
         Title = Vela.Application.ProductBrand.DisplayName; Width = 1585; Height = 992; MinWidth = 960; MinHeight = 640;
         FontFamily = ShellStyles.SourceFont; FontSize = ShellStyles.BodyFontSize; Icon = DialogIcon.AppIcon();
@@ -94,6 +99,21 @@ internal sealed class ProjectTabWindow : Window
         if (PlatformUi.Mac) tools.Margin = new Thickness(MacTrafficLightsWidth, 0, 0, 0);
         titleBar.Children.Add(tools);
         Grid.SetColumn(path, 1); titleBar.Children.Add(path);
+        if (testInstance)
+        {
+            // At the right end of the path's cell, just before the utilities: a second child of that cell. At the window's minimum
+            // width it is whole in every UI language; only with the update arrow in the bar do the utilities reach over the window
+            // buttons there, by up to 39 in seven languages (D-AUT-001 20.6, measured; a test instance looks for no update by
+            // itself). While it shows, the path leaves it its room (a wider right margin). Hidden, it takes none, and the path is laid
+            // out by the very arithmetic of a window without the note. It was not so with the path and the note in a panel of their
+            // own: a panel's place is rounded before the place of what it holds, and the path stood one pixel off wherever its cell
+            // started at an odd pixel (a real instance at 150 %, 2026-12-23).
+            TestInstanceMark = new TestInstanceMark();
+            localized.Bind(TestInstanceMark.Label, Vela.Desktop.TestInstanceMark.Text, LocalizedTarget.Text);
+            var free = path.Margin;
+            TestInstanceMark.RoomChanged += room => path.Margin = new Thickness(free.Left, free.Top, free.Right + room, free.Bottom);
+            Grid.SetColumn(TestInstanceMark, 1); titleBar.Children.Add(TestInstanceMark);
+        }
         var tabSurface = new Panel { Margin = new Thickness(10, 4, 10, 0) };
         addProject.Content = ShellStyles.Icon("ui_plus", 16, ShellStyles.TopbarStrokeCss);
         addProject.Width = addProject.Height = 32; addProject.MinHeight = 0;
@@ -214,6 +234,8 @@ internal sealed class ProjectTabWindow : Window
     }
     /// <summary>The title bar's "update available" arrow (left of "Plugins").</summary>
     internal Button UpdateIndicator { get; }
+    /// <summary>The title bar's note of a test instance; none in any other process.</summary>
+    internal TestInstanceMark? TestInstanceMark { get; }
     /// <summary>A downward arrow into a tray, drawn in green on the dark title bar.</summary>
     internal const string UpdateArrowIcon = "M12,3.5 L12,15 M7,10 L12,15 L17,10 M4,14.5 L4,20 L20,20 L20,14.5";
     private static readonly IBrush UpdateArrowBrush = new SolidColorBrush(Color.Parse("#3DDC84"));

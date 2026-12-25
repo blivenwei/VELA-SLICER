@@ -49,6 +49,7 @@ public sealed class App : Avalonia.Application
         Resources["ThemeAccentBrush4"] = ShellStyles.AccentSoft;
         Styles.Add(DialogIcon.Style());
         NoActivateHook.Install(this,Environment.GetEnvironmentVariable(DesktopUiHost.NoActivateVariable));
+        Vela.Application.Upload.RealPrinterAccess.LogOnce();
         NoActivateHook.InstallGated(Environment.GetEnvironmentVariable(NoActivateHook.StartBehindVariable));
     }
     public override void OnFrameworkInitializationCompleted()

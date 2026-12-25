@@ -18,12 +18,26 @@ public sealed class ObjectFilamentMap : IEquatable<ObjectFilamentMap>
     public int? Get(int objectIndex, int volumeIndex) =>
         items.FirstOrDefault(x => x.ObjectIndex == objectIndex && x.VolumeIndex == volumeIndex)?.Filament;
 
+    /// <summary>One entry, nothing else. Which parts an object's filament clears is the engine's rule: the table never works it out,
+    /// it takes the result from the engine's reply (EditorSession.FilamentsFromReply; D-PRJ-004 15.7).</summary>
     public ObjectFilamentMap With(int objectIndex, int volumeIndex, int filament)
     {
         if (objectIndex < 0 || volumeIndex < -1 || filament < (volumeIndex < 0 ? 1 : 0)) throw new ArgumentOutOfRangeException(nameof(filament));
-        // Setting an object clears its parts' own values (native does the same).
-        var next = items.Where(x => x.ObjectIndex != objectIndex || volumeIndex >= 0 && x.VolumeIndex != volumeIndex)
+        var next = items.Where(x => x.ObjectIndex != objectIndex || x.VolumeIndex != volumeIndex)
             .Append(new(objectIndex, volumeIndex, filament))
+            .OrderBy(x => x.ObjectIndex).ThenBy(x => x.VolumeIndex).ToArray();
+        return new(next, parameters);
+    }
+
+    /// <summary>Replaces every filament entry of one object by <paramref name="entries"/> (part index, -1 the object itself; filament,
+    /// 0 on a part: no filament of its own).</summary>
+    public ObjectFilamentMap WithObject(int objectIndex, IEnumerable<(int VolumeIndex, int Filament)> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var own = entries.Select(x => new ObjectFilamentAssignment(objectIndex, x.VolumeIndex, x.Filament)).ToArray();
+        if (objectIndex < 0 || own.Any(x => x.VolumeIndex < -1 || x.Filament < (x.VolumeIndex < 0 ? 1 : 0))
+            || own.GroupBy(x => x.VolumeIndex).Any(g => g.Count() > 1)) throw new ArgumentOutOfRangeException(nameof(entries));
+        var next = items.Where(x => x.ObjectIndex != objectIndex).Concat(own)
             .OrderBy(x => x.ObjectIndex).ThenBy(x => x.VolumeIndex).ToArray();
         return new(next, parameters);
     }

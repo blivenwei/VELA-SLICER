@@ -221,6 +221,7 @@ public sealed partial class MainWindow
         PositionDecalPanel();
         RefreshDecalOverlay();
         RefreshDecalToolAvailability();
+        RefreshToolView();
         if (loaded is null && fresh?.Hit is { } at) PlaceNewDecalAt(at);
         QueueDecalRead();
     }
@@ -423,6 +424,7 @@ public sealed partial class MainWindow
         RefreshDecalToolAvailability();
         RefreshTransformHandles();
         RefreshHistoryButtons();
+        RefreshToolView();
         if (decalAfterClose.Take() is { } next) next();
     }
 
@@ -535,7 +537,12 @@ public sealed partial class MainWindow
         }
         viewport.RefreshHiddenVolumes();
         var signature = JsonSerializer.Serialize(new { editor.DecalScene.Objects, Parts = editor.DecalScene.TextParts.ToDictionary(x => x.Key.ToString(CultureInfo.InvariantCulture), x => x.Value) });
-        if (signature != decalSceneSignature) { decalSceneSignature = signature; RefreshSidebar(); }
+        // Undo, redo and every other step that does not carry the list show the scene before its list is read: the object tree built
+        // then has none of the list's rows. It is built again when the list arrives, also when the list reads as the last one did. A
+        // list with nothing for the tree (no decal object, no text part) changes no row.
+        var treeWaited = processObjectBuiltWithoutDecals && processObjectRevision == current && editor.DecalScene.Revision == current
+            && (editor.DecalScene.Objects.Count != 0 || editor.DecalScene.TextParts.Count != 0);
+        if (signature != decalSceneSignature || treeWaited) { decalSceneSignature = signature; RefreshSidebar(); }
         // The reading line goes once nothing waits for a list any more, or before the deferred open happens now; an older list keeps it
         // while the open still waits.
         if (editor.DecalScene.Revision == current || !DecalOpening) ClearDecalWaitingStatus();

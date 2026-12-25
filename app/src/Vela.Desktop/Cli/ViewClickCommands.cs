@@ -126,8 +126,9 @@ internal static class ViewClickCommands
     }
 
     [CliCommand("ui", Name = "cut_handles", Description = "With the cut tool open: where its handles are on the 3D view (DIPs, for ui.view_click "
-        + "--at / --drag-to): the pivot, a point on each rotate ring that takes it (x, y, z), the grabber on the normal, and a spot of the plane "
-        + "where neither a ring nor the grabber is; plus the plane's rotation boxes.", Tags = ["read"])]
+        + "--at / --drag-to): the pivot, a point on each rotate ring that takes it (x, y, z), the grabber on the normal, in Dovetail mode the "
+        + "grabber on the plane's X axis (grabber_x, else null), and a spot of the plane where neither a ring nor a grabber is; plus the "
+        + "plane's normal and centre.", Tags = ["read"])]
     private static Task<CliReply> CutHandles(CliContext c)
     {
         var (window, error) = c.Workspace();
@@ -135,13 +136,13 @@ internal static class ViewClickCommands
         var viewport = window!.PaintViewport;
         if (viewport.CutGizmoSet is not { } g) return Task.FromResult(CliContext.Failed(ErrorCode.InvalidArgument, "not_open", "The cut tool is not open."));
         static JsonNode? P(Point? p) => p is { } q ? new JsonArray(Math.Round(q.X, 1), Math.Round(q.Y, 1)) : null;
-        var reply = new JsonObject { ["pivot"] = P(viewport.TransformPivotOnScreen), ["grabber"] = P(viewport.CutGrabberOnScreen) };
+        var reply = new JsonObject { ["pivot"] = P(viewport.TransformPivotOnScreen), ["grabber"] = P(viewport.CutGrabberOnScreen), ["grabber_x"] = P(viewport.CutGrabberXOnScreen) };
         for (var axis = 0; axis < 3; axis++)
         {
             // a point of the ring that its own hit test takes (rings cross each other on screen)
             Point? taken = null;
             for (var k = 0; k < 24 && taken is null; k++)
-                if (viewport.RotateHandleOnScreen(axis, k * MathF.Tau / 24) is { } p && viewport.TransformHitAt(p) == axis && viewport.CutHitAt(p) != 1) taken = p;
+                if (viewport.RotateHandleOnScreen(axis, k * MathF.Tau / 24) is { } p && viewport.TransformHitAt(p) == axis && viewport.CutHitAt(p) is not (1 or 2)) taken = p;
             reply["ring_" + "xyz"[axis]] = P(taken);
         }
         Point? free = null;

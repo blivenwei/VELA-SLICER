@@ -249,7 +249,7 @@ again before its handler ended) and `debounce` (ms, for `on_change`).
 | `Image` | `src` (https address or a file of the plugin), `fit` (cover, contain), `radius`, `circle`, `background` |
 | `Icon` | `name` (an icon of the app) or `path` (SVG path data in a 16 × 16 box), `size`, `color` |
 | `Button` | `text`, `arg`, `icon`, `variant` (primary, secondary, link, tab), `selected`, `on_click` |
-| `TextBox` | `value` (two-way), `placeholder`, `password`, `on_submit`, `on_change` (value: the text) |
+| `TextBox` | `value` (two-way), `placeholder`, `password`, `on_submit`, `on_change` (value: the text; for what the user types, not for a `value` the plugin writes) |
 | `Select`, `Tabs` | `items` (`{key, label}` objects or texts), `value` (two-way key), `on_select` (value: the key) |
 | `Toggle` | `text`, `value` (two-way), `on_select` (value: true / false) |
 | `Badge` | `text`, `color` (background; the text colour follows, a very light one gets a hairline), `radius`, `padding`, `size` |

@@ -8,21 +8,36 @@ using Vector = Avalonia.Vector;
 namespace Vela.Rendering;
 
 /// <summary>The cut tool's plane as drawn: centre, its own X / Y axes and normal (unit, world), the plane square's half side
-/// (world mm) and whether a cut through it is possible (else drawn in the error colour).</summary>
-public sealed record CutGizmoView(Vector3 Center, Vector3 AxisX, Vector3 AxisY, Vector3 Normal, float HalfSize, bool Valid);
+/// (world mm) and whether a cut through it is possible (else drawn in the error colour). With <see cref="Groove"/> (Dovetail mode)
+/// the plane is drawn with the groove sunk into it and a second grabber sits on the plane's X axis.</summary>
+public sealed record CutGizmoView(Vector3 Center, Vector3 AxisX, Vector3 AxisY, Vector3 Normal, float HalfSize, bool Valid, CutGrooveView? Groove = null);
 
-/// <summary>A drag of the cut plane (<see cref="Handle"/> 0 the plane, 1 the grabber on the normal): <see cref="Delta"/> world mm
-/// along the normal since the press.</summary>
+/// <summary>A drag of the cut plane (<see cref="Handle"/> 0 the plane, 1 the grabber on the normal, 2 the Dovetail mode's grabber on
+/// the plane's X axis): <see cref="Delta"/> world mm since the press, along the normal (handles 0 and 1) or along the X axis (2).</summary>
 public readonly record struct CutPlaneDrag(int Handle, StretchDragKind Kind, float Delta);
 
-// After Bambu GLGizmoAdvancedCut: the plane drawn translucent over the scene, its grabber on the normal (a line from the centre and
-// a yellow cube), both dragged along the normal (the start's foot on the mouse ray, its component on the normal). The rings are the
-// transform gizmo's rotate rings in the plane's frame (MainWindow sets them). The selected object is coloured by side while the
-// tool is open (upper cyan, lower magenta), in the scene program's decal block.
+/// <summary>The Dovetail preview of the selected object (Bambu set_dovetail_clip): the matrix from world to the groove's frame
+/// (row-vector form) and the four planes the cut parts the model by, each (normal, offset) in that frame: the upper plane, the lower
+/// plane and the two wings. A point is coloured as the upper half above the upper plane, or when it is not below the lower plane
+/// and not on the normal's side of either wing.</summary>
+public readonly record struct CutDovetailClip(Matrix4x4 WorldToGroove, Vector4 Upper, Vector4 Lower, Vector4 Wing1, Vector4 Wing2);
+
+// After Bambu GLGizmoAdvancedCut: the plane drawn translucent over the scene in the original's colours, its grabber on the normal
+// (a line from the centre and a yellow cube), both dragged along the normal (the start's foot on the mouse ray, its component on
+// the normal). The rings are the transform gizmo's rotate rings in the plane's frame (MainWindow sets them). The selected object is
+// coloured by side while the tool is open (upper cyan, lower magenta), in the scene program's decal block.
 public sealed partial class SceneViewport
 {
     private static readonly Vector3 CutGrabberColor = new(1, 1, 0), CutGrabberHoverColor = new(.7f, .7f, 0);
-    private static readonly Vector3 CutPlaneErrorColor = new(1, .3f, .3f);
+    // Bambu CUT_PLANE_DEF_COLOR {0.9, 0.9, 0.9, 0.5} and CUT_PLANE_ERR_COLOR {1.0, 0.8, 0.8, 0.5} (GLGizmoAdvancedCut.cpp 56-57):
+    // light grey while the cut is possible, light red while it is not; the Dovetail plane 0.1 more transparent (1673-1676). The
+    // plane keeps its colour under the pointer and has no outline.
+    internal static readonly Vector3 CutPlaneValidColor = new(.9f, .9f, .9f), CutPlaneErrorColor = new(1, .8f, .8f);
+    internal const float CutPlaneOpacity = .5f, CutDovetailPlaneOpacity = CutPlaneOpacity - .1f;
+
+    /// <summary>The colour and the opacity the plane of <paramref name="g"/> is drawn in.</summary>
+    internal static (Vector3 Colour, float Opacity) CutPlaneLook(CutGizmoView g) =>
+        (g.Valid ? CutPlaneValidColor : CutPlaneErrorColor, g.Groove is null ? CutPlaneOpacity : CutDovetailPlaneOpacity);
     private CutGizmoView? cutGizmo;
     private int cutPlaneVertexArray, cutPlaneVertexBuffer, cutSolidArray, cutSolidBuffer;
     private int cutHover = -1, cutHeld = -1;
@@ -30,7 +45,11 @@ public sealed partial class SceneViewport
     private IPointer? cutPointer;
     private bool cutReleasing;
     private Vector4? cutColorPlane;
-    private int cutColorOnLocation = -1, cutColorPlaneLocation = -1;
+    private CutDovetailClip? cutDovetailClip;
+    private int cutColorOnLocation = -1, cutColorPlaneLocation = -1, cutDovetailMatrixLocation = -1;
+    private int cutDovetailUpperLocation = -1, cutDovetailLowerLocation = -1, cutDovetailWing1Location = -1, cutDovetailWing2Location = -1;
+    private unsafe delegate* unmanaged<int, int, byte, float*, void> cutUniformMatrix4fv;
+    private CutGrooveShape? cutGrooveShape;
 
     public event Action<CutPlaneDrag>? CutPlaneDragged;
 
@@ -51,6 +70,9 @@ public sealed partial class SceneViewport
 
     public Point? CutGrabberOnScreen => cutGizmo is { } g ? ProjectToViewport(CutGrabberPoint(g)) : null;
 
+    /// <summary>The Dovetail mode's grabber on the plane's X axis, null in Planar mode.</summary>
+    public Point? CutGrabberXOnScreen => cutGizmo is { Groove: not null } g ? ProjectToViewport(CutGrabberXPoint(g)) : null;
+
     public int CutGizmoActive => cutHeld >= 0 ? cutHeld : cutHover;
 
     /// <summary>The cut colours of the selected meshes: world points p with Xyz·p &gt; W cyan (upper half), the others magenta; null
@@ -61,8 +83,26 @@ public sealed partial class SceneViewport
         set { lock (paintGate) cutColorPlane = value; RequestNextFrameRendering(); }
     }
 
-    /// <summary>The grabber's centre: on the normal, 60 DIP from the plane's centre at its depth (Bambu: half the gizmo radius).</summary>
-    private Vector3 CutGrabberPoint(CutGizmoView g) => g.Center + g.Normal * (60 * CutWorldPerDip(g.Center));
+    /// <summary>With <see cref="CutColorPlane"/> set: the selected meshes are coloured as the Dovetail cut will part them (the
+    /// tongue with the upper half) instead of by the side of the plane; null colours by the plane.</summary>
+    public CutDovetailClip? CutDovetailClip
+    {
+        get { lock (paintGate) return cutDovetailClip; }
+        set { lock (paintGate) cutDovetailClip = value; RequestNextFrameRendering(); }
+    }
+
+    /// <summary>The grabber's centre: on the normal, half the gizmo radius from the plane's centre; the gizmo radius is the rotate
+    /// rings' (Bambu render_cut_plane_and_grabbers, GLGizmoAdvancedCut.cpp 1689-1692: modify_radius, then times 0.5).</summary>
+    internal Vector3 CutGrabberPoint(CutGizmoView g) => g.Center + g.Normal * (.5f * RotateRingRadius);
+
+    /// <summary>The Dovetail mode's second grabber: on the plane's X axis, at the same distance (1766).</summary>
+    internal Vector3 CutGrabberXPoint(CutGizmoView g) => g.Center + g.AxisX * (.5f * RotateRingRadius);
+
+    private CutGrooveShape CutGrooveShapeOf(CutGrooveView groove)
+    {
+        if (cutGrooveShape is { } cached && cached.Groove == groove) return cached;
+        return cutGrooveShape = CutGrooveShape.Build(groove);
+    }
 
     private float CutWorldPerDip(Vector3 at)
     {
@@ -82,13 +122,20 @@ public sealed partial class SceneViewport
     private int HitCut(Point p)
     {
         if (cutGizmo is not { } g || showToolpaths) return -1;
-        var grabber = CutGrabberPoint(g);
-        if (ProjectToViewport(grabber) is { } c && ProjectToViewport(g.Center) is { } o)
+        if (ProjectToViewport(g.Center) is { } o)
         {
             var half = TransformGrabberDip / 2 + 2;
-            if (Math.Abs(p.X - c.X) <= half && Math.Abs(p.Y - c.Y) <= half || SegmentDistance(p, o, c) <= 4) return 1;
+            bool On(Vector3 grabber) => ProjectToViewport(grabber) is { } c && (Math.Abs(p.X - c.X) <= half && Math.Abs(p.Y - c.Y) <= half || SegmentDistance(p, o, c) <= 4);
+            if (On(CutGrabberPoint(g))) return 1;
+            if (g.Groove is not null && On(CutGrabberXPoint(g))) return 2;
         }
         if (PickRayAt(p) is not { } ray) return -1;
+        if (g.Groove is { } groove)
+        {
+            // the plane's model is the groove shape (Bambu picks m_plane): the ray in the plane's frame
+            Vector3 Local(Vector3 v) => new(Vector3.Dot(v, g.AxisX), Vector3.Dot(v, g.AxisY), Vector3.Dot(v, g.Normal));
+            return CutGrooveShapeOf(groove).Hit(Local(ray.Origin - g.Center), Local(ray.Direction)) is not null ? 0 : -1;
+        }
         var d = Vector3.Dot(ray.Direction, g.Normal);
         if (Math.Abs(d) < 1e-6f) return -1;
         var t = Vector3.Dot(g.Center - ray.Origin, g.Normal) / d;
@@ -112,9 +159,10 @@ public sealed partial class SceneViewport
         if (cutGizmo is not { } g || showToolpaths || !point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed
             || point.Properties.IsMiddleButtonPressed || e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return false;
         var hit = HitCut(point.Position);
-        if (hit < 0 || grabberOnly && hit != 1) return false;
-        cutDragNormal = g.Normal;
+        if (hit < 0 || grabberOnly && hit == 0) return false;
+        cutDragNormal = hit == 2 ? g.AxisX : g.Normal;
         if (hit == 1) cutDragStart = CutGrabberPoint(g);
+        else if (hit == 2) cutDragStart = CutGrabberXPoint(g);
         else
         {
             if (PickRayAt(point.Position) is not { } ray) return false;
@@ -178,22 +226,24 @@ public sealed partial class SceneViewport
             cutPlaneVertexArray = gl.GenVertexArray(); cutPlaneVertexBuffer = gl.GenBuffer();
         }
         gl.BindVertexArray(cutPlaneVertexArray); gl.BindBuffer(0x8892, cutPlaneVertexBuffer);
-        var (a, b, c, d) = CutQuad(g);
-        var colour = !g.Valid ? CutPlaneErrorColor : CutGizmoActive == 0 ? StretchHighlight : CutPlaneColor;
-        var vertices = TranslucentQuadVertices([(a, b, c, d, colour)]);
-        fixed (float* pointer = vertices) gl.BufferData(0x8892, vertices.Length * sizeof(float), (nint)pointer, 0x88E8);
-        DrawTranslucentQuads(gl, matrix, view, 1);
+        var fill = CutPlaneTriangles(g);
+        var (colour, opacity) = CutPlaneLook(g);
+        var plane = CutPlaneVertices(fill, colour);
+        fixed (float* pointer = plane) gl.BufferData(0x8892, plane.Length * sizeof(float), (nint)pointer, 0x88E8);
+        DrawCutPlane(gl, matrix, view, fill.Count, opacity);
         var grabber = CutGrabberPoint(g);
-        var hot = CutGizmoActive == 1;
+        var grabberX = g.Groove is null ? (Vector3?)null : CutGrabberXPoint(g);
         float[] line = [g.Center.X, g.Center.Y, g.Center.Z, 1, 1, 0, grabber.X, grabber.Y, grabber.Z, 1, 1, 0];
+        if (grabberX is { } gx) line = [.. line, g.Center.X, g.Center.Y, g.Center.Z, 1, 1, 0, gx.X, gx.Y, gx.Z, 1, 1, 0];
         fixed (float* pointer = line) gl.BufferData(0x8892, line.Length * sizeof(float), (nint)pointer, 0x88E8);
         gl.VertexAttribPointer(0, 3, 0x1406, 0, 24, 0); gl.VertexAttribPointer(1, 3, 0x1406, 0, 24, 12);
         gl.EnableVertexAttribArray(0); gl.EnableVertexAttribArray(1);
         gl.UseProgram(flatProgram); gl.UniformMatrix4fv(flatMatrixLocation, 1, false, &matrix);
-        gl.Disable(0x0B71); gl.DrawArrays(0x0001, 0, 2); gl.Enable(0x0B71);
+        gl.Disable(0x0B71); gl.DrawArrays(0x0001, 0, line.Length / 6); gl.Enable(0x0B71);
         var solids = new List<float>();
         var size = (float)TransformGrabberDip * CutWorldPerDip(grabber);
-        AddCube(solids, grabber, g.AxisX, g.AxisY, g.Normal, size, hot ? CutGrabberHoverColor : CutGrabberColor);
+        AddCube(solids, grabber, g.AxisX, g.AxisY, g.Normal, size, CutGizmoActive == 1 ? CutGrabberHoverColor : CutGrabberColor);
+        if (grabberX is { } x) AddCube(solids, x, g.AxisX, g.AxisY, g.Normal, size, CutGizmoActive == 2 ? CutGrabberHoverColor : CutGrabberColor);
         DrawLitSolids(gl, matrix, view, [.. solids], ref cutSolidArray, ref cutSolidBuffer);
     }
 
@@ -220,13 +270,86 @@ public sealed partial class SceneViewport
     private unsafe void UniformCutColor(bool selected)
     {
         if (sectionUniform1i == null || cutColorOnLocation < 0) return;
-        Vector4? plane; lock (paintGate) plane = cutColorPlane;
+        Vector4? plane; CutDovetailClip? dovetail; lock (paintGate) { plane = cutColorPlane; dovetail = cutDovetailClip; }
         var on = selected && plane is not null;
+        // 2: by the groove (Dovetail), 1: by the side of the plane
+        if (on && dovetail is { } clip && sectionUniform4f != null && cutUniformMatrix4fv != null && cutDovetailMatrixLocation >= 0
+            && cutDovetailUpperLocation >= 0 && cutDovetailLowerLocation >= 0 && cutDovetailWing1Location >= 0 && cutDovetailWing2Location >= 0)
+        {
+            sectionUniform1i(cutColorOnLocation, 2);
+            var m = clip.WorldToGroove;
+            cutUniformMatrix4fv(cutDovetailMatrixLocation, 1, 0, (float*)&m);
+            sectionUniform4f(cutDovetailUpperLocation, clip.Upper.X, clip.Upper.Y, clip.Upper.Z, clip.Upper.W);
+            sectionUniform4f(cutDovetailLowerLocation, clip.Lower.X, clip.Lower.Y, clip.Lower.Z, clip.Lower.W);
+            sectionUniform4f(cutDovetailWing1Location, clip.Wing1.X, clip.Wing1.Y, clip.Wing1.Z, clip.Wing1.W);
+            sectionUniform4f(cutDovetailWing2Location, clip.Wing2.X, clip.Wing2.Y, clip.Wing2.Z, clip.Wing2.W);
+            return;
+        }
         sectionUniform1i(cutColorOnLocation, on ? 1 : 0);
         if (on && sectionUniform4f != null && cutColorPlaneLocation >= 0) sectionUniform4f(cutColorPlaneLocation, plane!.Value.X, plane.Value.Y, plane.Value.Z, plane.Value.W);
     }
 
-    /// <summary>The cut plane's orange (also the local stretch tool's section planes).</summary>
+    /// <summary>The plane's triangles in world space: the square in Planar mode, in Dovetail mode the groove shape in the plane's
+    /// frame (the triangles that can be drawn).</summary>
+    internal List<Vector3> CutPlaneTriangles(CutGizmoView g)
+    {
+        if (g.Groove is not { } groove) { var (a, b, c, d) = CutQuad(g); return [a, b, c, a, c, d]; }
+        var shape = CutGrooveShapeOf(groove);
+        var fill = new List<Vector3>(shape.Triangles.Length);
+        for (var t = 0; t < shape.Triangles.Length / 3; t++)
+            if (shape.Drawable(t))
+                for (var k = 3 * t; k < 3 * t + 3; k++) { var v = shape.Vertices[shape.Triangles[k]]; fill.Add(g.Center + g.AxisX * v.X + g.AxisY * v.Y + g.Normal * v.Z); }
+        return fill;
+    }
+
+    /// <summary>Vertices of the cut plane's triangles for <see cref="DrawCutPlane"/> (scene layout): each triangle lit by its own
+    /// normal, in one colour.</summary>
+    internal static float[] CutPlaneVertices(IReadOnlyList<Vector3> fill, Vector3 color)
+    {
+        var vertices = new float[fill.Count * SceneGeometry.Stride];
+        for (var i = 0; i + 2 < fill.Count; i += 3)
+        {
+            var normal = Vector3.Cross(fill[i + 1] - fill[i], fill[i + 2] - fill[i]);
+            normal = normal.LengthSquared() > 0 && float.IsFinite(normal.LengthSquared()) ? Vector3.Normalize(normal) : Vector3.UnitZ;
+            for (var k = i; k < i + 3; k++)
+            {
+                var at = k * SceneGeometry.Stride;
+                vertices[at] = fill[k].X; vertices[at + 1] = fill[k].Y; vertices[at + 2] = fill[k].Z;
+                vertices[at + 3] = normal.X; vertices[at + 4] = normal.Y; vertices[at + 5] = normal.Z;
+                vertices[at + 6] = color.X; vertices[at + 7] = color.Y; vertices[at + 8] = color.Z;
+            }
+        }
+        return vertices;
+    }
+
+    /// <summary>Draws the cut plane's <paramref name="count"/> triangle vertices from the bound buffer above the scene: lit like the
+    /// scene, at <paramref name="opacity"/>, with no depth test and no depth written, and no outline. Bambu clears the depth buffer,
+    /// draws the plane and clears it again (render_cut_plane_and_grabbers, GLGizmoAdvancedCut.cpp 1665-1686: "Draw cut plane above
+    /// PartPlate / scene geometry"); this frame still draws overlays hidden by the scene after the plane (the selection box), so the
+    /// depth buffer is left as it is. Display only: no pick target.</summary>
+    private unsafe void DrawCutPlane(GlInterface gl, Matrix4x4 matrix, Matrix4x4 view, int count, float opacity)
+    {
+        if (glBlendFunc == null) glBlendFunc = (delegate* unmanaged<int, int, void>)gl.GetProcAddress("glBlendFunc");
+        if (glUniform1f == null) glUniform1f = (delegate* unmanaged<int, float, void>)gl.GetProcAddress("glUniform1f");
+        if (count == 0 || glBlendFunc == null || glUniform1f == null || alphaLocation < 0) return;
+        BindSceneLayout(gl);
+        gl.UseProgram(program);
+        SetSceneUniforms(gl);
+        gl.UniformMatrix4fv(matrixLocation, 1, false, &matrix);
+        gl.UniformMatrix4fv(viewLocation, 1, false, &view);
+        if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, 0);
+        UniformCutColor(false);
+        gl.Enable(0x0BE2); glBlendFunc(0x0302, 0x0303); gl.DepthMask(0); gl.Disable(0x0B71);
+        try
+        {
+            glUniform1f(alphaLocation, opacity);
+            gl.DrawArrays(0x0004, 0, count);
+            glUniform1f(alphaLocation, 1);
+        }
+        finally { gl.DepthMask(1); gl.Enable(0x0B71); gl.Disable(0x0BE2); }
+    }
+
+    /// <summary>The orange of the local stretch tool's section planes (the cut plane's too, before it took the original's colours).</summary>
     public static readonly Vector3 CutPlaneColor = new(1, .42f, .06f);
 
     /// <summary>

@@ -195,11 +195,12 @@ internal static class OrganicSupport
         var obstacles = new SupportAssembly.SafetyObstacles(volumes, support, parallel);
         List<SupportLayer> layers;
         PolygonSet layer0Body;
+        List<SupportOverlapTrim> trimmed;
         TreeShaping.Shaped shaped;
         try
         {
             shaped = TreeShaping.Shape(trees, volumes, grid, support, parallel);
-            layers = SupportAssembly.Assemble(trees, shaped, volumes, grid, support, parallel, out layer0Body, obstacles);
+            layers = SupportAssembly.Assemble(trees, shaped, volumes, grid, support, parallel, out layer0Body, out trimmed, obstacles);
             if (raft is not null)
             {
                 System.Threading.CancellationToken ct = parallel.CancellationToken;
@@ -211,7 +212,7 @@ internal static class OrganicSupport
             obstacles.Stop();
         }
 
-        return new GroupBuild(group, os, layers, layer0Body, grid, frame, overhangs, trees, shaped, support, clipper1);
+        return new GroupBuild(group, os, layers, layer0Body, grid, frame, overhangs, trees, shaped, support, clipper1) { Trimmed = trimmed };
     }
 
     /// <summary>第二段：无筏（含一层筏）时首层法兰外扩出的部分、多层筏时的筏层，减去同盘其他实例同 Z 的支撑区域；然后 S6 出线，回到任务坐标，出报告。</summary>
@@ -247,6 +248,7 @@ internal static class OrganicSupport
             b.Group.ObjectIndex, b.Group.Reference, b.Trees.Stats, b.Trees.Unsupported, b.Shaped.Iterations, b.Shaped.ExtensionLayers, fallbacks)
         {
             Trees = GrowsTrees(b.Overhangs, b.Support.Growth.Tree.TopGapLayers),
+            Trimmed = b.Trimmed,
         };
         return new GroupSupport(b.Group, layers, report);
     }

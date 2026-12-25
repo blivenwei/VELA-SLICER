@@ -617,7 +617,7 @@ public static class DocumentAppend
 
         // 越界耗材复位（先于 Discarded 报出）：会话耗材槽数之外或为负的，对象复位为 1，部件删除该键。
         var changes = new List<CompatibilityChange>();
-        int filaments = MixedFilamentEdit.FilamentIdLimit(plan.Config); // bridge_material_count：混色虚拟号不算越界
+        int filaments = MixedFilamentEdit.FilamentIdLimit(plan.Project ? plan.Config : current.MixConfig); // bridge_material_count：混色虚拟号不算越界（模型文档含读入时开关开的自动行，D-MIX-008）
         // 带映射时按映射改号，映射之外的号按越界复位；映射在读文件前已校验。
         var rule = new FilamentRule(filaments, request.FilamentMap);
         // 工程模式（加模型文件与粘贴）照上游不核对源文件的耗材颜色 / 混色配方，越界号同模型模式复位。

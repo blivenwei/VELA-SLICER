@@ -32,6 +32,12 @@ internal static class DocumentSessionHost
 
     private const int OwnedStateLimit = 8;
 
+    /// <summary>本会话写出、读入过的 3MF 里各对象、零件、副本、贴花的编号：完整路径 → 内容的 SHA-256 与编号。切片、撤销再读同一份文件时取回（D-SES-001 第 10 节）。</summary>
+    private static readonly Dictionary<string, (string Sha, DocumentNumbers Numbers)> FileNumbers = new(StringComparer.Ordinal);
+
+    /// <summary>最近记下的一份编号：下一份文件的编号相同时共用它（多数编辑不改编号）。</summary>
+    private static DocumentNumbers? lastNumbers;
+
     /// <summary>最近一次复制（<c>append-model snapshotOnly</c>）写出的剪贴板快照：内容 SHA-256 与写出时的状态。不随别的 owned 写出挤掉，克隆连续粘贴都能用（D-PERF-010 4.4）。</summary>
     private static (string Sha, DocumentState State)? clipboardSnapshot;
     private static readonly SortedDictionary<string, CancellationTokenSource> Operations = new(StringComparer.Ordinal);
@@ -163,6 +169,22 @@ internal static class DocumentSessionHost
         // 写出前刷新贴花派生（D-DCL-001 4.3）：记忆化保证与随后 TryCommit 刷新出同一结果；OwnedStates 记刷新后的状态。
         state = DecalDerivation.RefreshCancellable(state, cancel);
         cancel.ThrowIfCancellationRequested();
+
+        // 这一步新加的零件此刻还没有 GUID（提交时才补）：先补上，文件与记下的状态带着的就是随后提交补出的同一个
+        // （AssemblyModel.EnsurePartGuids 按零件记录记着）。不补的话，撤销 / 重做回到这一步时零件换成另一个 GUID，
+        // 装配快照里它的位置就认不回来（D-UI-024 12.1 丙）。
+        if (AssemblyModel.EnsurePartGuids(state.Objects) is var identified && identified != state.Objects)
+        {
+            state = state with { Objects = identified };
+        }
+
+        // 只有一个体积的对象上体积自带的耗材号：同提交一样挪到对象上（SoleVolumeFilament，D-SES-001 第 9 节），排在补 GUID 之后。
+        // 不挪的话文件读回来没有这个号（读入会删），文件、记下的状态、随后提交的状态就不是同一个样子。
+        if (SoleVolumeFilament.MoveToObject(state.Objects) is var moved && moved != state.Objects)
+        {
+            state = state with { Objects = moved };
+        }
+
         string? target = null;
         OwnedRegistration? mine = null;
         bool ok = false;
@@ -181,9 +203,11 @@ internal static class DocumentSessionHost
                 }
 
                 mine = new OwnedRegistration(full, sha);
+                var numbers = DocumentNumbers.Of(state.Objects);
                 lock (Gate)
                 {
                     OwnedFiles[full] = (sha, mine);
+                    Remember(full, sha, numbers);
                     for (LinkedListNode<OwnedEntry>? n = OwnedStates.First; n is not null; n = n.Next)
                     {
                         if (string.Equals(n.Value.Path, full, StringComparison.Ordinal))
@@ -265,6 +289,7 @@ internal static class DocumentSessionHost
                 }
 
                 OwnedFiles.Remove(registration.Path);
+                FileNumbers.Remove(registration.Path);
             }
 
             for (LinkedListNode<OwnedEntry>? n = OwnedStates.First; n is not null; n = n.Next)
@@ -278,6 +303,40 @@ internal static class DocumentSessionHost
 
             TryDeleteFile(registration.Path);
         }
+    }
+
+    /// <summary>本会话写出或读入过 <paramref name="path"/> 且内容仍是 <paramref name="sha256"/> 时，它里面各对象、零件、副本、贴花的编号；否则 null。</summary>
+    internal static DocumentNumbers? NumbersOf(string path, string sha256)
+    {
+        string full = Path.GetFullPath(path);
+        lock (Gate)
+        {
+            return FileNumbers.TryGetValue(full, out (string Sha, DocumentNumbers Numbers) known) && string.Equals(known.Sha, sha256, StringComparison.Ordinal) ? known.Numbers : null;
+        }
+    }
+
+    /// <summary>记下读入的文件 <paramref name="source"/> 里各实体的编号；换入成功之后调用。不是 3MF 时（两者为 null）什么都不记。</summary>
+    internal static void RememberNumbers(DocumentSource? source, DocumentNumbers? numbers)
+    {
+        if (source is null || numbers is null)
+        {
+            return;
+        }
+
+        lock (Gate)
+        {
+            Remember(source.Path, source.Sha256Hex, numbers);
+        }
+    }
+
+    private static void Remember(string full, string sha, DocumentNumbers numbers)
+    {
+        if (lastNumbers is null || !lastNumbers.SameAs(numbers))
+        {
+            lastNumbers = numbers;
+        }
+
+        FileNumbers[full] = (sha, lastNumbers);
     }
 
     /// <summary>（测试用）登记之后、成功返回之前调它（参数为文件路径）。</summary>
@@ -468,6 +527,9 @@ internal static class DocumentSessionHost
     public static string? WriteStaged(DocumentState state, string path)
     {
         state = DecalDerivation.Refresh(state); // 同 WriteOwned（D-DCL-001 4.3）
+
+        // 也同 WriteOwned（SoleVolumeFilament，D-SES-001 第 9 节）：切片重新读入的状态不经提交，读入先删号、后刷新派生，刷新之后只剩一个体积时号还在体积上，管线读这份文件会删掉它。
+        state = state with { Objects = SoleVolumeFilament.MoveToObject(state.Objects) };
         try
         {
             ThreeMfPackageWriter.Write(state, generator!, Path.GetFullPath(path), PartPolicyTable.Geometry(), null, replaceExisting: true, stageAsThreeMf: false,

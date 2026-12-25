@@ -428,7 +428,8 @@ internal sealed class UiBuilder
         var applying = false;
         Bind(node, "value", scope, v => { var t = Text(v); if (box.Text != t) { applying = true; box.Text = t; applying = false; } });
         Avalonia.Threading.DispatcherTimer? debounce = null;
-        box.TextChanged += (_, _) =>
+        // TextChanging, not TextChanged: that one is raised after the new text was drawn, when applying is over
+        box.TextChanging += (_, _) =>
         {
             if (applying) return;
             if (key is not null) session.WriteLocal(key, JsonValue.Create(box.Text ?? ""));

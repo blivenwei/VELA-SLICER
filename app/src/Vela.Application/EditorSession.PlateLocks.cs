@@ -9,6 +9,8 @@ public sealed partial class EditorSession
     // the original (its lock only guards arrange and orient): filament presets, colours, object / part filament assignment, mixed recipes
     // and the device recipe synchronization.
     public const string PlateObjectsLocked = "Objects on a locked plate cannot be selected or edited.";
+    /// <summary>The engine's refusal when an edit (a move in a complete project, a cut, a conversion) would put an object onto a locked plate.</summary>
+    public const string ResultEntersLockedPlate = "Edited result would enter a locked plate";
 
     internal static bool IsPlateObjectLocked(SceneSnapshot snapshot, int objectIndex, int instanceIndex = -1) =>
         ReadPlates(snapshot).Any(p => p.Locked && p.Members.Any(m => m.ObjectIndex == objectIndex

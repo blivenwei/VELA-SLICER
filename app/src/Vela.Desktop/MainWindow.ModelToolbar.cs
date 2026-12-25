@@ -40,6 +40,7 @@ public sealed partial class MainWindow
         if (keep != ModelToolOwner.Cut) CloseCutPanel();
         if (keep != ModelToolOwner.Stretch) CloseStretchPanel();
         if (keep != ModelToolOwner.MeshBoolean) CloseMeshBoolean();
+        RefreshToolView();
         return true;
     }
 
@@ -103,7 +104,8 @@ public sealed partial class MainWindow
         RefreshTextToolAvailability();
         RefreshOrientToolAvailability();
         RefreshMeshBooleanAvailability();
-        ApplyAssemblyViewLock();   // last: the assembly view greys what the refreshes above enabled
+        ApplyAssemblyViewLock();   // after them: the assembly view greys what the refreshes above enabled
+        RefreshToolView();         // last: a refresh above may have closed its tool
     }
 
     private Control CreateModelToolbar(Panel scene)

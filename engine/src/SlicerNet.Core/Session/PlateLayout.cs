@@ -120,16 +120,25 @@ internal sealed class PlateLayout
         (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) b = WorldBounds(o, i) ?? (0, 0, 0, 0, 0, 0);
         for (int k = 0; k < PlateCount; k++)
         {
-            (double ox, double oy, _) = Origin(k);
-            double bx0 = BedMin.X + ox - SceneEpsilon, by0 = BedMin.Y + oy - SceneEpsilon, bz0 = -SceneEpsilon;
-            double bx1 = BedMax.X + ox + SceneEpsilon, by1 = BedMax.Y + oy + SceneEpsilon, bz1 = _height + SceneEpsilon;
-            if (bx0 < b.MaxX && bx1 > b.MinX && by0 < b.MaxY && by1 > b.MinY && bz0 < b.MaxZ && bz1 > b.MinZ)
+            if (Intersects(k, b))
             {
                 return k;
             }
         }
 
         return null;
+    }
+
+    /// <summary>实例与盘 <paramref name="k"/> 的盘盒是否严格相交（同 <see cref="PlateOf"/> 的判定；原版 <c>PartPlate::intersect_instance</c>）。</summary>
+    public bool Intersects(int k, DocumentObject o, DocumentInstance i) =>
+        k >= 0 && k < PlateCount && Intersects(k, WorldBounds(o, i) ?? (0, 0, 0, 0, 0, 0));
+
+    private bool Intersects(int k, (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) b)
+    {
+        (double ox, double oy, _) = Origin(k);
+        double bx0 = BedMin.X + ox - SceneEpsilon, by0 = BedMin.Y + oy - SceneEpsilon, bz0 = -SceneEpsilon;
+        double bx1 = BedMax.X + ox + SceneEpsilon, by1 = BedMax.Y + oy + SceneEpsilon, bz1 = _height + SceneEpsilon;
+        return bx0 < b.MaxX && bx1 > b.MinX && by0 < b.MaxY && by1 > b.MinY && bz0 < b.MaxZ && bz1 > b.MinZ;
     }
 
     /// <summary>

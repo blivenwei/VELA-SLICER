@@ -29,20 +29,29 @@ internal static class AppCommands
         return Task.FromResult(CliContext.Ok(new JsonObject { ["commands"] = list }));
     }
 
-    [CliCommand("app", Description = "State of every project tab: busy, open dialog, tool, tab, project, plates and their slice state.", Tags = ["read"])]
+    [CliCommand("app", Description = "State of every project tab: busy, open dialog, tool, tab, project, plates and their slice state. "
+        + "Also whether the app is a test instance and whether it may reach real printers.", Tags = ["read"])]
     private static Task<CliReply> Status(CliContext c)
     {
         var dialog = CliContext.OpenDialog();
         var sessions = new JsonArray(c.Host.Windows.Select(w => (JsonNode?)w.CliStatus()).ToArray());
-        return Task.FromResult(CliContext.Ok(new JsonObject
-        {
-            ["active_session"] = c.Host.ActiveWorkspace?.WorkspaceSessionId.ToString(),
-            ["dialog"] = dialog is null ? null : CliContext.DialogName(dialog),
-            ["sessions"] = sessions,
-            ["data_root"] = DataRoot.Root,
-            ["pid"] = Environment.ProcessId,
-        }));
+        return Task.FromResult(CliContext.Ok(StatusReply(c.Host.ActiveWorkspace?.WorkspaceSessionId.ToString(), dialog is null ? null : CliContext.DialogName(dialog), sessions,
+            Vela.Application.Upload.RealPrinterAccess.TestInstance, Vela.Application.Upload.RealPrinterAccess.Withheld)));
     }
+
+    /// <summary><c>test_instance</c>: the process was started with VELA_TEST_NO_ACTIVATE=1 (as <c>slicer-cli instance start</c> does).
+    /// <c>real_printer</c>: it may reach real printers, which is false only in a test instance started without
+    /// <c>--real-printer</c> (D-AUT-001 20.7). A session that drives an instance checks both before its first other command.</summary>
+    internal static JsonObject StatusReply(string? activeSession, string? dialog, JsonArray sessions, bool testInstance, bool realPrintersWithheld) => new()
+    {
+        ["active_session"] = activeSession,
+        ["dialog"] = dialog,
+        ["sessions"] = sessions,
+        ["data_root"] = DataRoot.Root,
+        ["pid"] = Environment.ProcessId,
+        ["test_instance"] = testInstance,
+        ["real_printer"] = !realPrintersWithheld,
+    };
 
     [CliCommand("app", Description = "App build, engine build, message table hash and the validator versions the app accepts.", Tags = ["read"])]
     private static Task<CliReply> Version(CliContext c)

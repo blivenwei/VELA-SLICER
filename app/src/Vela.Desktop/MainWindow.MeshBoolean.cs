@@ -145,6 +145,7 @@ public sealed partial class MainWindow
         viewport.MeshColorOverride = null;
         if (viewport.ShowOnly is not null && !MeasureActive) viewport.ShowOnly = null;
         if (meshBooleanButton is not null) MarkGizmoButton(meshBooleanButton, false);
+        RefreshToolView();
     }
 
     /// <summary>The lists from the current selection; false when the selection has no mode.</summary>
@@ -310,7 +311,7 @@ public sealed partial class MainWindow
         panel.DetachedFromVisualTree += (_, _) =>
         {
             if (booleanSceneHost is not null) booleanSceneHost.LayoutUpdated -= OnBooleanSceneLayout;
-            booleanSceneHost = null; panel.IsVisible = false; booleanOpen = false;
+            booleanSceneHost = null; CloseMeshBoolean();
         };
         panel.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty && panel.IsVisible) PositionBooleanPanel(); };
         var layer = new Canvas { Name = "MeshBooleanLayer", ClipToBounds = true };

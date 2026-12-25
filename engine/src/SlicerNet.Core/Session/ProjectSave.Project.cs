@@ -74,7 +74,7 @@ public static partial class ProjectSave
         {
             ThreeMfPackageWriter.Write(state, generator, target, plan.Table, temp =>
             {
-                difference = VerifyProject(temp, state, facts, library, cancel);
+                difference = VerifyProject(temp, state, plan.Facts, library, cancel);
                 verified = difference is null;
                 return verified;
             }, overwrite, true, System.IO.Compression.CompressionLevel.Optimal, CancellationToken.None); // 用户保存：Optimal；写出本身不取消（校验回调里另查令牌）
@@ -107,6 +107,8 @@ public static partial class ProjectSave
         // 按模型模式存法由选择重组带编辑层的配置；文件没有工程配置时照原版写编辑层本身。
         byte[]? settings = null;
         ImmutableSortedDictionary<string, string> layer = facts.ConfigurationSupported ? facts.GlobalOverrides : DocumentState.EmptySettings;
+        // 打开时"自动生成混色渐变"开着：照原版把全部混色行（含没动过的自动行）写进工程配置（D-MIX-008 §4）。写出与重开核对用加了它的事实，会话不变。
+        facts = WithAutoRows(state, facts, ref layer);
         if (facts.HasProjectSettings || layer.Count > 0)
         {
             if (layer.Count > 0 && facts.HasProjectSettings && state.Presets?.Sources is { } sources)
@@ -183,7 +185,7 @@ public static partial class ProjectSave
         ColourSourceParts? colour = colourTransfer ? new ColourSourceParts(colourSource) : null;
         var table = new PartPolicyTable().Add(new FilamentSequenceParts(SamePlates(state, facts)));
         table.Add(files).Add(new ProjectArtefactParts(keepEmbeddedPresets: true, keepPlateImages: keepPlateImages)).Add(new GeometryParts()).Add(new ModelSettingsParts(files))
-            .Add(new EmbossFileParts()).Add(new DecalParts()).Add(new AssemblyModelParts()).Add(new EmbeddedProcessParts(settings, sourcePresetsKept: true));
+            .Add(new EmbossFileParts()).Add(new DecalParts()).Add(new AssemblyModelParts()).Add(new ExplosionPlanParts()).Add(new EmbeddedProcessParts(settings, sourcePresetsKept: true));
         // 逐层自定义 G-code 由会话的盘记录写；暂停 / 模板文本取所写的工程配置（未改动时照拷源包的那份）。
         byte[]? written = settings;
         if (written is null && facts.HasProjectSettings)
@@ -206,6 +208,43 @@ public static partial class ProjectSave
         }
 
         return new ProjectWritePlan(state, facts, table, colour);
+    }
+
+    /// <summary>
+    /// 原版侧栏同步（2.4.1 Plater.cpp 7397–7427，Lix 3bd21e04 Plater.cpp 9590–9619）在自动生成开时把 <c>serialize_custom_entries</c> 的全部行写进工程配置、随工程保存。
+    /// 预设可重建时把它叠进全局编辑层 <paramref name="layer"/>（与混色编辑同路，<see cref="MixedFilamentEdit.ProjectApply"/>）；不可重建时换进文件全局配置。
+    /// 文件里已是这些行（如本库存过的工程）时不动，照源包逐字节拷贝。开关关时原样返回。
+    /// </summary>
+    private static ProjectFacts WithAutoRows(DocumentState state, ProjectFacts facts, ref ImmutableSortedDictionary<string, string> layer)
+    {
+        if (!facts.AutoGenerateGradients)
+        {
+            return facts;
+        }
+
+        const string Key = "mixed_filament_definitions";
+        if (facts.ConfigurationSupported)
+        {
+            if (ProjectLoad.WithLayer(state.Config, layer, out _) is not { } layered)
+            {
+                return facts;   // 叠不上的编辑层由写出处照旧回 ConfigurationInvalid
+            }
+
+            SessionConfig persisted = MixedFilamentEdit.WithAutoRows(layered, ProjectLoad.WithAutoGenerate(layered, facts));
+            if (!persisted.TryGet(Key, out string text) || (layered.TryGet(Key, out string current) && current == text))
+            {
+                return facts;
+            }
+
+            layer = layer.SetItem(Key, text);
+            return facts with { GlobalOverrides = layer };
+        }
+
+        SessionConfig global = SessionConfig.Defaults.Overlay(facts.GlobalConfig);
+        SessionConfig saved = MixedFilamentEdit.WithAutoRows(global, ProjectLoad.WithAutoGenerate(global, facts));
+        return saved.TryGet(Key, out string defs) && !(facts.GlobalConfig.TryGetValue(Key, out string? before) && before == defs)
+            ? facts with { GlobalConfig = facts.GlobalConfig.SetItem(Key, defs) }
+            : facts;
     }
 
     /// <summary>盘集与载入时相同：同样的盘实体 ID、同样的次序（即盘号不变）。没有载入记录时为否。</summary>
@@ -256,10 +295,16 @@ public static partial class ProjectSave
                 continue;
             }
 
-            ConfigValue v = Value(kv.Key, kv.Value);
-            root[kv.Key] = v.Shape == ValueShape.Vector
-                ? new System.Text.Json.Nodes.JsonArray([.. v.Elements.Select(x => (System.Text.Json.Nodes.JsonNode?)System.Text.Json.Nodes.JsonValue.Create(x))])
-                : System.Text.Json.Nodes.JsonValue.Create(v.Text);
+            root[kv.Key] = Node(kv.Key, kv.Value);
+            changed = true;
+        }
+
+        // 打开时"自动生成混色渐变"关着：导入已照原版侧栏同步丢掉定义串里的自动行（DocumentImport.WithoutAutoMixRows），原版随即把只含自定义行的序列化写进工程配置、随工程保存
+        // 〔2.4.1 Plater.cpp 7397–7427〕；源包里的自动行不照拷（D-MIX-008 §4）。
+        const string Definitions = "mixed_filament_definitions";
+        if (!facts.AutoGenerateGradients && root[Definitions] is { } raw && DocumentImport.HasAutoRow(RawText(raw)) && facts.GlobalConfig.TryGetValue(Definitions, out string? kept))
+        {
+            root[Definitions] = Node(Definitions, kept);
             changed = true;
         }
 
@@ -281,6 +326,19 @@ public static partial class ProjectSave
 
         return changed ? Encoding.UTF8.GetBytes(root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true })) : null;
     }
+
+    private static System.Text.Json.Nodes.JsonNode Node(string key, string text)
+    {
+        ConfigValue v = Value(key, text);
+        return v.Shape == ValueShape.Vector
+            ? new System.Text.Json.Nodes.JsonArray([.. v.Elements.Select(x => (System.Text.Json.Nodes.JsonNode?)System.Text.Json.Nodes.JsonValue.Create(x))])
+            : System.Text.Json.Nodes.JsonValue.Create(v.Text);
+    }
+
+    /// <summary>文件里一个键的原文：字符串照原样，数组取第一项（定义串是单项向量）。</summary>
+    private static string RawText(System.Text.Json.Nodes.JsonNode node) =>
+        node is System.Text.Json.Nodes.JsonArray a ? (a.Count > 0 && a[0] is System.Text.Json.Nodes.JsonValue first && first.TryGetValue(out string? item) ? item : string.Empty)
+        : node is System.Text.Json.Nodes.JsonValue v && v.TryGetValue(out string? text) ? text : string.Empty;
 
     private static ConfigValue Value(string key, string text) =>
         LixDefaults.TryGet(key, out LixDefaults.Entry? e) && e.Type.EndsWith('s') && NativeOptionCodec.TryGetItems(key, text, out string[] items)

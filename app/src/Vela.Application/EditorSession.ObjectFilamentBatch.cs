@@ -11,7 +11,9 @@ public sealed partial class EditorSession
     internal const string ObjectFilamentsRollbackFailed = "Setting the filament of the selected items failed and could not be undone; editing has stopped for engine recovery.";
 
     /// <summary>Assigns filaments to several objects (VolumeIndex -1) or parts at once: one undo step, all or nothing. Filament is 1-based; 0
-    /// on a part means "follows the object". Assignments run in the given order (an object setting clears its parts' own values).</summary>
+    /// on a part means "follows the object". Assignments run in the given order (the engine clears the own values of an object's model
+    /// parts when the object is set, also to the number it has); one the scene holds already is not sent, and when the engine changed
+    /// nothing there is no undo step.</summary>
     public async Task<KernelResult> SetObjectFilamentsAsync(IReadOnlyList<ObjectFilamentAssignment> assignments, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(assignments);
@@ -36,27 +38,21 @@ public sealed partial class EditorSession
             var objects = previous.Geometry.Json.GetProperty("objects");
             foreach (var a in assignments)
                 if (CheckAssignment(objects, a) is { } invalid) return invalid;
-            // The assignments that change the Document's map, each seeing the ones before it.
-            var map = previous.ObjectFilaments ?? ObjectFilamentMap.Empty;
-            var next = map;
-            var changes = new List<ObjectFilamentAssignment>();
-            foreach (var a in assignments)
-            {
-                if (next.Get(a.ObjectIndex, a.VolumeIndex) == a.Filament) continue;
-                next = next.With(a.ObjectIndex, a.VolumeIndex, a.Filament);
-                changes.Add(a);
-            }
-            if (changes.Count == 0) return new(ErrorCode.Success);
+            // Nothing to send when the scene holds every assignment already (HoldsFilament): no re-import for it either.
+            if (assignments.All(a => HoldsFilament(objects[a.ObjectIndex], a.VolumeIndex, a.Filament))) return new(ErrorCode.Success);
             var resynced = await ResyncNativeModelAsync(linked.Token);
             if (!resynced.IsSuccess) return resynced;
-            JsonElement summary = default;
+            // Each assignment is tested against the scene the engine returned for the ones before it: what an object's filament
+            // clears is the engine's rule, read from its reply.
+            var summary = previous.Geometry.Json;
             var applied = false;
             KernelResult? failure = null;
             try
             {
-                foreach (var a in changes)
+                foreach (var a in assignments)
                 {
                     if (linked.Token.IsCancellationRequested) { failure = new(ct.IsCancellationRequested ? ErrorCode.Cancelled : ErrorCode.WorkerExited); break; }
+                    if (HoldsFilament(SceneItem(summary.GetProperty("objects"), a.ObjectIndex), a.VolumeIndex, a.Filament)) continue;
                     var response = await worker.RequestAsync("object-config", new { objectIndex = a.ObjectIndex, volumeIndex = a.VolumeIndex,
                         config = new Dictionary<string, string> { ["extruder"] = a.Filament.ToString(CultureInfo.InvariantCulture) } }, linked.Token);
                     // Native rejects atomically: the live model is unchanged by an error reply.
@@ -70,13 +66,23 @@ public sealed partial class EditorSession
             if (failure is null)
             {
                 SceneGeometry geometry;
-                try { geometry = RecolorGeometry(previous.Geometry, summary, previous.ConfigurationJson); }
+                var next = previous.ObjectFilaments ?? ObjectFilamentMap.Empty;
+                try
+                {
+                    var touched = assignments.Select(a => a.ObjectIndex).Distinct().ToArray();
+                    var after = summary.GetProperty("objects");
+                    // The engine changed nothing in any of them (the numbers they held already, nothing to clear): no undo step.
+                    if (touched.All(o => SameOwnFilaments(objects[o], SceneItem(after, o)))) return new(ErrorCode.Success);
+                    next = FilamentsFromReply(next, previous.Geometry.Json, summary, touched);
+                    geometry = RecolorGeometry(previous.Geometry, summary, previous.ConfigurationJson);
+                }
                 catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or InvalidDataException)
                 { applied = true; failure = new(ErrorCode.ProtocolMismatch, ex.Message); geometry = previous.Geometry; }
                 if (failure is null)
                 {
-                    if (Document.TryPublish(previous.Revision, () => Document.SetObjectFilaments(next, geometry)))
-                    { nativeObjectFilaments = next; return new(ErrorCode.Success); }
+                    var map = next;
+                    if (Document.TryPublish(previous.Revision, () => Document.SetObjectFilaments(map, geometry)))
+                    { nativeObjectFilaments = map; return new(ErrorCode.Success); }
                     failure = new(ErrorCode.Cancelled, "Scene changed while assigning the filaments.");
                 }
             }
@@ -108,8 +114,9 @@ public sealed partial class EditorSession
         return null;
     }
 
-    /// <summary>Complete project: one project-object-config per changed item, then one Document step. A failure part-way sends the inverse
-    /// settings and rebinds the unchanged Document to that native revision; if even that fails, editing stops for engine recovery.</summary>
+    /// <summary>Complete project: one project-object-config per item the scene does not hold already, then one Document step (none when
+    /// the engine changed nothing: the Document only follows its revision). A failure part-way sends the inverse settings and rebinds
+    /// the unchanged Document to that native revision; if even that fails, editing stops for engine recovery.</summary>
     private async Task<KernelResult> SetProjectObjectFilamentsAsync(SceneSnapshot previous, ProjectReadAuthority authority,
         IReadOnlyList<ObjectFilamentAssignment> assignments, CancellationToken ct)
     {
@@ -128,8 +135,7 @@ public sealed partial class EditorSession
                 if (ct.IsCancellationRequested) { failure = new(ErrorCode.Cancelled); break; }
                 var obj = native.Summary.GetProperty("objects")[a.ObjectIndex];
                 var volumes = obj.GetProperty("volumes");
-                var current = a.VolumeIndex < 0 ? ObjectExtruder(obj) : OwnExtruder(volumes[a.VolumeIndex]);
-                if (current == a.Filament) continue;
+                if (HoldsFilament(obj, a.VolumeIndex, a.Filament)) continue;
                 var edit = new ProjectExtruderEdit(obj.GetProperty("id").GetUInt64(),
                     a.VolumeIndex < 0 ? -1 : checked((long)volumes[a.VolumeIndex].GetProperty("id").GetUInt64()), a.Filament);
                 var step = await RequestProjectObjectConfigAsync(native, scene, edit);
@@ -137,16 +143,19 @@ public sealed partial class EditorSession
                 native = step.Value; scene = native.PublishedSceneRevision;
             }
         }
-        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException or OverflowException)
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException or OverflowException or InvalidDataException)
         { failure = new(ErrorCode.ProtocolMismatch, ex.Message); }
         if (ReferenceEquals(native, authority)) return failure ?? new(ErrorCode.Success);
         if (failure is null)
         {
             var moved = native;
+            var unchanged = ProjectFilamentsUnchanged(authority, moved, assignments.Select(a => a.ObjectIndex));
             if (Document.TryPublish(previous.Revision, () =>
             {
                 if (Document.Snapshot().ContentKey != previous.ContentKey) throw new OperationCanceledException("Scene identity changed before publication.");
-                Document.AdoptProjectState(moved, ProjectGeometry(moved, previous.Geometry));
+                // The engine changed nothing: the Document follows its revision, no undo step, and the plate results stay current.
+                if (unchanged) Document.RebindRolledBackProject(moved, sliceInputUnchanged: true);
+                else Document.AdoptProjectState(moved, ProjectGeometry(moved, previous.Geometry));
             })) return new(ErrorCode.Success);
             failure = new(ErrorCode.Cancelled, "Scene changed while assigning the filaments.");
             if (Document.Revision != previous.Revision) return failure;   // another edit bound the Document already
@@ -154,13 +163,9 @@ public sealed partial class EditorSession
         // Roll back: native takes the Document's filaments again, then the Document binds to that native revision.
         try
         {
-            foreach (var edit in ProjectExtruderDiff(native.Summary, authority.Summary))
-            {
-                var step = await RequestProjectObjectConfigAsync(native, scene, edit);
-                if (!step.IsSuccess || step.Value is null) return BlockProjectGeometryRecovery(step.ErrorCode, ObjectFilamentsRollbackFailed + " " + step.Message);
-                native = step.Value; scene = native.PublishedSceneRevision;
-            }
-            var restored = native;
+            var rolledBack = await ReplayProjectFilamentsAsync(native, scene, authority.Summary);
+            if (rolledBack.Failure is { } refused) return BlockProjectGeometryRecovery(refused.ErrorCode, ObjectFilamentsRollbackFailed + " " + refused.Message);
+            var restored = rolledBack.Native;
             if (!Document.TryPublish(previous.Revision, () => Document.RebindRolledBackProject(restored)))
                 return BlockProjectGeometryRecovery(ErrorCode.Cancelled, ObjectFilamentsRollbackFailed);
         }

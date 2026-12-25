@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using SlicerNet.Core.Mesh;
 
 namespace SlicerNet.Core.Session;
@@ -42,8 +44,9 @@ public static class ProjectGeomEdit
     // ---- project-transforms ----
 
     /// <summary>
-    /// project-transforms：<paramref name="transforms"/> 为 <c>{instances, volumes?, drop}</c>。实例与部件换成新矩阵后只对受影响的实例落床（部件编辑波及该对象全部实例）；实例不
-    /// 得因此换盘或进入锁定盘。盘成员表不变。
+    /// project-transforms：<paramref name="transforms"/> 为 <c>{instances, volumes?, drop}</c>。实例与部件换成新矩阵后只对受影响的实例落床（部件编辑波及该对象全部实例）；
+    /// 受影响的实例按位置重新归盘（D-MPL-004，照原版 <c>PartPlateList::notify_instance_update</c>）：仍与原盘相交的留在原盘，否则移到第一块相交的盘，都不相交时留在原盘（K-MPL-11）。
+    /// 所在盘锁定的实例不得编辑，换盘不得进入锁定盘（本库沿用的盘锁规则）。
     /// </summary>
     public static ProjectGeomOutcome Transforms(DocumentState state, ProjectFacts facts, JsonElement transforms)
     {
@@ -129,12 +132,14 @@ public static class ProjectGeomEdit
                 return Invalid("Duplicate project instance transform");
             }
 
-            if (MemberPlate(state, objectId, instanceId, out string? memberError) is not { } plate)
+            // 不在任何盘上的实例（盘外）照原版可以移动；成员表有歧义时拒绝。
+            DocumentPlate? plate = StoredPlate(state, objectId, instanceId, out string? memberError).Plate;
+            if (memberError is not null)
             {
-                return Invalid(memberError!);
+                return Invalid(memberError);
             }
 
-            if (plate.Locked && !assemble)
+            if (plate is { Locked: true } && !assemble)
             {
                 return Invalid(InstanceTransformEdit.LockedPlateMessage);
             }
@@ -190,12 +195,13 @@ public static class ProjectGeomEdit
             DocumentObject owner = state.Objects[obj];
             for (int i = 0; i < owner.Instances.Length; i++)
             {
-                if (MemberPlate(state, owner.Id, owner.Instances[i].Id, out string? memberError) is not { } plate)
+                DocumentPlate? plate = StoredPlate(state, owner.Id, owner.Instances[i].Id, out string? memberError).Plate;
+                if (memberError is not null)
                 {
-                    return Invalid(memberError!);
+                    return Invalid(memberError);
                 }
 
-                if (plate.Locked && !assemble)
+                if (plate is { Locked: true } && !assemble)
                 {
                     return Invalid(InstanceTransformEdit.LockedPlateMessage);
                 }
@@ -227,33 +233,136 @@ public static class ProjectGeomEdit
         TransformDrop mode = drop switch { "move" => TransformDrop.Move, "none" => TransformDrop.None, _ => TransformDrop.Rotate };
         ImmutableArray<DocumentObject> next = InstanceTransformEdit.ApplyTransforms(state.Objects, instances, volumes, mode, (o, i) => affected.Contains((o, i)));
 
-        // 按位置归盘：实例不得换盘（含原本在盘外或压线的），也不得进入锁定盘。
+        DocumentState candidate = state with { Objects = next };
+        if (Reassign(candidate, affected, out ImmutableArray<DocumentPlate> plates, out HashSet<ulong> gained) is { } refused)
+        {
+            return refused;
+        }
+
+        candidate = candidate with { Plates = plates };
+        if (gained.Count == 0)
+        {
+            return ProjectGeomOutcome.Ok(candidate);
+        }
+
+        return ValidatePlates(candidate, facts, "ConfigurationInvalid", gained) is { } invalid ? invalid : ProjectGeomOutcome.Ok(candidate);
+    }
+
+    /// <summary>
+    /// 移动后按位置重新归盘〔OrcaSlicer 2.5.2 <c>PartPlate.cpp</c> 7257–7389 <c>PartPlateList::notify_instance_update</c>，Snapmaker Orca 2.4.1 同〕：存储的所在盘仍与实例相交时
+    /// 不动；否则从原盘移出，加到第一块（盘序）与之相交的盘。都不相交时原版归"不可打印盘"，本库留在原盘（K-MPL-11），原本不在任何盘上的仍不在。相交同 <see cref="PlateLayout.PlateOf"/>（盘盒外扩
+    /// 1e-4、z 到 printable_height、只计模型部件）。新成员按（对象、实例）次序插入目标盘的成员表（原版 <c>obj_to_instance_set</c> 为有序集合）。目标盘锁定时拒绝
+    /// （<see cref="EnteredLocked"/>）。<paramref name="gained"/> 为新进了实例的盘实体 ID；盘布局建不成时不改成员表。
+    /// </summary>
+    private static ProjectGeomOutcome? Reassign(DocumentState state, IEnumerable<(int Object, int Instance)> affected, out ImmutableArray<DocumentPlate> plates,
+        out HashSet<ulong> gained)
+    {
+        plates = state.Plates;
+        gained = [];
         PlateLayout? layout = PlateLayout.TryCreate(state.Config, state.Plates.Length);
-        int?[][] before = InstanceTransformEdit.Membership(state.Objects, layout);
-        int?[][] after = InstanceTransformEdit.Membership(next, layout);
+        if (layout is null)
+        {
+            return null;
+        }
+
+        var order = new Dictionary<ulong, int>();
+        for (int o = 0; o < state.Objects.Length; o++)
+        {
+            order[state.Objects[o].Id] = o;
+        }
+
+        var lists = new List<(ulong ObjectId, ulong InstanceId)>[state.Plates.Length];
+        for (int k = 0; k < lists.Length; k++)
+        {
+            lists[k] = [.. state.Plates[k].Members ?? []];
+        }
+
+        bool changed = false;
         foreach ((int o, int i) in affected)
         {
-            if (after[o][i] != before[o][i])
+            DocumentObject obj = state.Objects[o];
+            DocumentInstance inst = obj.Instances[i];
+            (ulong, ulong) key = (obj.Id, inst.Id);
+            int stored = Array.FindIndex(lists, l => l.Contains(key));
+            if (stored >= 0 && layout.Intersects(stored, obj, inst))
             {
-                return Invalid("Project transforms cannot move an instance between plates");
+                continue;
             }
 
-            if (InstanceTransformEdit.IsLocked(state, layout, after[o][i]))
+            // 移到所有盘外：原版归"不可打印盘"（不属于任何盘）；本库留在原盘（K-MPL-11：应用只画盘成员，不在任何盘上的实例画不出来）。
+            int? destination = layout.PlateOf(obj, inst);
+            if (destination is null || destination == stored)
+            {
+                continue;
+            }
+
+            if (destination is int d && d < state.Plates.Length && state.Plates[d].Locked)
             {
                 return Invalid(EnteredLocked);
             }
+
+            if (stored >= 0)
+            {
+                lists[stored].Remove(key);
+            }
+
+            if (destination is int target && target < lists.Length)
+            {
+                List<(ulong ObjectId, ulong InstanceId)> list = lists[target];
+                int at = list.FindIndex(m => Rank(state, order, m).CompareTo((o, i)) > 0);
+                list.Insert(at < 0 ? list.Count : at, key);
+                gained.Add(state.Plates[target].EntityId);
+            }
+
+            changed = true;
         }
 
-        return ProjectGeomOutcome.Ok(state with { Objects = next });
+        if (changed)
+        {
+            ImmutableArray<DocumentPlate>.Builder b = state.Plates.ToBuilder();
+            for (int k = 0; k < b.Count; k++)
+            {
+                b[k] = b[k] with { Members = [.. lists[k]] };
+            }
+
+            plates = b.ToImmutable();
+        }
+
+        return null;
+    }
+
+    /// <summary>成员的（对象下标、实例下标）；找不到的排最后。</summary>
+    private static (int, int) Rank(DocumentState state, Dictionary<ulong, int> order, (ulong ObjectId, ulong InstanceId) member)
+    {
+        if (!order.TryGetValue(member.ObjectId, out int o))
+        {
+            return (int.MaxValue, int.MaxValue);
+        }
+
+        ImmutableArray<DocumentInstance> instances = state.Objects[o].Instances;
+        for (int i = 0; i < instances.Length; i++)
+        {
+            if (instances[i].Id == member.InstanceId)
+            {
+                return (o, i);
+            }
+        }
+
+        return (o, int.MaxValue);
     }
 
     // ---- project-cut ----
 
     /// <summary>
     /// project-cut：切 <paramref name="objectId"/> / <paramref name="instanceId"/> 所指的整个对象；源对象的成员从各盘删去，切出的对象（各一个实例）加到源盘末尾；结果不得进入锁定盘，各盘配
-    /// 置照盘设置校验。
+    /// 置照盘设置校验。成功时带结果报告（<c>workflowReport</c>，见 <see cref="CutReport"/>）。
     /// </summary>
-    public static ProjectGeomOutcome Cut(DocumentState state, ProjectFacts facts, ulong objectId, ulong instanceId, JsonElement cut)
+    public static ProjectGeomOutcome Cut(DocumentState state, ProjectFacts facts, ulong objectId, ulong instanceId, JsonElement cut) =>
+        Cut(state, facts, objectId, instanceId, cut, null, CancellationToken.None);
+
+    /// <summary>同上，带进度与取消：<paramref name="progress"/> 收切割的 0～100；<paramref name="cancel"/> 在切割的检查点上查，取消时抛 <see cref="OperationCanceledException"/>。</summary>
+    public static ProjectGeomOutcome Cut(
+        DocumentState state, ProjectFacts facts, ulong objectId, ulong instanceId, JsonElement cut, Action<int>? progress, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(facts);
@@ -262,9 +371,9 @@ public static class ProjectGeomEdit
             return ProjectGeomOutcome.Fail("Unsupported", Unsupported);
         }
 
-        if (CutModelEdit.ParseCut(cut, 0, 0) is not { } request)
+        if (CutModelEdit.ParseCut(cut, 0, 0, out string? grooveError) is not { } request)
         {
-            return Invalid("Cut request must be an object");
+            return Invalid(grooveError ?? "Cut request must be an object");
         }
 
         if (Locate(state, objectId, instanceId) is not { } target)
@@ -278,11 +387,40 @@ public static class ProjectGeomEdit
             return ProjectGeomOutcome.Fail(refused);
         }
 
-        return Topology(state, facts, objectId, instanceId, splitsObject: true, s =>
+        List<int> pieces = [];
+        ProjectGeomOutcome outcome = Topology(state, facts, objectId, instanceId, splitsObject: true, s =>
         {
-            SessionOutcome built = CutModelEdit.Build(s, request, out List<int> added);
+            SessionOutcome built = CutModelEdit.Build(s, request, out List<int> added, progress, cancel);
+            pieces = added;
             return (built, added);
         });
+        return outcome.Succeeded && outcome.State is { } cutState ? outcome with { WorkflowReport = CutReport(cutState, pieces) } : outcome;
+    }
+
+    /// <summary>
+    /// project-cut 的结果报告（<c>workflowReport</c>）：<c>{results: [{objectId, openEdges}]}</c>，切出的各对象的实体 ID 与开边数
+    /// （<see cref="CutModelEdit.OpenEdges"/>），次序同结果（上半、下半）。封口没合上的结果照原版保留，数目报给调用方（D-CUT-002 7.6）。
+    /// </summary>
+    internal static string CutReport(DocumentState state, IReadOnlyList<int> added)
+    {
+        using var buffer = new MemoryStream();
+        using (var w = new Utf8JsonWriter(buffer))
+        {
+            w.WriteStartObject();
+            w.WriteStartArray("results");
+            foreach (int o in added)
+            {
+                w.WriteStartObject();
+                w.WriteNumber("objectId", state.Objects[o].Id);
+                w.WriteNumber("openEdges", CutModelEdit.OpenEdges(state.Objects[o]));
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
     // ---- project-geometry-tools ----
@@ -457,6 +595,31 @@ public static class ProjectGeomEdit
         return null;
     }
 
+    /// <summary>实例在存储成员表里的盘（下标、记录）：不在任何盘上为 (-1, null)、<paramref name="error"/> 为 null；在多块盘上时 <paramref name="error"/> 为原版文字。</summary>
+    internal static (int Index, DocumentPlate? Plate) StoredPlate(DocumentState state, ulong objectId, ulong instanceId, out string? error)
+    {
+        error = null;
+        (int, DocumentPlate?) found = (-1, null);
+        for (int k = 0; k < state.Plates.Length; k++)
+        {
+            foreach ((ulong o, ulong i) in state.Plates[k].Members ?? [])
+            {
+                if (o == objectId && i == instanceId)
+                {
+                    if (found.Item1 >= 0)
+                    {
+                        error = "Project instance has ambiguous plate membership";
+                        return (-1, null);
+                    }
+
+                    found = (k, state.Plates[k]);
+                }
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>实例所在的盘（存储的成员表，须唯一）；不唯一或没有时 null 与原版文字。</summary>
     internal static DocumentPlate? MemberPlate(DocumentState state, ulong objectId, ulong instanceId, out string? error)
     {
@@ -507,9 +670,10 @@ public static class ProjectGeomEdit
 
     /// <summary>
     /// 各盘的盘设置校验：该盘的有效配置，叠上盘上对象的设置（螺旋花瓶时）；第一条问题 "&lt;key&gt;: &lt;message&gt;" 以 <paramref name="code"/> 回（切割 / 拓扑为
-    /// InvalidConfiguration →ConfigurationInvalid，工作流为 InvalidArgument）。有效配置组合失败时回 <c>project-configuration</c> 的码与文字。
+    /// InvalidConfiguration →ConfigurationInvalid，工作流为 InvalidArgument）。有效配置组合失败时回 <c>project-configuration</c> 的码与文字。<paramref name="only"/> 不为 null 时只查其中的盘
+    /// （实体 ID）。
     /// </summary>
-    internal static ProjectGeomOutcome? ValidatePlates(DocumentState state, ProjectFacts facts, string code)
+    internal static ProjectGeomOutcome? ValidatePlates(DocumentState state, ProjectFacts facts, string code, IReadOnlySet<ulong>? only = null)
     {
         var index = new Dictionary<ulong, int>();
         for (int o = 0; o < state.Objects.Length; o++)
@@ -519,6 +683,11 @@ public static class ProjectGeomEdit
 
         foreach (DocumentPlate plate in state.Plates)
         {
+            if (only is not null && !only.Contains(plate.EntityId))
+            {
+                continue;
+            }
+
             if (ProjectLoad.PlateConfiguration(state, facts, plate.EntityId, out string failed, out string? message) is not { } config)
             {
                 return ProjectGeomOutcome.Fail(failed, message);

@@ -17,12 +17,13 @@ public sealed partial class EditorSession
             operation=new(TaskCreationOptions.RunContinuationsAsynchronously);
             ownedOperations.Add(operation);pendingHistoryCommands++;
         }
-        var entered=false;
+        var entered=false;ulong? plateBefore=null;
         try
         {
             using var linked=CancellationTokenSource.CreateLinkedTokenSource(ct,lifetime.Token);
             if(worker.IsClosed)return new(ErrorCode.WorkerExited);
             await sceneGate.WaitAsync(linked.Token);entered=true;
+            plateBefore=Document.Snapshot().ProjectAuthority?.ActivePlateId;
             if(ct.IsCancellationRequested)return new(ErrorCode.Cancelled);
             if(lifetime.IsCancellationRequested||worker.IsClosed)return new(ErrorCode.WorkerExited);
             if(IsSlicing)return new(ErrorCode.Busy);
@@ -37,6 +38,8 @@ public sealed partial class EditorSession
             if(entered)sceneGate.Release();
             lock(disposeGate){ownedOperations.Remove(operation);pendingHistoryCommands--;}
             operation.TrySetResult();
+            // Undo/redo of a complete project selects the plate the restored state had selected, as the original (FollowEnginePlateAsync).
+            if(plateBefore is { } before&&Document.Snapshot().ProjectAuthority is { } after&&after.ActivePlateId!=before)ActivePlateChanged?.Invoke();
         }
     }
 }

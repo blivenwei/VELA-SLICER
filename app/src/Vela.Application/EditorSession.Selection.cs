@@ -8,6 +8,7 @@ public sealed partial class EditorSession
 {
     private SceneSelection selection = SceneSelection.Empty;
     private readonly object selectionGate = new();
+    private long selectionRevision;   // the document revision the selection was made on: its part indices count in that scene's order
 
     public event Action<SceneSelection>? SelectionChanged;
 
@@ -33,8 +34,8 @@ public sealed partial class EditorSession
     /// <summary>The meshes the selection names: the assembly model's in the assembly view.</summary>
     private IReadOnlyList<Vela.Contracts.RenderMesh> SelectionMeshes => SelectionGeometry(Document.Snapshot())?.Meshes ?? Array.Empty<Vela.Contracts.RenderMesh>();
 
-    /// <summary>A move / rotate / scale / arrange keeps the objects; the edited model comes back from the engine with new native
-    /// ids, so the selected items take the new ids of the same objects.</summary>
+    /// <summary>For an edit that keeps the objects and their order (move / rotate / scale / arrange, an edit of an object's parts): a
+    /// restarted engine numbers the model anew, so the selected items take the ids the same objects have now.</summary>
     private void KeepSelection(SceneGeometry before, SceneGeometry after)
     {
         lock (selectionGate)
@@ -48,7 +49,11 @@ public sealed partial class EditorSession
 
     private void SetSelection(SceneSelection next)
     {
-        lock (selectionGate) selection = PruneLockedSelection(next, Document.Snapshot());
+        lock (selectionGate)
+        {
+            var scene = Document.Snapshot();
+            (selection, selectionRevision) = (PruneLockedSelection(next, scene), scene.Revision);
+        }
         SelectionChanged?.Invoke(Selection);
     }
 
@@ -98,18 +103,25 @@ public sealed partial class EditorSession
         SetSelection(new(SelectionMode.Instance, objectIndices.Distinct().Select(o => Item(o, -1, -1)).ToImmutableArray()));
     }
 
-    public void SelectPart(int objectIndex, int volumeIndex)
+    /// <summary>One part, as a click on its row in the object list selects it.</summary>
+    /// <param name="copy">The instance it is selected on; null: <see cref="CopyForParts"/>.</param>
+    public void SelectPart(int objectIndex, int volumeIndex, int? copy = null)
     {
         if (AssemblySelectionActive && AssemblyModel is { } model)
         {
             SetSelection(new(SelectionMode.Volume, [.. model.Parts.Where(p => p.SourceObject == objectIndex && p.SourceVolume == volumeIndex).Select(p => Item(p.Object, 0, p.Volume))]));
             return;
         }
-        SetSelection(new(SelectionMode.Volume, [Item(objectIndex, 0, volumeIndex)]));
+        SetSelection(new(SelectionMode.Volume, [Item(objectIndex, copy ?? CopyForParts(objectIndex), volumeIndex)]));
     }
 
-    /// <summary>Several parts of one object, like Ctrl+clicks on their rows in the object list (the list keeps a part selection inside
-    /// one object).</summary>
+    /// <summary>A part's row in the object list does not say which copy of the object is meant: the one that is selected already, else the
+    /// first (update_selections_on_canvas keeps the selection's instance, GUI_ObjectList.cpp 5649 and 5694).</summary>
+    private int CopyForParts(int objectIndex) =>
+        Selection.Items.Select(x => (x.ObjectIndex, x.InstanceIndex)).Distinct().ToArray() is [var (o, copy)] && o == objectIndex ? Math.Max(0, copy) : 0;
+
+    /// <summary>Several parts of one object on its first copy, like Ctrl+clicks on their rows in the object list (the list keeps a part
+    /// selection inside one object).</summary>
     public void SelectParts(int objectIndex, IEnumerable<int> volumeIndices)
     {
         var volumes = volumeIndices.Distinct().ToArray();

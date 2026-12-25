@@ -204,8 +204,12 @@ public sealed partial class EditorSession
         { Diagnostics.AppLog.Warning("decal", "partial decal list read failed, reading the whole list: " + ex.Message); return null; }
     }
 
-    /// <summary>The objects whose decal entries a partial read-back must read again: those whose parts or decal derivation input changed.</summary>
-    internal static IReadOnlySet<ulong> DecalObjectsToRead(ProjectReadDelta delta) => delta.ChangedObjectIds.Union(delta.DecalObjectIds).ToHashSet();
+    /// <summary>The objects whose decal entries a partial read-back must read again: those whose parts, decal derivation input or
+    /// decal record changed. (Without the last an edit that changes the record and nothing in the scene, neither geometry nor an
+    /// object's or part's filament, left the old entry in the list under the new revision, and the next edit of that decal sent
+    /// the old value back.)</summary>
+    internal static IReadOnlySet<ulong> DecalObjectsToRead(ProjectReadDelta delta) =>
+        delta.ChangedObjectIds.Union(delta.DecalObjectIds).Union(delta.DecalRecordObjectIds).ToHashSet();
 
     /// <summary>The whole list after reading <paramref name="reread"/> again: their old entries go (an object whose last decal was
     /// deleted has none in <paramref name="read"/>), the read ones come in, every other entry stays.</summary>
@@ -397,20 +401,8 @@ public sealed partial class EditorSession
             if (previous.KernelInputPath is null)
             {
                 if (request.Op != DecalEditOp.Create || request.Projected) return new(new(ErrorCode.Cancelled, "Scene changed before the decal edit."), previous.Revision, NotSent: true);
-                sent = true; var clear = await worker.RequestAsync(ProjectSaveProtocol.ClearModel, new { }, linked.Token);
-                if (clear.ErrorCode != ErrorCode.Success) return new(new(clear.ErrorCode, clear.Message), previous.Revision);
-                nativeKernelInputPath = null; nativeObjectFilaments = null; nativePaint = null; nativePaintCurrent = true;
-                if (previous.Presets is { } presets)
-                {
-                    var selected = await worker.RequestAsync("select-presets", presets.Request, linked.Token);
-                    if (selected.ErrorCode != ErrorCode.Success) return new(new(selected.ErrorCode, selected.Message), previous.Revision);
-                }
-                if (previous.ConfigurationJson != "{}")
-                {
-                    using var config = JsonDocument.Parse(previous.ConfigurationJson);
-                    var configured = await worker.RequestAsync("configure", new { configuration = config.RootElement }, linked.Token);
-                    if (configured.ErrorCode != ErrorCode.Success) return new(new(configured.ErrorCode, configured.Message), previous.Revision);
-                }
+                sent = true; var clear = await ClearNativeModelAsync(previous, linked.Token);
+                if (!clear.IsSuccess) return new(clear, previous.Revision);
             }
             else
             {

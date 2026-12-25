@@ -48,7 +48,7 @@ public sealed partial class MainWindow
 
     /// <summary>Any model tool is open.</summary>
     internal bool AnyModelToolOpen => ActiveGizmo != GizmoKind.None || CutToolActive || PaintModeActive || SurfaceToolActive || AssemblyToolActive
-        || DecalToolOpen || TextToolOpen || layerHeightPanel?.IsVisible == true || geometryFlyout is not null || simplifyOpen || arrangePopup?.IsOpen == true;
+        || DecalToolOpen || TextToolOpen || layerHeightPanel?.IsVisible == true || geometryFlyout is not null || simplifyOpen || booleanOpen || arrangePopup?.IsOpen == true;
 
     /// <summary>A right click must not change the selection or show a menu.</summary>
     private bool ContextMenuBlocked => closing || busy || IsPreviewMode || AnyModelToolOpen;
@@ -62,13 +62,18 @@ public sealed partial class MainWindow
             if (closing) return ("closing", null);
             if (busy) return ("busy", null);
             if (IsPreviewMode) return ("preview", null);
-            string? tool = ActiveGizmo != GizmoKind.None ? ActiveGizmo.ToString().ToLowerInvariant()
-                : CutToolActive ? (StretchToolActive ? "stretch" : "cut") : PaintModeActive ? "paint" : SurfaceToolActive ? "surface:" + surfaceTool.ToString().ToLowerInvariant()
-                : AssemblyToolActive ? "assemble" : DecalToolOpen ? "decal" : TextToolOpen ? "text" : layerHeightPanel?.IsVisible == true ? "layer_height"
-                : geometryFlyout is not null ? "geometry" : simplifyOpen ? "simplify" : arrangePopup?.IsOpen == true ? "arrange" : null;
+            string? tool = ActiveGizmo != GizmoKind.None ? ActiveGizmo.ToString().ToLowerInvariant() : CliOpenToolBesidesTransform;
             return tool is null ? null : ("tool_open", tool);
         }
     }
+
+    /// <summary>The open model tool other than the Move / Rotate / Scale panel, by the name <see cref="ContextMenuBlockedReason"/> gives
+    /// it; null when none. The command line's object.part_add is refused by these: object.move / rotate / scale leave their panel open
+    /// like the user does, and that panel follows the selection, so it does not keep a part from being added.</summary>
+    internal string? CliOpenToolBesidesTransform =>
+        CutToolActive ? (StretchToolActive ? "stretch" : "cut") : PaintModeActive ? "paint" : SurfaceToolActive ? "surface:" + surfaceTool.ToString().ToLowerInvariant()
+        : AssemblyToolActive ? "assemble" : DecalToolOpen ? "decal" : TextToolOpen ? "text" : layerHeightPanel?.IsVisible == true ? "layer_height"
+        : geometryFlyout is not null ? "geometry" : simplifyOpen ? "simplify" : booleanOpen ? "mesh_boolean" : arrangePopup?.IsOpen == true ? "arrange" : null;
 
     // ---- the 3D view ----
 

@@ -19,10 +19,10 @@ public sealed partial class MainWindow
     {
         if (selectionAttached) return;
         selectionAttached = true;
-        // A painting tool keeps its selection: Bambu ignores selection clicks while a gizmo is active, and painting works on the
-        // selected object only.
-        viewport.ModelPicked += (hit, add, part) => { if (!closing && !IsPreviewMode && !PaintModeActive) QueueProcessObjectSelection(() => { part |= AssemblyPartPicks; if (!(part && RedirectDerivedPick(hit.ObjectIndex, hit.VolumeIndex))) editor.SelectFromView(hit.ObjectIndex, hit.InstanceIndex, hit.VolumeIndex, add, part, leftClick: true); }); };
-        viewport.EmptyClicked += () => { if (!closing && !IsPreviewMode && !PaintModeActive) QueueProcessObjectSelection(editor.ClearSelection); };
+        // What a click does with a tool open: MainWindow.ToolView.cs. A Ctrl click is ignored there (GLCanvas3D.cpp 6023, 6111).
+        viewport.ModelPicked += (hit, add, part) => { if (!closing && !IsPreviewMode && !PaintModeActive && (!add || MultiSelectAllowed)) QueueProcessObjectSelection(() => { part |= AssemblyPartPicks; if (!(part && RedirectDerivedPick(hit.ObjectIndex, hit.VolumeIndex))) editor.SelectFromView(hit.ObjectIndex, hit.InstanceIndex, hit.VolumeIndex, add, part, leftClick: true); }); };
+        viewport.EmptyClicked += () => { if (!closing && !IsPreviewMode && !EmptyClickKeepsTool) QueueProcessObjectSelection(editor.ClearSelection); };
+        viewport.EmptyDoubleClicked += OnEmptyDoubleClicked;
         // Volumes a decal generated (an engraved text's negative volume, an inlay's modifier) are drawn like every other modifier-like
         // volume, as Orca draws a text volume after its tool closes. While the tool edits, its preview hides or moves them
         // (SetMeshPreview); a click on one selects its object (RedirectDerivedPick).
@@ -110,9 +110,11 @@ public sealed partial class MainWindow
     {
         if (IsPreviewMode || e.Source is TextBox || DialogOwner.FocusManager?.GetFocusedElement() is TextBox) return false;
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) { QueueProcessObjectSelection(editor.ClearSelection); e.Handled = true; return true; }
-        // Ctrl+A in the list selects the siblings of the one selected row (Bambu select_item_all_children), in the 3D view every object.
+        // Ctrl+A in the list selects the siblings of the one selected row (Bambu select_item_all_children), in the 3D view every object;
+        // neither with a tool open that works on one object (GLCanvas3D.cpp 3450, GUI_ObjectList.cpp 5880).
         if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control)
         {
+            if (!MultiSelectAllowed) { e.Handled = true; return true; }
             var inList = processObjectTree?.IsKeyboardFocusWithin == true;
             QueueProcessObjectSelection(() => { if (inList) { layerRangeSelection = null; editor.SelectAllListSiblings(ListedParts); } else editor.SelectAll(); });
             e.Handled = true; return true;

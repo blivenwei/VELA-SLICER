@@ -240,6 +240,92 @@ internal static class SupportCommon
         };
     }
 
+    /// <summary><see cref="ObjectClearance"/> 的圆弧容差（弦高上限，nm）。</summary>
+    internal const long ClearanceArcToleranceNm = 1_000;
+
+    /// <summary>
+    /// 不重叠断言对本物体的障碍：轮廓 ⊕ <paramref name="gapNm"/>，圆角（D-SUP-001 第 4x 节）。断言的不变式是"支撑区上任何一点到未简化轮廓的距离 ≥ 间距"，
+    /// 障碍即轮廓与半径为间距的圆盘之和。圆弧为内接多边形（弦高 ≤ <see cref="ClearanceArcToleranceNm"/>），结果不超出该和（内核的平坦化与短边抽稀各在 1 µm 上下，远小于断言容差）。
+    /// 不用方接 / 斜接：缺省内核把转角离 180° 不到 2.56° 的凹尖当作要连接的顶点，方接与超限的斜接在尖端前方补一个方帽，帽角离尖端 √2·间距，
+    /// 生成侧（Clipper1 通道）没有这个帽，断言会把间距之外的支撑判成重叠。
+    /// </summary>
+    internal static PolygonSet ObjectClearance(SupportGeo g, PolygonSet outline, long gapNm) =>
+        g.Offset(outline, gapNm, JoinKind.Round, 3.0, ClearanceArcToleranceNm);
+
+    /// <summary>测试用（生产恒为 0，nm）：各不重叠断言对本物体的间距另加这个量。断言的间距于是大于生成侧留出的间距，支撑成为真违例，
+    /// 用来分别走严格模式（抛）与生产模式（削）两条路。</summary>
+    internal static readonly AsyncLocal<long> TestAssertExtraClearanceNm = new();
+
+    /// <summary>不重叠断言对本物体的间距：<paramref name="xyNm"/>；首层取 min(首层间隙, xy)（S-SUP-002 3.4.7；S-SUP-003 6.1）。</summary>
+    internal static long AssertClearanceNm(bool firstLayer, long firstLayerGapNm, long xyNm) =>
+        (firstLayer ? Math.Min(Math.Max(0, firstLayerGapNm), xyNm) : xyNm) + TestAssertExtraClearanceNm.Value;
+
+    /// <summary>
+    /// 不重叠断言的执行（S-SUP-001 第 6 节第 2 条；ADR-057 4.2 <c>E-SELFCHECK.support_overlap</c>）。严格模式（测试 / CI，
+    /// <see cref="Pipeline.Warnings.SelfCheckWarnings.Strict"/>）违例即抛（失败 70）。生产中违例的层交给 <paramref name="trim"/>：各用途减去断言判它的那份障碍
+    /// （支撑只会变小），返回削掉的面积（nm²）；削后复判，仍违例照旧抛。返回削过的层（层序），<paramref name="printZ"/> 给出各层层顶 Z。
+    /// </summary>
+    internal static List<SupportOverlapTrim> EnforceNoOverlap(int n, Func<int, bool> violates, Func<int, double> trim, Func<int, long> printZ, ParallelOptions parallel)
+    {
+        if (Pipeline.Warnings.SelfCheckWarnings.Strict)
+        {
+            AssertNoOverlap(n, violates, parallel);
+            return [];
+        }
+
+        var removed = new double?[n];
+        AssertNoOverlap(
+            n,
+            k =>
+            {
+                if (!violates(k))
+                {
+                    return false;
+                }
+
+                removed[k] = trim(k);
+                return violates(k);
+            },
+            parallel);
+        var trims = new List<SupportOverlapTrim>();
+        for (int k = 0; k < n; k++)
+        {
+            if (removed[k] is double area)
+            {
+                trims.Add(new SupportOverlapTrim(k, printZ(k), area));
+            }
+        }
+
+        return trims;
+    }
+
+    /// <summary>
+    /// 把一层各用途进入障碍的部分削掉：<see cref="LayerOverlaps"/> 判哪份障碍就减哪份（首层基体减 <paramref name="body"/>，其余减 <paramref name="all"/>()）。
+    /// 返回削掉的面积（nm²）。
+    /// </summary>
+    internal static double CutOverlap(LayerAreas a, bool firstLayer, PolygonSet body, Func<PolygonSet> all, GeoRun ops)
+    {
+        double removed = 0;
+        PolygonSet? allOnce = null;
+        foreach (SupportAreaUse u in Uses)
+        {
+            PolygonSet r = a.Get(u);
+            if (r.Count == 0)
+            {
+                continue;
+            }
+
+            PolygonSet kept = Cut(r, firstLayer && u == SupportAreaUse.Base ? body : allOnce ??= all(), ops);
+            removed += TreeGeometry.Area(r) - TreeGeometry.Area(kept);
+            a.Set(u, kept);
+        }
+
+        return removed;
+    }
+
+    /// <summary>一块支撑区减去障碍，去掉面积 &lt; (0.001 mm)² 的碎片。</summary>
+    internal static PolygonSet Cut(PolygonSet region, PolygonSet obstacle, GeoRun ops) => ops(g => TreeShaping.RemoveTiny(g.Difference(region, obstacle)));
+
     internal static void AssertNoOverlap(int n, Func<int, bool> violates, ParallelOptions parallel)
     {
         CancellationToken ct = parallel.CancellationToken;

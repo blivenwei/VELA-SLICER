@@ -11,15 +11,21 @@ namespace Vela.Application.Device.Cloud;
 /// user (<see cref="Security.UserSecretProtection"/>: Windows DPAPI, macOS AES with a key file only the user may read); other systems, or a macOS
 /// key file that cannot be used, keep it for the session only. Written through a temporary file. A file that cannot be decrypted (another
 /// user, damaged) reads as signed out.
+/// <para><paramref name="savedWithheld"/> (a test instance without the opt-in, <see cref="Upload.RealPrinterAccess"/>): the saved
+/// sign-in is not read, the file is left as it is, and the app starts signed out. Signing in by hand in that process is not
+/// prevented: it holds for the window it is made in and is saved like any sign-in.</para>
 /// </summary>
-public sealed class SnapmakerAccountStore(string filePath)
+public sealed class SnapmakerAccountStore(string filePath, bool savedWithheld = false)
 {
     public const string FileName = "snapmaker-cloud-account.bin";
     private static readonly byte[] Entropy = "Vela.SnapmakerCloudAccount.v1"u8.ToArray();
     private readonly object gate = new();
     private SnapmakerAccount? memory;
 
-    public static SnapmakerAccountStore Default() => new(Path.Combine(DataRoot.Root, FileName));
+    /// <summary>The store of this process's data folder, with this process's printer rule.</summary>
+    public static SnapmakerAccountStore Default() => new(Path.Combine(DataRoot.Root, FileName), Upload.RealPrinterAccess.Withheld);
+
+    public bool SavedWithheld { get; } = savedWithheld;
 
     public string FilePath { get; } = Path.GetFullPath(filePath);
 
@@ -38,6 +44,7 @@ public sealed class SnapmakerAccountStore(string filePath)
         lock (gate)
         {
             if (!OperatingSystem.IsWindows() && memory is not null) return memory;
+            if (SavedWithheld) return null;
             if (!Security.UserSecretProtection.IsAvailable) return null;
             try
             {

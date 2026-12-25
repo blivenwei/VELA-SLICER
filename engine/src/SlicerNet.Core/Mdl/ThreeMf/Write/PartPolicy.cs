@@ -39,10 +39,11 @@ public sealed class PartPolicyTable
     /// <summary>
     /// 几何层：<see cref="GeometryParts"/>、<see cref="ModelSettingsParts"/>（只含对象、部件、盘三段）、浮雕 SVG 条目（<see
     /// cref="EmbossFileParts"/>）、层高曲线（<see cref="LayerHeightProfileParts"/>）、
-    /// 按对象序号存的条目（<see cref="ObjectIndexedParts"/>）、逐层自定义 G-code（<see cref="CustomGcodeParts"/>，按会话配置）与贴花条目（<see cref="DecalParts"/>）。
+    /// 按对象序号存的条目（<see cref="ObjectIndexedParts"/>）、逐层自定义 G-code（<see cref="CustomGcodeParts"/>，按会话配置）、贴花条目（<see cref="DecalParts"/>）、
+    /// 独立装配模型（<see cref="AssemblyModelParts"/>）与分组爆炸的方案（<see cref="ExplosionPlanParts"/>）。
     /// </summary>
     public static PartPolicyTable Geometry() => new PartPolicyTable().Add(new GeometryParts()).Add(new ModelSettingsParts()).Add(new EmbossFileParts()).Add(new LayerHeightProfileParts()).Add(new ObjectIndexedParts())
-        .Add(new CustomGcodeParts()).Add(new DecalParts()).Add(new AssemblyModelParts());
+        .Add(new CustomGcodeParts()).Add(new DecalParts()).Add(new AssemblyModelParts()).Add(new ExplosionPlanParts());
 
     internal IPartPolicy? Claimant(string entryName)
     {

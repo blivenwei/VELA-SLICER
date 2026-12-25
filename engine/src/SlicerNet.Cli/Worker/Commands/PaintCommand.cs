@@ -156,7 +156,7 @@ internal sealed class PaintCommand(string command) : IWorkerCommand
         DocumentState next;
         using (JsonDocument json = PaintEdit.Read(Path.GetFullPath(path!)))
         {
-            next = PaintEdit.Import(cur, json.RootElement, MixedFilamentEdit.MaterialCount(cur.Config));
+            next = PaintEdit.Import(cur, json.RootElement, MixedFilamentEdit.MaterialCount(cur.MixConfig));
         }
 
         if (!ReferenceEquals(next, cur) && !session.TryCommit(cur.Revision, next, out _))
@@ -193,7 +193,7 @@ internal sealed class PaintCommand(string command) : IWorkerCommand
 
         DocumentSession session = DocumentSessionHost.Session;
         DocumentState cur = session.Current;
-        PaintStrokeResult result = PaintStroke.Apply(cur, stroke, MixedFilamentEdit.MaterialCount(cur.Config));
+        PaintStrokeResult result = PaintStroke.Apply(cur, stroke, MixedFilamentEdit.MaterialCount(cur.MixConfig));
         if (!ReferenceEquals(result.State, cur) && !session.TryCommit(cur.Revision, result.State, out _))
         {
             DocumentSessionHost.Reply(request, context, "Busy", DocumentSessionHost.BusyMessage);
@@ -235,7 +235,7 @@ internal sealed class PaintCommand(string command) : IWorkerCommand
         DocumentState next;
         using (JsonDocument json = JsonDocument.Parse("{\"origins\":" + origins.GetRawText() + "}"))
         {
-            next = PaintStroke.Remap(cur, json.RootElement, PaintStroke.SlotCount(cur.Config), MixedFilamentEdit.MaterialCount(cur.Config));
+            next = PaintStroke.Remap(cur, json.RootElement, PaintStroke.SlotCount(cur.Config), MixedFilamentEdit.MaterialCount(cur.MixConfig));
         }
 
         if (!ReferenceEquals(next, cur) && !session.TryCommit(cur.Revision, next, out _))

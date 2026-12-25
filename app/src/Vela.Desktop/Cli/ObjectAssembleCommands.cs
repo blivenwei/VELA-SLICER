@@ -100,7 +100,7 @@ internal static class ObjectAssembleCommands
     }
 
     /// <summary>The --objects list checked like object.transform's targets (Prepare page, no dialog, no typed draft, not on a locked plate).</summary>
-    private static (IReadOnlyList<int>? Objects, CliReply? Refused) Targets(CliContext c, MainWindow w, int least)
+    internal static (IReadOnlyList<int>? Objects, CliReply? Refused) Targets(CliContext c, MainWindow w, int least)
     {
         var scene = w.CliEditor.Document.Snapshot().Geometry?.Json;
         var count = scene is { } json && json.TryGetProperty("objects", out var all) ? all.GetArrayLength() : 0;
@@ -122,13 +122,14 @@ internal static class ObjectAssembleCommands
         return obj.TryGetProperty("volumes", out var vols) && v < vols.GetArrayLength() && vols[v].TryGetProperty("name", out var vn) ? vn.GetString() : null;
     }
 
-    private static int VolumeTypeNumber(JsonElement volume) =>
+    internal static int VolumeTypeNumber(JsonElement volume) =>
         volume.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out var k) ? k : 0;
+
+    /// <summary>The part kinds by number (libslic3r ModelVolumeType order, the order of <see cref="Vela.Contracts.VolumeType"/>): what
+    /// the object list prints and object.part_add --type takes.</summary>
+    internal static readonly string[] VolumeTypeNames = ["model_part", "negative_volume", "modifier", "support_blocker", "support_enforcer"];
 
     /// <summary>The part's kind as the object list shows it (libslic3r ModelVolumeType order).</summary>
     internal static string VolumeType(JsonElement volume) =>
-        VolumeTypeNumber(volume) switch
-        {
-            0 => "model_part", 1 => "negative_volume", 2 => "modifier", 3 => "support_blocker", 4 => "support_enforcer", var other => "type_" + other,
-        };
+        VolumeTypeNumber(volume) is var number && number >= 0 && number < VolumeTypeNames.Length ? VolumeTypeNames[number] : "type_" + number;
 }

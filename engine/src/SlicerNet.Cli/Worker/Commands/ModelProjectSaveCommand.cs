@@ -130,7 +130,7 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
             try
             {
                 using JsonDocument paint = PaintEdit.Read(Path.GetFullPath(paintPath));
-                state = PaintEdit.Import(state, paint.RootElement, MixedFilamentEdit.MaterialCount(state.Config));
+                state = PaintEdit.Import(state, paint.RootElement, MixedFilamentEdit.MaterialCount(state.MixConfig));
             }
             catch (PaintException e)
             {
@@ -189,7 +189,9 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
 
         GeneratorIdentity generator = DocumentSessionHost.Generator;
         PresetTree tree = vendor.Tree;
-        if (ProjectSave.ProjectSettings(state, vendor, generator.OrcaFormatVersion, out string? code, out string? message) is not { } settings)
+        // 宿主开关开时照原版把全部混色行（含没动过的自动行）写进文件（D-MIX-008 §4）；只用于写出与核对，不换进会话。
+        DocumentState written = state with { Config = MixedFilamentEdit.WithAutoRows(state.Config, state.MixConfig) };
+        if (ProjectSave.ProjectSettings(written, vendor, generator.OrcaFormatVersion, out string? code, out string? message) is not { } settings)
         {
             return DocumentSessionHost.Result(request, code!, message);
         }
@@ -198,7 +200,7 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
         var colour = new ColourSourceParts(input.ColourSource);
         // filament_sequence.json：原版 model-project-save 同经 store_bbs_3mf 带新建的盘记录写出，每块盘空序列（FilamentSequenceParts）。
         PartPolicyTable table = new PartPolicyTable().Add(new FilamentSequenceParts(carrySource: false)).Add(files).Add(new ProjectArtefactParts()).Add(new GeometryParts()).Add(new ModelSettingsParts(files))
-            .Add(new EmbossFileParts()).Add(new CustomGcodeParts(CustomGcodeParts.SettingsText(settings))).Add(colour).Add(new DecalParts()).Add(new AssemblyModelParts())
+            .Add(new EmbossFileParts()).Add(new CustomGcodeParts(CustomGcodeParts.SettingsText(settings))).Add(colour).Add(new DecalParts()).Add(new AssemblyModelParts()).Add(new ExplosionPlanParts())
             .Add(new EmbeddedProcessParts(settings, sourcePresetsKept: false));
         (string Code, string? Message)? Save(string path, bool overwrite)
         {
@@ -206,9 +208,9 @@ internal sealed class ModelProjectSaveCommand : IWorkerCommand
             bool verified = false;
             try
             {
-                ThreeMfPackageWriter.Write(state, generator, path, table, temp =>
+                ThreeMfPackageWriter.Write(written, generator, path, table, temp =>
                 {
-                    difference = ProjectSave.Verify(temp, state, tree, CancellationToken.None);
+                    difference = ProjectSave.Verify(temp, written, tree, CancellationToken.None);
                     verified = difference is null;
                     return verified;
                 }, replaceExisting: overwrite);

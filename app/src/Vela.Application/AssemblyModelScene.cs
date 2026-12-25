@@ -4,14 +4,24 @@ using Vela.Contracts;
 
 namespace Vela.Application;
 
-/// <summary>One part of the assembly model and the prepare part it comes from (-1 when the prepare model no longer has it).</summary>
-public sealed record AssemblyPart(int Object, int Volume, ulong ObjectId, ulong VolumeId, int SourceObject, int SourceVolume, int Type, int Extruder);
+/// <summary>One part of the assembly model and the prepare part it comes from (-1 when the prepare model no longer has it).
+/// <see cref="SourceGuid"/> is the part GUID (empty when the engine gives none): the explosion plan names its pieces by it.</summary>
+public sealed record AssemblyPart(int Object, int Volume, ulong ObjectId, ulong VolumeId, int SourceObject, int SourceVolume, int Type, int Extruder, string SourceGuid = "");
 
 /// <summary>The engine's independent assembly model as a scene the assembly view and its tools read like the prepare scene: ids and
 /// transforms in <see cref="Json"/> are the assembly's, <see cref="Meshes"/> draws every model part of every assembly instance with
 /// the shared mesh of its source prepare part, in the colour of its own filament.</summary>
 public sealed record AssemblyModelScene(JsonElement Json, IReadOnlyList<RenderMesh> Meshes, IReadOnlyList<AssemblyPart> Parts)
 {
+    /// <summary>The project's explosion plan as stored (JSON text); null without one.</summary>
+    public string? ExplosionPlanText { get; init; }
+
+    /// <summary>The stored plan read and matched to this model's objects; null without a plan and for one that cannot be used
+    /// (<see cref="ExplosionPlanRefusal"/> then says why).</summary>
+    public ResolvedExplosionPlan? ExplosionPlan { get; init; }
+
+    public string? ExplosionPlanRefusal { get; init; }
+
     public AssemblyPart? Part(int objectIndex, int volumeIndex) => Parts.FirstOrDefault(p => p.Object == objectIndex && p.Volume == volumeIndex);
 
     public IEnumerable<int> ObjectsFrom(int sourceObject) => Parts.Where(p => p.SourceObject == sourceObject).Select(p => p.Object).Distinct().Order();
@@ -89,7 +99,8 @@ public sealed record AssemblyModelScene(JsonElement Json, IReadOnlyList<RenderMe
                     var sv = Get(av, "source_volume_id", "sourceVolumeId", out var svv) && svv.TryGetUInt64(out var svx) ? svx : 0;
                     var source = sources.TryGetValue((so, sv), out var at) ? at : (-1, -1);
                     var volumeId = Id(av, "volume_id") ?? 0;
-                    parts.Add(new(oi, vi, objectId, volumeId, source.Item1, source.Item2, type, extruder));
+                    var guid = Get(av, "source_guid", "sourceGuid", out var sg) && sg.ValueKind == JsonValueKind.String ? sg.GetString()! : "";
+                    parts.Add(new(oi, vi, objectId, volumeId, source.Item1, source.Item2, type, extruder, guid));
                     w.WriteStartObject();
                     w.WriteNumber("volume_id", volumeId);
                     w.WriteString("name", av.TryGetProperty("name", out var vn) && vn.ValueKind == JsonValueKind.String ? vn.GetString() : "");
@@ -116,7 +127,10 @@ public sealed record AssemblyModelScene(JsonElement Json, IReadOnlyList<RenderMe
             w.WriteEndObject();
         }
         using var doc = JsonDocument.Parse(buffer.WrittenMemory);
-        return new(doc.RootElement.Clone(), meshes.AsReadOnly(), parts.AsReadOnly());
+        var scene = new AssemblyModelScene(doc.RootElement.Clone(), meshes.AsReadOnly(), parts.AsReadOnly());
+        if (!Get(assembly, "explosion_plan", "explosionPlan", out var stored) || stored.ValueKind == JsonValueKind.Null) return scene;
+        var plan = AssemblyExplosionPlan.Read(stored, out var refusal);
+        return scene with { ExplosionPlanText = stored.GetRawText(), ExplosionPlan = plan?.Resolve(scene.Parts), ExplosionPlanRefusal = refusal };
     }
 
     private static double[] Identity() => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

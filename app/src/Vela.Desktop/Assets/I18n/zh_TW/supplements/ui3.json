@@ -35,6 +35,8 @@
     "Switching to a printer with a different number of nozzles is not supported in a complete 3MF project.": "完整 3MF 工程暫不支援換成噴頭數不同的印表機。",
     "Undo/redo stopped part-way; the project shows its current state.": "復原/重做中途停止，工程顯示的是目前狀態。",
     "This step can no longer be undone or redone: its project snapshot was released.": "這一步已無法復原或重做：它的工程快照已釋放。",
+    "Part of this step can no longer be undone.": "這一步有一部分已無法復原。",
+    "Part of this step can no longer be redone.": "這一步有一部分已無法重做。",
     "Collecting slice results": "正在收集切片結果",
     "Exporting the preview": "正在匯出預覽",
     "Saving the output files": "正在儲存輸出檔案",

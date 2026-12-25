@@ -59,7 +59,8 @@ public partial class MainWindow
     private void TogglePaintTarget(PaintTarget target)
     {
         if (viewport.PaintMode && paintTarget == target) { SetPaintMode(false); return; }
-        SetPaintMode(false); paintTarget = target; paintFilament = 1; paintRecipeStableId = 0; paintErase = false;
+        SetPaintMode(false); paintTarget = target; paintRecipeStableId = 0; paintErase = false;
+        paintFilament = target == PaintTarget.Color ? 2 : 1;   // colour painting starts on the second filament (GLGizmoMmuSegmentation::on_set_state)
         SetPaintMode(true); RefreshPaint();
     }
 
@@ -116,6 +117,7 @@ public partial class MainWindow
         RefreshPaint();
         UpdatePaintHint();
         if (on) PositionPaintPanel();
+        RefreshToolView();
     }
 
     private void StopPaintInteraction()
@@ -219,9 +221,9 @@ public partial class MainWindow
 
     private uint[] PaintStateColors()
     {
-        // Fuzzy skin as Bambu draws it (enforcers colour 0.627, 0.627, 0.827). Support and seam keep the app's blue / red.
-        if (VisiblePaintTarget == PaintTarget.FuzzySkin) return [0, 0xA0A0D3, 0xD2A0A0];
-        if (VisiblePaintTarget != PaintTarget.Color) return [0, 0x20A4E8, 0xE05C55];
+        // Support, seam and fuzzy skin as Bambu draws them (GLGizmoPainterBase.hpp enforcers_color 0.627, 0.627, 0.827 and blockers_color
+        // 0.823, 0.627, 0.627).
+        if (VisiblePaintTarget != PaintTarget.Color) return [0, 0xA0A0D3, 0xD2A0A0];
         var choices = FilamentChoices();
         var colors = new uint[choices.Count == 0 ? 1 : choices.Max(x => x.Index) + 1];
         foreach (var choice in choices) colors[choice.Index] = (uint)choice.Color.R << 16 | (uint)choice.Color.G << 8 | choice.Color.B;
@@ -234,11 +236,11 @@ public partial class MainWindow
     {
         if (!IsPresentationActive && e.Kind != PaintPointerKind.Cancel) return;
         var radius = (float)PaintBrushRadius;
-        if (e.Kind is PaintPointerKind.Hover or PaintPointerKind.Move or PaintPointerKind.Down)
+        if (e.Kind != PaintPointerKind.Cancel)
             viewport.BrushCursor = e.Hit is { } at && paintPanelTool != PaintPanelTool.GapFill ? paintTool switch
             {
-                PaintTool.Brush => new PaintBrushCursor(at.WorldHit, at.WorldNormal, radius, CursorColor(e.Shift || e.Right), Sphere: paintSphere),
-                PaintTool.HeightRange => viewport.HeightRangeCursor(at, (float)PaintHeightValue, CursorColor(e.Shift)),
+                PaintTool.Brush => new PaintBrushCursor(at.WorldHit, at.WorldNormal, radius, BrushCursorColor(e), Sphere: paintSphere),
+                PaintTool.HeightRange => viewport.HeightRangeCursor(at, (float)PaintHeightValue, PaintFilamentColor),
                 _ => null
             } : null;
         if (paintTool == PaintTool.HeightRange && e.Kind == PaintPointerKind.Hover) UpdateHeightBottomBox(e);
@@ -287,11 +289,19 @@ public partial class MainWindow
         if (IsPresentationActive) { RefreshPaint(); UpdateAvailability(); }
     }
 
-    private uint CursorColor(bool erase)
+    /// <summary>The brush's colour, as Bambu (GLGizmoPainterBase::render_cursor_circle / _sphere): blue while the left button paints, red
+    /// while the right one does, else black, for colour painting the chosen filament's. Shift does not change it.</summary>
+    private uint BrushCursorColor(PaintPointerEvent e) =>
+        e.Kind is PaintPointerKind.Down or PaintPointerKind.Move ? e.Right ? 0xFF0000u : 0x0000FFu
+        : paintTarget == PaintTarget.Color ? PaintFilamentColor : 0x000000u;
+
+    private uint PaintFilamentColor
     {
-        if (erase || paintErase) return 0x9E9E9E;
-        var colors = PaintStateColors();
-        return paintFilament < colors.Length ? colors[paintFilament] : 0xFF6B1C;
+        get
+        {
+            var colors = PaintStateColors();
+            return paintFilament < colors.Length ? colors[paintFilament] : 0xFF6B1C;
+        }
     }
 
     private void ShowStrokeOverlay(PaintStrokeSession stroke, PaintOverlay overlay)

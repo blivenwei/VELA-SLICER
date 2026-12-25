@@ -117,7 +117,8 @@ public sealed partial class MainWindow
         if (surfaceTool != SurfaceTool.Flatten) return;
         if (editor.SceneJson is not { } scene || ModelTransforms.SingleInstance(scene, editor.Selection) is not { } one)
         { flattenGeneration++; flattenFaces = null; ShowFlattenFaces(); return; }
-        viewport.SurfacePickAccept = (o, i, _) => o == one.Object && i == one.Instance;   // the raycast covers the selected object only
+        // the raycast covers the selected object only; the convex hull mode has its faces (FlattenPress) and takes nothing from the model
+        viewport.SurfacePickAccept = (o, i, _) => flattenMode == FlattenMode.Triangle && o == one.Object && i == one.Instance;
         var parts = ShownMeshes.Where(m => m.ObjectIndex == one.Object && m.InstanceIndex == one.Instance && m.IsModelPart).ToArray();
         var meshes = parts.Select(m => m.Mesh).ToArray();
         var worlds = parts.Select(m => MeshPicker.ToMatrix(m.Transform)).ToArray();

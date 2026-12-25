@@ -43,6 +43,12 @@ public sealed partial class SceneViewport
         paintOverhangZLocation = gl.GetUniformLocationString(program, "paintOverhangZ");
         cutColorOnLocation = gl.GetUniformLocationString(program, "cutColorOn");
         cutColorPlaneLocation = gl.GetUniformLocationString(program, "cutColorPlane");
+        cutDovetailMatrixLocation = gl.GetUniformLocationString(program, "cutDovetailMatrix");
+        cutDovetailUpperLocation = gl.GetUniformLocationString(program, "cutDovetailUpperPlane");
+        cutDovetailLowerLocation = gl.GetUniformLocationString(program, "cutDovetailLowerPlane");
+        cutDovetailWing1Location = gl.GetUniformLocationString(program, "cutDovetailWing1");
+        cutDovetailWing2Location = gl.GetUniformLocationString(program, "cutDovetailWing2");
+        cutUniformMatrix4fv = (delegate* unmanaged<int, int, byte, float*, void>)gl.GetProcAddress("glUniformMatrix4fv");
         sectionUniform1i = (delegate* unmanaged<int, int, void>)gl.GetProcAddress("glUniform1i");
         sectionUniform1f = (delegate* unmanaged<int, float, void>)gl.GetProcAddress("glUniform1f");
         sectionUniform4f = (delegate* unmanaged<int, float, float, float, float, void>)gl.GetProcAddress("glUniform4f");
@@ -64,7 +70,8 @@ public sealed partial class SceneViewport
     private unsafe void ReleasePaintSection()
     {
         paintClipOnLocation = paintClipLocation = paintOverhangOnLocation = paintOverhangZLocation = cutColorOnLocation = cutColorPlaneLocation = -1;
-        sectionUniform1i = null; sectionUniform1f = null; sectionUniform4f = null;
+        cutDovetailMatrixLocation = cutDovetailUpperLocation = cutDovetailLowerLocation = cutDovetailWing1Location = cutDovetailWing2Location = -1;
+        sectionUniform1i = null; sectionUniform1f = null; sectionUniform4f = null; cutUniformMatrix4fv = null;
     }
 
     /// <summary>The section-view plane while painting: picks behind it pass through.</summary>
@@ -74,10 +81,12 @@ public sealed partial class SceneViewport
         return clip is { } plane ? world => Clipped(plane, world) : null;
     }
 
-    public CameraBounds? ModelPartBounds()
+    /// <summary>The box of the model parts; <paramref name="shownOnly"/>: of those that <see cref="ShowOnly"/> admits.</summary>
+    public CameraBounds? ModelPartBounds(bool shownOnly = false)
     {
+        var only = shownOnly ? showOnly : null;
         var minimum = new Vector3(float.MaxValue); var maximum = new Vector3(float.MinValue);
-        foreach (var mesh in scene.Where(m => m.IsModelPart))
+        foreach (var mesh in scene.Where(m => m.IsModelPart && (only is null || only(m))))
             for (var i = 0; i + 2 < mesh.Mesh.Vertices.Length; i += 3)
             {
                 var p = MeshPicker.Transform(mesh.Mesh.Vertices.AsSpan(i, 3), mesh.Transform);
@@ -87,11 +96,15 @@ public sealed partial class SceneViewport
     }
 
     /// <summary>The camera level (pitch 0) and turned so its right axis makes <paramref name="radians"/> with +X as Bambu measures it
-    /// (a front view is 0, positive turning toward -X); the target stays.</summary>
-    public void LookHorizontal(double radians)
+    /// (a front view is 0, positive turning toward -X): the front view about the target first, then the turn about
+    /// <paramref name="pivot"/> (GLGizmoPainterBase::change_camera_view_angle). From a level view only the turn, so the pivot keeps its
+    /// place on the screen at every step of the slider (the original's camera still has the old target for the next front view).</summary>
+    public void LookHorizontal(double radians, Vector3 pivot)
     {
-        var yaw = -radians;
-        Camera.LookFrom(new Vector3((float)Math.Sin(yaw), (float)-Math.Cos(yaw), 0));
+        var from = CameraLevel ? Camera.Backward with { Z = 0 } : -Vector3.UnitY;
+        Camera.LookFrom(from);
+        Camera.OrbitAbout(pivot, -radians - Math.Atan2(from.X, -from.Y), 0);
+        autoFit = null;
         RequestNextFrameRendering();
     }
 

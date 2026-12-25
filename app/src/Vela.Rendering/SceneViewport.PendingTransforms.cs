@@ -116,16 +116,21 @@ public sealed partial class SceneViewport
         gl.UniformMatrix4fv(transformPreviewLocation, 1, false, &matrix);
     }
 
+    /// <summary><paramref name="accept"/> for the meshes <see cref="ShowOnly"/> admits: what a tool hides is not hit either (D-UI-008
+    /// 2.1).</summary>
+    private Func<int, int, int, bool>? OnlyShown(Func<int, int, int, bool>? accept)
+    {
+        if (showOnly is not { } only) return accept;
+        var shown = scene.Where(only).Select(m => (m.ObjectIndex, m.InstanceIndex, m.VolumeIndex)).ToHashSet();
+        return (o, i, v) => shown.Contains((o, i, v)) && (accept is null || accept(o, i, v));
+    }
+
     /// <summary>A pick that sees meshes where they are drawn: each group with a pending matrix is hit through the inverse ray and the hit
     /// taken back to where it is drawn. <paramref name="volumes"/>: the drawn modifier-like volumes are hit too (hidden ones never).</summary>
     private PaintHit? ShownPick(Point position, Func<int, int, int, bool>? accept = null, bool volumes = false)
     {
         if (volumes) { var outer = accept; accept = (o, i, v) => PickableVolume(o, v) && (outer is null || outer(o, i, v)); }
-        if (showOnly is { } only)
-        {   // what the measure tool hides is not hit either (D-UI-008 2.1)
-            var shown = scene.Where(only).Select(m => (m.ObjectIndex, m.InstanceIndex, m.VolumeIndex)).ToHashSet();
-            var outer = accept; accept = (o, i, v) => shown.Contains((o, i, v)) && (outer is null || outer(o, i, v));
-        }
+        accept = OnlyShown(accept);
         Matrix4x4[]? pending; RenderMesh[] meshes;
         lock (paintGate) { pending = pendingMatrices; meshes = scene.ToArray(); }
         if (pending is null || pending.Length != meshes.Length || PickRayAt(position) is not { } ray) return Pick(position, accept, volumes);

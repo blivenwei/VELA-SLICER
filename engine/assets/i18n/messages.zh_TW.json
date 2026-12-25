@@ -1141,6 +1141,10 @@
    "en": "layer {layer}: a filament region extends beyond the part outline it was cut from; the part outside is about {width} µm wide at its widest (inset steps, capped at 200 µm); it is printed as computed",
    "text": "第 {layer} 層：一塊耗材區域超出了它所屬零件的輪廓，超出部分最寬處約 {width} µm（逐級內縮估計，上限 200 µm）；按算出的樣子列印"
   },
+  "E-SELFCHECK.support_overlap": {
+   "en": "support of {object} (instance {instance}) at layer {layer} (z {z} mm): {area_mm2} mm2 of the support lay within the minimum clearance to the part or to another obstacle on the plate; that part of the support was removed and the slice continued",
+   "text": "{object}（實例 {instance}）第 {layer} 層（Z {z} mm）：有 {area_mm2} mm² 的支撐進入了與零件或盤上其他障礙的最小間距以內，這部分支撐已去掉，切片照常繼續"
+  },
   "E-SLC-BOOLEAN-UNAVAILABLE.crossing": {
    "en": "rings cross; exact boolean with snap rounding is not available until the GEO region pipeline is merged",
    "text": "輪廓環相互交叉；在 GEO 區域流程合併之前，無法進行帶吸附取整的精確布林運算"

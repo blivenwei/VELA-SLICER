@@ -93,7 +93,11 @@ internal static partial class NormalSupport
         Func<RegionConfigRef, ConfigView> Infill);
 
     /// <summary>一个复用组的结果：参照实例坐标的支撑层与低于首层而丢弃的悬垂。</summary>
-    internal sealed record GroupResult(SupportReuseGroup Group, List<SupportLayer> Layers, List<(int Layer, double AreaMm2)> Dropped);
+    internal sealed record GroupResult(SupportReuseGroup Group, List<SupportLayer> Layers, List<(int Layer, double AreaMm2)> Dropped)
+    {
+        /// <summary>不重叠断言在生产中削过的层（严格模式恒为空；ADR-057 4.2 <c>E-SELFCHECK.support_overlap</c>）。</summary>
+        internal IReadOnlyList<SupportOverlapTrim> Trimmed { get; init; } = [];
+    }
 
     private static List<Point2[]> ClipLoops(GeoWorkspacePool pool, List<Point2[]> lines, PolygonSet region, bool inside, System.Threading.CancellationToken ct)
     {
@@ -199,6 +203,7 @@ internal static partial class NormalSupport
         var v = new ModelVolumes(slices, volumes.Blockers, field, vs, ct);
 
         List<SupportLayer> assembled;
+        List<SupportOverlapTrim> trimmed;
         if (os.Layers.Synced)
         {
             var a = new Assembler(res, v, grid, os, parallel);
@@ -206,16 +211,18 @@ internal static partial class NormalSupport
             a.Raft();
             a.Clean();
             a.Flange();
-            a.AssertSafe();
+            trimmed = a.AssertSafe();
             assembled = a.Output();
         }
         else
         {
-            assembled = new FreeAssembler(res, v, grid, os, parallel).Run();
+            var a = new FreeAssembler(res, v, grid, os, parallel);
+            assembled = a.Run();
+            trimmed = a.Trimmed;
         }
 
         List<SupportLayer> layers = SupportPathPass.Run(assembled, os.Paths, parallel);
-        return new GroupResult(group, layers, dropped);
+        return new GroupResult(group, layers, dropped) { Trimmed = trimmed };
     }
 
     /// <summary>
@@ -677,9 +684,18 @@ internal static partial class NormalSupport
             }
         }
 
-        /// <summary>不重叠断言（失败为 70）：各层各用途与 本层轮廓 ⊕ xy（方角；首层取 min(首层间隙, xy)）∪ 外部障碍 按 5 µm 容差不重叠。xy 为 <see
-        /// cref="ObjectSettings.AssertXyNm"/>（与原版按物体裁剪的最小距同一口径）。</summary>
-        internal void AssertSafe() => SupportCommon.AssertNoOverlap(_n, Violates, _parallel);
+        /// <summary>不重叠断言：各层各用途与 本层轮廓 ⊕ xy（方角；首层取 min(首层间隙, xy)）∪ 外部障碍 按 5 µm 容差不重叠。xy 为 <see
+        /// cref="ObjectSettings.AssertXyNm"/>（与原版按物体裁剪的最小距同一口径）。严格模式（测试 / CI）违例即抛（失败 70）；生产中（ADR-057 4.2）违例的层减去同一份障碍后继续，
+        /// 返回削过的层（<see cref="SupportCommon.EnforceNoOverlap"/>）。</summary>
+        internal List<SupportOverlapTrim> AssertSafe() => SupportCommon.EnforceNoOverlap(_n, Violates, Trim, k => _specs[k].TopNm, _parallel);
+
+        /// <summary>断言的障碍：本层轮廓 ⊕ xy（方角）∪ 外部障碍。</summary>
+        private PolygonSet Body(int k)
+        {
+            long xy = SupportCommon.AssertClearanceNm(k == 0, _s.Common.FirstLayerGapNm, _s.AssertXyNm);
+            PolygonSet outline = k < _lo ? PolygonSet.Empty : _v.ModelOutline(k - _lo);
+            return Ops(g => g.Union([g.Offset(outline, xy, JoinKind.Square, 2.0), External(k)]));
+        }
 
         private bool Violates(int k)
         {
@@ -689,10 +705,21 @@ internal static partial class NormalSupport
                 return false;
             }
 
-            long xy = k == 0 ? Math.Min(Math.Max(0, _s.Common.FirstLayerGapNm), _s.AssertXyNm) : _s.AssertXyNm;
-            PolygonSet outline = k < _lo ? PolygonSet.Empty : _v.ModelOutline(k - _lo);
-            PolygonSet body = Ops(g => g.Union([g.Offset(outline, xy, JoinKind.Square, 2.0), External(k)]));
+            PolygonSet body = Body(k);
             return SupportCommon.LayerOverlaps(a, k == 0, body, () => body, body, null, null, OrganicSupportSettings.OverlapToleranceNm);
+        }
+
+        /// <summary>生产中的违例层：各用途与接触环（另算的线，不在四种用途里）减去断言的障碍。返回削掉的面积（nm²）。</summary>
+        private double Trim(int k)
+        {
+            PolygonSet body = Body(k);
+            double removed = SupportCommon.CutOverlap(_areas[k], k == 0, body, () => body, Ops);
+            if (_loops?[k] is { Count: > 0 } lines)
+            {
+                _loops[k] = ClipLoops(lines, body, inside: false);
+            }
+
+            return removed;
         }
 
         /// <summary>

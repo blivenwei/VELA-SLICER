@@ -117,6 +117,116 @@ public static class ProjectWorkflow
     }
 
     /// <summary>
+    /// project-plate-add：在末尾加一块空盘（照原版 Plater::add_plate → PartPlateList::create_plate，OrcaSlicer 2.5.2 PartPlate.cpp 6581–6660）：盘满 36 块时拒绝；
+    /// 新盘无名、未锁、无盘设置、无成员，载入计划用全局的组合结果（同载入时没有自己耗材映射的盘），切片产物为空。
+    /// 盘网格列数随盘数变时所有盘带着其成员移到新格（原版 update_all_plates_pos_and_size，成员先按位置重建；本库按存储的成员表，盘内坐标与盘实体 ID 不变）。
+    /// 塔位向量 <c>wipe_tower_x</c> / <c>wipe_tower_y</c> 照原版补到新盘数（补首项，<c>set_default_wipe_tower_pos_for_plate</c> 的 resize）；新盘那一项不再按机型缺省位置改写（已知差异
+    /// K-MPL-05）。当前盘不变（与模型模式加盘相同；原版选中新盘，已知差异）。
+    /// </summary>
+    public static ProjectGeomOutcome AddPlate(DocumentState state, ProjectFacts facts, Action<int> progress, CancellationToken cancel)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(progress);
+        if (!facts.MembershipVerified || !facts.ConfigurationSupported)
+        {
+            return ProjectGeomOutcome.Fail("Unsupported", MembershipUnsupported);
+        }
+
+        progress(0);
+        int initial = state.Plates.Length;
+        if (initial >= PlateLayout.MaxPlates)
+        {
+            return Invalid("The project has the most plates (36)");
+        }
+
+        int count = initial + 1;
+        if (PlateLayout.TryCreate(state.Config, count, out string? layoutError) is not { } grid)
+        {
+            return ProjectGeomOutcome.Fail("ConfigurationInvalid", layoutError ?? "Invalid project build volume");
+        }
+
+        cancel.ThrowIfCancellationRequested();
+        var plates = state.Plates.ToBuilder();
+        var plans = facts.Plates.ToBuilder();
+        var created = new DocumentPlate(ProjectAuthorities.NextPlateEntity(), string.Empty, false, DocumentState.EmptySettings) { Members = [] };
+        plates.Add(created);
+        // 新盘没有盘设置：用全局的组合结果（载入时没有自己映射的盘也是它，ProjectLoad）。不沿用第一块盘的：第一块盘有自己的耗材映射时那是按它的映射另组的，
+        // 新盘带着它会与重开后的不同（保存前的重开核对拒绝）。
+        plans[created.EntityId] = new ProjectPlatePlan(initial, 0, 0, state.Config, state.Presets?.ResolvedJson, null, string.Empty, string.Empty);
+
+        // 盘网格：各盘新原点；原点变了的盘，其成员随盘平移（盘内坐标不变）。
+        var shift = new Dictionary<(ulong, ulong), (double X, double Y)>();
+        for (int k = 0; k < count; k++)
+        {
+            (double x, double y, _) = grid.Origin(k);
+            // 没有载入计划的盘（不应出现）按加盘前的网格原点算。
+            ProjectPlatePlan p = plans.GetValueOrDefault(plates[k].EntityId)
+                ?? (PlateLayout.TryCreate(state.Config, Math.Max(1, initial)) is { } before && k < initial
+                    ? new ProjectPlatePlan(k, before.Origin(k).X, before.Origin(k).Y, null, null, null, string.Empty, string.Empty)
+                    : new ProjectPlatePlan(k, x, y, null, null, null, string.Empty, string.Empty));
+            if (k < initial && (p.OriginX != x || p.OriginY != y))
+            {
+                foreach ((ulong, ulong) m in plates[k].Members ?? [])
+                {
+                    shift.TryAdd(m, (x - p.OriginX, y - p.OriginY));
+                }
+            }
+
+            plans[plates[k].EntityId] = p with { OriginX = x, OriginY = y };
+        }
+
+        ImmutableArray<DocumentObject> objects = state.Objects;
+        if (shift.Count > 0)
+        {
+            ImmutableArray<DocumentObject>.Builder moved = objects.ToBuilder();
+            for (int o = 0; o < moved.Count; o++)
+            {
+                DocumentObject obj = moved[o];
+                ImmutableArray<DocumentInstance>.Builder insts = obj.Instances.ToBuilder();
+                bool changed = false;
+                for (int i = 0; i < insts.Count; i++)
+                {
+                    if (shift.TryGetValue((obj.Id, insts[i].Id), out (double X, double Y) d))
+                    {
+                        Affine34 t = insts[i].Transform;
+                        insts[i] = insts[i] with { Transform = t with { A03 = t.A03 + d.X, A13 = t.A13 + d.Y } };
+                        changed = true;
+                    }
+                }
+
+                if (changed)
+                {
+                    moved[o] = obj with { Instances = insts.ToImmutable() };
+                }
+            }
+
+            objects = moved.ToImmutable();
+        }
+
+        // 塔位向量补到新盘数（补首项）：各盘取值不变，保存时每盘一项。
+        SessionConfig global = state.Config;
+        ImmutableSortedDictionary<string, string> fileConfig = facts.GlobalConfig, layer = facts.GlobalOverrides;
+        PadTower(ref global, ref fileConfig, ref layer, plans, count);
+        DocumentState candidate = state with { Objects = objects, Plates = plates.ToImmutable(), Config = global };
+        ProjectFacts nextFacts = facts with { Plates = plans.ToImmutable(), GlobalConfig = fileConfig, GlobalOverrides = layer };
+        progress(85);
+        // 只查新盘的有效配置能否组合（原有各盘不变，不因它们的设置拒绝加盘）。
+        if (ProjectLoad.PlateConfiguration(candidate, nextFacts, created.EntityId, out string code, out string? message) is null)
+        {
+            return ProjectGeomOutcome.Fail(code, message);
+        }
+
+        var details = new JsonObject
+        {
+            ["plate"] = initial,
+            ["plateCount"] = count,
+            ["plateId"] = created.EntityId,
+        };
+        return ProjectGeomOutcome.Ok(candidate, nextFacts, Wrap("plate-add", "plateReport", details, state.Revision + 1));
+    }
+
+    /// <summary>
     /// project-arrange：逐盘（<paramref name="scope"/> 为 "plate" 时只排 <paramref name="plateId"/>）把盘上成员移到盘局部坐标，按该盘的有效配置排布（复用 <see
     /// cref="ModelArrangeEdit.ArrangeScene"/>）；跳过锁定或空的盘。排不下的实例留在原盘原处。
     /// <paramref name="createPlates"/> 时溢出的件放到新盘（复制源盘的盘设置，未锁、无名），盘总数不超过 36；之后按新盘数重排盘网格，各盘带着其物体移过去，盘成员表按对象 / 实例次序重建。进度 0、5..85。
@@ -164,6 +274,12 @@ public static class ProjectWorkflow
             return ProjectGeomOutcome.Fail("Unsupported", notCanonical);
         }
 
+        // 排布全部盘：不在任何盘上的实例照原版也参加（原版 arrange_all 把它们放到盘上），本库归入第一块未锁的盘再逐盘排（D-MPL-004）。
+        if (!one)
+        {
+            state = AdoptUnassigned(state);
+        }
+
         try
         {
             return ArrangePlates(state, facts, scope, one, requested, spacing, rotation, multiMaterials, alignToYAxis, createPlates, progress, cancel);
@@ -190,7 +306,7 @@ public static class ProjectWorkflow
         var plates = state.Plates.ToBuilder();
         var plans = facts.Plates.ToBuilder();
         SessionConfig global = state.Config;
-        ImmutableSortedDictionary<string, string> fileConfig = facts.GlobalConfig;
+        ImmutableSortedDictionary<string, string> fileConfig = facts.GlobalConfig, layer = facts.GlobalOverrides;
         var oldOrigins = new (double X, double Y)[initial];
         for (int k = 0; k < initial; k++)
         {
@@ -220,8 +336,8 @@ public static class ProjectWorkflow
                 continue;
             }
 
-            if (ProjectLoad.PlateConfiguration(state with { Plates = plates.ToImmutable(), Config = global }, facts with { Plates = plans.ToImmutable() },
-                    sourcePlate.EntityId, out string code, out string? message) is not { } config)
+            if (ProjectLoad.PlateConfiguration(state with { Plates = plates.ToImmutable(), Config = global },
+                    facts with { Plates = plans.ToImmutable(), GlobalOverrides = layer }, sourcePlate.EntityId, out string code, out string? message) is not { } config)
             {
                 return ProjectGeomOutcome.Fail(code, message);
             }
@@ -310,7 +426,7 @@ public static class ProjectWorkflow
                     targetIndices[bed] = next;
                 }
 
-                InheritTower(ref global, ref fileConfig, plans, config, source, next);
+                InheritTower(ref global, ref fileConfig, ref layer, plans, config, source, next);
             }
 
             PlateLayout? resultLayout = PlateLayout.TryCreate(config, Math.Max(1, localCount));
@@ -404,7 +520,11 @@ public static class ProjectWorkflow
             for (int i = 0; i < insts.Count; i++)
             {
                 (ulong, ulong) key = (obj.Id, insts[i].Id);
-                int destination = destinations[key];
+                if (!destinations.TryGetValue(key, out int destination))
+                {
+                    continue; // 不在任何盘上（只排一块盘时）：位置不变、仍不在盘上
+                }
+
                 Affine34 local;
                 if (edited.TryGetValue(key, out Affine34 e))
                 {
@@ -461,7 +581,7 @@ public static class ProjectWorkflow
         }
 
         DocumentState candidate = state with { Objects = objects.ToImmutable(), Plates = plates.ToImmutable(), Config = global };
-        ProjectFacts nextFacts = facts with { Plates = plans.ToImmutable(), GlobalConfig = fileConfig };
+        ProjectFacts nextFacts = facts with { Plates = plans.ToImmutable(), GlobalConfig = fileConfig, GlobalOverrides = layer };
         nextFacts = Dirty(nextFacts, dirty.Select(k => plates[k].EntityId));
         progress(85);
         if (Validate(candidate, nextFacts) is { } invalid)
@@ -490,8 +610,8 @@ public static class ProjectWorkflow
     }
 
     /// <summary>
-    /// 成员表规范（照原版 <c>workflow_membership</c>）：每个实例恰在一块盘上；成员指向不存在的实例或重复时 "Project membership is not canonical"，
-    /// 有实例不在任何盘上时 "Unassigned project instances cannot be rearranged"（均 Unsupported）；规范时 null。
+    /// 成员表规范（照原版 <c>workflow_membership</c>）：每个实例至多在一块盘上；成员指向不存在的实例或重复时 "Project membership is not canonical"
+    /// （Unsupported）；规范时 null。不在任何盘上的实例允许（D-MPL-004）。
     /// </summary>
     private static string? Canonical(DocumentState state)
     {
@@ -516,7 +636,43 @@ public static class ProjectWorkflow
             }
         }
 
-        return seen.Count == all.Count ? null : "Unassigned project instances cannot be rearranged";
+        // 不在任何盘上的实例（拖到盘外，原版的"不可打印盘"）照原版不妨碍追加与排布（D-MPL-004）。
+        return null;
+    }
+
+    /// <summary>不在任何盘上的实例按（对象、实例）次序加到第一块未锁的盘成员表末尾；没有未锁的盘或没有这样的实例时原样返回。</summary>
+    private static DocumentState AdoptUnassigned(DocumentState state)
+    {
+        int target = -1;
+        for (int k = 0; k < state.Plates.Length; k++)
+        {
+            if (!state.Plates[k].Locked)
+            {
+                target = k;
+                break;
+            }
+        }
+
+        if (target < 0)
+        {
+            return state;
+        }
+
+        Dictionary<(ulong, ulong), int> assigned = PlateOfMembers(state);
+        ImmutableArray<(ulong, ulong)>.Builder members = (state.Plates[target].Members ?? []).ToBuilder();
+        int before = members.Count;
+        foreach (DocumentObject o in state.Objects)
+        {
+            foreach (DocumentInstance i in o.Instances)
+            {
+                if (!assigned.ContainsKey((o.Id, i.Id)))
+                {
+                    members.Add((o.Id, i.Id));
+                }
+            }
+        }
+
+        return members.Count == before ? state : state with { Plates = state.Plates.SetItem(target, state.Plates[target] with { Members = members.ToImmutable() }) };
     }
 
     private static Dictionary<(ulong, ulong), int> PlateOfMembers(DocumentState state)
@@ -581,8 +737,8 @@ public static class ProjectWorkflow
     }
 
     /// <summary>新盘沿用源盘的塔位置：全局配置与文件工程配置（各盘组合结果随之）的 <c>wipe_tower_x</c> / <c>wipe_tower_y</c> 补到第 <paramref name="destination"/>
-    /// 项（中间缺的取首项），该项取源盘有效配置的第 <paramref name="source"/> 项。</summary>
-    private static void InheritTower(ref SessionConfig global, ref ImmutableSortedDictionary<string, string> fileConfig,
+    /// 项（中间缺的取首项），该项取源盘有效配置的第 <paramref name="source"/> 项。全局编辑层 <paramref name="layer"/> 里有这个键时（拖过塔）同样补，否则它较短的向量会盖住新盘那一项。</summary>
+    private static void InheritTower(ref SessionConfig global, ref ImmutableSortedDictionary<string, string> fileConfig, ref ImmutableSortedDictionary<string, string> layer,
         ImmutableDictionary<ulong, ProjectPlatePlan>.Builder plans, SessionConfig effective, int source, int destination)
     {
         foreach (string key in (ReadOnlySpan<string>)["wipe_tower_x", "wipe_tower_y"])
@@ -609,6 +765,11 @@ public static class ProjectWorkflow
             SessionConfig oldGlobal = global;
             global = global.Overlay([new(key, Extend(global.TryGet(key, out string g) ? g : null))]);
             fileConfig = fileConfig.SetItem(key, Extend(fileConfig.GetValueOrDefault(key)));
+            if (layer.TryGetValue(key, out string? edited))
+            {
+                layer = layer.SetItem(key, Extend(edited));
+            }
+
             foreach (ulong id in plans.Keys.ToList())
             {
                 ProjectPlatePlan p = plans[id];
@@ -623,6 +784,71 @@ public static class ProjectWorkflow
                 plans[id] = p with { Composed = composed };
             }
         }
+    }
+
+    /// <summary>
+    /// 加盘后塔位向量的长度：<c>wipe_tower_x</c> / <c>wipe_tower_y</c> 在全局配置、文件工程配置、全局编辑层与各盘组合结果里凡有这个键的，都补到 <paramref name="count"/> 项，
+    /// 补的是各自的首项（原版 <c>PartPlateList::set_default_wipe_tower_pos_for_plate</c>：<c>values.resize(m_plate_list.size(), values.front())</c>，官方 2.4.1 PartPlate.cpp
+    /// 4086–4087，上游 OrcaSlicer 2.5 PartPlate.cpp 6336–6337 同）。越界本来就取首项，所以各盘读到的值不变；已够长或没有这个键的不动。
+    /// </summary>
+    private static void PadTower(ref SessionConfig global, ref ImmutableSortedDictionary<string, string> fileConfig, ref ImmutableSortedDictionary<string, string> layer,
+        ImmutableDictionary<ulong, ProjectPlatePlan>.Builder plans, int count)
+    {
+        foreach (string key in (ReadOnlySpan<string>)["wipe_tower_x", "wipe_tower_y"])
+        {
+            string? Pad(string? old) => old is not null && PadPlateVector(key, old, count) is { } padded ? padded : null;
+
+            SessionConfig oldGlobal = global;
+            if (Pad(global.TryGet(key, out string g) ? g : null) is { } nextGlobal)
+            {
+                global = global.Overlay([new(key, nextGlobal)]);
+            }
+
+            if (Pad(fileConfig.GetValueOrDefault(key)) is { } nextFile)
+            {
+                fileConfig = fileConfig.SetItem(key, nextFile);
+            }
+
+            if (Pad(layer.GetValueOrDefault(key)) is { } nextLayer)
+            {
+                layer = layer.SetItem(key, nextLayer);
+            }
+
+            foreach (ulong id in plans.Keys.ToList())
+            {
+                ProjectPlatePlan p = plans[id];
+                if (p.Composed is null)
+                {
+                    continue;
+                }
+
+                if (ReferenceEquals(p.Composed, oldGlobal))
+                {
+                    plans[id] = p with { Composed = global };
+                }
+                else if (Pad(p.Composed.TryGet(key, out string c) ? c : null) is { } nextComposed)
+                {
+                    plans[id] = p with { Composed = p.Composed.Overlay([new(key, nextComposed)]) };
+                }
+            }
+        }
+    }
+
+    /// <summary>盘向量 <paramref name="text"/> 补到 <paramref name="count"/> 项（补首项）；读不出、为空或已够长时 null（不用改）。</summary>
+    internal static string? PadPlateVector(string key, string text, int count)
+    {
+        if (!NativeOptionCodec.TryGetItems(key, text, out string[] items) || items.Length == 0 || items.Length >= count)
+        {
+            return null;
+        }
+
+        var list = new List<string>(items);
+        while (list.Count < count)
+        {
+            list.Add(items[0]);
+        }
+
+        return NativeOptionCodec.BuildVector(key, list);
     }
 
     /// <summary>工作流报告（键按字节序，同 nlohmann）：<c>{&lt;detailsKey&gt;: details, operation, revision}</c>。</summary>

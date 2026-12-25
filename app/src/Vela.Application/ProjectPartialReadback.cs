@@ -2,11 +2,13 @@ using System.Text.Json;
 namespace Vela.Application;
 
 /// <summary>What a complete-project edit changed, as far as the read-back is concerned. <see cref="Full"/>: everything was read
-/// again (structure changed or an older engine).</summary>
+/// again (structure changed or an older engine). <see cref="DecalRecordObjectIds"/>: the objects whose decal records changed in a
+/// field the scene does not show (the summary's <c>decals</c>); nothing of a plate is read again for them, only their decal entries.</summary>
 internal sealed record ProjectReadDelta(bool Full, IReadOnlySet<ulong> ChangedObjectIds, IReadOnlySet<ulong> MovedObjectIds,
-    IReadOnlySet<ulong> DecalObjectIds, IReadOnlySet<ulong> Plates)
+    IReadOnlySet<ulong> DecalObjectIds, IReadOnlySet<ulong> DecalRecordObjectIds, IReadOnlySet<ulong> Plates)
 {
-    internal static readonly ProjectReadDelta Everything = new(true, new HashSet<ulong>(), new HashSet<ulong>(), new HashSet<ulong>(), new HashSet<ulong>());
+    internal static readonly ProjectReadDelta Everything = new(true, new HashSet<ulong>(), new HashSet<ulong>(), new HashSet<ulong>(), new HashSet<ulong>(),
+        new HashSet<ulong>());
 }
 
 /// <summary>The partial read-back of a complete-project edit, worked out from the summaries before and after: which plates need
@@ -16,7 +18,7 @@ internal sealed record ProjectReadPlan(ProjectReadDelta Delta, IReadOnlySet<ulon
     IReadOnlyDictionary<(ulong Object, ulong Volume), string> MeshKeysAfter)
 {
     private sealed record Part(ulong Id, int Type, string MeshKey, string Annotation, string Transform, string Config);
-    private sealed record Obj(ulong Id, Part[] Parts, (ulong Id, string Transform)[] Instances, string Config, string DecalKey);
+    private sealed record Obj(ulong Id, Part[] Parts, (ulong Id, string Transform)[] Instances, string Config, string DecalKey, string Decals);
 
     internal static ProjectReadPlan? Plan(JsonElement before, JsonElement after, IReadOnlyDictionary<ulong, string> configsBefore, IReadOnlyDictionary<ulong, string> configsAfter)
     {
@@ -29,6 +31,7 @@ internal sealed record ProjectReadPlan(ProjectReadDelta Delta, IReadOnlySet<ulon
             for (var p = 0; p < oldPlates.Length; p++)
                 if (oldPlates[p].Id != newPlates[p].Id || oldPlates[p].FileIndex != newPlates[p].FileIndex || oldPlates[p].Members != newPlates[p].Members) return null;
             var changed = new HashSet<ulong>(); var moved = new HashSet<ulong>(); var decals = new HashSet<ulong>(); var repaint = new HashSet<ulong>();
+            var records = new HashSet<ulong>();
             var keysBefore = new Dictionary<(ulong, ulong), string>(); var keysAfter = new Dictionary<(ulong, ulong), string>();
             for (var o = 0; o < oldObjects.Length; o++)
             {
@@ -37,6 +40,8 @@ internal sealed record ProjectReadPlan(ProjectReadDelta Delta, IReadOnlySet<ulon
                 foreach (var part in a.Parts) keysBefore[(a.Id, part.Id)] = part.MeshKey;
                 foreach (var part in b.Parts) keysAfter[(b.Id, part.Id)] = part.MeshKey;
                 if (a.DecalKey != b.DecalKey) decals.Add(a.Id);
+                // The decal record outside its derivation input and outside the scene: only the decal list reads it.
+                if (a.Decals != b.Decals) records.Add(a.Id);
                 var sameParts = a.Parts.Length == b.Parts.Length && a.Parts.Zip(b.Parts).All(x => x.First.Id == x.Second.Id && x.First.Type == x.Second.Type);
                 var sameContent = sameParts && a.Parts.Zip(b.Parts).All(x => x.First.MeshKey == x.Second.MeshKey && x.First.Annotation == x.Second.Annotation && x.First.Config == x.Second.Config)
                     && a.Config == b.Config && a.DecalKey == b.DecalKey;
@@ -59,7 +64,7 @@ internal sealed record ProjectReadPlan(ProjectReadDelta Delta, IReadOnlySet<ulon
             var paint = PlatesOf(repaint);
             var decalsAfter = newObjects.Any(x => x.DecalKey.Length > 0);
             var effective = PlatesOf(changed.Concat(decals));
-            var delta = new ProjectReadDelta(false, changed, moved, decals, scene.Union(paint).Union(effective).ToHashSet());
+            var delta = new ProjectReadDelta(false, changed, moved, decals, records, scene.Union(paint).Union(effective).ToHashSet());
             return new(delta, scene, paint, effective, EffectiveAll: false, EffectiveNone: !decalsAfter, keysBefore, keysAfter);
         }
         catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or FormatException or JsonException) { return null; }
@@ -81,7 +86,8 @@ internal sealed record ProjectReadPlan(ProjectReadDelta Delta, IReadOnlySet<ulon
                 parts.Add(new(v.GetProperty("id").GetUInt64(), v.GetProperty("type").GetInt32(), mesh.GetString()!, Raw(v, "annotationKey"), Raw(v, "transform"), Raw(v, "config")));
             }
             var instances = o.GetProperty("instances").EnumerateArray().Select(i => (i.GetProperty("id").GetUInt64(), Raw(i, "transform"))).ToArray();
-            list.Add(new(o.GetProperty("id").GetUInt64(), parts.ToArray(), instances, Raw(o, "config"), decal.GetString()!));
+            // "decals" is absent from an engine that does not list the records: nothing is read again for it, as before.
+            list.Add(new(o.GetProperty("id").GetUInt64(), parts.ToArray(), instances, Raw(o, "config"), decal.GetString()!, Raw(o, "decals")));
         }
         return list.ToArray();
     }

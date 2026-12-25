@@ -35,7 +35,6 @@
     "Project transforms cannot move an instance between plates": "本次鏡像會變更物件所屬列印盤，請調整物件位置後再試。",
     "Cut currently requires an object with exactly one instance": "目前僅能切割只有一個實例的物件。",
     "Cutting objects with height-range settings or variable layer heights is not supported": "此物件使用分層參數或可變層高，目前無法切割。",
-    "Cutting model…": "正在切割模型…",
     "Head %1%": "頭 %1%"
   }
 }

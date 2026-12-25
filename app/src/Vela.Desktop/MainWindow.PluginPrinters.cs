@@ -161,6 +161,14 @@ public sealed partial class MainWindow
     internal async Task ConnectAgentPrinterAsync(PluginPrinterSession session, AgentPrinter printer, string? reason, bool auto)
     {
         if (agentBusy || session.IsConnecting || closing || session.IsRemoved) return;
+        // A test instance without the opt-in connects no plugin printer (RealPrinterAccess): said before the access code is asked
+        // for; the automatic reconnection says nothing.
+        if (session.ConnectionsWithheld)
+        {
+            if (!auto) FailBusyTask(BeginBusyTask(DeviceVisuals.Format(LocalText.Get("Connecting to {0}…"), printer.Name), printer.Address),
+                LocalText.Get(Vela.Application.Upload.RealPrinterAccess.RefusedText));
+            return;
+        }
         agentBusy = true;
         RenderAgents();
         try

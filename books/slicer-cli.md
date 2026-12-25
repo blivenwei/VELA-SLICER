@@ -78,7 +78,7 @@ id, pipe, version, executable and start time.
 ### Isolated instances for scripts
 
 ```powershell
-slicer-cli instance start --data-dir <new folder> [--model <file>] [--idle-exit <minutes>]
+slicer-cli instance start --data-dir <new folder> [--model <file>] [--idle-exit <minutes>] [--real-printer]
 slicer-cli instance stop --data-dir <same folder>
 ```
 
@@ -86,14 +86,40 @@ slicer-cli instance stop --data-dir <same folder>
   and replies once the app answers (`data_root`, `pid`, `session` of its first tab). The data folder is created if it does
   not exist; it starts with default settings. It refuses the default data folder (your own) and a folder another app already
   runs on.
-- The instance stays behind your other windows and does not take the focus; click it to bring it to the front.
+- If the app ends before it answers (for example `--model` with a file of a kind it cannot open), `instance start` replies at
+  once with `start_failed` and what the app wrote about the failure, such as `The app exited with code 1. Unsupported: This
+  startup format is not implemented.` The instance shows no message box for it.
+- A copy of the app under the temporary folder (`%TEMP%`, `$TMPDIR`) with its data folder inside that copy does not start
+  as a test instance. The app would ask whether to continue from a folder that may be cleaned up; a test instance is not
+  asked, it ends with exit code 1, and the reply carries the text of that question. Put the copy or the data folder
+  somewhere else.
+- The instance is a test instance. It stays behind your other windows and does not take the focus. Its windows have no
+  taskbar button and are not in Alt+Tab, so it is not mistaken for your own app; click one of its windows to bring it to the
+  front. While one of its windows is active, the title bar says "Test instance started by slicer-cli. It may close by
+  itself."
+- A test instance reaches no real printer. A printer address in its data folder that is not this computer reads as "no
+  printer configured" and the file is left as it is; the address dialog does not accept such an address; plugin printers
+  are not connected; a saved Snapmaker sign-in is not read. A printer on this computer (`127.0.0.1`, `localhost`: a
+  simulator) works as usual. `--real-printer` on `instance start` allows real printers for that one instance: use it only
+  for a test that needs the printer, since whatever the instance sends then reaches it.
+- `--real-printer` is a flag like every other (see [Command line syntax](#command-line-syntax)): `--real-printer=false` is
+  the same as leaving it out, and a value that is neither `true` nor `false` is a usage error. So is a word too many:
+  `--real-printer false` is the flag and the word `false`, because a flag never takes the next word. After a usage error
+  (exit code 1, a wrong `--idle-exit` included) no app has been started and no data folder made.
+- `slicer-cli status` says what an instance is: `test_instance` is true for an instance started by `instance start`,
+  `real_printer` is false unless it was started with `--real-printer`. A script that drives an instance checks both before
+  its first other command.
 - `--model <file>` opens that file at start.
 - `--idle-exit <minutes>`: an instance that receives no command for this long quits by itself (default 30; `0` = never).
   A forgotten instance does not run for ever.
 - `instance stop` closes only an app that slicer-cli started on that folder, and only when it is idle and has no unsaved
   changes. A tab with unsaved changes answers `needs_answer`: close it first with `project close --discard` (closing the last
   tab quits the app; a later `instance stop` then answers `not_started_here` because the app is gone).
-- Delete the data folder yourself when you no longer need it.
+- `instance stop` checks that the command endpoint is served by the very process `instance start` started (Windows asks the
+  pipe, macOS and Linux the socket's peer). The record of the start is a file in the data folder: stop the instance before
+  deleting the folder. Without the folder `instance stop` answers `data_dir_missing` and stops nothing; the instance then
+  quits after its `--idle-exit` minutes.
+- Delete the data folder yourself when you no longer need it (after `instance stop`).
 
 ### Turning command-line control on and off
 
@@ -120,9 +146,14 @@ slicer-cli [--data-dir <folder>] [--human] <group> <name> [words] [--option valu
   same, and so are `slicer-cli --all slice run` and `slicer-cli slice run --all`. Whether a command's option is a flag is
   known to the app: when an option is followed by a plain word, slicer-cli first reads the command's arguments from the app
   (one extra `app commands` call). `--name=value` skips that call.
+- `--flag` and `--flag=true` mean yes; `--flag=false` means no, the same as leaving the flag out. Upper and lower case are the
+  same (PowerShell turns `--discard=$false` into `--discard=False`). Any other value (`=0`, `=1`, `=yes`, `=no`, nothing after
+  the `=`) is a usage error, and the command does nothing. The same holds for a flag in the `args` of a
+  [test scenario](#scenario-tests).
 - Options every command accepts besides its own: `--session <id>` (which tab, see below) and `--answer <Dialog>=<Button>`
   (see [Dialogs and questions](#dialogs-and-questions)). Options slicer-cli handles itself: `--data-dir`, `--human`,
-  `--help`. An option the command does not know is a usage error.
+  `--help`. An option the command does not know is a usage error, and so is a word too many. `--help` never runs the
+  command.
 - **File paths are read by the app, not by slicer-cli.** A relative path is taken from the app's program folder. Always
   give full paths, e.g. `"$PWD\cube.stl"` or `(Resolve-Path cube.stl).Path`.
 
@@ -178,6 +209,15 @@ code 5 with `session_closed`.
 `project open` opens a model in the front tab when that tab is empty, otherwise in a new tab; a project file always gets a
 tab of its own. `project close` closes a tab; closing the last tab quits the app.
 
+Commands that change a project or need its 3D view act only on the tab in front, because that is the only tab the user can
+work in; for another tab they answer exit code 5 with `session_inactive`. `project select --session <id>` puts that tab in
+front, exactly as a click on the tab does, and replies with every tab (`sessions`, each with `active`), the tab now in front
+(`active_session`), the one that was in front (`previous_session`) and whether that changed (`changed`). The app's window is
+not brought to the front of the desktop. Where a click on the tab would do nothing the command is refused and says why: a
+dialog is open (`blocked_by_dialog`), another window of the app or the picture viewer is open (`blocked_by_window`), values
+are typed in the sidebar but not submitted (`pending_edits`), or a tab is just closing (exit code 2). A project
+that is busy with a task does not stop the command, as it does not stop the click.
+
 ### Operations and waiting
 
 Slicing takes time, so `slice run` replies at once with an **operation id** (`op`) and the state `running`:
@@ -218,6 +258,36 @@ buttons:
 
 So `slicer-cli project close --answer UnsavedChangesPrompt=UnsavedDontSave` closes without saving. Error messages the app
 would show are not questions: their text goes into the reply.
+
+One question is the exception, because the app asks it after the change is already made. When a cut leaves a part with
+open edges, the app asks whether to repair it now (dialog `CutRepairQuestion`, buttons `CutRepairQuestionYes` and
+`CutRepairQuestionNo`). `object cut` never stops for this question: stopping would withhold the reply of a cut that is
+done. Without an answer the question counts as No. The cut stays as it is, and the reply says so (`repair.question` is
+`no`) and lists the open edges of every object the cut made (`results`). Only
+`--answer CutRepairQuestion=CutRepairQuestionYes` repairs within the command. The cut and its repair are one undo step, as
+for the user: the reply's `undo_steps` is 1, also when `revision` is two above `revision_before` (the document counts the
+repair as a change of its own; in a complete project also when no part could be repaired). `undo_steps` is 2 only when the
+two could not be made one step (the history was changed in between; or, in a complete project, the engine no longer holds
+the snapshot of the state before the cut). An answer given
+for the question when no part has open edges is left unused, like an answer for any dialog that does not open. There is no command of its own for
+the repair; to repair later, choose Fix model from the object's menu:
+`slicer-cli ui context --object <N> --choose ContextMenu_fix_model`, then `slicer-cli ui model_file_wait` (both test-only
+commands).
+
+The cut has a second question, asked before anything is changed. When the object carries paint (colour, supports, seam or
+fuzzy skin), Perform cut first asks "Painting may change" (dialog `CutPaintQuestion`, buttons `CutPaintQuestionYes` and
+`CutPaintQuestionNo`; No is the default button). `object cut` treats it as any question, and says in words what became of
+the cut:
+
+- without the answer the command stops before the click: exit code 5, `needs_answer`, a message that begins "Nothing was
+  cut", `detail.applied` is `false` and `detail.given` is `null`;
+- with `--answer CutPaintQuestion=CutPaintQuestionNo` the object stays as it is and the cut tool stays open. The reply is
+  the one an answer that stops its command gets elsewhere (`project close` after `UnsavedCancel`): exit code 5,
+  `needs_answer`, the message "Nothing was cut: the question about the painting (CutPaintQuestion) was answered No. ...";
+  `detail.given` is `CutPaintQuestionNo`;
+- only `--answer CutPaintQuestion=CutPaintQuestionYes` cuts.
+
+`object cut --preview_only` does not click Perform cut and needs no answer.
 
 ### Working alongside a person
 
@@ -402,7 +472,80 @@ slicer-cli object paint_get --object 0
 - `edit undo` takes the paint back; `edit redo` restores it.
 - `view render <png> --object 0 --paint <states.txt>` draws a paint file on the model without applying it, to check it
   first.
-- `object mesh_replace` puts a changed mesh back into the part (same coordinates as `mesh_export`).
+- `object mesh_replace` puts a changed mesh back into the part (same coordinates as `mesh_export`). It stays the same part: its
+  place in the assembly view, a pose set there and its membership in an explosion plan are kept.
+- Within its object the replaced part lands where the file says on all three axes, and the object's other parts do not move
+  against it. When the new mesh changes the object's lowest point, the whole object is put back on the bed (all its parts
+  together), as *Replace with STL* in the right-click menu does; the assembly view is not moved by that.
+
+### Add a support blocker box
+
+`object part_add` adds a part to an object as the right-click menu's *Add part*, *Add negative part*, *Add modifier*,
+*Add support blocker* and *Add support enforcer* rows do. A primitive appears beside the object; `object scale --part` and
+`object move --part` then give it its size and its place. This example puts a 10 x 10 x 4 mm support blocker with the centre
+of its box at the world point 100, 100, 22 (the cube stands at 90 to 110 mm in X and Y):
+
+```powershell
+slicer-cli object part_add --object 0 --type support_blocker --shape cube
+slicer-cli object scale --object 0 --part 1 --size '10,10,4'
+slicer-cli object move --object 0 --part 1 --to '100,100,22'
+slicer-cli object list
+```
+
+The first and the last reply:
+
+```
+{"v":1,"ok":true,"exit":0,"data":{"object":0,"instance":0,"parts":[{"part":1,"name":"Generic-Cube","filament":-1,"type":"support_blocker","shown":{"min":[110,90,0],"max":[137,117,27],"size":[27,27,27]}}],"parts_now":2,"undo_steps":1,"revision_before":2,"revision":3,"transforms_pending":false,"can_undo":true,"ms":297}}
+{"v":1,"ok":true,"exit":0,"data":{"objects":[{"index":0,"id":1,"name":"cube.stl","filament":1,"parts":[{"name":"cube.stl","filament":1,"type":"model_part","shown":{"min":[90,90,0],"max":[110,110,20],"size":[20,20,20]}},{"name":"Generic-Cube","filament":-1,"type":"support_blocker","shown":{"min":[95,95,20],"max":[105,105,24],"size":[10,10,4]}}],"instances":1,"plate":0,"plate_origin":[0,0],"min":[90,90,0],"max":[110,110,20],"inside_bed":true,"shown":{"min":[90,90,0],"max":[110,110,20],"size":[20,20,20]}}],"bed":[0.5,1,270.5,271],"transforms_pending":true}}
+```
+
+- `part` in the `part_add` reply is the number `--part` takes. `shown` is the part's box in world mm, in this reply and in
+  `object list` (where the object has a `shown` box of its own); the replies of `object scale` and `object move` give the
+  box as `min`, `max` and `size`.
+- In PowerShell a list with commas needs quotes (`'10,10,4'`): without them PowerShell passes it as several words.
+- Parts stay sorted by kind: model parts, negative parts, modifiers, support blockers, support enforcers. Adding a part of an
+  earlier kind moves the later ones up by one, so read the numbers again from the reply or from `object list`.
+- `--path "<file>[,<file>...]"` adds model files instead of a primitive, each file as one part. The coordinates of such a
+  file are not world coordinates. For an object read from one model file they are the coordinates of that model file: a box
+  drawn around a feature of the model file lands on that feature wherever the object stands, and is turned and scaled with
+  it. [`object.part_add`](#objectpart_add) gives the exact rule.
+- The add is one undo step: `edit undo` right after it removes the part again.
+
+### Copy an object to a new plate in another filament
+
+`plate add` adds a plate as the *Add plate* button does, `object duplicate` copies objects as the object menu's *Clone* does,
+and `param set extruder --object` sets an object's filament like the filament box of its row in the object list. This example
+copies the cube, puts the copy in the middle of a new plate named "Blue copy" and gives it filament 2:
+
+```powershell
+$plate = (Invoke-Slicer plate add).plate
+Invoke-Slicer plate rename $plate.index 'Blue copy' | Out-Null
+$copy = (Invoke-Slicer object duplicate --objects 0).created[0]
+$x = $plate.origin[0] + 135
+$y = $plate.origin[1] + 135
+Invoke-Slicer object move --object $copy.object --to "$x,$y," --wait | Out-Null
+Invoke-Slicer param set extruder 2 --object $copy.object | Out-Null
+slicer-cli plate list
+```
+
+```
+{"v":1,"ok":true,"exit":0,"data":{"plates":[{"index":0,"name":"","active":true,"locked":false,"origin":[0,0],"objects":[0],"slice":"none"},{"index":1,"name":"Blue copy","active":false,"locked":false,"origin":[324,0],"objects":[1],"slice":"none"}],"transforms_pending":false}}
+```
+
+- A new plate is empty and the active plate stays the active one. A plate's `origin` is where its bed sits in world
+  coordinates, and an object is on the plate whose bed it stands on: the origin plus a point of the bed (here 135, 135, about
+  the middle of the 270 mm bed) is the world point `object move --to` takes.
+- `object duplicate` puts the copies on the active plate and replies with each new object's number (`object`), its plate and
+  its box (`min`, `max`); here `"created":[{"object":1,"name":"cube.stl","from":0,"instances":1,"plate":0,"plate_origin":[0,0],"min":[69,90,0],"max":[89,110,20],"inside_bed":true}]`.
+  `--count <n>` makes several copies of each object and `--arrange` arranges the active plate afterwards;
+  [`object.duplicate`](#objectduplicate) says where a copy lands without it.
+- With `--wait`, `object move` replies after the engine has the move. Without it the reply comes at once, and while
+  `transforms_pending` is true `plate list` and the `min`, `max` and `plate` of `object list` still give the old place; an
+  object's `shown` box in `object list` is where it is drawn in either case.
+- `param set extruder <n> --object <i> --part <j>` sets the filament of one part, and `0` there gives the part its object's
+  filament again. `filament colors` lists the numbers.
+- `edit undo` takes the commands back step by step (a move in two directions is two steps; the reply's `steps` says how
+  many), and `edit undo --wait` replies after the engine has the result.
 
 ### Render pictures
 
@@ -428,6 +571,21 @@ slicer-cli view tab preview
 slicer-cli wait --preview --op $op --plate 0 --timeout 120
 slicer-cli ui screenshot "$PWD\preview.png" --timeout 60
 ```
+
+While the cut tool is open, so also after `object cut --preview_only`, the 3D view draws the object being cut alone, as it
+does for a person: the other objects and the wipe tower are hidden and a click does not reach them, and when the project
+holds more than that one object the app shows the warning "Only the object being edited is visible." until the tool
+closes. A `ui screenshot` taken then shows that object only. The `panel` in the reply of `object cut` says so:
+`only_cut_object_shown` is true and `meshes_hidden` counts the meshes that are not drawn. Closing the tool, however it
+closes, shows everything again. `view render` draws from the model, not from the 3D view, and is not affected.
+
+Only the plate the object stands on is drawn meanwhile, and it becomes the active plate. So `object cut` on an object of
+another plate changes the active plate, and neither closing the tool nor `edit undo` changes it back: run `plate select`
+before the next command that works on the active plate, such as `slice run`.
+
+Other tools leave things out of a `ui screenshot` too: a painting tool draws the model parts of the painted object and no
+plate, the text tool on a part draws its object and that object's plate, and measure, assemble and mesh boolean draw only
+the parts that take part.
 
 ### Scenario tests
 
@@ -481,7 +639,7 @@ These work without asking the app, so they are not in `slicer-cli list`:
 |---|---|
 | `slicer-cli --help` | Short usage. |
 | `slicer-cli instances` (also `instance list`) | The running apps with command-line control on. |
-| `slicer-cli instance start --data-dir <folder> [--model <file>] [--idle-exit <minutes>]` | Start an isolated instance (see [Isolated instances](#isolated-instances-for-scripts)). |
+| `slicer-cli instance start --data-dir <folder> [--model <file>] [--idle-exit <minutes>] [--real-printer]` | Start an isolated instance (see [Isolated instances](#isolated-instances-for-scripts)). |
 | `slicer-cli instance stop --data-dir <folder>` | Close an instance slicer-cli started, when idle and saved. |
 | `slicer-cli test run <scenario.json \| folder> [--report <file>] [--allow-owner-instance]` | Run scenario tests (see [Scenario tests](#scenario-tests)). |
 | `slicer-cli <group> <name> --help` | One command's description and arguments, from the running app. |
@@ -502,7 +660,7 @@ How to read an entry:
 
 <!-- BEGIN COMMAND REFERENCE: generated by tools/CliDocs/gen_reference.py, do not edit by hand -->
 
-99 commands in 20 groups (33 of them test-only).
+106 commands in 20 groups (34 of them test-only).
 
 | Group | Commands |
 |---|---|
@@ -512,18 +670,18 @@ How to read an entry:
 | [`edit`](#group-edit) | [`redo`](#editredo), [`undo`](#editundo) |
 | [`filament`](#group-filament) | [`colors`](#filamentcolors) |
 | [`log`](#group-log) | [`tail`](#logtail) |
-| [`object`](#group-object) | [`assemble`](#objectassemble), [`delete`](#objectdelete), [`interference`](#objectinterference), [`list`](#objectlist), [`mesh_export`](#objectmesh_export), [`mesh_replace`](#objectmesh_replace), [`mirror`](#objectmirror), [`move`](#objectmove), [`paint_get`](#objectpaint_get), [`paint_set`](#objectpaint_set), [`rotate`](#objectrotate), [`scale`](#objectscale), [`stretch`](#objectstretch), [`transform`](#objecttransform) |
+| [`object`](#group-object) | [`assemble`](#objectassemble), [`cut`](#objectcut), [`delete`](#objectdelete), [`duplicate`](#objectduplicate), [`interference`](#objectinterference), [`list`](#objectlist), [`mesh_export`](#objectmesh_export), [`mesh_replace`](#objectmesh_replace), [`mirror`](#objectmirror), [`move`](#objectmove), [`paint_get`](#objectpaint_get), [`paint_set`](#objectpaint_set), [`part_add`](#objectpart_add), [`rotate`](#objectrotate), [`scale`](#objectscale), [`stretch`](#objectstretch), [`transform`](#objecttransform) |
 | [`op`](#group-op) | [`wait`](#opwait) |
 | [`param`](#group-param) | [`diff`](#paramdiff), [`get`](#paramget), [`schema`](#paramschema), [`set`](#paramset) |
-| [`plate`](#group-plate) | [`list`](#platelist), [`select`](#plateselect) |
+| [`plate`](#group-plate) | [`add`](#plateadd), [`list`](#platelist), [`rename`](#platerename), [`select`](#plateselect) |
 | [`plugin`](#group-plugin) | [`install`](#plugininstall) |
 | [`preset`](#group-preset) | [`get`](#presetget), [`list`](#presetlist), [`select`](#presetselect) |
 | [`printer`](#group-printer) | [`camera`](#printercamera), [`filaments`](#printerfilaments), [`status`](#printerstatus) |
-| [`project`](#group-project) | [`close`](#projectclose), [`info`](#projectinfo), [`open`](#projectopen), [`save`](#projectsave) |
+| [`project`](#group-project) | [`close`](#projectclose), [`info`](#projectinfo), [`open`](#projectopen), [`save`](#projectsave), [`select`](#projectselect) |
 | [`selection`](#group-selection) | [`get`](#selectionget), [`set`](#selectionset) |
 | [`slice`](#group-slice) | [`cancel`](#slicecancel), [`export`](#sliceexport), [`result`](#sliceresult), [`run`](#slicerun), [`status`](#slicestatus) |
 | [`tco`](#group-tco) | [`get`](#tcoget), [`set`](#tcoset) |
-| [`ui`](#group-ui) | [`activation_probe`](#uiactivation_probe), [`answer_export`](#uianswer_export), [`answer_model_file`](#uianswer_model_file), [`assemble`](#uiassemble), [`assembly_view`](#uiassembly_view), [`camera`](#uicamera), [`click`](#uiclick), [`context`](#uicontext), [`cut_handles`](#uicut_handles), [`device_filament`](#uidevice_filament), [`dialog_answer`](#uidialog_answer), [`drag_control`](#uidrag_control), [`drop`](#uidrop), [`export_wait`](#uiexport_wait), [`filament_settings`](#uifilament_settings), [`flatten_faces`](#uiflatten_faces), [`get`](#uiget), [`history`](#uihistory), [`hover`](#uihover), [`image_viewer`](#uiimage_viewer), [`key`](#uikey), [`language`](#uilanguage), [`model_file_wait`](#uimodel_file_wait), [`param_tip`](#uiparam_tip), [`preferences`](#uipreferences), [`preset_menu`](#uipreset_menu), [`render`](#uirender), [`rotate_rings`](#uirotate_rings), [`screenshot`](#uiscreenshot), [`tower`](#uitower), [`tower_move`](#uitower_move), [`tree`](#uitree), [`tree_click`](#uitree_click), [`tree_search`](#uitree_search), [`type`](#uitype), [`view_click`](#uiview_click), [`window`](#uiwindow) |
+| [`ui`](#group-ui) | [`activation_probe`](#uiactivation_probe), [`answer_export`](#uianswer_export), [`answer_model_file`](#uianswer_model_file), [`assemble`](#uiassemble), [`assembly_view`](#uiassembly_view), [`camera`](#uicamera), [`click`](#uiclick), [`context`](#uicontext), [`cut_handles`](#uicut_handles), [`device_filament`](#uidevice_filament), [`dialog_answer`](#uidialog_answer), [`drag_control`](#uidrag_control), [`drop`](#uidrop), [`export_wait`](#uiexport_wait), [`filament_settings`](#uifilament_settings), [`flatten_faces`](#uiflatten_faces), [`get`](#uiget), [`history`](#uihistory), [`hover`](#uihover), [`image_viewer`](#uiimage_viewer), [`key`](#uikey), [`language`](#uilanguage), [`model_file_wait`](#uimodel_file_wait), [`param_tip`](#uiparam_tip), [`preferences`](#uipreferences), [`preset_menu`](#uipreset_menu), [`render`](#uirender), [`rotate_rings`](#uirotate_rings), [`screenshot`](#uiscreenshot), [`select`](#uiselect), [`tower`](#uitower), [`tower_move`](#uitower_move), [`tree`](#uitree), [`tree_click`](#uitree_click), [`tree_search`](#uitree_search), [`type`](#uitype), [`view_click`](#uiview_click), [`window`](#uiwindow) |
 | [`update`](#group-update) | [`check`](#updatecheck), [`download`](#updatedownload), [`install`](#updateinstall), [`prepare`](#updateprepare), [`status`](#updatestatus) |
 | [`view`](#group-view) | [`camera`](#viewcamera), [`render`](#viewrender), [`tab`](#viewtab) |
 
@@ -625,7 +783,7 @@ slicer-cli app status
 
 Tags: `read`
 
-State of every project tab: busy, open dialog, tool, tab, project, plates and their slice state.
+State of every project tab: busy, open dialog, tool, tab, project, plates and their slice state. Also whether the app is a test instance and whether it may reach real printers.
 
 #### `app.version`
 
@@ -663,30 +821,32 @@ Undo and redo.
 #### `edit.redo`
 
 ```
-slicer-cli edit redo [--steps <value>]
+slicer-cli edit redo [--steps <value>] [--wait]
 ```
 
 Tags: `mutating` (**changes the project or the app**)
 
-Redo like Ctrl+Y (one step, or --steps n). Replies once the steps are shown.
+Redo like Ctrl+Y (one step, or --steps n). Replies once the steps are shown; "redone", "transforms_pending", "notice" and --wait as edit.undo.
 
 | Argument | Required | Form | Meaning |
 |---|---|---|---|
 | `--steps` | no | option | How many steps (default 1, at most 100). |
+| `--wait` | no | flag | Also synchronise with the engine (object.list's min / max and plate.list are current afterwards). |
 
 #### `edit.undo`
 
 ```
-slicer-cli edit undo [--steps <value>]
+slicer-cli edit undo [--steps <value>] [--wait]
 ```
 
 Tags: `mutating` (**changes the project or the app**)
 
-Undo like Ctrl+Z (one step, or --steps n). Replies once the steps are shown, with the revision and what can still be undone or redone.
+Undo like Ctrl+Z (one step, or --steps n). Replies once the steps are shown, with the revision and what can still be undone or redone. "transforms_pending": true means the app still holds a move, rotation or scale the engine does not have (a step of such a change is undone in the app only, the revision stays): object.list's min / max and plate.list's objects lag until the app synchronises; --wait synchronises before the reply. "undone" counts the steps that ran. "notice" is what the status line says about the last step tried, null when it ran whole: a step the engine could only take part of (the project then shows what the engine holds), moves the engine refused (the object is back where it was; when they had to go to the engine before the step, the step did not run), or why a further step did not run.
 
 | Argument | Required | Form | Meaning |
 |---|---|---|---|
 | `--steps` | no | option | How many steps (default 1, at most 100). |
+| `--wait` | no | flag | Also synchronise with the engine (object.list's min / max and plate.list are current afterwards). |
 
 ### Group `filament`
 
@@ -723,7 +883,7 @@ Last lines of today's app log.
 
 ### Group `object`
 
-Objects on the plate: list, move, scale, rotate, mirror, batch transform, interference check, stretch, mesh and colour paint.
+Objects on the plate: list, move, scale, rotate, mirror, batch transform, duplicate, interference check, stretch, cut, add a part (modifier, support blocker, ...), mesh and colour paint.
 
 #### `object.assemble`
 
@@ -740,6 +900,37 @@ Assemble several objects into ONE object like the multi-selection menu's Assembl
 | `--objects` | yes | option | The objects: indices and ranges, e.g. 1,3,5-9 (at least two). |
 | `--name` | no | option | Name of the new object (default the translated "Assembly", as the menu names it). |
 
+#### `object.cut`
+
+```
+slicer-cli object cut --object <value> [--reset] [--mode <value>] [--rotation <value>] [--height <value>] [--movement <value>] [--shift <value>] [--groove_depth <value>] [--groove_width <value>] [--groove_flap_angle <value>] [--groove_angle <value>] [--groove_depth_tolerance <value>] [--groove_width_tolerance <value>] [--cut_to_parts] [--keep <value>] [--upper <value>] [--lower <value>] [--preview_only]
+```
+
+Tags: `mutating` (**changes the project or the app**)
+
+Cut like the tool: select the object, open Cut, then, each only when given and in this order: pick the mode (--mode planar\|dovetail), click Reset (--reset), type the Rotation boxes (--rotation X,Y,Z degrees), Height (--height: the plane centre's world Z, horizontal planes only) and Movement (--movement mm along the plane's normal), in Dovetail mode drag the second grabber (--shift mm along the plane's own X axis) and type the groove's boxes (--groove_depth, --groove_width and the two tolerances in mm, --groove_flap_angle and --groove_angle in degrees; a typed value is kept inside the box's range and keeps its digits, the box shows it in its format), tick the After cut boxes (--cut_to_parts, --keep upper\|lower\|both, --upper / --lower keep\|place\|flip for Keep orientation, Place on cut, Flip), then click Perform cut (one undo step; replies when the cut model is shown, with the objects as object.list gives them). A painted object (colour, supports, seam or fuzzy skin) is cut only after the question "Painting may change" is answered: give --answer CutPaintQuestion=CutPaintQuestionYes to cut, or CutPaintQuestion=CutPaintQuestionNo to leave it; with No, and without the answer (then before the click), the command is refused with needs_answer, says that nothing was cut and leaves the tool open (detail.given is the answer it was given, null for none). Perform cut closes the tool before it cuts: after the click the tool is closed whether the cut was done, cancelled or refused by the engine (cut_refused); a command that stops before the click leaves it open. The reply's results lists every object the cut made with the open edges of its parts (open_edges, 0 for a closed mesh). When a part has open edges the app asks whether to repair it now: the command answers No unless it is given --answer CutRepairQuestion=CutRepairQuestionYes, and never stops for this question (the cut is done by then). The reply's repair tells what happened: question is not_needed (no open edges), unavailable (this system or engine cannot repair, nothing was asked), no or yes; after yes come repaired and failed (name, reason), or error, and results counted again after the repair (a failed or cancelled repair leaves the cut as it is). The cut and its repair are one undo step: the reply's undo_steps is 1, also when revision is two above revision_before (2 only when the two could not be made one step, e.g. the history was changed in between). To repair later use Fix model of the object's menu (ui context --object N --choose ContextMenu_fix_model, then ui model_file_wait). What is not given stays as the panel shows it. The panel of a project tab keeps from one use to the next, until the tab is closed: the mode, the After cut boxes, Cut to parts and the groove's two tolerances, for every object; the groove's depth, width and two angles only while the same object, not moved or changed, is opened again (another object takes them from its own size). --reset puts them back, so a script that must not depend on what was done before gives --mode and --reset. A step the panel would not let the user take (a greyed box, a move that would take the plane off the object) is refused and nothing is cut. In Dovetail mode the groove is checked against the model, which the app prepares in the background after every change of the model (a moment for a large one): the command waits for that, up to 30 s, before it reads the panel or cuts; if it does not come in time the command fails with timeout, nothing is cut and the tool stays open (the panel's plane_valid is then null: not known yet). If that preparation itself failed the command fails with picker_failed and the preparation's own error: trying again on the same model does not help. --preview_only stops before Perform cut and leaves the tool open; the reply's panel tells what it shows (the validation text, whether Perform cut is available). While the tool is open (so after --preview_only) the 3D view draws the object being cut alone, on its plate, which becomes the active plate and stays it afterwards: the other objects, the other plates and the wipe tower are hidden and cannot be clicked, a screenshot taken then shows that object only, and when the project holds more than this one object a warning says "Only the object being edited is visible."; the panel's only_cut_object_shown is true and meshes_hidden counts the meshes not drawn. Closing the tool, however it closes, shows everything again.
+
+| Argument | Required | Form | Meaning |
+|---|---|---|---|
+| `--object` | yes | option | Object index (object.list). |
+| `--reset` | no | flag | Click Reset once the mode is picked: the plane back to the centre, both halves kept, A placed on its cut, B keeping its orientation, Cut to parts off; in Dovetail mode also the groove's depth, width and angles from the object's size and both tolerances 0.1 (in Planar mode Reset leaves the groove as it is). |
+| `--mode` | no | option | planar or dovetail (default: the mode the panel shows; Planar in a new project tab). |
+| `--rotation` | no | option | X,Y,Z: the Rotation boxes in degrees. |
+| `--height` | no | option | The plane centre's world Z in mm (horizontal planes only). |
+| `--movement` | no | option | Move the plane along its normal by this many mm. |
+| `--shift` | no | option | Dovetail: move the plane along its own X axis by this many mm (the second grabber). |
+| `--groove_depth` | no | option | Dovetail: the groove's depth in mm. |
+| `--groove_width` | no | option | Dovetail: the groove's width in mm. |
+| `--groove_flap_angle` | no | option | Dovetail: the flap angle in degrees (30 to 120). |
+| `--groove_angle` | no | option | Dovetail: the groove angle in degrees (0 to 15). |
+| `--groove_depth_tolerance` | no | option | Dovetail: the depth tolerance in mm (0 to 2). |
+| `--groove_width_tolerance` | no | option | Dovetail: the width tolerance in mm (0 to 2). |
+| `--cut_to_parts` | no | flag | Tick Cut to parts (Planar mode): the halves stay parts of one object. |
+| `--keep` | no | option | upper, lower or both: the halves kept. |
+| `--upper` | no | option | keep, place or flip: Object A after the cut (Keep orientation, Place on cut, Flip). |
+| `--lower` | no | option | keep, place or flip: Object B after the cut. |
+| `--preview_only` | no | flag | Leave the panel open with the plane and the colours; do not cut. |
+
 #### `object.delete`
 
 ```
@@ -753,6 +944,22 @@ Delete objects like selecting their rows and pressing Delete: one undo step. The
 | Argument | Required | Form | Meaning |
 |---|---|---|---|
 | `--objects` | yes | option | The objects: indices and ranges, e.g. 1,3,5-9, or all. |
+
+#### `object.duplicate`
+
+```
+slicer-cli object duplicate --objects <value> [--count <value>] [--arrange]
+```
+
+Tags: `mutating` (**changes the project or the app**)
+
+Copy objects like the object menu's Clone (Ctrl+K): each object is copied --count times with its parts, filaments, settings, paint and instances; the copies are new objects at the end of the list. One undo step, whatever the number. The copies go on the ACTIVE plate, wherever the source stands (plate.select first to put them on another plate). Without --arrange nothing else moves, and where a copy lands depends on the project. Model-mode project: a copy of one object goes beside its source, to the nearest free place of a grid that starts at the source and steps by the source's size plus 1 mm in X and in Y (a source on another plate than the active one: the grid starts at the middle of the active plate's bed); several objects copied together move as one group, and every copy of the group gets the same place, so with --count above 1 the copies of one source lie on top of each other: give --arrange or move them. Complete 3MF project: each copy is placed like an added model, in the middle of the active plate's bed when the plate is empty, else at a free place among the objects on it, not relative to its source. A copy may lie outside the bed when the plate is full ("inside_bed" says so). With --arrange (the dialog's "Auto arrange plate after cloning") the active plate is arranged afterwards: every object on it may move. The reply lists every new object: its index, its name, the object it copies ("from"; null when two of the sources have the same name and parts), its plate and plate_origin and its world box (min, max) as object.list gives them, so object.move can take it from there. Afterwards the app's clipboard holds the sources, as after the menu row; the selection is the sources in a model-mode project and the last copies in a complete project. Refused where the row is not offered: a busy project, an open dialog, another view than Prepare, the assembly view, an open tool (the Move / Rotate / Scale panel may stay open), a source on a locked plate, a locked active plate.
+
+| Argument | Required | Form | Meaning |
+|---|---|---|---|
+| `--objects` | yes | option | The objects: indices and ranges, e.g. 1,3,5-9, or all. |
+| `--count` | no | option | Copies of each object: 1 to 1000 (default 1). |
+| `--arrange` | no | flag | Arrange the active plate afterwards (every object on it may move). |
 
 #### `object.interference`
 
@@ -779,7 +986,7 @@ slicer-cli object list
 
 Tags: `read`
 
-Objects: name, parts (type: model_part, negative_volume, modifier, ...; the box each is drawn in), filament, plate (and plate_origin: where its bed sits in world coordinates), world bounding box and whether it is inside the bed.
+Objects: name, parts (type: model_part, negative_volume, modifier, ...; "shown": the box each is drawn in), filament, plate (and plate_origin: where its bed sits in world coordinates), world bounding box (min, max) and whether it is inside the bed. Two boxes per object: "shown" (min, max, size) is the box the object's model parts are drawn in now, with the moves the app still holds; "min" / "max", "plate", "plate_origin" and "inside_bed" are the engine's scene. While "transforms_pending" is true the engine's values lag: they do not have a move, rotation or scale made without --wait, nor an undo or redo of one. A command with --wait (object.move --wait, edit.undo --wait) synchronises, and both boxes agree afterwards; left alone, the app synchronises 2 s after the last such change when nothing else runs. "filament": the filament an object prints with; a model part's own filament, else its object's; a modifier's own filament, else -1 (it changes none); -1 for the other part types.
 
 #### `object.mesh_export`
 
@@ -886,6 +1093,25 @@ Colour-paint a model part triangle by triangle as one undoable step (like the en
 | `--path` | yes | option | Text file of filament numbers, one per triangle. |
 | `--keep` | no | flag | 0 keeps a triangle's current paint instead of clearing it. |
 
+#### `object.part_add`
+
+```
+slicer-cli object part_add --object <value> --type <value> [--shape <value>] [--path <value>] [--instance <value>] [--wait]
+```
+
+Tags: `mutating` (**changes the project or the app**)
+
+Add a part to an object like the object menu's Add part / Add negative part / Add modifier / Add support blocker / Add support enforcer rows; give exactly one of --shape and --path. --shape adds a primitive like the Cube ... Torus rows: a tenth of the bed's longer side in size (world mm along the world axes, whatever the instance's turn and scale), outside the instance's box against its right side (+X), flush with its front (lowest Y) and its bottom. --path adds model files like the Load... row, each file one part named after the file. Where a file lands (its coordinates are not world coordinates): a point P of the file goes to P - S in the object's own coordinates, S being the source offset of the object's first part (the centre of the bounding box of the mesh that part was read from; saved with the project); the instance's move, turn and scale then apply to it as to the rest of the object. So for an object read from one model file, a file drawn in the coordinates of that model file lands on the matching place of the object, wherever the object stands. The reply gives every new part's index, type, name and the world box it is drawn in ("shown", as object.list): object.scale --part sizes it, object.move --part --to puts its box centre at a world point. Parts stay sorted by type (model parts, negative parts, modifiers, support blockers, support enforcers): parts of a later type get a higher index. One undo step. An engine operation: moves not synchronised yet are sent first and the reply comes when the new part is shown. Refused where the rows are not offered: a busy project, an open dialog, another view than Prepare, the assembly view, an open tool (the Move / Rotate / Scale panel may stay open), a locked plate; the engine's own refusals (an object with text or decals, a file that cannot be read) come back with its message and nothing is changed.
+
+| Argument | Required | Form | Meaning |
+|---|---|---|---|
+| `--object` | yes | option | Object index (object.list). |
+| `--type` | yes | option | model_part \| negative_volume \| modifier \| support_blocker \| support_enforcer (the names object.list prints). |
+| `--shape` | no | option | A primitive: cube \| cylinder \| sphere \| cone \| disc \| torus. |
+| `--path` | no | option | Model files, full paths separated by commas (1 to 64; a path with a comma in it cannot be given): each becomes one part. |
+| `--instance` | no | option | Instance of the object, default 0: a shape is placed beside this one (the part belongs to every instance). |
+| `--wait` | no | flag | Accepted like object.move's: this command always replies synchronised with the engine. |
+
 #### `object.rotate`
 
 ```
@@ -991,7 +1217,7 @@ Wait for an operation's end state (--op), its preview on a plate (--preview --op
 
 ### Group `param`
 
-Process, filament and printer settings of the project, an object or a part.
+Process, filament and printer settings of the project, an object or a part; the filament of an object or a part.
 
 #### `param.diff`
 
@@ -1042,7 +1268,7 @@ slicer-cli param set <key> <value> [--index <value>] [--object <value>] [--part 
 
 Tags: `mutating` (**changes the project or the app**)
 
-Change a setting like its sidebar control: the project's, or an object's / part's with --object [--part]. A vector item with --index. Choices and switches take one of their values.
+Change a setting like its sidebar control: the project's, or an object's / part's with --object [--part]. A vector item with --index. Choices and switches take one of their values. extruder with --object [--part] is the filament of the object or the part, set like the filament box of its row in the object list (a number key on the selected object or part does the same): a filament number of filament.colors, a mixed filament's number included. On a part 0 takes its own filament away: a model part prints with its object's filament again, a modifier with the filament of what it overlaps, and param.get then answers the object's number. Only model parts and modifiers have a filament. Setting an object's filament takes the own filament of its model parts away (a modifier keeps its own), also when the object is set to the number it has already; on an object with one part the part's number is written to the object, and 0 there changes nothing. One undo step; none when nothing changed ("undo_steps": 0): a part set to the number it has, or an object set to the number it has while none of its model parts has a filament of its own. param.get answers 0 for an object that never got a filament (object.list's "filament" says 1 for it in a model-mode project) and, in a model-mode project, for a modifier that never got one. The reply adds "object", "part", "follows_object" (a part without a filament of its own), "undo_steps", "revision_before" and "revision". It needs the Prepare view and no open tool (the Move / Rotate / Scale panel may stay open). extruder on a height range (--range) is not settable here.
 
 | Argument | Required | Form | Meaning |
 |---|---|---|---|
@@ -1055,7 +1281,17 @@ Change a setting like its sidebar control: the project's, or an object's / part'
 
 ### Group `plate`
 
-Plates.
+Plates: list, select, add, rename.
+
+#### `plate.add`
+
+```
+slicer-cli plate add
+```
+
+Tags: `mutating` (**changes the project or the app**)
+
+Add a plate like the Add plate button: the new plate goes last, empty, and the active plate stays the active one. One undo step. Works in a model-mode project and in a complete 3MF project. The reply gives the new plate as plate.list does ("plate": its index, its name, its "origin": where its bed sits in world coordinates) and the plate count. An object is on the plate whose bed it stands on, so object.move --to with the new plate's origin added to a point of the bed puts an object on it. The plates stand in a grid whose width follows their number (2 columns up to 4 plates, 3 from the 5th): a plate that makes the grid wider moves other plates, with the objects on them, so read plate.list and object.list again after it. Refused where the button is not offered: a busy project, an open dialog, another view than Prepare, the assembly view, an open tool (the Move / Rotate / Scale panel may stay open), a project without a model, and a project that has the most plates (36).
 
 #### `plate.list`
 
@@ -1065,7 +1301,22 @@ slicer-cli plate list
 
 Tags: `read`
 
-Plates of a project tab with their slice state (current, stale, none).
+Plates of a project tab: name, active, locked, "origin" (where the plate's bed sits in world coordinates), the objects on it and the slice state (current, stale, none). "objects" is the engine's scene: while "transforms_pending" is true it does not have the moves the app still holds (a move without --wait, an undo or redo of one), so an object just moved to another plate is still listed on the old one. A command with --wait (object.move --wait, edit.undo --wait) synchronises first.
+
+#### `plate.rename`
+
+```
+slicer-cli plate rename <plate> <name>
+```
+
+Tags: `mutating` (**changes the project or the app**)
+
+Name a plate. A model-mode project has the plate's own rename (the pencil beside the plate name, Edit Plate Name in the plate's menu, a double click on the plate's row in the object list): the command makes that step. A complete 3MF project has no such rename; there the name is the "Plate name" field of the Plate Settings dialog, so the command makes that dialog's step with only the name changed and every other plate setting as it is (bed type, print sequence, spiral vase, the two filament sequences). The reply's "via" says which one ran: rename or plate_settings. One undo step either way, as OK in the dialog of each: the name the plate has already is a step too in a model-mode project and changes nothing in a complete project ("undo_steps": 0). An empty name removes the name: give --name= (an empty word is lost by some shells). A name has at most 255 bytes in UTF-8. A locked plate can be renamed. Refused where the app offers neither: a busy project, an open dialog, another view than Prepare, the assembly view, an open tool (the Move / Rotate / Scale panel may stay open), a project without a model.
+
+| Argument | Required | Form | Meaning |
+|---|---|---|---|
+| `<plate>` | yes | word (or `--plate`) | Plate index (0-based, as plate.list). |
+| `<name>` | yes | word (or `--name`) | The new name; empty (--name=) for none. |
 
 #### `plate.select`
 
@@ -1238,6 +1489,16 @@ Save like File > Save (Ctrl+S), or to another file with --as (Save as).
 | Argument | Required | Form | Meaning |
 |---|---|---|---|
 | `--as` | no | option | Save as this .3mf file. |
+
+#### `project.select`
+
+```
+slicer-cli project select
+```
+
+Tags: `mutating` (**changes the project or the app**)
+
+Make a project tab the one in front, like clicking its tab; --session names the tab (slicer-cli status lists the tabs). Refused where the click does nothing: a dialog or another window of the app is open, or a tab is closing. The app's window is not brought to the front of the desktop. Replies with every tab ("sessions", each with "active"), the tab in front ("active_session"), the one in front before ("previous_session") and "changed".
 
 ### Group `selection`
 
@@ -1444,18 +1705,23 @@ Test only: with the assemble tool open, its mode (face / point), the fixed and t
 #### `ui.assembly_view`
 
 ```
-slicer-cli ui assembly_view [--select <value>] [--move <value>] [--dump <value>] [--allow_owner_instance]
+slicer-cli ui assembly_view [--select <value>] [--move <value>] [--transforms <value>] [--explosion <value>] [--section <value>] [--explosion_plan <value>] [--clear_explosion_plan] [--dump <value>] [--allow_owner_instance]
 ```
 
 Tags: `test` (**test-only**)
 
-Test only: the assembly view's state: open, model (the engine's independent assembly model shown), its objects (name, instance positions, parts with filament and source prepare object / part) and the selection. --select N selects assembly object N like a click in the view; --move DX,DY,DZ then moves the selected instances by that many mm like a drag. Waits for the view's running operation first. Refused on the owner's instance unless --allow-owner-instance.
+Test only: the assembly view's state: open, model (the engine's independent assembly model shown), its objects (name, instance positions, parts with filament and source prepare object / part) and the selection. --select N selects assembly object N like a click in the view; --move DX,DY,DZ then moves the selected instances by that many mm like a drag. --transforms sets whole assembly poses (turns included) of instances and parts in one step of the view's own undo, as a move or turn in the view does; the prepare model is not changed. --explosion R (1..3) and --section R (0..1) set the panel's "Explosion Ratio" and "Section View" sliders like a drag to that value; the reply has both values and drawn_box, the box of the parts as drawn (min x,y,z, max x,y,z in mm). --explosion_plan sets the project's explosion plan and --clear_explosion_plan removes it, each one step of the view's own undo and a change of the project (it is saved with it). With a plan the explosion slider runs in three parts: 1..2 the groups move apart as rigid wholes (the anchor group stays), 2..2.5 pins and plugs come out along their directions, 2.5..3 the other pieces of each group move apart. Without a plan the slider pushes all objects apart from the centre. The reply's explosion_plan says whether the project has a plan, whether it can be used, its groups, pieces and how many pieces match an object; after --explosion_plan also pose_mismatch (pieces whose pose differs from the reference pose) and warnings. Waits for the view's running operation first. Refused on the owner's instance unless --allow-owner-instance.
 
 | Argument | Required | Form | Meaning |
 |---|---|---|---|
 | `--select` | no | option | Select this assembly object (index) like a click in the view. |
 | `--move` | no | option | DX,DY,DZ in mm: move the selected instances like a drag. |
-| `--dump` | no | option | Write the prepare scene summary and the assembly scene to this .json file. |
+| `--transforms` | no | option | A JSON file, or the JSON itself: a list of {"object": N (assembly object index), "instance": I (default 0) or "part": K (the object's part index, as --dump lists its volumes), "transform": 16 numbers}: the new assembly transform, row-major 4x4 like the assembly scene's "transform" (an instance's in world coordinates, a part's relative to its instance). Needs the open assembly view showing the assembly model. |
+| `--explosion` | no | option | The explosion ratio, 1..3 (clamped): set like a drag of the slider. Needs the open assembly view. |
+| `--section` | no | option | The section view ratio, 0..1 (clamped): set like a drag of the slider. Needs the open assembly view. |
+| `--explosion_plan` | no | option | A JSON file, or the JSON itself: {"version": 1, "groups": [{"id", "label", "anchor": true on exactly one}], "pieces": [{"object", "group", "kind", "host", "pull": [x,y,z], "travel", "before"}], "transforms_file", "transforms_object_names"}. "object", "host" and "before" name assembly objects by index (as --transforms) or by object name; a name must belong to exactly one object. A piece is a whole object, in the plan at most once. "pull" is the direction the piece comes out in, in world axes; "travel" the distance in mm that frees it; the movement adds to its "host"'s. A piece whose host is in another group carries its whole group. "kind" "pin" or "plug" comes out before the other pieces; "before" names a piece on the same axis this one must end beyond. Pieces without "pull" and groups without such a piece are lined up along the nearest axis. "transforms_file" is a --transforms list (relative to the plan file) with the pose the directions are valid in; with "transforms_object_names" ({old index: object name}) its objects are matched by name. Other keys are ignored. Needs the open assembly view showing the assembly model. |
+| `--clear_explosion_plan` | no | flag | Remove the project's explosion plan. Needs the open assembly view showing the assembly model. |
+| `--dump` | no | option | Write the prepare scene summary, the assembly scene and explosion_plan (the stored plan, how every group leaves, and per piece the object it matches, group, kind, host, direction, travel and movement) to this .json file. |
 | `--allow_owner_instance` | no | flag | Allow this on an instance slicer-cli did not start. |
 
 #### `ui.camera`
@@ -1523,7 +1789,7 @@ slicer-cli ui cut_handles
 
 Tags: `read`
 
-With the cut tool open: where its handles are on the 3D view (DIPs, for ui.view_click --at / --drag-to): the pivot, a point on each rotate ring that takes it (x, y, z), the grabber on the normal, and a spot of the plane where neither a ring nor the grabber is; plus the plane's rotation boxes.
+With the cut tool open: where its handles are on the 3D view (DIPs, for ui.view_click --at / --drag-to): the pivot, a point on each rotate ring that takes it (x, y, z), the grabber on the normal, in Dovetail mode the grabber on the plane's X axis (grabber_x, else null), and a spot of the plane where neither a ring nor a grabber is; plus the plane's normal and centre.
 
 #### `ui.device_filament`
 
@@ -1851,6 +2117,22 @@ Save what the user sees as a PNG: the app window with the 3D view, toolpaths, pa
 | `--dialog` | no | flag | The open dialog's window instead of the main window. |
 | `--timeout` | no | option | Seconds to wait for the frame and, in the preview, for the toolpaths (default 10). |
 
+#### `ui.select`
+
+```
+slicer-cli ui select <list> <index> [--allow_owner_instance]
+```
+
+Tags: `test` (**test-only**)
+
+Test only: choose an item of a drop-down list of the project tab like the user, the list found by its Name or its automation name (e.g. DecalFilament_<object>_<key>, the filament box of a decal row in the object list; ui.tree lists the names). <index> is the item's position in the list, 0-based (ui.get shows the chosen one as "selected_index"). The choice is made on the list itself, so what the app does on a choice runs as for the user; no popup opens and nothing goes through the mouse or the keyboard. Only a visible, enabled list, and only an item the open list offers. Dialogs the choice opens are shown as for the user; with --answer the choice's flow answers them instead. Refused on the owner's instance unless --allow-owner-instance.
+
+| Argument | Required | Form | Meaning |
+|---|---|---|---|
+| `<list>` | yes | word (or `--list`) | The drop-down list's Name or automation name (the first visible, enabled match). |
+| `<index>` | yes | word (or `--index`) | 0-based position of the item to choose. |
+| `--allow_owner_instance` | no | flag | Allow this on an instance slicer-cli did not start. |
+
 #### `ui.tower`
 
 ```
@@ -1859,12 +2141,12 @@ slicer-cli ui tower
 
 Tags: `read`
 
-The prime tower placeholder shown in the Prepare view: corner (with a drag not yet applied), configured corner, whether a move is still being applied.
+The prime tower placeholder shown in the Prepare view: corner (with a drag not yet applied), configured corner, whether a move is still being applied; towers: every plate's placeholder (plate 1-based, world x / y, plate_x / plate_y on the plate).
 
 #### `ui.tower_move`
 
 ```
-slicer-cli ui tower_move --x <value> --y <value> [--wait] [--allow_owner_instance]
+slicer-cli ui tower_move --x <value> --y <value> [--plate <value>] [--wait] [--allow_owner_instance]
 ```
 
 Tags: `test`, `mutating` (**test-only**; **changes the project or the app**)
@@ -1875,6 +2157,7 @@ Test only: drop the prime tower placeholder with its corner at --x, --y like the
 |---|---|---|---|
 | `--x` | yes | option | Corner X on the plate (mm). |
 | `--y` | yes | option | Corner Y on the plate (mm). |
+| `--plate` | no | option | Plate (1-based) whose tower is dropped; default the current tower. --x / --y are world coordinates. |
 | `--wait` | no | flag | Wait until the move is applied. |
 | `--allow_owner_instance` | no | flag | Allow this on an instance slicer-cli did not start. |
 

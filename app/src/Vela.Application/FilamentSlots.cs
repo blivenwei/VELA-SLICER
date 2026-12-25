@@ -206,31 +206,33 @@ public static class FilamentSlots
         return users;
     }
 
-    public static IReadOnlyList<FilamentReassignment> Reassign(JsonElement? summary, IReadOnlyList<int> origins)
-    {
-        var result = new List<FilamentReassignment>();
-        foreach (var (o, v, _, value) in Settings(summary))
-        {
-            if (value <= 0) continue;
-            var moved = IndexOf(origins, value - 1);
-            var next = moved >= 0 ? moved + 1 : v < 0 ? 1 : 0;
-            if (next != value) result.Add(new(o, v, next, moved < 0));
-        }
-        return result;
-    }
+    /// <summary>The object and part settings to write when the slots become <paramref name="origins"/>: a number on a kept slot
+    /// follows the slot; on a removed slot an object goes to filament 1 and a part follows its object (0). Every part that holds a
+    /// number of its own is listed, whatever its type, as the original renumbers every volume
+    /// (GUI_ObjectList.cpp update_filament_values_for_items_when_delete_filament). An object's command may clear the own numbers
+    /// of its parts (the engine's rule, not kept here), so after it every part of that object that keeps a number is set again,
+    /// also when its number did not change. Objects come before their parts.</summary>
+    public static IReadOnlyList<FilamentReassignment> Reassign(JsonElement? summary, IReadOnlyList<int> origins) =>
+        Reassign(summary, value => IndexOf(origins, value - 1) + 1);
 
     /// <summary>Settings to rewrite after a sync that folds slots (<see cref="FilamentSlotEdit.Remap"/>): a value k goes to
     /// remap[k]; a value outside the remap (or mapped to 0) as on a removed slot.</summary>
-    public static IReadOnlyList<FilamentReassignment> Reassign(JsonElement? summary, IReadOnlyList<int> origins, IReadOnlyList<int>? remap)
+    public static IReadOnlyList<FilamentReassignment> Reassign(JsonElement? summary, IReadOnlyList<int> origins, IReadOnlyList<int>? remap) =>
+        remap is null ? Reassign(summary, origins) : Reassign(summary, value => value < remap.Count ? remap[value] : 0);
+
+    /// <param name="moved">The new number of a 1-based old number; 0 or less when its slot is gone.</param>
+    private static IReadOnlyList<FilamentReassignment> Reassign(JsonElement? summary, Func<int, int> moved)
     {
-        if (remap is null) return Reassign(summary, origins);
         var result = new List<FilamentReassignment>();
+        var objectSet = false;
         foreach (var (o, v, _, value) in Settings(summary))
         {
+            if (v < 0) objectSet = false;
             if (value <= 0) continue;
-            var mapped = value < remap.Count ? remap[value] : 0;
-            var next = mapped > 0 ? mapped : v < 0 ? 1 : 0;
-            if (next != value) result.Add(new(o, v, next, mapped <= 0));
+            var target = moved(value);
+            var next = target > 0 ? target : v < 0 ? 1 : 0;
+            if (next != value || v >= 0 && objectSet && next > 0) result.Add(new(o, v, next, target <= 0));
+            if (v < 0) objectSet = next != value;
         }
         return result;
     }
@@ -363,7 +365,6 @@ public static class FilamentSlots
             for (var v = 0; v < volumes.GetArrayLength(); v++)
             {
                 var volume = volumes[v];
-                if (volume.TryGetProperty("type", out var type) && type.TryGetInt32(out var kind) && kind != 0) continue;
                 var part = volume.TryGetProperty("name", out var pn) && pn.ValueKind == JsonValueKind.String ? pn.GetString()! : $"零件 {v + 1}";
                 yield return (o, v, name + " / " + part, volume.TryGetProperty("extruder_override", out var x) && x.TryGetInt32(out var own) ? own : ConfigExtruder(volume));
             }

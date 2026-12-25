@@ -30,7 +30,7 @@ public sealed partial class MainWindow
 
     internal void OnBedClicked(Vector2 point)
     {
-        if (busy || IsPreviewMode || PaintModeActive || viewport.BedBounds is not { } active) return;
+        if (busy || IsPreviewMode || EmptyClickKeepsTool || viewport.BedBounds is not { } active) return;
         var plates = editor.Plates;
         if (plates.Count <= 1) return;
         var current = plates[Math.Clamp(editor.ActivePlateIndex, 0, plates.Count - 1)];
@@ -39,7 +39,7 @@ public sealed partial class MainWindow
         foreach (var plate in plates)
             if (point.X >= minX + plate.OriginX && point.X <= maxX + plate.OriginX && point.Y >= minY + plate.OriginY && point.Y <= maxY + plate.OriginY)
             {
-                if (plate.Index != current.Index) PlateOperation = SelectPlate(plate.Index);
+                if (plate.Index != current.Index && viewport.PlatesShown.Includes(plate.Index)) PlateOperation = SelectPlate(plate.Index);
                 return;
             }
     }

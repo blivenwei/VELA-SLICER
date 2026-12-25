@@ -366,6 +366,13 @@ public sealed partial class SceneViewport
     public Vector3 WipeTowerOffset => towerOffset;
     public bool WipeTowerDragging => moveArmed && towerMove || transformTowerDragging;
     public bool WipeTowerSelected { get => towerSelected; set { towerSelected = value && wipeTower is not null; RequestNextFrameRendering(); } }
+    /// <summary>The placeholders are neither drawn nor hit while this is set: a tool that has the view draw the object it edits alone
+    /// hides them with the other objects (Bambu toggle_model_objects_visibility, GLCanvas3D.cpp 2197-2204: a wipe tower is shown only
+    /// when every object is).</summary>
+    public bool WipeTowersHidden { get => towersHidden; set { if (towersHidden == value) return; towersHidden = value; RequestNextFrameRendering(); } }
+    private bool towersHidden;
+    /// <summary>Whether a frame draws the placeholders now (some are set and nothing hides them).</summary>
+    internal bool WipeTowersDrawn => !assemblyView && !towersHidden && towerShapes.Length > 0;
     public CameraBounds? WipeTowerBounds => towerBox is { } b ? new CameraBounds(b.Minimum + towerOffset, b.Maximum + towerOffset) : null;
 
     /// <summary>Makes the tower of <paramref name="plate"/> the current one (false when that plate shows none).</summary>
@@ -387,7 +394,7 @@ public sealed partial class SceneViewport
     private float? WipeTowerHit(PickRay ray, out int index)
     {
         index = -1;
-        if (assemblyView) return null;
+        if (assemblyView || towersHidden) return null;
         TowerShape[] shapes; int current; lock (paintGate) { shapes = towerShapes; current = towerIndex; }
         var best = float.PositiveInfinity;
         for (var k = 0; k < shapes.Length; k++)
@@ -444,7 +451,7 @@ public sealed partial class SceneViewport
     /// opaque. The current tower carries the drag offset and the selection highlight.</summary>
     private unsafe void RenderWipeTower(GlInterface gl, Matrix4x4 matrix, Matrix4x4 view, bool? real = null)
     {
-        if (assemblyView) return;
+        if (assemblyView || towersHidden) return;
         float[] vertices; bool upload; TowerShape[] shapes; int current;
         lock (paintGate) { vertices = towerVertices; upload = towerDirty; towerDirty = false; shapes = towerShapes; current = towerIndex; }
         if (towerVertexArray == 0) { towerVertexArray = gl.GenVertexArray(); towerVertexBuffer = gl.GenBuffer(); upload = true; }

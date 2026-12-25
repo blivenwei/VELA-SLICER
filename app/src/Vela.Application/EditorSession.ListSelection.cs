@@ -45,7 +45,7 @@ public sealed partial class EditorSession
                 var kept = current.Items.RemoveAll(x => x.VolumeIndex == row.Volume);
                 SetSelection(kept.Length != current.Items.Length
                     ? kept.IsEmpty ? SceneSelection.Empty : current with { Items = kept }
-                    : current with { Items = [.. current.Items.Add(Item(row.Object, 0, row.Volume)).OrderBy(x => x.VolumeIndex)] });
+                    : current with { Items = [.. current.Items.Add(Item(row.Object, CopyForParts(row.Object), row.Volume)).OrderBy(x => x.VolumeIndex)] });
                 return ListPickOutcome.Applied;
             default:
                 return ListPickOutcome.Ignored;
@@ -62,7 +62,8 @@ public sealed partial class EditorSession
         if (anchor.Kind == ListRowKind.Part)
         {
             var volumes = range.Where(r => r.Kind == ListRowKind.Part && r.Object == anchor.Object).Select(r => r.Volume).Distinct().Order().ToArray();
-            SetSelection(new(SelectionMode.Volume, [.. volumes.Select(v => Item(anchor.Object, 0, v))]));
+            var copy = CopyForParts(anchor.Object);
+            SetSelection(new(SelectionMode.Volume, [.. volumes.Select(v => Item(anchor.Object, copy, v))]));
             return clicked.Kind == ListRowKind.Instance || clicked.Kind == ListRowKind.Part && clicked.Object != anchor.Object
                 ? ListPickOutcome.PartConflict : ListPickOutcome.Applied;
         }
@@ -83,7 +84,7 @@ public sealed partial class EditorSession
         {
             if (current.Mode == SelectionMode.Volume && one.VolumeIndex >= 0 && listedParts(one.ObjectIndex) is { Count: > 1 } parts)
             {
-                SetSelection(new(SelectionMode.Volume, [.. parts.Order().Select(v => Item(one.ObjectIndex, 0, v))]));
+                SetSelection(new(SelectionMode.Volume, [.. parts.Order().Select(v => Item(one.ObjectIndex, Math.Max(0, one.InstanceIndex), v))]));
                 return;
             }
             if (current.Mode == SelectionMode.Instance && one.VolumeIndex < 0 && one.InstanceIndex >= 0

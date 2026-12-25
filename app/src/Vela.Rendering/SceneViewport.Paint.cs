@@ -150,24 +150,29 @@ public sealed partial class SceneViewport
         if (paintMode) ScenePicker(); // prebuild off the UI thread (~0.2 s per 500k triangles)
     }
 
+    /// <summary>Tests: a picker build started from now on waits for this task first (a stand-in for a large model, whose build
+    /// takes a while).</summary>
+    internal Task? PickerBuildHold { get; set; }
+
     private Task<MeshPicker> ScenePicker()
     {
         var current = scene;
         lock (pickerGate)
         {
-            if (picker is null || !ReferenceEquals(pickerScene, current)) { picker = Task.Run(() => new MeshPicker(current)); pickerScene = current; }
+            if (picker is null || !ReferenceEquals(pickerScene, current))
+            {
+                picker = PickerBuildHold is { } hold
+                    ? Task.Run(async () => { await hold.ConfigureAwait(false); return new MeshPicker(current); })
+                    : Task.Run(() => new MeshPicker(current));
+                pickerScene = current;
+            }
             return picker;
         }
     }
 
-    public PaintHit? Pick(Point position)
-    {
-        if (Volatile.Read(ref pickFrame) is not { } frame) return null;
-        var active = ScenePicker().GetAwaiter().GetResult();
-        var scale = (VisualRoot as Avalonia.Controls.TopLevel)?.RenderScaling ?? 1;
-        var pixel = new Vector2((float)(position.X * scale), (float)(position.Y * scale));
-        return active.Pick(MeshPicker.CreateRay(frame.Frame.View, frame.Frame.Projection, pixel, frame.Width, frame.Height));
-    }
+    /// <summary>What is drawn at <paramref name="position"/>, where it is drawn: nothing a tool hides, and only what the painting section
+    /// leaves.</summary>
+    public PaintHit? Pick(Point position) => ShownPick(position);
 
     public PaintHit? Pick(Point position, Func<int, int, int, bool>? accept) => Pick(position, accept, volumes: false);
 

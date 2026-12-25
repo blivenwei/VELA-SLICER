@@ -82,8 +82,19 @@ public sealed partial class MainWindow
         var choice = await (ClonePrompt ?? ShowCloneDialogAsync)();
         if (choice is { Fill: true }) { if (!closing) await FillBedAsync(); return; }
         if (choice is null || closing || !CloneAvailable) return;
-        var copies = Math.Clamp(choice.Copies, 1, EditorSession.MaximumCloneCopies);
-        var arrange = choice.Arrange ? CurrentArrangeOptions(ArrangeScope.Plate) with { Plate = editor.ActivePlateIndex } : null;
+        var result = await CloneAsync(choice.Copies, choice.Arrange);
+        if (closing || result.IsSuccess || result.ErrorCode == ErrorCode.Cancelled) return;
+        await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.Paste);
+    }
+
+    /// <summary>The clone itself for the current selection: copy once, paste <paramref name="copies"/> times on the active plate and,
+    /// with <paramref name="arrangePlate"/>, arrange that plate; one undo step on the scene card. The scene is drawn again after it
+    /// (after a failure too: it is back where it was) and a failure is logged and named in the status line. The caller has tested
+    /// <see cref="CloneAvailable"/> and reports a failure (the window in a dialog, the command line in its reply).</summary>
+    private async Task<KernelResult> CloneAsync(int copies, bool arrangePlate)
+    {
+        copies = Math.Clamp(copies, 1, EditorSession.MaximumCloneCopies);
+        var arrange = arrangePlate ? CurrentArrangeOptions(ArrangeScope.Plate) with { Plate = editor.ActivePlateIndex } : null;
         using var cancel = new CancellationTokenSource();
         busy = true; UpdateAvailability();
         var generation = plateProgressGeneration + 1;
@@ -92,14 +103,19 @@ public sealed partial class MainWindow
         try { result = await SceneWorkAsync("Clone", () => (Cloner ?? editor.CloneSelectionAsync)(copies, arrange, Pasted, cancel.Token), r => r.IsSuccess, cancel.Cancel); }
         catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
         finally { busy = false; }
-        if (closing) return;
+        if (closing) return result;
         ApplySceneChange();   // after a failure too: the scene is back where it was
-        if (result.IsSuccess) { status.Text = ""; return; }
-        if (result.ErrorCode == ErrorCode.Cancelled) return;
+        if (result.IsSuccess) { status.Text = ""; return result; }
+        if (result.ErrorCode == ErrorCode.Cancelled) return result;
         Vela.Application.Diagnostics.AppLog.Warning("model-edit", "clone failed: " + result.ErrorCode + (string.IsNullOrWhiteSpace(result.Message) ? "" : ": " + result.Message));
         status.Text = OperationFailureText.Line(SceneOperation.Paste, result.ErrorCode, result.Message);
-        await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.Paste);
+        return result;
     }
+
+    /// <summary>The command line's object.duplicate: the Clone row's run for the current selection with the dialog's two answers given
+    /// by the caller. Busy when the row could not run now.</summary>
+    internal async Task<KernelResult> CliCloneSelectionAsync(int copies, bool arrange) =>
+        CloneAvailable ? await CloneAsync(copies, arrange) : new(ErrorCode.Busy, "The project is busy.");
 
     /// <summary>"Number of copies:" 1..1000 (1), "Auto arrange plate after cloning:" (preference auto_arrange, on by default), Fill (grey
     /// when the fill cannot run), OK and Cancel.</summary>

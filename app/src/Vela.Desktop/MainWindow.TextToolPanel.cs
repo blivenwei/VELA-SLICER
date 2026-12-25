@@ -64,7 +64,9 @@ public sealed partial class MainWindow
         // 1. the text
         var box = new TextBox { Name = "TextToolText", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 56, MaxHeight = 110, FontSize = GizmoFontSize * 1.2, Padding = new Thickness(6, 4) };
         textTextBox = box;
-        box.TextChanged += (_, _) => { if (textFilling) return; textValues = textValues with { Text = box.Text ?? "" }; ScheduleTextSend(); };
+        // TextChanging, not TextChanged: that one is raised after the new text was drawn, when textFilling is over, so filling the panel
+        // would count as a change and the text would be generated again
+        box.TextChanging += (_, _) => { if (textFilling) return; textValues = textValues with { Text = box.Text ?? "" }; ScheduleTextSend(); };
         textRefreshers.Add(() => { if (box.Text != textValues.Text) box.Text = textValues.Text; });
         body.Children.Add(box);
         body.Children.Add(TextSeparator());

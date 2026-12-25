@@ -38,7 +38,11 @@ public sealed partial class EditorSession
     public event Action<double>? RepairProgress;
 
     /// <summary>Repairs the selection (one request, one undo step); lists the repaired and failed names.</summary>
-    public async Task<KernelResult<RepairOutcome>> RepairAsync(CancellationToken ct = default)
+    public Task<KernelResult<RepairOutcome>> RepairAsync(CancellationToken ct = default) => RepairSelectionAsync(Selection, ct);
+
+    /// <summary>Repairs what <paramref name="selection"/> names: the scene's selection, or the parts a cut left open
+    /// (<see cref="RepairPartsAsync"/>).</summary>
+    private async Task<KernelResult<RepairOutcome>> RepairSelectionAsync(SceneSelection selection, CancellationToken ct)
     {
         double last = -1;
         var gate = new object();
@@ -49,13 +53,12 @@ public sealed partial class EditorSession
             lock (gate) { percent = Math.Clamp(percent, 0, 99); if (percent <= last) return; last = percent; RepairProgress?.Invoke(percent); }
         }
         worker.Progress += Progress;
-        try { return await RepairCoreAsync(ct); }
+        try { return await RepairCoreAsync(selection, ct); }
         finally { worker.Progress -= Progress; }
     }
 
-    private async Task<KernelResult<RepairOutcome>> RepairCoreAsync(CancellationToken ct)
+    private async Task<KernelResult<RepairOutcome>> RepairCoreAsync(SceneSelection selection, CancellationToken ct)
     {
-        var selection = Selection;
         if (selection.IsEmpty) return new(ErrorCode.InvalidArgument, null, NothingToRepair);
         if (selection.Items.Length > ModelRepairProtocol.MaximumTargets) return new(ErrorCode.InvalidArgument, null, "Too many items to repair at once.");
         if (!RepairShown) return new(ErrorCode.Unsupported, null, "Only Windows 10 is supported.");

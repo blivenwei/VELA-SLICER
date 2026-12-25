@@ -23,6 +23,8 @@ public sealed partial class MainWindow
     private int ProjectUploadCount => pendingUploadAdmissions + (uploadService?.Jobs.Count(j => projectUploadJobs.Contains(j.JobId)
         && j.State is UploadJobState.Queued or UploadJobState.Uploading) ?? 0);
     internal PrinterAddressStore PrinterAddresses { get; set; } = PrinterAddressStore.Default();
+    /// <summary>Test seam: the LAN scan of the printer address dialog (default: the registered agents' scans).</summary>
+    internal Func<Action<LanPrinter>, CancellationToken, Task<IReadOnlyList<LanPrinter>>> PrinterDiscovery { get; set; } = PrinterAgents.FindLanPrintersAsync;
     internal PrinterUploadService? UploadService => uploadService;
 
     private const string UploadTip = "Choose the print options, then send to the printer and start printing";
@@ -114,7 +116,7 @@ public sealed partial class MainWindow
     private async Task<PrinterAddress?> EditPrinterAddressAsync(Window? owner = null, string? host = null)
     {
         var loaded = PrinterAddresses.Load();
-        var dialog = new PrinterAddressWindow(PrinterAddresses, loaded.IsSuccess ? loaded.Value : null);
+        var dialog = new PrinterAddressWindow(PrinterAddresses, loaded.IsSuccess ? loaded.Value : null) { Discover = PrinterDiscovery };
         if (host is { Length: > 0 }) dialog.View.HostBox.Text = host;
         if (!loaded.IsSuccess) dialog.View.ShowMessage(false, string.Format(CultureInfo.CurrentCulture, LocalText.Get("The saved printer address could not be read: {0}"), loaded.Message));
         else if (loaded.Message is not null) dialog.View.ShowMessage(false, LocalText.Get("The saved API key could not be read. Enter it again."));

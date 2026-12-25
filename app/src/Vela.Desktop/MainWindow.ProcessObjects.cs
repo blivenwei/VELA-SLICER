@@ -18,6 +18,10 @@ public sealed partial class MainWindow
     private JsonElement? objectParameterConfiguration;
     private long processObjectRevision;
     private int processObjectPlate;
+    /// <summary>The tree was built without the decal list of its scene's revision (the list had not been read yet): it has no decal
+    /// rows, no expand arrow for them, and lists the parts a decal generated as ordinary parts. The read that brings the list builds
+    /// it again (<see cref="ReadDecalsForToolAsync"/>).</summary>
+    private bool processObjectBuiltWithoutDecals;
     private bool processObjectDetailsBuilding;
     private Task? processObjectSelection;
 
@@ -29,6 +33,7 @@ public sealed partial class MainWindow
         // The object list as Bambu Studio's: search box with its result list, column header, a tree of plates, objects and their
         // sub-items with the icon columns.
         var decals = editor.DecalScene.Revision == snapshot.Revision ? editor.DecalScene : null;
+        processObjectBuiltWithoutDecals = decals is null;
         var rows = ObjectListRows(snapshot.Geometry?.Json, decals);
         var objectCount = rows.Where(x => x.VolumeIndex < 0 && x.DecalKey is null).Select(x => x.ObjectIndex).Distinct().Count();
         objectTreeLayout = ObjectTreeLayoutOf(snapshot, choices.Count, AnyObjectSinking(objectCount));

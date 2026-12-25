@@ -282,6 +282,7 @@ public sealed partial class EditorSession
     private async Task<KernelResult> RestoreDocumentOnCurrentWorkerAsync()
     {
         var snapshot = Document.Snapshot();
+        settingsHistory = -1;   // the new process holds no presets and no settings: the next step that uses it brings them
         if (snapshot.KernelInputPath is null) return new(ErrorCode.Success);
         if (snapshot.ProjectAuthority is null)
         {
@@ -292,10 +293,12 @@ public sealed partial class EditorSession
         }
         // An owned archive is an import baseline, not a journal of subsequent authority edits. Never
         // reopen it over changed geometry/paint/configuration and silently claim those edits recovered.
+        // The assembly model does not follow the content key of the prepare state (SceneDocument.MarkAssemblyUnsaved): the archive
+        // read at the load lacks every assembly edit made since, the saved bytes lack those made since the save.
         var recoveryPath=snapshot.KernelInputPath;
-        var archived=projectArchiveRecoveryContents.TryGetValue(recoveryPath,out var archiveContent)&&archiveContent==snapshot.ContentKey;
+        var archived=!Document.AssemblyEditedSinceLoad&&projectArchiveRecoveryContents.TryGetValue(recoveryPath,out var archiveContent)&&archiveContent==snapshot.ContentKey;
         var saved=Document.SaveState;
-        if(!archived && saved.SavedContentKey==snapshot.ContentKey && savedFullSaveInput is { IsDisposed:false } retained
+        if(!archived && !saved.AssemblyUnsaved && saved.SavedContentKey==snapshot.ContentKey && savedFullSaveInput is { IsDisposed:false } retained
             && saved.SavedInputPath==retained.Path && saved.SavedInputSha256==retained.Sha256)
         { recoveryPath=retained.Path;archived=true; }
         if (!archived)

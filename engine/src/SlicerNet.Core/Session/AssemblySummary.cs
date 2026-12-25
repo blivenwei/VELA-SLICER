@@ -7,8 +7,9 @@ using SlicerNet.Core.Mesh;
 namespace SlicerNet.Core.Session;
 
 /// <summary>
-/// 场景摘要 / 工程摘要的 <c>assembly</c> 段（场景摘要用 snake_case 键）：未派生时 null；否则 <c>{objects:[{id, instances, name, volumes}]}</c>。
-/// 零件的源为准备模型里同 GUID 的第一个模型零件（取网格用），找不到时 0。
+/// 场景摘要 / 工程摘要的 <c>assembly</c> 段（场景摘要用 snake_case 键）：未派生时 null；否则 <c>{explosion_plan, objects:[{id, instances, name, volumes}]}</c>。
+/// 零件的源为准备模型里同 GUID 的第一个模型零件（取网格用），找不到时 0；<c>source_guid</c> 是零件 GUID（分组爆炸的方案按它认成员）。
+/// <c>explosion_plan</c> 是方案原文（一个 JSON 对象），没有时 null（D-UI-024 第 11 节）。
 /// </summary>
 public static class AssemblySummary
 {
@@ -37,6 +38,16 @@ public static class AssemblySummary
         }
 
         w.WriteStartObject();
+        w.WritePropertyName(K("explosionPlan", "explosion_plan"));
+        if (ExplosionPlanEntry.Acceptable(s.ExplosionPlan))
+        {
+            w.WriteRawValue(s.ExplosionPlan!);
+        }
+        else
+        {
+            w.WriteNullValue();
+        }
+
         w.WriteStartArray("objects");
         foreach (DocumentObject ao in assembly)
         {
@@ -68,6 +79,7 @@ public static class AssemblySummary
                 w.WriteNumber("id", v.Id);
                 w.WriteString("name", v.Name);
                 w.WriteBoolean("printable", AssemblyEdit.Printable(s.Objects, v));
+                w.WriteString(K("sourceGuid", "source_guid"), v.AssemblySource ?? string.Empty);
                 w.WriteNumber(K("sourceObjectId", "source_object_id"), so);
                 w.WriteNumber(K("sourceVolumeId", "source_volume_id"), sv);
                 w.WriteNumber("type", (int)v.Type);

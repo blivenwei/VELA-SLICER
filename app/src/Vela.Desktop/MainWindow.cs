@@ -565,8 +565,17 @@ public sealed partial class MainWindow : Window
 
     internal Task? HistoryOperation { get; private set; }
     internal Task RunHistoryFromCli(bool redo) => HistoryOperation = RunHistoryAsync(redo ? SceneHistoryCommand.Redo : SceneHistoryCommand.Undo);
+    /// <summary>What the status line said about the last undo / redo of an engine step: empty when the step ran whole, else the
+    /// notice of a step the engine could only take part of, that the engine refused the moves that go to it with the step
+    /// (<see cref="FollowTransformFlushAsync"/>), or why the step did not run.</summary>
+    internal string CliHistoryNotice { get; private set; } = "";
+    /// <summary>Whether the last undo / redo ran a step. Moves that go to the engine before it are no step, taken or refused.</summary>
+    internal bool CliHistoryRan => (editor.Document.Revision, CliUndoDepth) != historyStart;
+    private (long Revision, int Depth) historyStart;
     private async Task RunHistoryAsync(SceneHistoryCommand command)
     {
+        CliHistoryNotice = "";
+        historyStart = (editor.Document.Revision, CliUndoDepth);
         // With the text tool open its own steps go first.
         if (TryDecalSessionHistory(command)) return;
         if (busy || closing) return;
@@ -579,7 +588,9 @@ public sealed partial class MainWindow : Window
         // A step that differs only in moves not synchronised yet: in the application, no engine command.
         if (editor.ApplyTransformHistory(command)) { status.Text = ""; AssembleHistoryDone(assemble); UpdateAvailability(); ShowObjectInfo(); return; }
         // Across an engine step: the moves shown go to the engine first, then history runs as before.
-        if (!(await FlushTransformsAsync()).IsSuccess || busy || closing) return;
+        var synchronised = await FlushTransformsAsync();
+        historyStart = (editor.Document.Revision, CliUndoDepth);
+        if (!synchronised.IsSuccess || busy || closing) return;
         if (editor.ApplyTransformHistory(command)) { status.Text = ""; AssembleHistoryDone(assemble); UpdateAvailability(); ShowObjectInfo(); return; }
         var snapshot = editor.Document.Snapshot();
         var card = command == SceneHistoryCommand.Undo ? UndoingText : RedoingText;
@@ -608,7 +619,7 @@ public sealed partial class MainWindow : Window
         if (closing) return;
         busy = false;
         if (!result.IsSuccess) Vela.Application.Diagnostics.AppLog.Warning("ui-error", "History failed: " + result.ErrorCode + (string.IsNullOrWhiteSpace(result.Message) ? "" : ": " + result.Message));
-        status.Text = result.IsSuccess ? "" : OperationFailureText.Line(SceneOperation.History, result.ErrorCode, result.Message);
+        status.Text = CliHistoryNotice = result.IsSuccess ? HistoryNotice(result) : OperationFailureText.Line(SceneOperation.History, result.ErrorCode, result.Message);
         ApplySceneChange();
         await ReconcileAssemblyAfterHistoryAsync();
         if (result.IsSuccess) AssembleHistoryDone(assemble);

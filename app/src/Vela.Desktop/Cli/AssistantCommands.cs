@@ -146,13 +146,18 @@ internal static class AssistantCommands
     {
         if (!DeviceCommands.IsolatedInstance && !c.Flag("allow_owner_instance"))
             return Task.FromResult(CliContext.Refused(ErrorCode.Unsupported, "owner_instance", "ui.window runs on isolated instances only (or give --allow-owner-instance)."));
+        // --move, --size, --shot and --close act on the window --name picks. Without --name they were dropped and the reply still
+        // said ok: a run "resized" its window that way and went on with the size it had (2026-12-23). The app has several
+        // top-level windows without an owner, so there is no window to fall back to.
+        if (c.Arg("name") is null && (new[] { "move", "size", "shot" }.FirstOrDefault(a => c.Arg(a) is not null) ?? (c.Flag("close") ? "close" : null)) is { } orphan)
+            return Task.FromResult(CliContext.Usage("--" + orphan + " needs --name <window>: the Name or title of one of the windows ui.window lists."));
         var all = (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Windows.ToArray() ?? [];
         JsonObject Describe(Avalonia.Controls.Window w) => new()
         {
             ["name"] = w.Name, ["title"] = w.Title, ["x"] = w.Position.X, ["y"] = w.Position.Y,
             ["width"] = Math.Round(w.Bounds.Width * w.RenderScaling), ["height"] = Math.Round(w.Bounds.Height * w.RenderScaling),
             ["visible"] = w.IsVisible, ["modal"] = w.IsDialog, ["owner"] = (w.Owner as Avalonia.Controls.Window)?.Name ?? (w.Owner as Avalonia.Controls.Window)?.Title,
-            ["in_taskbar"] = w.ShowInTaskbar, ["active"] = w.IsActive,
+            ["in_taskbar"] = NoActivateHook.InTaskbar(w), ["active"] = w.IsActive,
         };
         var reply = new JsonObject();
         if (c.Arg("name") is { } name)
@@ -202,44 +207,62 @@ internal static class AssistantCommands
         return Task.FromResult(CliContext.Ok(reply));
     }
 
-    [CliCommand("edit", Name = "undo", Description = "Undo like Ctrl+Z (one step, or --steps n). Replies once the steps are shown, with the revision and what can still be undone or redone.", Tags = ["mutating"])]
+    [CliCommand("edit", Name = "undo", Description = "Undo like Ctrl+Z (one step, or --steps n). Replies once the steps are shown, with the "
+        + "revision and what can still be undone or redone. \"transforms_pending\": true means the app still holds a move, rotation or scale "
+        + "the engine does not have (a step of such a change is undone in the app only, the revision stays): object.list's min / max and "
+        + "plate.list's objects lag until the app synchronises; --wait synchronises before the reply. \"undone\" counts the steps that ran. "
+        + "\"notice\" is what the status line says about the last step tried, null when it ran whole: a step the engine could only take part "
+        + "of (the project then shows what the engine holds), moves the engine refused (the object is back where it was; when they had to go "
+        + "to the engine before the step, the step did not run), or why a further step did not run.", Tags = ["mutating"])]
     [CliArg("steps", "How many steps (default 1, at most 100).")]
+    [CliArg("wait", "Also synchronise with the engine (object.list's min / max and plate.list are current afterwards).", Flag = true)]
     private static Task<CliReply> Undo(CliContext c) => History(c, redo: false);
 
-    [CliCommand("edit", Name = "redo", Description = "Redo like Ctrl+Y (one step, or --steps n). Replies once the steps are shown.", Tags = ["mutating"])]
+    [CliCommand("edit", Name = "redo", Description = "Redo like Ctrl+Y (one step, or --steps n). Replies once the steps are shown; "
+        + "\"redone\", \"transforms_pending\", \"notice\" and --wait as edit.undo.", Tags = ["mutating"])]
     [CliArg("steps", "How many steps (default 1, at most 100).")]
+    [CliArg("wait", "Also synchronise with the engine (object.list's min / max and plate.list are current afterwards).", Flag = true)]
     private static Task<CliReply> Redo(CliContext c) => History(c, redo: true);
 
     private static async Task<CliReply> History(CliContext c, bool redo)
     {
         var (window, error) = c.Workspace();
-        if (error is not null) return error;
+        return error ?? await HistoryOn(c, window!, redo);
+    }
+
+    internal static async Task<CliReply> HistoryOn(CliContext c, MainWindow w, bool redo)
+    {
         var steps = c.Int("steps");
         if (!steps.IsSuccess) return CliContext.Usage(steps.Message!);
         var count = steps.Value ?? 1;
         if (count is < 1 or > 100) return CliContext.Usage("--steps takes 1 to 100.");
-        var w = window!;
         var before = w.CliEditor.Document.Revision;
+        var transforms = w.CliEditor.Document.Snapshot().Transforms;
         var done = 0;
         for (var i = 0; i < count; i++)
         {
             if (CliContext.Admit(w) is { } refused) return done == 0 ? refused : Reply(w, before, done, redo);
             if (!(redo ? w.CliEditor.Document.CanRedo : w.CliEditor.Document.CanUndo)) break;
-            // A step of moves not synchronised yet changes the pending transforms, not the revision.
-            var revision = w.CliEditor.Document.Revision;
-            var transforms = w.CliEditor.Document.Snapshot().Transforms;
             await w.RunHistoryFromCli(redo);
-            if (w.CliEditor.Document.Revision == revision && ReferenceEquals(w.CliEditor.Document.Snapshot().Transforms, transforms)) break;
+            if (!w.CliHistoryRan) break;
             done++;
         }
-        if (done == 0) return CliContext.Refused(ErrorCode.InvalidArgument, redo ? "nothing_to_redo" : "nothing_to_undo", redo ? "There is nothing to redo." : "There is nothing to undo.");
+        // No step ran, but the moves the app held went to the engine or came back on the way: the reply says so, with the notice.
+        if (done == 0 && w.CliEditor.Document.Revision == before && ReferenceEquals(w.CliEditor.Document.Snapshot().Transforms, transforms))
+            return CliContext.Refused(ErrorCode.InvalidArgument, redo ? "nothing_to_redo" : "nothing_to_undo", redo ? "There is nothing to redo." : "There is nothing to undo.");
+        // --wait as object.move's: the moves the steps left in the app go to the engine before the reply
+        if (c.Flag("wait") && w.TransformsPending && await w.FlushTransformsAsync() is { IsSuccess: false } failed)
+            return CliContext.Failed(failed.ErrorCode, "sync_failed", failed.Message ?? "The engine refused the change; the object is back where it was.");
         return Reply(w, before, done, redo);
     }
 
     private static CliReply Reply(MainWindow w, long before, int done, bool redo) => CliContext.Ok(new JsonObject
     {
         [redo ? "redone" : "undone"] = done, ["revision_before"] = before, ["revision"] = w.CliEditor.Document.Revision,
-        ["can_undo"] = w.CliEditor.Document.CanUndo, ["can_redo"] = w.CliEditor.Document.CanRedo,
+        ["can_undo"] = w.CliEditor.Document.CanUndo, ["can_redo"] = w.CliEditor.Document.CanRedo, ["transforms_pending"] = w.TransformsPending,
+        // what the status line says about the last step tried: a step the engine could only take part of, moves it refused, or why a
+        // further step did not run
+        ["notice"] = w.CliHistoryNotice is { Length: > 0 } notice ? notice : null,
     });
 
     [CliCommand("view", Name = "camera", Description = "The 3D view's camera as the user left it, read only (D-AUT-004): backward (unit "

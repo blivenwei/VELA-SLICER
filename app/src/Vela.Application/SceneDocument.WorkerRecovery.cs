@@ -15,6 +15,9 @@ public sealed partial class SceneDocument
             revision = authority.PublishedSceneRevision;
             undo.Clear();
             redo.Clear();
+            // Recovery reopens an archive only when it holds every assembly edit (EditorSession.RestoreDocumentOnCurrentWorkerAsync):
+            // the archive now in use is the assembly model's baseline.
+            assemblyEdited = false;
         }
     }
 }

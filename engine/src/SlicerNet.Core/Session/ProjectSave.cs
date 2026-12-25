@@ -877,6 +877,9 @@ public static partial class ProjectSave
         }
     }
 
+    /// <summary>盘向量键：每盘一项，项数与列（头、耗材、变体）无关。</summary>
+    internal static bool IsPerPlate(string key) => KeyRegistry.Find(key) is { Expansion: VectorExpansion.PerPlate };
+
     private static bool IsProcessValueKey(string key) =>
         key is not ("print_extruder_id" or "print_extruder_variant" or "print_extruder_override" or "print_extruder_value_nozzle")
         && LixDefaults.TryGet(key, out LixDefaults.Entry e) && e.Load.Variant == "print";
@@ -922,7 +925,9 @@ public static partial class ProjectSave
                 return new Problem(key + ": value cannot be read", false);
             }
 
-            if (!saved.TryGetValue(key, out ConfigValue? before) || Array.IndexOf(ProjectColourKeys, key) >= 0)
+            // 盘向量键（wipe_tower_x / wipe_tower_y，每盘一项）：原版整项写出工程配置里的向量，项数随盘数（加盘补项、删盘去项、拖塔 set_at 补到该盘），
+            // 与文件原有的项数无关〔官方 2.4.1 PartPlate.cpp 4081–4097、4390–4403，GLCanvas3D.cpp 5937–5940；上游 OrcaSlicer 2.5 PartPlate.cpp 6336–6337、6769–6772 同〕。
+            if (!saved.TryGetValue(key, out ConfigValue? before) || Array.IndexOf(ProjectColourKeys, key) >= 0 || IsPerPlate(key))
             {
                 saved[key] = value;
                 continue;

@@ -14,7 +14,8 @@ using Vela.Contracts;
 namespace Vela.Desktop;
 
 // The assembly view after Bambu Studio's CanvasAssembleView: the model parts of every object only (no bed, no plates), a "return"
-// button and Esc go back. The explosion moves every part by its offset in its object times (ratio - 1). Known differences: D-UI-024.
+// button and Esc go back. The explosion moves every part by its offset in its object times (ratio - 1) and, unlike Bambu, every
+// object away from the centre of all parts (AssemblyExplosion). Known differences: D-UI-024.
 public sealed partial class MainWindow
 {
     private Border? assemblyViewPanel, assemblyReturnLayer;
@@ -214,7 +215,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The prepare view's scene, selection and camera again; the explosion only ever changed what was drawn. "Leave" writes the
-    /// assembly parts' colours and painting back to the prepare model and the assembly model into the project's assembly_model.json text.</summary>
+    /// assembly parts' colours back to the prepare model and the assembly model into the project's assembly_model.json text.</summary>
     private void LeaveAssemblyView()
     {
         if (ActiveGizmo != GizmoKind.None) CloseGizmo();
@@ -254,32 +255,44 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The model parts drawn where the assembly view puts them: the instance's and the part's assembly matrices (an engine
-    /// without them: the print matrices), M = I_asm·V_asm, then the explosion M.translate((offset_to_assembly + V_asm offset)·(ratio - 1)).
+    /// without them: the print matrices), M = I_asm·V_asm, then the explosion M.translate((offset_to_assembly + V_asm offset)·(ratio - 1))
+    /// and the push between objects, or with an explosion plan in the project the plan's staged movement (<see cref="AssemblyExplosion"/>).
     /// Nothing enters the Document, undo or slicing: only the drawn transforms change.</summary>
     private void RenderAssemblyView()
     {
         var ratio = (float)AssemblyExplosionRatio;
         var scene = AssemblySceneJson;
-        var built = new List<RenderMesh>();
+        var parts = new List<AssemblyExplosion.Part>();
         var model = assemblyModelMode ? editor.AssemblyModel : null;
         foreach (var mesh in model?.Meshes ?? editor.Meshes.Where(m => m.IsModelPart))
         {
-            float[] t; var push = Vector3.Zero;
             if (scene is { } json && AssemblyMatrix(json, mesh) is { } m)
-            {
-                t = m.Matrix;
-                push = m.Offset + new Vector3((float)m.Volume[3], (float)m.Volume[7], (float)m.Volume[11]);
-            }
-            else t = mesh.Transform.ToArray();
-            if (ratio != 1) ExplodedTransform(t, push, ratio);
-            built.Add(new RenderMesh(mesh.Mesh, t, mesh.Color, mesh.MaterialSlot)
-            { ObjectIndex = mesh.ObjectIndex, InstanceIndex = mesh.InstanceIndex, VolumeIndex = mesh.VolumeIndex, VolumeType = mesh.VolumeType });
+                parts.Add(new(mesh, m.Matrix, m.Offset + new Vector3((float)m.Volume[3], (float)m.Volume[7], (float)m.Volume[11]), m.Offset != Vector3.Zero));
+            else parts.Add(new(mesh, mesh.Transform.ToArray(), Vector3.Zero, false));
         }
-        assemblyViewMeshes = [.. built];
+        var drawn = AssemblyExplosion.Transforms(parts, ratio, AssemblyPlanLayout(model));
+        assemblyViewMeshes = [.. parts.Select((p, k) => new RenderMesh(p.Mesh.Mesh, drawn[k], p.Mesh.Color, p.Mesh.MaterialSlot)
+            { ObjectIndex = p.Mesh.ObjectIndex, InstanceIndex = p.Mesh.InstanceIndex, VolumeIndex = p.Mesh.VolumeIndex, VolumeType = p.Mesh.VolumeType })];
         viewport.SetScene(assemblyViewMeshes);
         viewport.SetSelection(editor.Selection.IsEmpty ? null : editor.Selection.Contains);
         if (viewport.AssemblyClipPlane is not null) ApplyAssemblySection();
         RefreshAssemblyViewPanel();
+    }
+
+    private AssemblyModelScene? assemblyPlanSource;
+    private AssemblyExplosion.PlanLayout? assemblyPlanLayout;
+
+    /// <summary>The project's explosion plan laid out on the assembly model's parts (kept per model: the layout does not depend on
+    /// the ratio); null without a usable plan.</summary>
+    internal AssemblyExplosion.PlanLayout? AssemblyPlanLayout(AssemblyModelScene? model)
+    {
+        if (model?.ExplosionPlan is not { } plan) return null;
+        if (!ReferenceEquals(assemblyPlanSource, model))
+        {
+            assemblyPlanSource = model;
+            assemblyPlanLayout = AssemblyExplosion.Layout([.. model.Meshes.Select(m => new AssemblyExplosion.Part(m, m.Transform.ToArray(), Vector3.Zero, false))], plan);
+        }
+        return assemblyPlanLayout;
     }
 
     private SceneGeometry? assemblySceneSource;
@@ -386,6 +399,7 @@ public sealed partial class MainWindow
             result = await SceneWorkAsync(command == SceneHistoryCommand.Undo ? UndoingText : RedoingText, async () =>
             {
                 if (assembly) return assemblyModelMode ? await editor.ExecuteAssemblyModelHistoryAsync(command) : await editor.ExecuteAssemblyHistoryAsync(command);
+                string? notice = null;
                 if (editor.Document.Snapshot().ProjectAuthority is null)
                 {
                     if (!(command == SceneHistoryCommand.Undo ? editor.Document.Undo() : editor.Document.Redo())) return new KernelResult(ErrorCode.Success);
@@ -394,9 +408,11 @@ public sealed partial class MainWindow
                 {
                     var h = await editor.ExecuteHistoryAsync(command, editor.Document.Revision);
                     if (!h.IsSuccess) return h;
+                    notice = h.Message;
                 }
                 // the assembly model takes the prepare part's painting again
-                return assemblyModelMode ? await editor.SyncAssemblyModelAfterDocumentStepAsync(historyRan: true) : await editor.ReconcileAssemblyLayerAsync();
+                var synced = assemblyModelMode ? await editor.SyncAssemblyModelAfterDocumentStepAsync(historyRan: true) : await editor.ReconcileAssemblyLayerAsync();
+                return synced.IsSuccess && !string.IsNullOrWhiteSpace(notice) ? new KernelResult(ErrorCode.Success, notice) : synced;
             });
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException) { result = new(ErrorCode.WorkerExited, ex.Message); }
@@ -404,9 +420,13 @@ public sealed partial class MainWindow
         if (closing) return;
         if (result.IsSuccess) { from.RemoveAt(from.Count - 1); to.Add(assembly); }
         assemblyViewSeenSlice = editor.Document.Snapshot().SliceRevision;
-        status.Text = result.IsSuccess ? "" : OperationFailureText.Line(SceneOperation.History, result.ErrorCode, result.Message);
+        status.Text = CliHistoryNotice = result.IsSuccess ? HistoryNotice(result) : OperationFailureText.Line(SceneOperation.History, result.ErrorCode, result.Message);
         ApplySceneChange();
     }
+
+    /// <summary>The status line after an undo / redo that succeeded: empty, or the notice of a step the engine could only take part
+    /// of (EditorSession.ProjectHistoryPartlyUndone / ProjectHistoryPartlyRedone), in the UI language.</summary>
+    private static string HistoryNotice(KernelResult result) => string.IsNullOrWhiteSpace(result.Message) ? "" : LocalText.Get(result.Message);
 
     /// <summary>After a prepare-view undo / redo the assembly positions go back to the assembly layer's (the prepare history never
     /// moves them).</summary>
@@ -424,16 +444,21 @@ public sealed partial class MainWindow
         ApplySceneChange();
     }
 
-    /// <summary>The world matrix for the row-major part matrix <paramref name="t"/> = I·V: t.translate(offset · (ratio - 1)), i.e. the
-    /// translation gains t's linear part applied to that vector. Returns <paramref name="t"/>, changed in place.</summary>
-    internal static float[] ExplodedTransform(float[] t, Vector3 volumeOffset, float ratio)
+    /// <summary>The section ratio now (0..1).</summary>
+    internal double AssemblySectionRatio => assemblySection?.Value ?? 0;
+
+    /// <summary>slicer-cli ui assembly_view --explosion / --section: the sliders' values set like a drag to that value (clamped to the
+    /// slider's range), through the sliders' own change handlers. False outside the assembly view.</summary>
+    internal bool SetAssemblyViewSliders(double? explosion, double? section)
     {
-        var d = volumeOffset * (ratio - 1);
-        t[3] += t[0] * d.X + t[1] * d.Y + t[2] * d.Z;
-        t[7] += t[4] * d.X + t[5] * d.Y + t[6] * d.Z;
-        t[11] += t[8] * d.X + t[9] * d.Y + t[10] * d.Z;
-        return t;
+        if (!AssemblyViewActive || assemblyExplosion is null || assemblySection is null) return false;
+        if (explosion is { } e) assemblyExplosion.Value = Math.Clamp(e, assemblyExplosion.Minimum, assemblyExplosion.Maximum);
+        if (section is { } s) assemblySection.Value = Math.Clamp(s, assemblySection.Minimum, assemblySection.Maximum);
+        return true;
     }
+
+    /// <summary>The parts as the assembly view draws them now (exploded).</summary>
+    internal IReadOnlyList<RenderMesh> AssemblyViewDrawn => assemblyViewMeshes;
 
     /// <summary>The section normal points toward the camera when first moved off 0 or after "Reset direction" (the ratio stays), then is
     /// kept; d = n·c + R - 2R·ratio over the parts drawn (their box, exploded).</summary>

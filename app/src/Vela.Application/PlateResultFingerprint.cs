@@ -83,7 +83,7 @@ internal static class PlateResultFingerprint
         return Sha(text.ToString());
     }
 
-    // The object summary without native ids (a re-import renumbers them) and with only the plate's instances.
+    // The object summary without native ids (a restarted engine numbers the model anew) and with only the plate's instances.
     private static void WriteCanonical(StringBuilder text, JsonElement value, IReadOnlySet<int>? instances = null)
     {
         switch (value.ValueKind)

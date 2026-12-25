@@ -631,7 +631,7 @@ public sealed partial class MainWindow
         {
             if (!PlateEditingAvailable) return;
             e.Handled = true;
-            BeginObjectTreeRename(grid, plate.Name, allowEmpty: true, newName => RunPlateEditAsync(() => editor.RenamePlateAsync(index, newName)));
+            BeginObjectTreeRename(grid, plate.Name, allowEmpty: true, newName => RunPlateEditAsync(() => RenamePlate(index, newName)));
         };
         return grid;
     }

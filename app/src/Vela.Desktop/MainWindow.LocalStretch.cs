@@ -232,6 +232,7 @@ public sealed partial class MainWindow
         if (stretchButton is not null) MarkGizmoButton(stretchButton, false);
         RefreshGizmoCursorTip();
         if (!closing) RefreshModelEditAvailability();
+        RefreshToolView();
     }
 
     /// <summary>A new direction from the default or a stroke: the section frame is rebuilt square to it and the section goes back

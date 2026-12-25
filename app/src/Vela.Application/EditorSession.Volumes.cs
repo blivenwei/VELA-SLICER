@@ -77,9 +77,10 @@ public sealed partial class EditorSession
         if (volumeIndex < 0 || volumeIndex >= ids.Length) return new(ErrorCode.InvalidArgument, "Volume edit target outside model");
         if (VolumeTypeOf(SummaryOf(scene), objectIndex, volumeIndex) == (int)type) return new(ErrorCode.Success);
         var volumeId = ids[volumeIndex];
+        var copy = CopyForParts(objectIndex);
         var result = await VolumeEditAsync(objectIndex, (index, summary) => new { op = "type", @object = index, volume = volumeIndex, type = (int)type },
             (objectId, summary) => new { op = "type", objectId, volumeId, type = (int)type }, ct);
-        if (result.IsSuccess) SelectVolumes(objectIndex, [volumeId]);
+        if (result.IsSuccess) SelectVolumes(objectIndex, copy, [volumeId]);
         return result;
     }
 
@@ -97,13 +98,10 @@ public sealed partial class EditorSession
         if (current.TryGetProperty("name", out var old) && old.ValueKind == JsonValueKind.String && old.GetString() == name
             && (volumeIndex >= 0 || ids.Length != 1 || Entries(summary, objectIndex, "volumes")[0].TryGetProperty("name", out var only) && only.GetString() == name))
             return new(ErrorCode.Success);
-        var kept = Selection;
-        var result = volumeIndex < 0
+        return volumeIndex < 0
             ? await VolumeEditAsync(objectIndex, (index, _) => new { op = "name", @object = index, name }, (objectId, _) => new { op = "name", objectId, name }, ct)
             : await VolumeEditAsync(objectIndex, (index, _) => new { op = "name", @object = index, volume = volumeIndex, name },
                 (objectId, _) => new { op = "name", objectId, volumeId = ids[volumeIndex], name }, ct);
-        if (result.IsSuccess && !kept.IsEmpty) SetSelection(kept);
-        return result;
     }
 
     private async Task<KernelResult> AddVolumesAsync(int objectIndex, int instanceIndex, VolumeType type, object source, CancellationToken ct)
@@ -116,7 +114,7 @@ public sealed partial class EditorSession
         var before = VolumeIds(summary, objectIndex).ToHashSet();
         var result = await VolumeEditAsync(objectIndex, (index, _) => new { op = "add", @object = index, instance = instanceIndex, type = (int)type, source },
             (objectId, now) => new { op = "add", objectId, instanceId = InstanceIds(now, objectIndex)[instanceIndex], type = (int)type, source }, ct);
-        if (result.IsSuccess) SelectVolumes(objectIndex, VolumeIds(SummaryOf(Document.Snapshot()), objectIndex).Where(id => !before.Contains(id)).ToArray());
+        if (result.IsSuccess) SelectVolumes(objectIndex, instanceIndex, VolumeIds(SummaryOf(Document.Snapshot()), objectIndex).Where(id => !before.Contains(id)).ToArray());
         return result;
     }
 
@@ -188,6 +186,7 @@ public sealed partial class EditorSession
             if (!Document.TryPublish(previous.Revision, () =>
             {
                 Document.EditModelGeometry(owned, geometry, identity, filaments, paint.Value.IsEmpty ? null : paint.Value, effective);
+                KeepSelection(previous.Geometry, geometry);
                 nativeKernelInputPath = owned; nativeObjectFilaments = filaments;
                 nativePaint = paint.Value.IsEmpty ? null : paint.Value; nativePaintCurrent = true;
                 Volatile.Write(ref nativeModelDiverged, false); published = true;
@@ -213,14 +212,13 @@ public sealed partial class EditorSession
         }
     }
 
-    // After adding: one new volume is selected alone, several go into part selection all selected; part rows of the list select
-    // instance 0 (SelectPart).
-    private void SelectVolumes(int objectIndex, IReadOnlyList<ulong> volumeIds)
+    // After an edit: one volume is selected alone, several go into part selection all selected, on the copy the edit was made on.
+    private void SelectVolumes(int objectIndex, int instanceIndex, IReadOnlyList<ulong> volumeIds)
     {
         var ids = VolumeIds(SummaryOf(Document.Snapshot()), objectIndex);
         var indices = volumeIds.Select(id => Array.IndexOf(ids, id)).Where(i => i >= 0).Order().ToArray();
         if (indices.Length == 0) return;
-        SetSelection(new(SelectionMode.Volume, indices.Select(v => Item(objectIndex, 0, v)).ToImmutableArray()));
+        SetSelection(new(SelectionMode.Volume, indices.Select(v => Item(objectIndex, instanceIndex, v)).ToImmutableArray()));
     }
 
     private static JsonElement SummaryOf(SceneSnapshot scene) => scene.ProjectAuthority?.Summary ?? scene.Geometry?.Json ?? default;

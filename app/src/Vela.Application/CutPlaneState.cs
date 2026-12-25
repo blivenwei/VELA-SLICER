@@ -90,6 +90,15 @@ public sealed class CutPlaneState
         return TryMoveTo((x + nx * distance, y + ny * distance, z + nz * distance));
     }
 
+    /// <summary>Along the plane's own X axis (the Dovetail mode's second grabber). The limit of <see cref="TryMoveTo"/> looks along the
+    /// normal only: a plane within 0.5 mm of the object along its normal goes as far along X as asked, any other plane only toward the
+    /// box centre (Bambu set_center_pos).</summary>
+    public bool MoveAlongX(double distance, (double X, double Y, double Z)? from = null)
+    {
+        var (x, y, z) = from ?? Center; var (ax, ay, az) = AxisX;
+        return TryMoveTo((x + ax * distance, y + ay * distance, z + az * distance));
+    }
+
     public bool SetHeight(double z) => IsHorizontal && TryMoveTo((Center.X, Center.Y, z));
 
     public void SetEulerDegrees(double x, double y, double z) => rotation = Euler(x * Math.PI / 180, y * Math.PI / 180, z * Math.PI / 180);

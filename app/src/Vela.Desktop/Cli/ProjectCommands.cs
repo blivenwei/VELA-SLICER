@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 using Vela.Contracts;
 namespace Vela.Desktop.Cli;
 
-/// <summary>Group project: open, close, save through the menu's and the tab's own entries.</summary>
+/// <summary>Group project: open, select, close, save through the menu's and the tab's own entries.</summary>
 internal static class ProjectCommands
 {
     [CliCommand("project", Description = "Open a project or model like File > Open (a project opens in its own tab). Replies with the tab it is shown in.",
@@ -39,6 +39,46 @@ internal static class ProjectCommands
         var info = shown.CliProjectInfo();
         if (!string.IsNullOrWhiteSpace(result.Message)) info["message"] = result.Message;
         return CliContext.Ok(info);
+    }
+
+    [CliCommand("project", Description = "Make a project tab the one in front, like clicking its tab; --session names the tab (slicer-cli status "
+        + "lists the tabs). Refused where the click does nothing: a dialog or another window of the app is open, or a tab is closing. "
+        + "The app's window is not brought to the front of the desktop. Replies with every tab (\"sessions\", each with \"active\"), "
+        + "the tab in front (\"active_session\"), the one in front before (\"previous_session\") and \"changed\".", Tags = ["mutating"])]
+    private static async Task<CliReply> Select(CliContext c)
+    {
+        if (c.Arg("session") is null) return CliContext.Usage("Give --session <id> of the tab to put in front (slicer-cli status lists the tabs).");
+        var (window, error) = c.Workspace();
+        if (error is not null) return error;
+        // Where the user's click on the tab does nothing, the command is refused and says what is in the way. A busy project does
+        // not stop the click, so it does not stop the command either.
+        if (CliContext.OpenDialog() is { } dialog)
+            return CliContext.Refused(ErrorCode.Busy, "blocked_by_dialog", "A dialog is open: " + CliContext.DialogName(dialog) + ".",
+                new JsonObject { ["dialog"] = CliContext.DialogName(dialog) });
+        if (c.Host.CliNavigationBlocker is { } owned)
+            return CliContext.Refused(ErrorCode.Busy, "blocked_by_window", "A window is open: " + CliContext.DialogName(owned)
+                + ". Close it first (test instances: slicer-cli ui window --name <name> --close).", new JsonObject { ["window"] = CliContext.DialogName(owned) });
+        if (ImageViewerOverlay.On(c.Host.HostWindow) is { } viewer)
+            return CliContext.Refused(ErrorCode.Busy, "blocked_by_window", "The picture viewer is open over the tabs. Close it first "
+                + "(test instances: slicer-cli ui image_viewer --close).", new JsonObject { ["window"] = viewer.Name });
+        var before = c.Host.ActiveWorkspace?.WorkspaceSessionId;
+        var shown = await c.Host.CliSelectTabAsync(window!.WorkspaceSessionId);
+        if (!shown.IsSuccess) return CliContext.Failed(shown);
+        var active = c.Host.ActiveWorkspace?.WorkspaceSessionId;
+        var sessions = new JsonArray();
+        foreach (var tab in c.Host.Windows)
+        {
+            var info = tab.CliProjectInfo();
+            info["active"] = tab.WorkspaceSessionId == active;
+            sessions.Add(info);
+        }
+        return CliContext.Ok(new JsonObject
+        {
+            ["active_session"] = active?.ToString(),
+            ["previous_session"] = before?.ToString(),
+            ["changed"] = active != before,
+            ["sessions"] = sessions,
+        });
     }
 
     [CliCommand("project", Description = "Close a project tab like its close button. Unsaved changes need --save or --discard. Closing the last tab quits the app.",

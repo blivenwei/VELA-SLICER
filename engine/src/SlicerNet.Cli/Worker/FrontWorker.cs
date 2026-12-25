@@ -169,7 +169,12 @@ internal sealed class FrontWorker
 
     internal const string CutOptionsFeature = "cut-options";
 
-    internal static readonly HashSet<string> FeatureDeclarations = new(StringComparer.Ordinal) { DimensionCalibrationFeature, ProjectUserFilamentFeature, UserPresetPatchFeature, CutOptionsFeature };
+    internal const string CutGrooveFeature = "cut-groove";
+
+    internal static readonly HashSet<string> FeatureDeclarations = new(StringComparer.Ordinal)
+    {
+        DimensionCalibrationFeature, ProjectUserFilamentFeature, UserPresetPatchFeature, CutOptionsFeature, CutGrooveFeature,
+    };
 
     internal const string FeatureDeclarationMessage = "This is a capability declaration, not a command.";
 

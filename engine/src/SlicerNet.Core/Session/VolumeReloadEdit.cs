@@ -359,6 +359,8 @@ public static class VolumeReloadEdit
         var multi = new List<string>();
         var notices = new List<string>();
         var changedObjects = new SortedSet<int>();
+        // 换掉网格的零件（按 GUID）与它的装配位置要补的位移：给装配模型当场跟上用。
+        var leafShifts = new Dictionary<string, MeshOffset>(StringComparer.Ordinal);
         var replacedObjects = new SortedSet<int>();
 
         // 3. 重新加载：按用户路径排序后逐个文件，只匹配指向它的目标。
@@ -391,8 +393,16 @@ public static class VolumeReloadEdit
                     SourceObjectIndex = old.SourceObjectIndex,
                     SourceVolumeIndex = old.SourceVolumeIndex,
                     Transform = old.Transform,
+                    // 还是同一个零件：GUID 与装配位置照旧（原版换上去的是没有这两样的新零件；D-UI-024 第 13 节）。
+                    PartGuid = old.PartGuid,
+                    Assemble = old.Assemble,
                 };
                 volume = ConvertUnits(volume, old);
+                if (old.PartGuid is { Length: > 0 } reloaded)
+                {
+                    leafShifts[reloaded] = default; // 重新加载不挪网格的坐标系
+                }
+
                 objects[o] = obj with { Volumes = obj.Volumes.SetItem(v, volume) };
                 changedObjects.Add(o);
             }
@@ -432,8 +442,18 @@ public static class VolumeReloadEdit
                     A13 = t.A13 + (t.A10 * shift.X) + (t.A11 * shift.Y) + (t.A12 * shift.Z),
                     A23 = t.A23 + (t.A20 * shift.X) + (t.A21 * shift.Y) + (t.A22 * shift.Z),
                 },
+                // 还是同一个零件：GUID 不变；记过的装配位置补上同一个中心差，零件在装配视图里也原地不动。没记过的仍然不记
+                // （未记录时取零件变换，上面已经补过）。原版换上去的是没有这两样的新零件（D-UI-024 第 13 节）。
+                PartGuid = old.PartGuid,
+                Assemble = old.Assemble is { } a ? AssemblePose.Shifted(a, shift.X, shift.Y, shift.Z) : null,
             };
             volume = ConvertUnits(volume, old);
+            if (old.PartGuid is { Length: > 0 } replaced)
+            {
+                // 装配模型里的那一份补同一个中心差；换算过单位的零件装配位置停在原处（ConvertUnits），不补。
+                leafShifts[replaced] = old.SourceInInches || old.SourceInMeters ? default : shift;
+            }
+
             volume = CarryPaint(volume, old, out bool remapped);
             if (remapped && !notices.Contains(PaintNotice))
             {
@@ -480,7 +500,8 @@ public static class VolumeReloadEdit
         }
 
         // 三角形数不设上限（负责人 2026-12-18 选甲，照原版：原版导入、粘贴、克隆、铺满打印板都不按三角形数拒绝）；内存不够时报 "Not enough memory"（MemoryCheck）。
-        return SessionOutcome.Ok(current with { Objects = objects.ToImmutable(), NextId = next });
+        // 装配模型里指着这些零件的那一份当场跟上新网格（D-UI-024 13.3 第 2 条）。
+        return SessionOutcome.Ok(AssemblyEdit.PropagateMeshes(current, current with { Objects = objects.ToImmutable(), NextId = next }, leafShifts));
     }
 
     private static int IndexOf(DocumentObject obj, ulong id)
@@ -659,6 +680,8 @@ public static class VolumeReloadEdit
         {
             Mesh = new DocumentMesh(scaled, volume.Mesh.Triangles),
             Transform = volume.Transform with { A03 = 0, A13 = 0, A23 = 0 },
+            // 零件偏移清零是原版对打印变换的规则；装配位置没有对应的规则，停在原处（D-UI-024 13.3 第 1 条）。
+            Assemble = AssemblePose.Volume(old),
             SourceInInches = old.SourceInInches || volume.SourceInInches,
             SourceInMeters = old.SourceInMeters || volume.SourceInMeters,
         };

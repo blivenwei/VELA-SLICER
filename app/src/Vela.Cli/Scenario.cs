@@ -19,11 +19,17 @@ internal static partial class Scenario
     public static async Task<int> RunAsync(CommandLine parsed, string dataRoot)
     {
         if (parsed.Words.Count != 3) return Program.Print(Usage("slicer-cli test run <scenario.json | directory> [--report <file>] [--allow-owner-instance]"), parsed.Human);
+        if (parsed.UnknownOption("test.run") is { } unknown) return Program.Print(unknown, parsed.Human);
+        var allowOwner = false;
+        if (parsed.Options.TryGetValue("allow_owner_instance", out var allow))
+        {
+            if (CliProtocol.FlagValue(allow) is not { } yes) return Program.Print(Usage(CliProtocol.FlagUsage("allow_owner_instance", allow)), parsed.Human);
+            allowOwner = yes;
+        }
         var target = Path.GetFullPath(parsed.Words[2]);
         var files = Directory.Exists(target) ? Directory.GetFiles(target, "*.json").OrderBy(f => f, StringComparer.Ordinal).ToArray()
             : File.Exists(target) ? [target] : [];
         if (files.Length == 0) return Program.Print(Usage("No scenario at " + target + "."), parsed.Human);
-        var allowOwner = parsed.Options.ContainsKey("allow_owner_instance");
         var report = new JsonArray();
         var failed = 0;
         foreach (var file in files)

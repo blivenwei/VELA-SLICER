@@ -58,9 +58,14 @@ public sealed partial class EditorSession
         FullSaveOwnedInput? recoveryInput=null,oldSaved=null;
         try
         {
+            // The file holds the assembly model the user last saw: after a prepare undo / redo it goes back to the engine first.
+            var putBack=await PutBackAssemblyModelBeforeSaveAsync(expectedRevision,linked.Token);
+            if(!putBack.IsSuccess)return new(putBack.ErrorCode,putBack.Message);
+            expectedRevision=putBack.Value;
             await sceneGate.WaitAsync(linked.Token);entered=true;
             var scene=Document.Snapshot();var savedState=Document.SaveState;
-            if(scene.Revision!=expectedRevision)return new(ErrorCode.Cancelled,"Scene changed before the save started.");
+            // AssemblyPutBackNeeded: an undo / redo came in after the put-back; the engine's assembly model is another one again.
+            if(scene.Revision!=expectedRevision||AssemblyPutBackNeeded)return new(ErrorCode.Cancelled,"Scene changed before the save started.");
             if(IsSlicing)return new(ErrorCode.Busy);
             var admission=ProjectSaveAdmission(scene);if(!admission.IsSuccess)return admission;
             WorkerResponse saved;
@@ -69,7 +74,12 @@ public sealed partial class EditorSession
                     new ProjectSaveInput(SessionId,authority.AuthorityId,authority.NativeRevision,target,Overwrite:true,ColourSource:scene.ColourSource),linked.Token);
             else
             {
-                // The Worker replaces its native context with the Document's model: native follows on success, and is re-imported otherwise.
+                // SliceCore writes the model and the settings its session holds (the payload's input and configuration are only checked
+                // for their form), and an undo / redo changed only the Document: the engine follows the Document first, as before a scene
+                // check. Otherwise a save right after an undo writes the state that was undone.
+                var followed=await SyncNativeModelForCheckAsync(scene,expectedRevision,linked.Token,replayPaint:false);   // the save sends the paint itself
+                if(!followed.IsSuccess)return followed;
+                // The reference Worker replaces its native context with the Document's model: native follows on success, and is re-imported otherwise.
                 Volatile.Write(ref nativeModelDiverged,true);
                 // Paint as a slice replays it: an empty map too, it clears the input file's paint.
                 if(scene.Paint is not null)

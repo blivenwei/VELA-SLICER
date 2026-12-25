@@ -58,25 +58,52 @@ internal static class StartupDialogs
     private const uint Ok = 0x0, YesNo = 0x4, IconError = 0x10, IconQuestion = 0x20, IconWarning = 0x30, IconInfo = 0x40, Foreground = 0x10000, TopMost = 0x40000;
     private const int Yes = 6;
 
-    internal static void Error(string title, string text) => Show(title, text, Ok | IconError);
+    /// <summary>A test instance (started with VELA_TEST_NO_ACTIVATE=1, docs/test-hooks.md; D-AUT-001 20.8): a box that ends the
+    /// start would come up over the owner's windows (it has no owner window and asks for the foreground and the topmost place)
+    /// and wait for a click nobody gives, while <c>slicer-cli instance start</c> waits for its time limit. Such a box is not shown
+    /// there: its text goes where <see cref="Report"/> writes, a question counts as answered No, and the start ends with the exit
+    /// code it has anyway. The questions that keep an answer (old data, link registration) are not among them; they are not asked
+    /// on a data folder given on the command line or by the environment.</summary>
+    internal static bool TestInstance => Variable(DesktopUiHost.NoActivateVariable) == "1";
+
+    /// <summary>The environment and the system message box. Tests replace both: a unit test must never put a box on the desktop.</summary>
+    internal static Func<string, string?> Variable { get; set; } = Environment.GetEnvironmentVariable;
+    internal static Func<string, string, uint, int> Box { get; set; } = static (title, text, flags) => MessageBoxW(IntPtr.Zero, text, title, flags);
+
+    internal static void Error(string title, string text) => Show(title, text, Ok | IconError, TestInstance);
     internal static void Info(string title, string text) => Show(title, text, Ok | IconInfo);
-    internal static bool AskYesNo(string title, string text, bool warning = false) => Show(title, text, YesNo | (warning ? IconWarning : IconQuestion)) == Yes;
-    internal static bool AskErrorYesNo(string title, string text) => Show(title, text, YesNo | IconError) == Yes;
+    /// <param name="noEndsStart">No ends the start and keeps nothing: a test instance is not asked.</param>
+    internal static bool AskYesNo(string title, string text, bool warning = false, bool noEndsStart = false) =>
+        Show(title, text, YesNo | (warning ? IconWarning : IconQuestion), noEndsStart && TestInstance) == Yes;
+    internal static bool AskErrorYesNo(string title, string text) => Show(title, text, YesNo | IconError, TestInstance) == Yes;
 
     /// <summary>A start-up failure: the code only; the message goes to stderr and the trace.</summary>
     internal static int Fail(ErrorCode code, string? message, string? text = null)
     {
-        Console.Error.WriteLine(code + ": " + message);
+        Report(code + ": " + message);
         System.Diagnostics.Trace.WriteLine("startup: " + code + ": " + message);
         Error(ProductBrand.DisplayName + " - " + StartupText.Get(StartFailedTitle), text ?? StartupText.Format(StartFailedText, (int)code));
         return 1;
     }
 
-    private static int Show(string title, string text, uint flags)
+    /// <summary>A line about a start-up failure: to stderr, and in a test instance also to the file <c>slicer-cli instance
+    /// start</c> named (<see cref="CliProtocol.StartFailureFileVariable"/>, UTF-8), which is how the text reaches the one who
+    /// started the instance. A process that is no test instance writes no file, whatever its environment holds: the variable
+    /// may have come down from the shell slicer-cli ran in.</summary>
+    internal static void Report(string line)
     {
-        if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine(title + ": " + text); return 0; }
-        try { return MessageBoxW(IntPtr.Zero, text, title, flags | Foreground | TopMost); }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { Console.Error.WriteLine(title + ": " + text); return 0; }
+        Console.Error.WriteLine(line);
+        if (!TestInstance || Variable(CliProtocol.StartFailureFileVariable) is not { Length: > 0 } file) return;
+        try { File.AppendAllText(file, line + Environment.NewLine, CliProtocol.StartFailureEncoding); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        { System.Diagnostics.Trace.WriteLine("startup: failure file: " + ex.Message); }
+    }
+
+    private static int Show(string title, string text, uint flags, bool quiet = false)
+    {
+        if (!OperatingSystem.IsWindows() || quiet) { Report(title + ": " + text); return 0; }
+        try { return Box(title, text, flags | Foreground | TopMost); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { Report(title + ": " + text); return 0; }
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]

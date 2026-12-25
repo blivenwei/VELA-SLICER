@@ -51,9 +51,10 @@ public sealed record DecalEditRequest(
 }
 
 /// <summary>
-/// decal-edit（本库新增命令）：新建、改、删贴花。编译（字体 → 轮廓）在这里做，结果写进贴花；派生由提交时的刷新完成。
+/// decal-edit（本库新增命令）：新建、改、删贴花，把旧文字零件换成贴花。编译（字体 → 轮廓）在这里做，结果写进贴花；派生也在这里做：每个操作返回之前自己刷新
+/// （<see cref="DecalDerivation.RefreshCancellable"/>），要看贴花生成了没有、落在表面上没有，不成的当场拒绝。提交时的刷新对每次编辑都做，输入没有变的不重算。
 /// 新建的独立对象放在活动盘中心并落床；目标物体在锁定盘上、或结果进入锁定盘时拒绝（InvalidArgument）。
-/// 本步只支持文字来源、单个颜色组、效果 raise、放置 standalone；SVG 来源回 Unsupported。
+/// 只支持文字来源，SVG 来源回 Unsupported；除底板（plate）之外恰好一个颜色组。独立贴花的效果是 raise 或 plate，投影贴花还可以是 paint、engrave、inlay。
 /// </summary>
 public static partial class DecalEdit
 {

@@ -26,7 +26,8 @@ public sealed partial class SceneViewport
     }
 
     public uint DisplayedColor(RenderMesh mesh) =>
-        OverrideColor(mesh) is { } part ? 0xFF000000 | part : SlotOverride(Palette, mesh.MaterialSlot) is { } rgb ? 0xFF000000 | rgb : mesh.Color;
+        OverrideColor(mesh) is { } part ? 0xFF000000 | part
+        : (PaintBaseColor ?? SlotOverride(Palette, mesh.MaterialSlot)) is { } rgb ? 0xFF000000 | rgb : mesh.Color;
 
     public uint? DisplayedStateColor(int state)
     {
@@ -47,11 +48,11 @@ public sealed partial class SceneViewport
 
     private Func<int, int, int, IEnumerable<(int Start, int Count, uint? Color)>>? SceneSegments(ScenePalette? p, IReadOnlyList<RenderMesh> meshes)
     {
-        var over = MeshOverrides(meshes);
+        var over = MeshOverrides(meshes); var unpainted = PaintBaseColor;
         drawnOverrides = over;
-        if (p is null && over is null) return null;
+        if (p is null && over is null && unpainted is null) return null;
         return (mesh, start, count) => [(start, count, over is not null && mesh < over.Length && over[mesh] is { } c ? c
-            : mesh < meshes.Count ? SlotOverride(p, meshes[mesh].MaterialSlot) : null)];
+            : unpainted ?? (mesh < meshes.Count ? SlotOverride(p, meshes[mesh].MaterialSlot) : null))];
     }
 
     /// <summary>Per scene mesh: its painted groups, each in the state colour of the palette; a mesh with a per-part override is drawn

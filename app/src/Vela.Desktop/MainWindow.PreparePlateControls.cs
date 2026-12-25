@@ -17,12 +17,18 @@ public sealed partial class MainWindow
     private Button? addPlateButton;
     private string? plateSurfaceSignature;
     internal Task? PreparePlateOperation { get; private set; }
+    /// <summary>Stand-ins for the engine's side of Add plate and of a plate rename (tests).</summary>
+    internal Func<Task<KernelResult<PlateOpOutcome>>>? PlateAdder { get; set; }
+    internal Func<int, string, Task<KernelResult<PlateOpOutcome>>>? PlateRenamer { get; set; }
+
+    private Task<KernelResult<PlateOpOutcome>> AddPlate() => PlateAdder is { } add ? add() : editor.AddPlateAsync();
+    private Task<KernelResult<PlateOpOutcome>> RenamePlate(int index, string name) => PlateRenamer is { } rename ? rename(index, name) : editor.RenamePlateAsync(index, name);
 
     private Control CreateAddPlateButton()
     {
         addPlateButton = Tool("toolbar_add_plate", "Add plate", enabled: true, size: 32);
         addPlateButton.Name = "AddPlateButton";
-        addPlateButton.Click += (_, _) => { if (CloseOtherModelTools(retry: () => PreparePlateOperation = RunPlateEditAsync(() => editor.AddPlateAsync()))) PreparePlateOperation = RunPlateEditAsync(() => editor.AddPlateAsync()); };
+        addPlateButton.Click += (_, _) => { if (CloseOtherModelTools(retry: () => PreparePlateOperation = RunPlateEditAsync(AddPlate, add: true))) PreparePlateOperation = RunPlateEditAsync(AddPlate, add: true); };
         return addPlateButton;
     }
     private Control CreatePreparePlateControls()
@@ -35,6 +41,13 @@ public sealed partial class MainWindow
     private bool PlateEditingAvailable => !closing && !busy && !IsPreviewMode && !PaintModeActive && !CutToolActive
         && editor.Document.Snapshot() is { ProjectAuthority: null, Geometry: not null } && EngineReason("model-plate-op") is null;
 
+    // Adding a plate also works on complete projects (the original adds plates to any project: OrcaSlicer 2.5.2 Plater::add_plate), through
+    // SliceCore's project-plate-add.
+    private bool PlateAddAvailable => !closing && !busy && !IsPreviewMode && !PaintModeActive && !CutToolActive
+        && editor.Document.Snapshot() is { } snapshot && (snapshot.ProjectAuthority is not null
+            ? editor.EngineServes(ProjectWorkflowProtocol.PlateAddCommand)
+            : snapshot.Geometry is not null && EngineReason("model-plate-op") is null);
+
     // Arranging one plate also works on complete projects; the other plate edits stay model-only.
     private bool PlateArrangeAvailable => !closing && !busy && !IsPreviewMode && !PaintModeActive && !CutToolActive
         && editor.Document.Snapshot() is { } snapshot && (snapshot.ProjectAuthority is not null || snapshot.Geometry is not null) && EngineReason(ArrangeProtocol.Command, ProjectWorkflowProtocol.ArrangeCommand) is null;
@@ -45,15 +58,18 @@ public sealed partial class MainWindow
     private void RefreshPreparePlateControls()
     {
         if (preparePlateControls is null) return;
-        var plates = editor.Plates; var editable = PlateEditingAvailable; var arrangeable = PlateArrangeAvailable;
+        var plates = editor.Plates; var editable = PlateEditingAvailable; var arrangeable = PlateArrangeAvailable; var addable = PlateAddAvailable;
         if (addPlateButton is not null)
         {
-            addPlateButton.IsEnabled = editable && plates.Count < PlateOpProtocol.MaximumPlates;
+            addPlateButton.IsEnabled = addable && plates.Count < PlateOpProtocol.MaximumPlates;
             ToolTip.SetTip(addPlateButton, LocalText.Get(plates.Count >= PlateOpProtocol.MaximumPlates ? EditorSession.PlateLimitReached : "Add plate"));
         }
         if (closing || IsPreviewMode || viewport.BedBounds is not { } bed || plates.Count == 0)
         { viewport.SetPlateControls(null, []); plateSurfaceSignature = null; return; }
-        var signature = editable + ":" + arrangeable + ":" + PlateSettingsAvailable + ":" + busy + ":" + PaintModeActive + ":" + LocalText.Get("Plate") + ":" + bed
+        // the icons on the plates do not answer while a tool is open that a click on empty space leaves alone; the toolbar's button does
+        var answers = !EmptyClickKeepsTool; var settings = answers && PlateSettingsAvailable;
+        editable &= answers; arrangeable &= answers; addable &= answers;
+        var signature = editable + ":" + arrangeable + ":" + addable + ":" + settings + ":" + busy + ":" + PaintModeActive + ":" + LocalText.Get("Plate") + ":" + bed
             + ":" + string.Join(";", plates.Select(p => $"{p.Index},{p.OriginX},{p.OriginY},{p.Name},{p.Locked},{p.Members.Count}"));
         if (signature == plateSurfaceSignature) return;
         plateSurfaceSignature = signature;
@@ -71,7 +87,7 @@ public sealed partial class MainWindow
             Icon("plate_orient", "Auto orient objects on this plate", PlateSurfaceAction.Orient, editable && !plate.Locked && plate.Members.Count > 0);
             Icon("plate_arrange", "Arrange objects on this plate", PlateSurfaceAction.Arrange, arrangeable && !plate.Locked && plate.Members.Count > 0);
             Icon(plate.Locked ? "plate_locked" : "plate_unlocked", plate.Locked ? "Unlock plate" : "Lock plate", PlateSurfaceAction.Lock, editable);
-            Icon("plate_settings", "Plate Settings", PlateSurfaceAction.Settings, PlateSettingsAvailable);
+            Icon("plate_settings", "Plate Settings", PlateSurfaceAction.Settings, settings);
             Icon("plate_move_front", "Move plate to front", PlateSurfaceAction.MoveFront, editable && index > 0);
             pending.Add((index, PlateSurfaceAction.None, new(maxX + ox + gapLeft + factor, minY + oy + factor), size - 2 * factor,
                 atlas.AddText((index + 1).ToString("00", CultureInfo.InvariantCulture), true), false, (index + 1).ToString("00", CultureInfo.InvariantCulture), -1));
@@ -82,7 +98,7 @@ public sealed partial class MainWindow
                 atlas.AddIcon("plate_name_edit.svg", editable), editable, LocalText.Get("Rename plate"), nameHandle));
             if (index == plates.Count - 1 && plates.Count < PlateOpProtocol.MaximumPlates)
                 pending.Add((index, PlateSurfaceAction.Add, new(maxX + ox + gapLeft, minY + oy - size - gapY), size,
-                    atlas.AddIcon("toolbar_add_plate.svg", editable), editable, LocalText.Get("Add plate"), -1));
+                    atlas.AddIcon("toolbar_add_plate.svg", addable), addable, LocalText.Get("Add plate"), -1));
 
             void Icon(string asset, string label, PlateSurfaceAction action, bool enabled)
             {
@@ -111,7 +127,8 @@ public sealed partial class MainWindow
 
     private void OnPlateSurfaceClicked(PlateSurfaceItem item)
     {
-        if (!item.Enabled || !(item.Action switch { PlateSurfaceAction.Settings => PlateSettingsAvailable, PlateSurfaceAction.Arrange => PlateArrangeAvailable, _ => PlateEditingAvailable })) return;
+        if (!item.Enabled || EmptyClickKeepsTool || !(item.Action switch { PlateSurfaceAction.Settings => PlateSettingsAvailable, PlateSurfaceAction.Arrange => PlateArrangeAvailable,
+            PlateSurfaceAction.Add => PlateAddAvailable, _ => PlateEditingAvailable })) return;
         var index = item.Plate;
         Vela.Application.Diagnostics.AppLog.Info("plates", "plate " + (index + 1) + " action " + item.Action);
         PreparePlateOperation = item.Action switch
@@ -122,25 +139,89 @@ public sealed partial class MainWindow
             PlateSurfaceAction.Lock => RunPlateEditAsync(() => editor.LockPlateAsync(index, !editor.Plates[index].Locked)),
             PlateSurfaceAction.Rename => RenamePlateAsync(index),
             PlateSurfaceAction.MoveFront => RunPlateEditAsync(() => editor.MovePlateAsync(index, 0)),
-            PlateSurfaceAction.Add => RunPlateEditAsync(() => editor.AddPlateAsync()),
+            PlateSurfaceAction.Add => RunPlateEditAsync(AddPlate, add: true),
             PlateSurfaceAction.Settings => OpenPlateSettingsAsync(index),
             _ => Task.CompletedTask
         };
     }
 
-    private async Task RunPlateEditAsync(Func<Task<KernelResult<PlateOpOutcome>>> edit, string? operationText = null)
+    private async Task RunPlateEditAsync(Func<Task<KernelResult<PlateOpOutcome>>> edit, string? operationText = null, bool add = false)
     {
-        if (!PlateEditingAvailable) return;
+        if (!(add ? PlateAddAvailable : PlateEditingAvailable)) return;
         var timer = System.Diagnostics.Stopwatch.StartNew();
+        var result = await PlateEditAsync(edit, operationText);
+        if (closing) return;
+        if (!result.IsSuccess) await ShowError(result.ErrorCode, result.Message, operation: operationText is null ? SceneOperation.Plate : SceneOperation.Orient);
+        Vela.Application.Diagnostics.AppLog.Info("plates", $"plate edit UI completed in {timer.ElapsedMilliseconds} ms; {result.ErrorCode}");
+    }
+
+    /// <summary>One plate edit on the busy card; a success redraws the scene. The caller has tested that the edit can run now and
+    /// reports a failure (the window in a dialog, the command line in its reply).</summary>
+    private async Task<KernelResult<PlateOpOutcome>> PlateEditAsync(Func<Task<KernelResult<PlateOpOutcome>>> edit, string? operationText = null)
+    {
         busy = true; UpdateAvailability();
         KernelResult<PlateOpOutcome> result;
         try { result = await SceneWorkAsync(operationText ?? ApplyingEditText, edit, r => r.IsSuccess); }
         catch (Exception ex) { result = new(ErrorCode.InternalError, null, ex.Message); }
         finally { busy = false; }
-        if (closing) return;
+        if (closing) return result;
         if (result.IsSuccess) { ApplySceneChange(); status.Text = operationText is null ? "" : LocalText.Get("Auto-orienting done."); }
-        else { UpdateAvailability(); await ShowError(result.ErrorCode, result.Message, operation: operationText is null ? SceneOperation.Plate : SceneOperation.Orient); }
-        Vela.Application.Diagnostics.AppLog.Info("plates", $"plate edit UI completed in {timer.ElapsedMilliseconds} ms; {result.ErrorCode}");
+        else UpdateAvailability();
+        return result;
+    }
+
+    // ---- the command line's plate.add and plate.rename: the edits of the Add plate button and of the plate name editors, through the
+    // same calls and on the same busy card; a failure goes back to the caller instead of into a dialog ----
+
+    /// <summary>Why no plate can be added to this project, whatever is open or running (the Add plate button is then grey or, at the
+    /// plate limit, says so); null when one can.</summary>
+    internal (ErrorCode Code, string Reason, string Message)? CliPlateAddRefusal
+    {
+        get
+        {
+            var snapshot = editor.Document.Snapshot();
+            if (snapshot.ProjectAuthority is not null)
+            { if (!editor.EngineServes(ProjectWorkflowProtocol.PlateAddCommand)) return (ErrorCode.Unsupported, "unsupported", EditorSession.ProjectPlateEditUnsupported); }
+            else if (snapshot.Geometry is null) return (ErrorCode.Unsupported, "no_model", "The project has no model: a plate is added once a model is loaded.");
+            else if (!editor.EngineServes("model-plate-op")) return (ErrorCode.Unsupported, "unsupported", "This engine cannot edit plates.");
+            return editor.Plates.Count >= PlateOpProtocol.MaximumPlates ? (ErrorCode.InvalidArgument, "plate_limit", EditorSession.PlateLimitReached) : null;
+        }
+    }
+
+    /// <summary>Add plate, as the button: the new plate goes last and the active plate stays. Busy when the button could not run now.</summary>
+    internal async Task<KernelResult<PlateOpOutcome>> CliAddPlateAsync() =>
+        PlateAddAvailable ? await PlateEditAsync(AddPlate) : new(ErrorCode.Busy, null, "The project is busy.");
+
+    /// <summary>Whether the open project is a complete 3MF project: its plate name is one of its plate settings (the Plate Settings
+    /// dialog's "Plate name"); a model-mode project has the plate rename of the plate's pencil, its menu and its object list row.</summary>
+    internal bool CliPlateNameIsPlateSetting => editor.Document.Snapshot().ProjectAuthority is not null;
+
+    /// <summary>Why the plate's name cannot be changed in this project, whatever is open or running; null when it can.</summary>
+    internal (ErrorCode Code, string Reason, string Message)? CliPlateRenameRefusal
+    {
+        get
+        {
+            var snapshot = editor.Document.Snapshot();
+            if (snapshot.ProjectAuthority is not null) return null;
+            if (snapshot.Geometry is null) return (ErrorCode.Unsupported, "no_model", "The project has no model: a plate is renamed once a model is loaded.");
+            return editor.EngineServes("model-plate-op") ? null : (ErrorCode.Unsupported, "unsupported", "This engine cannot edit plates.");
+        }
+    }
+
+    /// <summary>The plate's new name: in a model-mode project the rename of the plate name editors; in a complete project the plate
+    /// settings step of the Plate Settings dialog with only the name changed (every other value as read). Busy when that could not run now.</summary>
+    internal async Task<KernelResult> CliRenamePlateAsync(int index, string name)
+    {
+        if (!CliPlateNameIsPlateSetting)
+        {
+            if (!PlateEditingAvailable) return new(ErrorCode.Busy, "The project is busy.");
+            var renamed = await PlateEditAsync(() => RenamePlate(index, name));
+            return new(renamed.ErrorCode, renamed.Message);
+        }
+        if (!PlateSettingsAvailable) return new(ErrorCode.Busy, "The project is busy.");
+        var captured = editor.GetPlateSettings(index);
+        if (!captured.IsSuccess || captured.Value is not { } settings) return new(captured.ErrorCode, captured.Message);
+        return await ApplyPlateSettingsAsync(index, settings.Values with { Name = name }, settings.SceneRevision);
     }
 
     private async Task RenamePlateAsync(int index)
@@ -156,7 +237,7 @@ public sealed partial class MainWindow
         dialog.Content = new StackPanel { Margin = new Thickness(16), Spacing = 12, Children = { input,
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } } } };
         var name = await ShowWorkspaceDialogAsync<string?>(dialog);
-        if (name is not null && editor.Document.Revision == snapshot.Revision) await RunPlateEditAsync(() => editor.RenamePlateAsync(index, name));
+        if (name is not null && editor.Document.Revision == snapshot.Revision) await RunPlateEditAsync(() => RenamePlate(index, name));
     }
     private async Task OpenPlateSettingsAsync(int index)
     {

@@ -6,7 +6,8 @@ namespace SlicerNet.Cli.Worker.Commands;
 
 /// <summary>
 /// <c>assembly-edit</c>：模型模式的独立装配模型操作。载荷恰为 <c>edit</c> 与 <c>ownedPath</c>；<c>snapshot</c> 不改状态、不写文件，其余写 owned 文件后换入。
-/// 应答 <c>{baselineReset, token}</c>（<c>token</c> 只在 snapshot 时为字符串，否则 null）。本库新增，原版没有。
+/// 应答 <c>{baselineReset, token, projectChanged}</c>（<c>token</c> 只在 snapshot 时为字符串，否则 null；<c>projectChanged</c> 为假表示这一步没有改动工程，
+/// 应用不标未保存）。本库新增，原版没有。
 /// </summary>
 internal sealed class AssemblyEditCommand : IWorkerCommand
 {
@@ -102,6 +103,7 @@ internal sealed class AssemblyEditCommand : IWorkerCommand
             w.WriteString("token", r.Token);
         }
 
+        w.WriteBoolean("projectChanged", r.ProjectChanged);
         w.WriteEndObject();
     }
 }

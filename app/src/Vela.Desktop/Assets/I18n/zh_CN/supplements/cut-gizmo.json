@@ -1,7 +1,11 @@
 {
   "schema": "orca.ui_supplement/1",
   "feature": "cut-gizmo",
-  "messages": {},
+  "messages": {
+    "The model is still being prepared for the groove check; nothing was cut. Try again in a moment.": "模型仍在为凹槽检查做准备，没有切割。请稍后再试。",
+    "The model could not be prepared for the groove check; nothing was cut.": "无法为凹槽检查准备模型，没有切割。",
+    "Cutting model object": "正在切割模型对象"
+  },
   "contexts": {
     "cut-gizmo": {
       "Mode": "模式",
@@ -11,6 +15,12 @@
       "Movement": "移动",
       "Height": "高度",
       "Add connectors": "添加连接件",
+      "Groove": "凹槽",
+      "Depth": "深度",
+      "Width": "宽度",
+      "Flap Angle": "翼偏角",
+      "Groove Angle": "凹槽角",
+      "Tolerance": "容差",
       "After cut": "切割后",
       "Object": "对象",
       "Part": "零件",
@@ -23,7 +33,10 @@
       "Drag to move the cut plane": "拖动切割平面可移动",
       "Warning": "警告",
       "Invalid state. \nNo one part is selected to keep after cut": "无效状态。\n切割后没有选中要保留的部分",
-      "Available later": "后续提供"
+      "Available later": "后续提供",
+      "Open edges may be caused by the cut tool, do you want to fix it now?": "因切割产生了开放边，您是否想现在修复？",
+      "Painting may change": "涂色可能会发生变化",
+      "This operation rebuilds the model's mesh. Painted color, supports, seam and fuzzy-skin will be transferred to the new mesh by a best-effort approximation, so the result may be slightly off and, in rare cases, some painting may be lost.\n\nDo you want to continue?": "此操作将重建模型的网格。绘画颜色、支撑、接缝和模糊蒙皮将通过尽力逼近的方式转移到新网格上，因此结果可能略有偏差，在极少数情况下，部分涂色可能会丢失。\n\n您想继续吗？"
     }
   }
 }

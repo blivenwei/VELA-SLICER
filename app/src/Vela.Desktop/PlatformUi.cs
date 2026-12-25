@@ -95,7 +95,4 @@ internal static class PlatformUi
     /// Helvetica); the system font San Francisco (".AppleSystemUIFont", a variable font) came out without bold in Avalonia, Helvetica
     /// Neue has real Medium and Bold faces.</summary>
     internal static FontFamily AppFont() => new(Mac ? "Helvetica Neue" : "Segoe UI");
-
-    /// <summary>Symbols the app font lacks: Segoe UI Symbol on Windows, Apple Symbols on the Mac.</summary>
-    internal static FontFamily SymbolFont() => new(Mac ? "Apple Symbols" : "Segoe UI Symbol");
 }

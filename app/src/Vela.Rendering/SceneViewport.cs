@@ -547,7 +547,7 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
     public event Action? CameraDirectionChanged;
     private Vector3 notifiedDirection;
     /// <summary>The view navigator turns the camera (rotate drag, face click): not an automatic framing any more.</summary>
-    public void OrbitCamera(double azimuth,double elevation) { Camera.Orbit(azimuth,elevation); autoFit = null; RequestNextFrameRendering(); }
+    public void OrbitCamera(double azimuth,double elevation) { Camera.OrbitAbout(orbitPivot ?? Camera.Target,azimuth,elevation); autoFit = null; RequestNextFrameRendering(); }
     public void LookFrom(Vector3 direction) { Camera.LookFrom(direction); autoFit = null; RequestNextFrameRendering(); }
     private Vector3? pendingLookFit;
     /// <summary>Looks at the bed from <paramref name="direction"/> (from the target toward the eye) and frames it as a view button does: a
@@ -584,7 +584,9 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         if (SurfacePressed(e)) { base.OnPointerPressed(e); return; }
         if (PaintPressed(e)) { base.OnPointerPressed(e); return; }
         var point = e.GetCurrentPoint(this);
-        if (point.Properties.IsLeftButtonPressed && !showToolpaths && !paintMode && !SurfacePickingEnabled) SelectionPressed(e, point.Position);
+        // a double click on nothing selects nothing; the press may still turn the view
+        if (!EmptyDoubleClick(e, point) && point.Properties.IsLeftButtonPressed && !showToolpaths && !paintMode
+            && (!SurfacePickingEnabled || SurfaceMissSelects)) SelectionPressed(e, point.Position);
         BeginCameraGesture(e, point);
         base.OnPointerPressed(e);
     }
@@ -593,10 +595,11 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
     {
         // Defaults as Bambu (left_mouse_drag_action Rotation, middle and right Pan): the left button rotates where it does not take a model
         // (over blank space, and in the preview), the right and middle buttons pan.
-        rotating = point.Properties.IsLeftButtonPressed && (showToolpaths || paintMode || SurfacePickingEnabled || !leftOnModel);
+        rotating = point.Properties.IsLeftButtonPressed && (showToolpaths || paintMode || SurfacePickingEnabled && !SurfaceMissSelects || !leftOnModel);
         // The right button pans only from its second move, so a click stays a click.
         panning = point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed && rightGesture == RightGesture.Panning;
         BeginRightGesture(e, point);
+        if (rotating) BeginOrbit();   // the view centre's scene point, held for the whole drag (D-UI-030)
         if (moveArmed && !rotating) { lastPointer = point.Position; e.Pointer.Capture(this); Focus(); e.Handled = true; }
         if (rotating || panning || rightGesture != RightGesture.None)
         {
@@ -624,7 +627,7 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         {
             // The scene turns with the mouse (a drag to the right turns the model's front to the right), a drag down raises the eye; the angle
             // per DIP is the stored sensitivity.
-            Camera.Orbit(-dx*OrbitRadiansPerDip,dy*OrbitRadiansPerDip);
+            Camera.OrbitAbout(orbitPivot ?? Camera.Target,-dx*OrbitRadiansPerDip,dy*OrbitRadiansPerDip);
         }
         if (panning)
         {
@@ -647,14 +650,14 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         if (PaintReleased(e)) { base.OnPointerReleased(e); return; }
         if (e.InitialPressMouseButton == MouseButton.Left) { MoveReleased(); SelectionReleased(); }
         var context = RightGestureReleased(e);
-        rotating = panning = false;
+        rotating = panning = false; EndOrbit();
         e.Pointer.Capture(null);
         base.OnPointerReleased(e);
         if (context is { } request) ModelContextRequested?.Invoke(request);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { CancelAssembleRing(); CancelTransformGizmo(); CancelStretchDrag(); CancelCutDrag(); pressedPlateSurface = null; rotating = panning = false; rightGesture = RightGesture.None; MoveCaptureLost(); PaintCaptureLost(); base.OnPointerCaptureLost(e); }
+    { CancelAssembleRing(); CancelTransformGizmo(); CancelStretchDrag(); CancelCutDrag(); pressedPlateSurface = null; rotating = panning = false; EndOrbit(); rightGesture = RightGesture.None; MoveCaptureLost(); PaintCaptureLost(); base.OnPointerCaptureLost(e); }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {

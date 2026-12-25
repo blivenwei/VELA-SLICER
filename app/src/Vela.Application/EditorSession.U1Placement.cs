@@ -201,7 +201,7 @@ public sealed partial class EditorSession
                 sha = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct));
             // An import failure leaves native on the first import (import_model publishes nothing on failure). No nozzle rules: another
             // printer's settings are not composed per head, the conversion selects the U1 presets next.
-            var reply = await worker.RequestNativeAsync("import", WithSourceFile(new { autoGenerateGradients = AutoGenerateGradients, path = moved, plateIndex = 0, allPlates = source.Plates > 1 },
+            var reply = await worker.RequestNativeAsync("import", WithSourceFile(new { autoGenerateGradients = ModelAutoGradients, path = moved, plateIndex = 0, allPlates = source.Plates > 1 },
                 ImportSourceOf(input)), Guid.NewGuid(), ct);
             if (reply.ErrorCode != ErrorCode.Success) return (failed, null, null, null, meshes);
             keep = true;

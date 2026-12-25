@@ -12,6 +12,9 @@ public sealed partial class MainWindow
     internal bool CliBusy => busy || closing || presentationOwner is ProjectTabWindow { IsTransitionBusy: true };
     internal string? CliBusyText => busy ? status.Text : closing ? "closing" : CliBusy ? "switching project tabs" : null;
     internal EditorSession CliEditor => editor;
+    /// <summary>How many steps Undo can take back now. A command reads it before and after its edit and reports the difference as
+    /// "undo_steps": the steps the edit really made (0 when it changed nothing).</summary>
+    internal int CliUndoDepth => editor.Document.MarkHistory().Depth;
 
     internal string? CliTab => notebookTabs.FirstOrDefault(t => t.Button.Classes.Contains("selected")).Button?.Name is { } name && name.EndsWith("Tab", StringComparison.Ordinal)
         ? (name == "ProjectInfoTab" ? "project" : name[..^3].ToLowerInvariant()) : null;
@@ -209,6 +212,8 @@ public sealed partial class MainWindow
                 ["name"] = plate.Name,
                 ["active"] = plate.Index == active,
                 ["locked"] = plate.Locked,
+                // where the plate's bed sits in world coordinates (object.list's plate_origin): an empty plate has no object to read it from
+                ["origin"] = new JsonArray(Math.Round(plate.OriginX, 3) + 0.0, Math.Round(plate.OriginY, 3) + 0.0),   // + 0.0: no "-0"
                 ["objects"] = new JsonArray(plate.Members.Select(m => (JsonNode?)m.ObjectIndex).Distinct().ToArray()),
                 ["slice"] = result.State switch
                 {

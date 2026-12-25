@@ -13,6 +13,7 @@ public sealed partial class SceneDocument
             current=new(null,current.ConfigurationJson,Presets:presets,ContentKey:Guid.NewGuid(),PresetBaselineJson:current.PresetBaselineJson,Lineage:Guid.NewGuid());
             undo.Clear();redo.Clear();revision=nextRevision;loadGeneration++;
             savedLocation=null;savedContentKey=current.ContentKey;savedInputSha256=null;savedInputPath=null;locationGeneration=nextLocation;
+            assemblyUnsaved=false;assemblyEdited=false;
         }
     }
 }

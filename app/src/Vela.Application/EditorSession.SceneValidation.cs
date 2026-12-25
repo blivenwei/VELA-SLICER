@@ -43,19 +43,27 @@ public sealed partial class EditorSession
 
     /// <summary>Model mode, under sceneGate: native follows the Document (undo/redo change only the Document: model, filaments,
     /// paint), then its configuration. Cancelled when the Document moved on.</summary>
-    private async Task<KernelResult> SyncNativeModelForCheckAsync(SceneSnapshot snapshot, long expectedRevision, CancellationToken ct)
+    private async Task<KernelResult> SyncNativeModelForCheckAsync(SceneSnapshot snapshot, long expectedRevision, CancellationToken ct, bool replayPaint = true)
     {
-        var resynced = await ResyncNativeModelAsync(ct);
-        if (!resynced.IsSuccess) return resynced;
-        if (snapshot.ConfigurationJson == "{}") return new(ErrorCode.Success);
+        var resynced = await ResyncNativeModelAsync(ct, replayPaint);
+        return resynced.IsSuccess ? await AlignConfigurationAsync(snapshot, ct, expectedRevision) : resynced;
+    }
+
+    /// <summary>The engine takes the Document's settings when it holds others. With <paramref name="expectedRevision"/>: Cancelled instead
+    /// when the Document moved on.</summary>
+    private async Task<KernelResult> AlignConfigurationAsync(SceneSnapshot snapshot, CancellationToken ct, long? expectedRevision = null)
+    {
+        var holds = await HoldsConfigurationAsync(snapshot, ct);
+        if (!holds.IsSuccess || holds.Value) return new(holds.ErrorCode, holds.Message);
+        if (expectedRevision is { } revision && !Document.IsCurrent(revision)) return new(ErrorCode.Cancelled);
+        return await ConfigureDocumentAsync(snapshot);
+    }
+
+    private async Task<KernelResult<bool>> HoldsConfigurationAsync(SceneSnapshot snapshot, CancellationToken ct)
+    {
+        if (snapshot.ConfigurationJson == "{}") return new(ErrorCode.Success, true);
         var current = await worker.RequestAsync("configuration", new { }, ct);
-        if (current.ErrorCode != ErrorCode.Success) return new(current.ErrorCode, current.Message);
-        if (current.Data is { ValueKind: JsonValueKind.Object } held && SameJson(held, snapshot.ConfigurationJson)) return new(ErrorCode.Success);
-        if (!Document.IsCurrent(expectedRevision)) return new(ErrorCode.Cancelled);
-        using var config = JsonDocument.Parse(snapshot.ConfigurationJson);
-        // Not cancellable once sent, like every configure: the reply alone says what native holds.
-        var configured = await worker.RequestAsync("configure", new { configuration = config.RootElement }, lifetime.Token);
-        return new(configured.ErrorCode, configured.Message);
+        return new(current.ErrorCode, current.Data is { ValueKind: JsonValueKind.Object } held && SameJson(held, snapshot.ConfigurationJson), current.Message);
     }
 
     private static bool SameJson(JsonElement held, string documentJson)

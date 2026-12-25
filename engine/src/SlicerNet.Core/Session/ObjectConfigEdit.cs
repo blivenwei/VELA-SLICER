@@ -63,7 +63,7 @@ public static class ObjectConfigEdit
         ImmutableSortedDictionary<string, string> target = part ? obj.Volumes[volumeIndex].Config : obj.Config;
         ImmutableSortedDictionary<string, string>.Builder candidate = target.ToBuilder();
         ImmutableSortedDictionary<string, string>.Builder exact = (part ? obj.Volumes[volumeIndex].Exact : obj.Exact).ToBuilder();
-        int filaments = MixedFilamentEdit.FilamentIdLimit(current.Config); // 混色虚拟号同样可选
+        int filaments = MixedFilamentEdit.FilamentIdLimit(current.MixConfig); // 混色虚拟号同样可选（含读入时开关开的自动行，D-MIX-008）
         bool process = false;
         foreach (KeyValuePair<string, JsonElement> kv in patch)
         {

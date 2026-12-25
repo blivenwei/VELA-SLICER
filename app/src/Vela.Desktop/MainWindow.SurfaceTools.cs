@@ -158,6 +158,7 @@ public sealed partial class MainWindow
         if (surfaceToolPanel is not null) surfaceToolPanel.IsVisible = false;
         if (flattenButton is not null) MarkGizmoButton(flattenButton, false);
         if (measureButton is not null) MarkGizmoButton(measureButton, false);
+        RefreshToolView();
     }
 
     private bool TryHandleSurfaceToolKey(KeyEventArgs e)

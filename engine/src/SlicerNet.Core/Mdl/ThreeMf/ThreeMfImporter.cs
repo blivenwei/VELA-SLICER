@@ -250,6 +250,7 @@ public static class ThreeMfImporter
             : [];
 
         ModelFeatures features = FeatureScan.Scan(dir.Entries, parsedNames, PartNames.FoldAscii(relsPath), parts, built.Objects, profileUnusable);
+        (string? explosionPlan, string? explosionPlanNotice) = splitInstances || styleA is null ? (null, null) : ExplosionPlanText(ctx);
         return new Scene(style, built.Objects, plates, report, features, built.PlateSettings, new PackageLayout(source, opt.Zip, layout))
         {
             GeneratorApplication = root.Application,
@@ -259,7 +260,27 @@ public static class ThreeMfImporter
             AssembleItems = splitInstances ? [] : (IReadOnlyList<StyleAAssembleItem>?)styleA?.Assemble ?? [],
             // 独立装配模型：原文照收，读工程时重建〔Bambu Studio bbs_3mf.cpp〕。
             AssemblyModelJson = splitInstances || styleA is null ? null : ctx.Text(Session.AssemblyModel.EntryName),
+            // 分组爆炸的方案：原文照收，内容由应用解读（D-UI-024 第 11 节）。
+            ExplosionPlanJson = explosionPlan,
+            ExplosionPlanNotice = explosionPlanNotice,
         };
+    }
+
+    /// <summary>爆炸方案条目的原文；条目超过上限（按目录里声明的大小，不读）或不是 JSON 对象时不收，回一句提示。</summary>
+    private static (string? Text, string? Notice) ExplosionPlanText(Context ctx)
+    {
+        if (ctx.Find(Session.ExplosionPlanEntry.Name) is not ZipEntry entry || entry.IsDirectory)
+        {
+            return (null, null);
+        }
+
+        if (entry.UncompressedSize > Session.ExplosionPlanEntry.MaxBytes)
+        {
+            return (null, Session.ExplosionPlanEntry.TooLarge);
+        }
+
+        string? text = ctx.Text(Session.ExplosionPlanEntry.Name);
+        return Session.ExplosionPlanEntry.Acceptable(text) ? (text, null) : (null, Session.ExplosionPlanEntry.NotAnObject);
     }
 
     internal static bool ForceSerial { get; set; }

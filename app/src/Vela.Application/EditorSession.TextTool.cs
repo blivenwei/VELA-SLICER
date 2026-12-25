@@ -115,12 +115,13 @@ public sealed partial class EditorSession
         if (!result.IsSuccess) return new(result.ErrorCode, -1, result.Message);
         var ids = VolumeIds(SummaryOf(Document.Snapshot()), objectIndex);
         var made = ids.Where(id => !before.Contains(id)).ToArray();
-        SelectVolumes(objectIndex, made);
+        SelectVolumes(objectIndex, instanceIndex, made);
         return new(ErrorCode.Success, made.Length == 1 ? Array.IndexOf(ids, made[0]) : -1);
     }
 
     /// <summary>Regenerates text part <paramref name="volumeIndex"/> with <paramref name="text"/>; <paramref name="hit"/> moves it (the
-    /// handle was dropped there). One undo step; the part stays selected (its index may change when its type changes the sort).</summary>
+    /// handle was dropped there). One undo step; what is selected stays selected: the part (its index may change when its type changes the
+    /// sort), or anything the user has selected before or while it was generated.</summary>
     public Task<KernelResult<int>> UpdateTextAsync(int objectIndex, int instanceIndex, int volumeIndex, TextParams text, TextHit? hit, CancellationToken ct = default) =>
         TextOnVolumeAsync("update", objectIndex, instanceIndex, volumeIndex, text, hit, ct);
 
@@ -139,7 +140,6 @@ public sealed partial class EditorSession
         if (volumeIndex < 0 || volumeIndex >= ids.Length || instanceIndex < 0 || instanceIndex >= InstanceIds(summary, objectIndex).Length)
             return new(ErrorCode.InvalidArgument, volumeIndex, "Text target outside model");
         var volumeId = ids[volumeIndex];
-        var wholeObject = Selection.Items is [{ VolumeIndex: < 0 }];
         var json = text.ToJson(); var place = hit?.ToJson();
         var result = await VolumeEditAsync(objectIndex,
             (index, _) => new { op, @object = index, instance = instanceIndex, volume = volumeIndex, text = json, hit = place },
@@ -147,10 +147,18 @@ public sealed partial class EditorSession
             ct, TextToolProtocol.Edit, TextToolProtocol.ProjectEdit, TextEditSourceName);
         if (!result.IsSuccess) return new(result.ErrorCode, volumeIndex, result.Message);
         var now = VolumeIds(SummaryOf(Document.Snapshot()), objectIndex);
-        var index = Array.IndexOf(now, volumeId);
-        if (wholeObject) SelectObjects([objectIndex]);
-        else if (index >= 0) SelectVolumes(objectIndex, [volumeId]);
-        return new(ErrorCode.Success, index);
+        FollowSortedParts(objectIndex, ids, now, scene.Revision);
+        return new(ErrorCode.Success, Array.IndexOf(now, volumeId));
+    }
+
+    /// <summary>A text whose type changed has sorted its object's parts anew: every selected part of the object stays selected at its new
+    /// index. A selection made after <paramref name="revision"/>, the edit's scene, counts in the new order already.</summary>
+    private void FollowSortedParts(int objectIndex, ulong[] before, ulong[] after, long revision)
+    {
+        var current = Selection;
+        if (AssemblySelectionActive || selectionRevision > revision || before.SequenceEqual(after)) return;
+        SetSelection(current with { Items = [.. current.Items.Select(x => x.ObjectIndex == objectIndex && x.VolumeIndex >= 0 && x.VolumeIndex < before.Length
+            && Array.IndexOf(after, before[x.VolumeIndex]) is >= 0 and var index ? x with { VolumeIndex = index } : x)] });
     }
 
     /// <summary>A new object holding only a text (Bambu CreateObjectTextJob): the engine writes it as a one-object 3MF, added like a

@@ -863,7 +863,7 @@ public static class VolumeEdit
         }
 
         // 越界耗材号（跨工程粘贴）：删该零件的 extruder 键，跟随目标对象（同 DocumentAppend.ResetExtruders 的零件规则）。
-        int filaments = clip.FilamentLimit ?? MixedFilamentEdit.FilamentIdLimit(current.Config);
+        int filaments = clip.FilamentLimit ?? MixedFilamentEdit.FilamentIdLimit(current.MixConfig);
         foreach (DocumentVolume v in picked)
         {
             cancel.ThrowIfCancellationRequested();

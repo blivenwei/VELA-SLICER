@@ -109,14 +109,14 @@ public sealed partial class MainWindow
     private bool livePrintTestStarted;
 
     /// <summary>VELA_TEST_LIVE_PRINT=1 (docs/test-hooks.md): once a slice is current, uploads it, shows the device page, opens the live
-    /// print window and starts the camera. Refused unless the saved printer is on this computer (127.0.0.1 / localhost, the
-    /// FakeMoonraker): a test run never sends a file to a real printer.</summary>
+    /// print window and starts the camera. Refused unless the saved printer is this computer (the FakeMoonraker; the one loopback
+    /// rule, <see cref="RealPrinterAccess.IsLoopback"/>): a test run never sends a file to a real printer.</summary>
     private async Task TestLivePrintAsync()
     {
         if (livePrintTestStarted || Environment.GetEnvironmentVariable(LivePrintTestVariable) != "1") return;
         livePrintTestStarted = true;
         var saved = PrinterAddresses.Load();
-        if (!saved.IsSuccess || saved.Value is not { } address || address.Host is not ("127.0.0.1" or "localhost"))
+        if (!saved.IsSuccess || saved.Value is not { } address || !RealPrinterAccess.IsLoopback(address))
         { AppLog.Warning("test-hook", LivePrintTestVariable + ": refused, the saved printer is not on this computer"); return; }
         AppLog.Warning("test-hook", "test hook active: " + LivePrintTestVariable + "=1 uploads the slice to " + address.PrinterKey + " and opens the live print window");
         var deadline = DateTime.UtcNow.AddMinutes(5);

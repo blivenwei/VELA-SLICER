@@ -182,14 +182,8 @@ public sealed partial class EditorSession
             {
                 // A new/undone-to-empty document must not inherit a worker's previous model.
                 sent = true;
-                var cleared = await worker.RequestAsync(ProjectSaveProtocol.ClearModel, new { }, linked.Token);
-                if (cleared.ErrorCode != ErrorCode.Success) return new(cleared.ErrorCode, cleared.Message);
-                nativeKernelInputPath = null; nativeObjectFilaments = null; nativePaint = null; nativePaintCurrent = true;
-                if (previous.Presets is { } presets)
-                {
-                    var selected = await worker.RequestAsync("select-presets", presets.Request, linked.Token);
-                    if (selected.ErrorCode != ErrorCode.Success) return new(selected.ErrorCode, selected.Message);
-                }
+                var cleared = await ClearNativeModelAsync(previous, linked.Token);
+                if (!cleared.IsSuccess) return cleared;
             }
             else
             {

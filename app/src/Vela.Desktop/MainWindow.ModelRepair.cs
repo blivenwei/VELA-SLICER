@@ -27,25 +27,8 @@ public sealed partial class MainWindow
     private async Task RepairFromMenuAsync()
     {
         if (closing || repairRunning) return;   // the running repair's card is on screen
-        var request = ++repairRequest;
         var selection = editor.Selection;
-        if (busy || editor.IsSlicing)
-        {
-            Vela.Application.Diagnostics.AppLog.Info("repair", "queued until the running operation ends");
-            PushRepairState(LocalText.Get(RepairQueuedText), stays: true);
-            var waited = System.Diagnostics.Stopwatch.StartNew();
-            while (busy || editor.IsSlicing)
-            {
-                await Task.Delay(200);
-                if (closing || request != repairRequest) return;
-                if (!editor.Selection.Items.SequenceEqual(selection.Items) || waited.Elapsed > RepairQueueLimit)
-                {
-                    CloseRepairState();
-                    return;
-                }
-            }
-            CloseRepairState();
-        }
+        if (!await RepairTurnAsync(() => editor.Selection.Items.SequenceEqual(selection.Items))) return;
         if (!editor.CanRepair)
         {
             Vela.Application.Diagnostics.AppLog.Info("repair", "not started: " + (editor.Selection.IsEmpty ? "nothing selected" : "the engine does not repair"));
@@ -53,9 +36,42 @@ public sealed partial class MainWindow
             return;
         }
         if (!(await PrepareWorkspaceNavigationAsync()).IsSuccess || busy || closing) return;
+        await RunRepairAsync(Repairer ?? editor.RepairAsync, editor.RepairNames(), quietWhenAllRepaired: false);
+    }
+
+    /// <summary>The repair's turn: at once while nothing else runs; else it waits for the running operation (a save, a slice, an
+    /// arrange) under the notice that says so. False: the window is closing, a later request took over, <paramref name="unchanged"/>
+    /// turned false (what was to be repaired is no longer the same) or the wait passed <see cref="RepairQueueLimit"/>.</summary>
+    private async Task<bool> RepairTurnAsync(Func<bool> unchanged)
+    {
+        var request = ++repairRequest;
+        if (!busy && !editor.IsSlicing) return true;
+        Vela.Application.Diagnostics.AppLog.Info("repair", "queued until the running operation ends");
+        PushRepairState(LocalText.Get(RepairQueuedText), stays: true);
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (busy || editor.IsSlicing)
+        {
+            await Task.Delay(200);
+            if (closing || request != repairRequest) return false;
+            if (!unchanged() || waited.Elapsed > RepairQueueLimit)
+            {
+                CloseRepairState();
+                return false;
+            }
+        }
+        CloseRepairState();
+        return true;
+    }
+
+    /// <summary>One repair on the centred busy card (the names under the title, Cancel, the engine's percent) and what follows it:
+    /// the scene refreshed and the result notice, "Repairing was canceled", or the failure dialog. The caller has checked that
+    /// nothing else runs. <paramref name="quietWhenAllRepaired"/>: no notice when nothing failed (the repair a cut offers; the
+    /// original shows no result there).</summary>
+    private async Task<KernelResult<RepairOutcome>> RunRepairAsync(Func<CancellationToken, Task<KernelResult<RepairOutcome>>> repair, IReadOnlyList<string> names,
+        bool quietWhenAllRepaired)
+    {
         busy = true; repairRunning = true; UpdateAvailability();
         using var cancel = new CancellationTokenSource();
-        var names = editor.RepairNames();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         Vela.Application.Diagnostics.AppLog.Info("repair", "started: " + string.Join(", ", names));
         var task = BeginBusyTask(LocalText.Get(RepairingText), string.Join(", ", names), cancel: () => cancel.Cancel(), showAfter: TimeSpan.FromMilliseconds(300));
@@ -67,7 +83,7 @@ public sealed partial class MainWindow
         {
             await SceneWorkAsync<KernelResult>(null, async () =>
             {
-                result = await (Repairer ?? editor.RepairAsync)(cancel.Token);
+                result = await repair(cancel.Token);
                 return new(result.ErrorCode, result.Message);
             }, r => r.IsSuccess && result.Value?.Changed == true);
         }
@@ -75,11 +91,11 @@ public sealed partial class MainWindow
         finally { editor.RepairProgress -= Progress; EndBusyTask(task); busy = false; repairRunning = false; }
         Vela.Application.Diagnostics.AppLog.Info("repair", "ended after " + clock.ElapsedMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + " ms: "
             + result.ErrorCode + (result.Value is { } done ? ", repaired " + done.Repaired.Count + ", failed " + done.Failed.Count : "") + (result.Message is { } m ? " (" + m + ")" : ""));
-        if (closing) return;
+        if (closing) return result;
         if (result.IsSuccess && result.Value is { } outcome)
         {
             if (outcome.Changed) ApplySceneChange(); else UpdateAvailability();
-            PushRepairNotice(RepairNotice(outcome), stays: true);
+            if (!quietWhenAllRepaired || outcome.Failed.Count > 0) PushRepairNotice(RepairNotice(outcome), stays: true);
             foreach (var notice in outcome.Notices)
                 Notifications.Push(new Notification { Kind = NotificationKind.Custom, Level = NotificationLevel.Warning, Text = LocalText.Get(notice), Key = "repair-paint",
                     DurationSeconds = NotificationCenter.StandardDuration(NotificationLevel.Warning) });
@@ -96,6 +112,7 @@ public sealed partial class MainWindow
             UpdateAvailability();
             await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.Repair);
         }
+        return result;
     }
 
     private long repairStateId;

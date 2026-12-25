@@ -447,6 +447,12 @@ public sealed class Scene
     /// <summary><c>Metadata/assembly_model.json</c> 的原文；只在本家风格 A 工程读，没有或为空时 null。</summary>
     internal string? AssemblyModelJson { get; init; }
 
+    /// <summary><c>Metadata/u1_explosion_plan.json</c> 的原文（装配视图分组爆炸的方案，D-UI-024 第 11 节）；只在本家风格 A 工程读。没有、或条目不能用时 null。</summary>
+    internal string? ExplosionPlanJson { get; init; }
+
+    /// <summary>爆炸方案条目在但不能用（不是 JSON 对象、超过上限）时的一句提示，并入导入报告的 <c>explosionPlanNotice</c>；否则 null。</summary>
+    internal string? ExplosionPlanNotice { get; init; }
+
     /// <summary>选盘之后所选盘的逐层自定义 G-code；没有为 null。</summary>
     public CustomGcodeInfo? SelectedCustomGcodes => CustomGcodes.Count == 1 ? CustomGcodes.Values.Single() : null;
 }

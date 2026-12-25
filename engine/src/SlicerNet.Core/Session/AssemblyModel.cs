@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using SlicerNet.Core.Mesh;
@@ -16,10 +17,20 @@ public static class AssemblyModel
     /// <summary>新的零件 GUID：36 字符小写 UUID 文本（原版 <c>boost::uuids::to_string(random_generator()())</c>）。</summary>
     internal static string NewGuid() => Guid.NewGuid().ToString("D");
 
-    /// <summary>给没有 GUID 的模型零件补一个（原版 <c>ensure_part_guid</c>）。不去重。都有时原样返回同一引用。</summary>
+    /// <summary>
+    /// 补给过的 GUID，按零件记录记着（记录没人引用了随之回收）。模型模式的编辑命令先把结果写成 owned 3MF、再提交
+    /// （<c>DocumentSessionHost.WriteOwned</c> 在 <see cref="DocumentSession.TryCommit"/> 之前），两处各补一次：同一条记录两次要得到同一个 GUID，
+    /// 文件、引擎为这份文件记着的状态、会话里的状态三者才一致。否则准备视图撤销 / 重做回到"加进这个零件的那一步"时，引擎按文件
+    /// （或记着的状态）另补一个 GUID，应用换回的装配快照按旧 GUID 认零件，就对不上了（D-UI-024 12.1 丙）。
+    /// 一条记录在同一趟里出现第 k 次时取它的第 k 个 GUID，所以共用同一条记录的几个零件仍各有各的。
+    /// </summary>
+    private static readonly ConditionalWeakTable<DocumentVolume, List<string>> AssignedGuids = new();
+
+    /// <summary>给没有 GUID 的模型零件补一个（原版 <c>ensure_part_guid</c>）。不去重。都有时原样返回同一引用。同一条零件记录再补一次得到同一个 GUID（见 <see cref="AssignedGuids"/>）。</summary>
     public static ImmutableArray<DocumentObject> EnsurePartGuids(ImmutableArray<DocumentObject> objects)
     {
         ImmutableArray<DocumentObject>.Builder? result = null;
+        Dictionary<DocumentVolume, int>? seen = null;
         for (int o = 0; o < objects.Length; o++)
         {
             DocumentObject obj = objects[o];
@@ -29,8 +40,11 @@ public static class AssemblyModel
                 DocumentVolume vol = obj.Volumes[v];
                 if (vol.Type == DocumentVolumeType.ModelPart && string.IsNullOrEmpty(vol.PartGuid))
                 {
+                    seen ??= new Dictionary<DocumentVolume, int>(ReferenceEqualityComparer.Instance);
+                    int occurrence = seen.TryGetValue(vol, out int count) ? count : 0;
+                    seen[vol] = occurrence + 1;
                     volumes ??= obj.Volumes.ToBuilder();
-                    volumes[v] = vol with { PartGuid = NewGuid() };
+                    volumes[v] = vol with { PartGuid = AssignedGuid(vol, occurrence) };
                 }
             }
 
@@ -48,6 +62,20 @@ public static class AssemblyModel
     {
         ImmutableArray<DocumentObject> objects = EnsurePartGuids(state.Objects);
         return objects == state.Objects ? state : state with { Objects = objects };
+    }
+
+    private static string AssignedGuid(DocumentVolume record, int occurrence)
+    {
+        List<string> assigned = AssignedGuids.GetOrCreateValue(record);
+        lock (assigned)
+        {
+            while (assigned.Count <= occurrence)
+            {
+                assigned.Add(NewGuid());
+            }
+
+            return assigned[occurrence];
+        }
     }
 
     /// <summary>读工程时的派生（原版 <c>derive_assemble_model</c>）：按 JSON 重建，读不成时整体克隆。<paramref name="prepare"/> 须已补好 GUID。</summary>

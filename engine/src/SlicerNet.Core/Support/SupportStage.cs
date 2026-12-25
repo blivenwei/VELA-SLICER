@@ -583,6 +583,8 @@ internal sealed class SupportStage : StageBody
             {
                 run.StageWarnings.Warn(SupportWarnings.KernelFallback, default, KernelFallbackMessage(name, instance, f));
             }
+
+            WarnOverlapTrims(run, name, instance, r.Trimmed);
         }
 
         // 有筏：间隙层不在 P5a 的输出层上，并入最终输出层表；建塔时补只有塔片的层（与普通支撑同一做法）。
@@ -762,6 +764,8 @@ internal sealed class SupportStage : StageBody
                     ("layer", FormattableString.Invariant($"{layer + 1}")),
                     ("area_mm2", FormattableString.Invariant($"{mm2:0.###}"))));
             }
+
+            WarnOverlapTrims(run, name, instance, g.Trimmed);
         }
 
         return new SupportPlan(result.Plan.Instances.ToArray())
@@ -1801,6 +1805,24 @@ internal sealed class SupportStage : StageBody
             ("instance", instance),
             ("count", FormattableString.Invariant($"{f.Count}")),
             ("operation", f.Operation));
+
+    /// <summary>
+    /// 不重叠断言在生产中削过的层（ADR-057 4.2）：每层一条黄色 <c>E-SELFCHECK.support_overlap</c>（不拦打印，D-UI-029 仅调试），附层号、层顶 Z 与削掉的面积。
+    /// 位置不带序号，物体写进说明（同本阶段其他警告）。严格模式下断言照旧抛，表恒为空。
+    /// </summary>
+    private static void WarnOverlapTrims(PipelineRun run, string name, string instance, IReadOnlyList<SupportOverlapTrim> trims)
+    {
+        foreach (SupportOverlapTrim t in trims)
+        {
+            run.StageWarnings.Warn(SelfCheckWarnings.SelfCheck, default, Messages.MessageTable.Text(
+                "E-SELFCHECK.support_overlap",
+                ("object", name),
+                ("instance", instance),
+                ("layer", FormattableString.Invariant($"{t.Layer + 1}")),
+                ("z", FormattableString.Invariant($"{t.PrintZNm / 1e6:0.###}")),
+                ("area_mm2", FormattableString.Invariant($"{t.AreaNm2 / 1e12:0.######}"))));
+        }
+    }
 
     internal static TreeGrowthResult? GrowOrganicTrees(
         SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, SupportReuseGroup group, OverhangDetectionSettings detection,

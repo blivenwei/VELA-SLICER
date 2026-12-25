@@ -172,7 +172,7 @@ internal sealed class CliHost : IAsyncDisposable
     }
 }
 
-/// <summary><c>%LOCALAPPDATA%\Orca\cli-instances\&lt;pid&gt;.json</c> so <c>slicer-cli instances</c> can list running endpoints. Removed on
+/// <summary><c>%LOCALAPPDATA%\Vela\cli-instances\&lt;pid&gt;.json</c> so <c>slicer-cli instances</c> can list running endpoints. Removed on
 /// a normal exit; the command line drops files whose process is gone.</summary>
 internal static class CliInstances
 {

@@ -160,6 +160,7 @@ public sealed partial class MainWindow
         if (simplifyRunning) simplifyCancelling = true;
         HideSimplifyPreview();
         if (simplifyPanel is not null) simplifyPanel.IsVisible = false;
+        RefreshToolView();
     }
 
     /// <summary>From the availability refresh: another part restarts the tool, a selection it cannot work on closes it; a changed

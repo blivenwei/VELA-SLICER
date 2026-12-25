@@ -164,6 +164,7 @@ public sealed class ViewNavigator : Control, ICustomHitTest
             var dx = position.X - lastPointer.X; var dy = position.Y - lastPointer.Y;
             if (dx != 0 || dy != 0)
             {
+                if (!dragging) viewport.BeginOrbit();   // about the view centre's scene point, as a rotation drag on the view
                 dragging = true; animationFrames = 0; animation.Stop();
                 viewport.OrbitCamera(-dx * .01, dy * .01);
                 lastPointer = position;
@@ -191,6 +192,7 @@ public sealed class ViewNavigator : Control, ICustomHitTest
         if (pressed is { } panel)
         {
             if (!dragging) StartAnimation(PanelDirection(panel.Face, panel.Panel));
+            if (dragging) viewport.EndOrbit();
             pressed = null; dragging = false;
             e.Pointer.Capture(null); e.Handled = true;
             InvalidateVisual();
@@ -198,7 +200,7 @@ public sealed class ViewNavigator : Control, ICustomHitTest
         base.OnPointerReleased(e);
     }
 
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { pressed = null; dragging = false; base.OnPointerCaptureLost(e); }
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (dragging) viewport.EndOrbit(); pressed = null; dragging = false; base.OnPointerCaptureLost(e); }
     protected override void OnPointerExited(PointerEventArgs e) { if (hover is not null) { hover = null; InvalidateVisual(); } base.OnPointerExited(e); }
 
     internal void StartAnimation(Vector3 target) { animationTarget = target; animationFrames = 40; animation.Start(); }

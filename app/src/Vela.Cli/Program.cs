@@ -24,13 +24,14 @@ internal static class Program
         Console.OutputEncoding = Utf8;
         var parsed = CommandLine.Parse(args);
         if (parsed.Error is { } usage) return Print(CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage", usage), parsed.Human);
-        if (parsed.Words.Count == 0 || parsed.Words[0] is "help" or "-h" or "--help") { Console.WriteLine(HelpText); return CliExit.Ok; }
+        if (parsed.Words.Count == 0 || parsed.Words[0] is "help" or "-h" or "--help" || parsed.Help && parsed.Words[0] is "instances" or "instance" or "test")
+        { Console.WriteLine(HelpText); return CliExit.Ok; }
         var target = Instance.Resolve(parsed.DataDir);
         if (!target.IsSuccess) return Print(CliReply.Failure(CliExit.Usage, target.ErrorCode, "usage", target.Message), parsed.Human);
 
         switch (parsed.Words[0])
         {
-            case "instances": return Print(Instance.List(), parsed.Human);
+            case "instances": return Print(await Instance.RunAsync(parsed with { Words = ["instance", "list", .. parsed.Words.Skip(1)] }, target.Value!), parsed.Human);
             case "instance": return Print(await Instance.RunAsync(parsed, target.Value!), parsed.Human);
             case "test" when parsed.Words.Count > 1 && parsed.Words[1] == "run": return await Scenario.RunAsync(parsed, target.Value!);
         }
@@ -108,7 +109,7 @@ internal static class Program
           slicer-cli status | version        app.status | app.version
           slicer-cli wait --op <id> | --until idle --session <id>
           slicer-cli instances               running apps with the command endpoint on
-          slicer-cli instance start --data-dir <new dir> [--model <file>] [--idle-exit <minutes, default 30, 0 never>] | stop --data-dir <dir>
+          slicer-cli instance start --data-dir <new dir> [--model <file>] [--idle-exit <minutes, default 30, 0 never>] [--real-printer] | stop --data-dir <dir>
           slicer-cli test run <scenario.json | directory> [--report <file>] [--allow-owner-instance]
         The app accepts commands unless "Disable command-line control" is ticked in its preferences (SLICER_CLI=0/1 forces off/on).
         Exit codes: 0 ok, 1 usage, 2 busy / timeout, 3 no instance, 4 failed, 5 refused, 6 test expectation not met.
@@ -126,13 +127,23 @@ internal sealed record CommandLine(List<string> Words, Dictionary<string, string
     private static readonly HashSet<string> GlobalFlags = new(StringComparer.Ordinal) { "human", "help" };
     private static readonly HashSet<string> CommonValues = new(StringComparer.Ordinal) { "data_dir", "session", "answer" };
 
-    /// <summary>Options of slicer-cli's own commands (not in the app's catalogue): true flag, false value, null not one of them.</summary>
-    internal static bool? LocalFlag(string command, string option) => command switch
+    /// <summary>slicer-cli's own commands (not in the app's catalogue) and their options: true a flag, false an option with a value.</summary>
+    private static readonly Dictionary<string, Dictionary<string, bool>> Local = new(StringComparer.Ordinal)
     {
-        "test.run" => option == "allow_owner_instance",
-        "instances" or "instance.start" or "instance.stop" => false,
-        _ => null,
+        ["instance.list"] = [], ["instance.stop"] = [],
+        ["instance.start"] = new() { ["model"] = false, ["idle_exit"] = false, ["real_printer"] = true },
+        ["test.run"] = new() { ["report"] = false, ["allow_owner_instance"] = true },
     };
+
+    /// <summary>Whether an option of one of slicer-cli's own commands is a flag; null: not one of those commands.</summary>
+    internal static bool? LocalFlag(string command, string option) =>
+        Local.TryGetValue(command, out var options) ? options.GetValueOrDefault(option) : null;
+
+    /// <summary>The usage error for an option that slicer-cli's own <paramref name="command"/> does not have (the app checks the options
+    /// of its commands itself); null when there is none.</summary>
+    internal CliReply? UnknownOption(string command) =>
+        Options.Keys.FirstOrDefault(name => !CommonValues.Contains(name) && !Local[command].ContainsKey(name)) is { } unknown
+            ? CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage", "Unknown option --" + unknown + " for " + command.Replace('.', ' ') + ".") : null;
 
     /// <summary>The flag lookup of an <c>app.commands</c> reply: an option is a flag when the catalogue says so, otherwise it takes a value.</summary>
     internal static Func<string, string, bool?> FlagLookup(JsonNode data)
@@ -189,8 +200,10 @@ internal sealed record CommandLine(List<string> Words, Dictionary<string, string
             switch (name)
             {
                 case "data_dir": dataDir = value; break;
-                case "human": human = value != "false"; break;
-                case "help": help = value != "false"; break;
+                case "human" or "help":
+                    if (CliProtocol.FlagValue(value) is not { } yes) return (new([], [], null, human, false, CliProtocol.FlagUsage(name, value)), tentative);
+                    if (name == "human") human = yes; else help = yes;
+                    break;
                 default:
                     if (!options.TryAdd(name, value)) return (new([], [], null, human, false, "--" + name + " is given twice."), tentative);
                     break;
@@ -236,8 +249,7 @@ internal static class Endpoint
         }
         if (CliPipe.VerifyServer(pipe) is { IsSuccess: false } stranger)
             return CliReply.Failure(CliExit.NoInstance, stranger.ErrorCode, "not_same_user", stranger.Message);
-        if (serverPid is { } expected && CliPipe.ServerProcessId(pipe) != expected)
-            return CliReply.Failure(CliExit.Refused, ErrorCode.Unsupported, "not_started_here", "The app answering is not process " + expected + ".");
+        if (serverPid is { } expected && ServedBy(CliPipe.ServerProcessId(pipe), expected) is { } refused) return refused;
         try
         {
             var bytes = Program.Utf8.GetBytes(JsonSerializer.Serialize(request, CliProtocol.JsonOptions) + "\n");
@@ -254,6 +266,17 @@ internal static class Endpoint
             return CliReply.Failure(CliExit.NoInstance, ErrorCode.WorkerExited, "disconnected", ex.Message);
         }
     }
+
+    /// <summary>Null when the connection is served by process <paramref name="expected"/>; otherwise why the request is not sent
+    /// (<paramref name="served"/>: the server process the system reports for the connection, null when it does not say).</summary>
+    internal static CliReply? ServedBy(int? served, int expected) => served switch
+    {
+        { } pid when pid == expected => null,
+        null => CliReply.Failure(CliExit.Refused, ErrorCode.Unsupported, "server_unknown",
+            "The system does not say which process serves the command endpoint, so slicer-cli cannot check that it is process " + expected + "."),
+        { } pid => CliReply.Failure(CliExit.Refused, ErrorCode.Unsupported, "not_started_here",
+            "The app answering is process " + pid + ", not process " + expected + " that slicer-cli started."),
+    };
 }
 
 /// <summary>Which app a command goes to, the running ones, and isolated instances this program starts.</summary>
@@ -306,15 +329,19 @@ internal static class Instance
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
     }
 
-    public static async Task<CliReply> RunAsync(CommandLine parsed, string dataRoot)
+    /// <param name="launch">See <see cref="StartAsync"/>.</param>
+    public static async Task<CliReply> RunAsync(CommandLine parsed, string dataRoot, Func<ProcessStartInfo, Process?>? launch = null)
     {
         var verb = parsed.Words.Count > 1 ? parsed.Words[1] : "";
         return verb switch
         {
-            "list" => List(),
-            "start" => await StartAsync(parsed, dataRoot),
-            "stop" => await StopAsync(dataRoot),
-            _ => CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage", "slicer-cli instance list | start --data-dir <dir> [--model <file>] [--idle-exit <minutes>] | stop --data-dir <dir>"),
+            // They take no word. One is refused, not dropped: `--real-printer false` would otherwise start with real printers allowed.
+            "list" or "start" or "stop" when parsed.Words.Count > 2 => CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage",
+                "Unexpected word \"" + parsed.Words[2] + "\" after instance " + verb + ". A flag takes a value only with \"=\", as in --real-printer=false."),
+            "list" => parsed.UnknownOption("instance.list") ?? List(),
+            "start" => parsed.UnknownOption("instance.start") ?? await StartAsync(parsed, dataRoot, launch: launch),
+            "stop" => parsed.UnknownOption("instance.stop") ?? await StopAsync(dataRoot),
+            _ => CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage", "slicer-cli instance list | start --data-dir <dir> [--model <file>] [--idle-exit <minutes>] [--real-printer] | stop --data-dir <dir>"),
         };
     }
 
@@ -322,10 +349,20 @@ internal static class Instance
     internal const string DefaultIdleExitMinutes = "30";
 
     /// <summary>Starts Vela.Desktop.exe from this program's folder on <paramref name="dataRoot"/> with the endpoint on and without taking
-    /// the foreground or coming in front of the owner's windows, then waits until it answers. Refuses the default (owner's) data root.</summary>
-    public static async Task<CliReply> StartAsync(CommandLine parsed, string dataRoot, TimeSpan? timeout = null)
+    /// the foreground or coming in front of the owner's windows, then waits until it answers. Refuses the default (owner's) data root.
+    /// The app it starts is a test instance and reaches no real printer unless <c>--real-printer</c> is given
+    /// (<see cref="StartEnvironment"/>).</summary>
+    /// <param name="launch">Starts the app, which gets this process's environment of that moment; a test gives its own and starts nothing.</param>
+    public static async Task<CliReply> StartAsync(CommandLine parsed, string dataRoot, TimeSpan? timeout = null, Func<ProcessStartInfo, Process?>? launch = null)
     {
         if (parsed.DataDir is null) return CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage", "instance start needs --data-dir <new dir>.");
+        if (RealPrinterAsked(parsed) is not { } realPrinter)
+            return CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage", "--real-printer takes true or false, not \"" + parsed.Options["real_printer"]
+                + "\": the bare flag or =true allows real printers, =false or no flag does not.");
+        // A forgotten instance quits by itself after this many idle minutes (0: never).
+        var idleExit = parsed.Options.TryGetValue("idle_exit", out var idleText) ? idleText : DefaultIdleExitMinutes;
+        if (!double.TryParse(idleExit, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var idleMinutes) || !(idleMinutes >= 0 && double.IsFinite(idleMinutes)))
+            return CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage", "--idle-exit takes minutes (0: never).");
         if (Resolve(null) is { IsSuccess: true } owner && string.Equals(owner.Value, dataRoot, StringComparison.OrdinalIgnoreCase))
             return CliReply.Failure(CliExit.Refused, ErrorCode.InvalidArgument, "owner_instance", "That is the default data root of this app; give a separate directory.");
         var app = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Vela.Desktop.exe" : "Vela.Desktop");
@@ -338,18 +375,12 @@ internal static class Instance
         var start = new ProcessStartInfo(app) { UseShellExecute = true, WorkingDirectory = AppContext.BaseDirectory, WindowStyle = ProcessWindowStyle.Normal };
         start.ArgumentList.Add("--datadir"); start.ArgumentList.Add(dataRoot);   // the runtime quotes them (a trailing \ included)
         if (parsed.Options.TryGetValue("model", out var model)) start.ArgumentList.Add(Path.GetFullPath(model));
-        // A forgotten instance quits by itself after this many idle minutes (0: never).
-        var idleExit = parsed.Options.TryGetValue("idle_exit", out var idleText) ? idleText : DefaultIdleExitMinutes;
-        if (!double.TryParse(idleExit, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var idleMinutes) || idleMinutes < 0)
-            return CliReply.Failure(CliExit.Usage, ErrorCode.InvalidArgument, "usage", "--idle-exit takes minutes (0: never).");
-        var environment = new Dictionary<string, string?>
-        {
-            [CliProtocol.EnableVariable] = "1",
-            // In the background of the owner's desktop: never takes the focus or comes to the front by itself (docs/test-hooks.md).
-            ["VELA_TEST_NO_ACTIVATE"] = "1",
-            ["VELA_TEST_IDLE_EXIT_MINUTES"] = idleMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            [DataRootResolver.EnvironmentVariable] = null,
-        };
+        // A test instance shows no message box when its start fails: it writes the text here. What an earlier failed start left goes
+        // first; a leftover that cannot be deleted is not used at all, its text would be that earlier start's.
+        string? failure = Path.Combine(dataRoot, CliProtocol.StartFailureFile);
+        try { File.Delete(failure); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        if (File.Exists(failure)) failure = null;
+        var environment = StartEnvironment(idleMinutes, failure, realPrinter);
         // As run-slicecore-standalone.cmd: a package without a Worker runs SliceCore alone (Vela.Desktop works this out by itself too).
         foreach (var (name, value) in DeploymentPaths.PortableDefaults(Environment.GetEnvironmentVariable, AppContext.BaseDirectory, File.Exists))
             environment[name] = value;
@@ -358,7 +389,7 @@ internal static class Instance
         try
         {
             foreach (var (key, value) in environment) Environment.SetEnvironmentVariable(key, value);
-            started = Process.Start(start);
+            started = (launch ?? Process.Start)(start);
         }
         finally { foreach (var (key, value) in saved) Environment.SetEnvironmentVariable(key, value); }
         using var process = started;
@@ -370,13 +401,51 @@ internal static class Instance
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(120));
         while (DateTime.UtcNow < deadline)
         {
-            if (process.HasExited) return CliReply.Failure(CliExit.Failed, ErrorCode.WorkerExited, "start_failed", "The app exited with code " + process.ExitCode + ".");
+            if (process.HasExited) return CliReply.Failure(CliExit.Failed, ErrorCode.WorkerExited, "start_failed", ExitedMessage(process.ExitCode, failure));
             var status = await Endpoint.SendAsync(dataRoot, new(CliProtocol.Version, "app.status", [], new Dictionary<string, string>()), TimeSpan.FromSeconds(1));
             if (status.Ok && status.Data?["active_session"] is not null)
                 return CliReply.Success(new JsonObject { ["data_root"] = dataRoot, ["pid"] = process.Id, ["session"] = status.Data["active_session"]!.DeepClone() });
             await Task.Delay(500);
         }
         return CliReply.Failure(CliExit.Busy, ErrorCode.Busy, "timeout", "The app started (pid " + process.Id + ") but its endpoint did not answer in time.");
+    }
+
+    /// <summary>Whether <c>--real-printer</c> is given (<see cref="CliProtocol.FlagValue"/>); null for a value that is refused.</summary>
+    private static bool? RealPrinterAsked(CommandLine parsed) =>
+        parsed.Options.TryGetValue("real_printer", out var value) ? CliProtocol.FlagValue(value) : false;
+
+    /// <summary>The variables <c>instance start</c> sets for the app (null: removed, also when slicer-cli's own environment has it).
+    /// The real-printer opt-in is never inherited: only <paramref name="realPrinter"/> (<c>--real-printer</c> on this very
+    /// command) gives it. Without it the variable is set to "0", not removed: a removed one would be filled again from an
+    /// inherited old-style name (<see cref="LegacyEnvironment"/>).</summary>
+    internal static Dictionary<string, string?> StartEnvironment(double idleMinutes, string? failureFile, bool realPrinter) => new()
+    {
+        [CliProtocol.EnableVariable] = "1",
+        // A test instance: in the background of the owner's desktop, never takes the focus or comes to the front by itself, and
+        // reaches no real printer (docs/test-hooks.md).
+        [CliProtocol.NoActivateVariable] = "1",
+        [CliProtocol.RealPrinterVariable] = realPrinter ? "1" : "0",
+        ["VELA_TEST_IDLE_EXIT_MINUTES"] = idleMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        [CliProtocol.StartFailureFileVariable] = failureFile,
+        [DataRootResolver.EnvironmentVariable] = null,
+    };
+
+    /// <summary>The app ended before its endpoint answered: its exit code, and the lines it wrote about the failure into
+    /// <paramref name="failureFile"/> (a test instance shows no message box; the file is taken away once read). Nothing else goes
+    /// into the reply.</summary>
+    internal static string ExitedMessage(int exitCode, string? failureFile)
+    {
+        var text = "";
+        try
+        {
+            if (failureFile is not null && File.Exists(failureFile))
+            {
+                text = string.Join(" | ", File.ReadAllLines(failureFile, CliProtocol.StartFailureEncoding).Select(line => line.Trim()).Where(line => line.Length > 0));
+                File.Delete(failureFile);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return "The app exited with code " + exitCode + "." + (text.Length > 0 ? " " + text : "");
     }
 
     /// <summary>The process recorded in <paramref name="dataRoot"/>'s marker, if still that process (same id, program and start time).</summary>
@@ -404,12 +473,21 @@ internal static class Instance
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
 
+    /// <summary>Why <see cref="StopAsync"/> refuses a data root without the record <see cref="StartAsync"/> leaves there.</summary>
+    internal static CliReply NoStartRecord(string dataRoot, bool exists) => exists
+        ? CliReply.Failure(CliExit.Refused, ErrorCode.Unsupported, "not_started_here",
+            "slicer-cli did not start the app on " + dataRoot + " (no " + StartedMarker + " there; a folder deleted while its app ran loses it); it stops only its own.")
+        : CliReply.Failure(CliExit.Refused, ErrorCode.Unsupported, "data_dir_missing",
+            "The data folder " + dataRoot + " does not exist (deleted?). The record of slicer-cli's start was in it, so slicer-cli cannot "
+            + "tell that an app there is its own and stops nothing. An instance it started quits by itself after its --idle-exit minutes; "
+            + "stop instances before deleting their folder.");
+
     /// <summary>Closes an app this program started (quit when idle); refuses others: the endpoint must be served by the very
     /// process in the marker.</summary>
     public static async Task<CliReply> StopAsync(string dataRoot)
     {
         var marker = Path.Combine(dataRoot, StartedMarker);
-        if (!File.Exists(marker)) return CliReply.Failure(CliExit.Refused, ErrorCode.Unsupported, "not_started_here", "slicer-cli did not start the app on " + dataRoot + "; it stops only its own.");
+        if (!File.Exists(marker)) return NoStartRecord(dataRoot, System.IO.Directory.Exists(dataRoot));
         using var process = StartedProcess(dataRoot);
         if (process is null)
         {

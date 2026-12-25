@@ -89,7 +89,7 @@ public sealed partial class MainWindow
     }
 
     private static string TransformFailureText(KernelResult result) =>
-        result.Message == EditorSession.PlateObjectsLocked ? TransformLockedText
+        result.Message is EditorSession.PlateObjectsLocked or EditorSession.ResultEntersLockedPlate ? TransformLockedText
         : result.ErrorCode == ErrorCode.WorkerExited ? TransformEngineStoppedText : TransformRevertedText;
 
     private void RestartIdleFlush()
@@ -169,7 +169,7 @@ public sealed partial class MainWindow
             viewport.CancelTransformGizmo();
             ShowPendingTransforms();
             MeasureSceneChanged(reverted: true);   // the targets went back: features from the reverted meshes, selection cleared
-            status.Text = LocalText.Get(TransformFailureText(result));
+            status.Text = CliHistoryNotice = LocalText.Get(TransformFailureText(result));   // an undo or redo that sent them reports it
             UpdateAvailability();
             ShowObjectInfo();
             return;

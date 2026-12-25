@@ -229,7 +229,7 @@ public static class WorkerProtocol
             or TextToolProtocol.Edit or TextToolProtocol.ProjectEdit or TextToolProtocol.List or TextToolProtocol.ProjectList or TextToolProtocol.Model or TextToolProtocol.FontInfo
             or PaintAnnotationProtocol.Preview or PaintAnnotationProtocol.Commit
             or OrientToolsProtocol.ProjectCommand
-            or ProjectWorkflowProtocol.AppendCommand or ProjectWorkflowProtocol.ArrangeCommand or ProjectWorkflowProtocol.FilamentUsageCommand
+            or ProjectWorkflowProtocol.AppendCommand or ProjectWorkflowProtocol.ArrangeCommand or ProjectWorkflowProtocol.PlateAddCommand or ProjectWorkflowProtocol.FilamentUsageCommand
             or "tco-job-query" or "tco-job-time-table" or "tco-job-release" or "tco-switches"
             or "project-open" or "project-summary" or "project-configuration" or "project-set-configuration" or "project-plate-settings" or "project-object-config" or "project-filament-preset" or "project-filament-count" or "project-snapshot-restore-live" or "project-printer-preview" or "project-printer-set" or "project-select-plate" or "project-close" or "project-slice"
             or "project-scene" or "project-mesh" or "project-paint-export" or "project-scene-validation" or "project-snapshot-capture" or "project-snapshot-release" or "project-snapshot-stage" or "project-snapshot-discard"

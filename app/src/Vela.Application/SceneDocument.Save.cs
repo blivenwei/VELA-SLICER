@@ -8,7 +8,7 @@ public sealed partial class SceneDocument
     private long locationGeneration;
     public ProjectSaveState SaveState
     {get{lock(sync)return new(savedLocation??current.ProjectPath,locationGeneration,current.ContentKey,
-        savedContentKey,savedInputSha256,savedInputPath,!current.Transforms.IsEmpty);}}
+        savedContentKey,savedInputSha256,savedInputPath,!current.Transforms.IsEmpty,assemblyUnsaved);}}
     // The caller has already validated/reopened the staged bytes and owns the
     // input lease. All parsing/allocation happens before the disk commit boundary.
     internal bool TryCommitSave(long expectedRevision,Guid expectedContentKey,long expectedLocationGeneration,
@@ -25,6 +25,8 @@ public sealed partial class SceneDocument
             if(revision!=expectedRevision||current.ContentKey!=expectedContentKey||locationGeneration!=expectedLocationGeneration||!current.Transforms.IsEmpty)return false;
             publish();
             savedLocation=location;savedContentKey=expectedContentKey;savedInputSha256=digest;savedInputPath=ownedInputPath;locationGeneration=nextGeneration;
+            // The file holds the assembly model too (EditorSession puts the one the user last saw back before the save).
+            assemblyUnsaved=false;
             return true;
         }
     }

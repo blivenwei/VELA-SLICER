@@ -553,6 +553,10 @@ public sealed class SessionConfig
         return new SessionConfig(_map.SetItem(key, canonical), _exact.Remove(key)); // 调用方给的就是规范值，旧原文作废
     }
 
+    /// <summary>去掉一个键（没有时原样返回）。</summary>
+    internal SessionConfig Without(string key) =>
+        _map.ContainsKey(key) || _exact.ContainsKey(key) ? new SessionConfig(_map.Remove(key), _exact.Remove(key)) : this;
+
     /// <summary>叠上多个键（值须已是规范写法）。</summary>
     public SessionConfig Overlay(IEnumerable<KeyValuePair<string, string>> canonicalPairs)
     {

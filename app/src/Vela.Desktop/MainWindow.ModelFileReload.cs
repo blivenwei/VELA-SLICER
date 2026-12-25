@@ -132,19 +132,24 @@ public sealed partial class MainWindow
         await ShowWorkspaceDialogAsync(dialog);
     }
 
-    private async Task<bool> AskYesNoAsync(string title, string message)
+    /// <summary>A question with Yes and No. <paramref name="name"/> names the dialog and, with "Yes" / "No" appended, its buttons
+    /// (what a command's <c>--answer</c> names). <paramref name="defaultNo"/>: Enter answers No (Yes otherwise); Escape is always No.
+    /// The No button then also has the focus when the dialog opens, as a message box focuses its default button: Enter and Space
+    /// go to the focused button first, so the default alone would not hold if another button took the focus.</summary>
+    private async Task<bool> AskYesNoAsync(string title, string message, string name = "ModelFileQuestion", bool defaultNo = false)
     {
         var yes = false;
         var dialog = new Window { Title = title, Width = 420, SizeToContent = SizeToContent.Height, CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, FontFamily = ShellStyles.SourceFont, Name = "ModelFileQuestion" };
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, FontFamily = ShellStyles.SourceFont, Name = name };
         var content = new StackPanel { Margin = new Thickness(20), Spacing = 16 };
         content.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Left });
         var buttons = ShellStyles.DialogButtonRow(8);
-        var ok = TextButton("Yes", () => { yes = true; dialog.Close(); return Task.CompletedTask; }); ok.IsDefault = true; ok.Name = "ModelFileQuestionYes";
-        var no = TextButton("No", () => { dialog.Close(); return Task.CompletedTask; }); no.IsCancel = true; no.Name = "ModelFileQuestionNo";
+        var ok = TextButton("Yes", () => { yes = true; dialog.Close(); return Task.CompletedTask; }); ok.IsDefault = !defaultNo; ok.Name = name + "Yes";
+        var no = TextButton("No", () => { dialog.Close(); return Task.CompletedTask; }); no.IsCancel = true; no.IsDefault = defaultNo; no.Name = name + "No";
         buttons.Children.Add(ok);
         buttons.Children.Add(no);
         content.Children.Add(buttons); dialog.Content = content;
+        if (defaultNo) dialog.Opened += (_, _) => no.Focus();
         await ShowWorkspaceDialogAsync(dialog);
         return yes;
     }

@@ -26,8 +26,42 @@ public static class CliPipe
     public static NamedPipeClientStream CreateClient(string name) => new(".", name, PipeDirection.InOut,
         OperatingSystem.IsWindows() ? PipeOptions.Asynchronous : PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
-    public static int? ServerProcessId(NamedPipeClientStream pipe) =>
-        OperatingSystem.IsWindows() && GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid) ? (int)pid : null;
+    /// <summary>The process serving <paramref name="pipe"/> (null when the system does not say). Windows asks the pipe; macOS and Linux
+    /// ask the pipe's Unix domain socket for its peer (LOCAL_PEERPID, SO_PEERCRED): the kernel's answer, not the server's.</summary>
+    public static int? ServerProcessId(NamedPipeClientStream pipe)
+    {
+        if (OperatingSystem.IsWindows()) return GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid) ? (int)pid : null;
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux()) return null;
+        var handle = pipe.SafePipeHandle;   // on Unix its handle is the connected socket's descriptor
+        var added = false;
+        try
+        {
+            handle.DangerousAddRef(ref added);
+            return UnixPeerProcessId((int)handle.DangerousGetHandle());
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or DllNotFoundException or EntryPointNotFoundException) { return null; }
+        finally { if (added) handle.DangerousRelease(); }
+    }
+
+    /// <summary>The peer process of the connected Unix domain socket <paramref name="socket"/>, or null.</summary>
+    internal static int? UnixPeerProcessId(int socket)
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            var length = (uint)sizeof(int);
+            return getsockopt(socket, 0 /* SOL_LOCAL */, 0x002 /* LOCAL_PEERPID */, out int pid, ref length) == 0 && pid > 0 ? pid : null;
+        }
+        if (OperatingSystem.IsLinux())
+        {
+            var length = (uint)Marshal.SizeOf<PeerCredentials>();
+            return getsockopt(socket, 1 /* SOL_SOCKET */, 17 /* SO_PEERCRED */, out PeerCredentials credentials, ref length) == 0 && credentials.Pid > 0
+                ? credentials.Pid : null;
+        }
+        return null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PeerCredentials { public int Pid; public uint Uid; public uint Gid; }   // struct ucred
 
     /// <summary>The process serving <paramref name="pipe"/> runs as this Windows user (always true off Windows).</summary>
     public static KernelResult VerifyServer(NamedPipeClientStream pipe)
@@ -51,6 +85,10 @@ public static class CliPipe
         finally { CloseHandle(process); }
     }
 
+    [DllImport("libc", SetLastError = true)]
+    private static extern int getsockopt(int socket, int level, int option, out int value, ref uint length);
+    [DllImport("libc", SetLastError = true)]
+    private static extern int getsockopt(int socket, int level, int option, out PeerCredentials value, ref uint length);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
     [DllImport("kernel32.dll", SetLastError = true)]

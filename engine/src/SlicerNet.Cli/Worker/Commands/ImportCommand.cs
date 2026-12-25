@@ -61,7 +61,8 @@ internal sealed class ImportCommand : IWorkerCommand
                 return true;
             }
 
-            // ownedSha256：应用撤销 / 重做后重新载入本会话写过的 owned 3MF 时给出它的 SHA-256（可缺省）；命中最近写出的状态时直接换回那份状态，不再解析文件。
+            // ownedSha256：应用撤销 / 重做后重新载入文档的输入时给出它的 SHA-256（可缺省）；命中最近写出的状态时直接换回那份状态，不再解析文件，
+            // 否则照常读文件，各对象、零件、副本、贴花取回本会话给过这份文件的编号（D-SES-001 第 10 节）。
             if (request.HasPayload("ownedSha256", out JsonElement os) && os.ValueKind is not JsonValueKind.Null)
             {
                 if (os.ValueKind != JsonValueKind.String || os.GetString() is not { Length: 64 } shaText || !IsLowerHex(shaText))
@@ -125,7 +126,12 @@ internal sealed class ImportCommand : IWorkerCommand
 
         CancellationTokenSource cts = DocumentSessionHost.BeginOperation(request.Key);
         context.Reply(WorkerFrames.Response(request.RequestId, "accepted", "Success"));
-        var importRequest = new ImportRequest(path, plate) { AutoGenerateGradients = autoGenerate, SourceFile = sourceFile };
+        var importRequest = new ImportRequest(path, plate)
+        {
+            AutoGenerateGradients = autoGenerate,
+            SourceFile = sourceFile,
+            NumbersOf = restoreSha is null ? null : sha => DocumentSessionHost.NumbersOf(path, sha),
+        };
         var compose = library is null ? null : new ProjectCompose(follows, nozzleFilament, library);
         // 只有不另写 owned、不按逐头规则打开的重新载入才换回登记的状态。
         string? restore = compose is null && ownedPath is null ? restoreSha : null;
@@ -189,6 +195,7 @@ internal sealed class ImportCommand : IWorkerCommand
             restored = restored is null ? null : restored with { PlateIndex = 0 };
 
             SessionOutcome outcome = restored is not null ? SessionOutcome.Ok(restored) : DocumentImport.Run(current, importRequest, cancel);
+            DocumentNumbers? numbers = outcome.Numbers;
             cancel.ThrowIfCancellationRequested();
             if (compose is not null)
             {
@@ -235,6 +242,12 @@ internal sealed class ImportCommand : IWorkerCommand
                 else
                 {
                     warm = committed;
+                    if (written is null)
+                    {
+                        // 写了 owned 文件时文档的输入是它，编号在写出时已经记下。
+                        DocumentSessionHost.RememberNumbers(committed.Source, numbers);
+                    }
+
                     string? report = committed.ImportReportJson;
                     DocumentSessionHost.OwnedRegistration? owned = written;
                     frame = DocumentSessionHost.Result(request, SessionOutcome.Success, null, w =>

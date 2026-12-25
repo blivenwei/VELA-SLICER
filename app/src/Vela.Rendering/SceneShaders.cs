@@ -145,6 +145,22 @@ internal static class SceneShaders
         // n.p > d cyan, the others magenta), lit as the scene.
         uniform int cutColorOn;
         uniform vec4 cutColorPlane;
+        // D-CUT-002 section 7: in Dovetail mode (cutColorOn == 2) by the groove instead, on the point p in the groove's frame
+        // (cutDovetailMatrix). The four planes are the ones the cut parts the model by (CutGrooveSides: the upper plane, then the
+        // lower plane and the two wings where their tolerance cuts leave them), each (normal, offset) in that frame. Upper: above
+        // the upper plane, or in the tongue. Bambu's is_upper_dovetail_part (gouraud.fs 68-89) shears the groove by the groove
+        // angle where its cut turns the wings; this one shows what the cut does (D-CUT-002 7.4 item 2).
+        uniform mat4 cutDovetailMatrix;
+        uniform vec4 cutDovetailUpperPlane;
+        uniform vec4 cutDovetailLowerPlane;
+        uniform vec4 cutDovetailWing1;
+        uniform vec4 cutDovetailWing2;
+        bool cutDovetailUpper(vec3 p)
+        {
+            if (dot(cutDovetailUpperPlane.xyz, p) > cutDovetailUpperPlane.w) return true;
+            return dot(cutDovetailLowerPlane.xyz, p) >= cutDovetailLowerPlane.w
+                && dot(cutDovetailWing1.xyz, p) <= cutDovetailWing1.w && dot(cutDovetailWing2.xyz, p) <= cutDovetailWing2.w;
+        }
         #endif
         uniform int outsideCheck;
         uniform vec4 printBox;
@@ -162,6 +178,7 @@ internal static class SceneShaders
             vec3 c = vec3(specular) + materialColor * diffuse;
         #ifdef DECAL_PREVIEW
             if (cutColorOn == 1) c = vec3(specular) + (dot(cutColorPlane.xyz, worldPosition) > cutColorPlane.w ? vec3(0.0, 1.0, 1.0) : vec3(1.0, 0.0, 1.0)) * diffuse;
+            if (cutColorOn == 2) c = vec3(specular) + (cutDovetailUpper((cutDovetailMatrix * vec4(worldPosition, 1.0)).xyz) ? vec3(0.0, 1.0, 1.0) : vec3(1.0, 0.0, 1.0)) * diffuse;
         #endif
         #ifdef DECAL_PREVIEW
             // D-DCL-007 3.3, 4.4: the text mask projected like the engine's derivation (parallel along Dir, or from the eye at

@@ -44,7 +44,8 @@ public sealed class DocumentSession
     }
 
     /// <summary>以 <paramref name="expectedRevision"/> 为前提换入 <paramref name="next"/>；修订号不符时不换，返回 false，<paramref name="committed"/> 为当时的当前状态。
-    /// 换入时修订号 +1，配置或预设选择换了引用时配置修订号 +1，对象、配置、预设或盘的切片输入（盘数、盘层配置）变了时输入代次 +1；只改盘名与锁定不算输入变化。换入的是 <see cref="DecalDerivation.Refresh"/> 之后的状态。
+    /// 换入时修订号 +1，配置或预设选择换了引用时配置修订号 +1，对象、配置、预设或盘的切片输入（盘数、盘层配置）变了时输入代次 +1；只改盘名与锁定不算输入变化。换入的是 <see cref="DecalDerivation.Refresh"/> 之后的状态，
+    /// 其中只有一个体积的对象不带体积自己的耗材号（<see cref="SoleVolumeFilament.MoveToObject(DocumentState)"/>）。
     /// </summary>
     public bool TryCommit(ulong expectedRevision, DocumentState next, out DocumentState committed)
     {
@@ -57,6 +58,9 @@ public sealed class DocumentSession
         next = AssemblePose.Heal(next);
         // 零件 GUID：没有 GUID 的模型零件补一个（原版 ensure_part_guid）。
         next = AssemblyModel.EnsurePartGuids(next);
+        // 只有一个体积的对象：这个体积自带的耗材号挪到对象上（读入会删掉它，带着它的状态存不了盘；D-SES-001 第 9 节）。排在刷新之后（派生零件的增减改变体积数）、
+        // 补 GUID 之后（补出的 GUID 按零件记录记着，先换记录会让写文件与提交各补一个）。
+        next = SoleVolumeFilament.MoveToObject(next);
         lock (gate)
         {
             DocumentState cur = current;

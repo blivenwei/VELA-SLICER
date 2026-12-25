@@ -16,7 +16,8 @@ namespace Vela.Desktop;
 
 // The cut tool panel (Bambu GLGizmoAdvancedCut layout): Mode, Rotation, Movement, Height, "After cut" with a row per half, Cut to
 // parts, Perform cut and Reset. In 3D the plane with its grabber and the rotate rings in the plane's frame; the object in cyan
-// above the plane, magenta below. Wording is Bambu's (context "cut-gizmo").
+// above the plane, magenta below. Wording is Bambu's (context "cut-gizmo"). The Dovetail mode's rows, preview and validity rule
+// are in MainWindow.CutDovetail.cs.
 public sealed partial class MainWindow
 {
     internal const string CutTextContext = "cut-gizmo";
@@ -44,7 +45,7 @@ public sealed partial class MainWindow
     private double cutRingDegrees;
     private SceneSelection? cutSelection;
     private long cutRevision;
-    private bool cutSync, cutCommitting;
+    private bool cutSync;
     private bool CutPanelActive => cutPanel?.IsVisible == true;
     /// <summary>The cut panel or the local stretch panel is open: the other tools, slicing and the menus wait for it.</summary>
     private bool CutToolActive => CutPanelActive || StretchToolActive;
@@ -87,7 +88,7 @@ public sealed partial class MainWindow
 
     private void ToggleCutPanel()
     {
-        if (CutPanelActive) { if (!cutCommitting) { CloseCutPanel(); UpdateAvailability(); } }
+        if (CutPanelActive) { CloseCutPanel(); UpdateAvailability(); }
         else OpenCutPanel();
     }
 
@@ -177,10 +178,10 @@ public sealed partial class MainWindow
             return box;
         }
 
-        // Planar only; Dovetail comes with the connectors.
         cutModeChoice = new ComboBox { Name = "CutModeChoice", MinHeight = 0, Height = GizmoFrameHeight + 4, MinWidth = 160, SelectedIndex = 0, Padding = new Thickness(6, 0),
             VerticalContentAlignment = VerticalAlignment.Center };
         cutModeChoice.SetValue(TemplatedControl.FontSizeProperty, GizmoFontSize);
+        cutModeChoice.SelectionChanged += (_, _) => { if (!cutSync && cutModeChoice.SelectedIndex >= 0) ChooseCutMode(cutModeChoice.SelectedIndex == 1); };
         var modeLabel = Caption();
         var modeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
         AddAt(modeRow, modeLabel); AddAt(modeRow, cutModeChoice, column: 1);
@@ -194,11 +195,13 @@ public sealed partial class MainWindow
         body.Children.Add(rows.Grid);
         body.Children.Add(Separator());
 
-        // Add connectors: the button keeps its place, greyed (connectors are not implemented).
+        // Add connectors: the button keeps its place, greyed (connectors are not implemented). In Dovetail mode the groove rows take
+        // its place (Bambu render_cut_plane_input_window 3005-3030).
         cutConnectorsButton = new Button { Name = "CutAddConnectors", IsEnabled = false, Padding = new Thickness(8, 2), MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Left };
         cutConnectorsButton.SetValue(TemplatedControl.FontSizeProperty, GizmoFontSize);
         ToolTip.SetShowOnDisabled(cutConnectorsButton, true);
         body.Children.Add(cutConnectorsButton);
+        body.Children.Add(CreateCutGrooveBlock());
         body.Children.Add(Separator());
 
         cutAfterLabel = new TextBlock();
@@ -279,12 +282,15 @@ public sealed partial class MainWindow
         if (cutPanel is null) return;
         if (cutModeChoice is not null)
         {
+            var served = editor.CutGrooveSupported;
             var planar = new ComboBoxItem { Content = CutText("Planar") };
-            var dovetail = new ComboBoxItem { Content = CutText("Dovetail"), IsEnabled = false };
-            ToolTip.SetTip(dovetail, CutText("Available later"));
-            cutModeChoice.ItemsSource = new[] { planar, dovetail };
-            cutModeChoice.SelectedIndex = 0;
+            var dovetail = new ComboBoxItem { Content = CutText("Dovetail"), IsEnabled = served };
+            if (!served) { ToolTip.SetTip(dovetail, LocalText.Get("This engine does not support this tool yet.")); ToolTip.SetShowOnDisabled(dovetail, true); }
+            var sync = cutSync; cutSync = true;
+            try { cutModeChoice.ItemsSource = new[] { planar, dovetail }; cutModeChoice.SelectedIndex = cutDovetail && served ? 1 : 0; }
+            finally { cutSync = sync; }
         }
+        RefreshCutGrooveTexts();
         foreach (var label in ((StackPanel)cutPanel.Child!).Children.OfType<Grid>().SelectMany(g => g.Children.OfType<TextBlock>()).Where(t => t.Tag is "Mode"))
             label.Text = CutText("Mode");
         cutRows?.ShowTexts();
@@ -336,14 +342,23 @@ public sealed partial class MainWindow
         if (points.Length < 3) { status.Text = LocalText.Get("The selected object has no cuttable height."); return; }
         cutPlane = new CutPlaneState(points);
         cutSelection = editor.Selection; cutRevision = editor.Document.Revision;
-        ResetCutOptions();
-        cutCommitting = false;
+        RefreshToolView();   // from here on only this object is drawn; it has one instance (SurgerySelectionReason)
+        OpenCutGroove(cutPlane);
+        // Bambu on_set_state (GLGizmoAdvancedCut.cpp 664-695) puts back the plane alone (reset_cut_plane). The After cut boxes and
+        // "Cut to parts" stay as they were left the last time, for every object, until Reset (reset_all).
+        ResetCutMoves();
         RefreshCutTexts();
         cutPanel!.IsVisible = true;
         viewport.TransformInstances = null; viewport.TransformCrossMark = null;
         RefreshCutPanel(); PositionCutPanel(); UpdateAvailability();
     }
 
+    /// <summary>What a move of the plane leaves behind: the Movement box, a drag held, a ring turned.</summary>
+    private void ResetCutMoves() { cutMovement = 0; cutDragFrom = null; cutRotationPreview = null; cutRingDegrees = 0; }
+
+    /// <summary>Bambu reset_all (GLGizmoAdvancedCut.cpp 476-497): both halves kept, A placed on its cut, B keeping its orientation,
+    /// no flip, "Cut to parts" off; in Dovetail mode the groove's values taken from the object and both tolerances 0.1. In Planar
+    /// mode the groove is left as it is, as there.</summary>
     private void ResetCutOptions()
     {
         cutSync = true;
@@ -352,30 +367,32 @@ public sealed partial class MainWindow
             if (keepCutUpper is not null) keepCutUpper.IsChecked = true;
             if (keepCutLower is not null) keepCutLower.IsChecked = true;
             cutPlace[0] = true; cutPlace[1] = false; cutFlipHalf[0] = cutFlipHalf[1] = false;
-            cutToParts = false; cutMovement = 0; cutDragFrom = null; cutRotationPreview = null; cutRingDegrees = 0;
+            cutToParts = false; ResetCutMoves();
+            if (cutDovetail) cutGroove = cutGrooveInitial;
         }
         finally { cutSync = false; }
     }
 
-    /// <summary>The plane back to the box centre, unrotated; both halves kept, A placed on its cut.</summary>
+    /// <summary>The Reset button: the plane back to the box centre, unrotated, and what <see cref="ResetCutOptions"/> puts back.</summary>
     private void ResetCut()
     {
-        if (!CutPanelActive || cutCommitting || cutPlane is null) return;
+        if (!CutPanelActive || cutPlane is null) return;
         viewport.CancelCutDrag(); viewport.CancelTransformGizmo();
         cutPlane.Reset(); ResetCutOptions(); RefreshCutPanel();
     }
 
     private void CloseCutPanel()
     {
-        if (cutCommitting) return;
         var wasOpen = cutPlane is not null;
         if (cutPanel is not null) cutPanel.IsVisible = false;
-        cutSelection = null; cutPlane = null; cutRotationPreview = null; cutDragFrom = null;
-        viewport.SetCutGizmo(null); viewport.CutColorPlane = null;
+        // the groove, the After cut boxes and "Cut to parts" stay for the next opening (OpenCutGroove, OpenCutPanel)
+        cutSelection = null; cutPlane = null; cutRotationPreview = null; cutDragFrom = null; cutGrooveReach = null;
+        viewport.SetCutGizmo(null); viewport.CutColorPlane = null; viewport.CutDovetailClip = null;
         if (wasOpen) viewport.SetTransformGizmo(TransformGizmoMode.None, default, editor.Document.Revision);
         if (cutButton is not null) MarkGizmoButton(cutButton, false);
         RefreshGizmoCursorTip();
         if (!closing) RefreshModelEditAvailability();
+        RefreshToolView();
     }
 
     private static string F2(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
@@ -396,7 +413,7 @@ public sealed partial class MainWindow
 
     private void CommitCutRotation()
     {
-        if (cutSync || cutPlane is null || cutCommitting) return;
+        if (cutSync || cutPlane is null) return;
         if (!TryNumber(cutRotationBoxes[0], out var x) || !TryNumber(cutRotationBoxes[1], out var y) || !TryNumber(cutRotationBoxes[2], out var z)) { RefreshCutPanel(); return; }
         var (cx, cy, cz) = cutPlane.EulerDegrees;
         if (Math.Abs(cx - x) > 1e-4 || Math.Abs(cy - y) > 1e-4 || Math.Abs(cz - z) > 1e-4) cutPlane.SetEulerDegrees(x, y, z);
@@ -406,7 +423,7 @@ public sealed partial class MainWindow
     /// <summary>Moves the plane along its normal by the value, then shows 0 again.</summary>
     private void CommitCutMovement()
     {
-        if (cutSync || cutPlane is null || cutCommitting) return;
+        if (cutSync || cutPlane is null) return;
         if (TryNumber(cutMovementBox, out var d) && Math.Abs(d) > 1e-9) cutPlane.MoveAlongNormal(d);
         cutMovement = 0; RefreshCutPanel();
     }
@@ -414,23 +431,24 @@ public sealed partial class MainWindow
     /// <summary>The plane centre's world Z, while the plane is horizontal.</summary>
     private void CommitCutHeight()
     {
-        if (cutSync || cutPlane is null || cutCommitting) return;
+        if (cutSync || cutPlane is null) return;
         if (TryNumber(cutHeightBox, out var z) && Math.Abs(z - cutPlane.Center.Z) > 1e-9) cutPlane.SetHeight(z);
         RefreshCutPanel();
     }
 
     private void OnCutPlaneDragged(CutPlaneDrag drag)
     {
-        if (!CutPanelActive || cutPlane is null || cutCommitting) return;
+        if (!CutPanelActive || cutPlane is null) return;
         switch (drag.Kind)
         {
+            // handle 2 is the Dovetail mode's grabber on the plane's X axis (Bambu update_plate_center(Axis::X, ...))
             case StretchDragKind.Move:
                 cutDragFrom ??= cutPlane.Center;
-                cutPlane.MoveAlongNormal(drag.Delta, cutDragFrom);
+                if (drag.Handle == 2) cutPlane.MoveAlongX(drag.Delta, cutDragFrom); else cutPlane.MoveAlongNormal(drag.Delta, cutDragFrom);
                 cutMovement = drag.Delta;
                 break;
             case StretchDragKind.End:
-                if (cutDragFrom is { } from) cutPlane.MoveAlongNormal(drag.Delta, from);
+                if (cutDragFrom is { } from) { if (drag.Handle == 2) cutPlane.MoveAlongX(drag.Delta, from); else cutPlane.MoveAlongNormal(drag.Delta, from); }
                 cutDragFrom = null; cutMovement = 0;
                 break;
             default:
@@ -476,7 +494,7 @@ public sealed partial class MainWindow
 
     private void OnCutRingFinished(TransformGizmoDelta delta)
     {
-        if (!CutHandleActive || cutPlane is null || cutCommitting || delta.Mode != TransformGizmoMode.Rotate) return;
+        if (!CutHandleActive || cutPlane is null || delta.Mode != TransformGizmoMode.Rotate) return;
         var w = delta.WorldMatrix;
         cutPlane.Turn([w[0], w[1], w[2], w[4], w[5], w[6], w[8], w[9], w[10]]);
         cutRotationPreview = null;
@@ -492,17 +510,22 @@ public sealed partial class MainWindow
 
     private void RefreshCutView()
     {
-        if (!CutPanelActive || cutPlane is not { } plane) { viewport.SetCutGizmo(null); viewport.CutColorPlane = null; return; }
+        if (!CutPanelActive || cutPlane is not { } plane) { viewport.SetCutGizmo(null); viewport.CutColorPlane = null; viewport.CutDovetailClip = null; return; }
         var r = cutRotationPreview ?? plane.Rotation;
         var c = new Vector3((float)plane.Center.X, (float)plane.Center.Y, (float)plane.Center.Z);
         var x = new Vector3((float)r[0], (float)r[3], (float)r[6]); var y = new Vector3((float)r[1], (float)r[4], (float)r[7]); var n = new Vector3((float)r[2], (float)r[5], (float)r[8]);
         // a square whose corners are 1.5 radius from the centre
         var half = (float)(plane.Radius * 1.5 / Math.Sqrt(2));
-        var valid = (keepCutUpper?.IsChecked == true || keepCutLower?.IsChecked == true) && plane.CrossesObject;
+        var groove = CutGrooveShown(plane);
+        // Bambu render_cut_plane_and_grabbers: in Dovetail mode the plane's colour follows has_valid_groove alone. While that is
+        // not known yet (the scene's picker is being built) the plane keeps the colour it had.
+        if (cutDovetail && CutGrooveReach(plane, r) is { } reaches) cutGrooveColourValid = reaches;
+        var valid = cutDovetail ? cutGrooveColourValid : (keepCutUpper?.IsChecked == true || keepCutLower?.IsChecked == true) && plane.CrossesObject;
         try
         {
-            viewport.SetCutGizmo(new CutGizmoView(c, x, y, n, half, valid));
+            viewport.SetCutGizmo(new CutGizmoView(c, x, y, n, half, valid, groove));
             viewport.CutColorPlane = new Vector4(n, Vector3.Dot(n, c));
+            viewport.CutDovetailClip = CutDovetailPreview(c, x, y, n);
             ShowPlaneRings(c, r, new Vector3((float)(plane.BoxMax.X - plane.BoxMin.X), (float)(plane.BoxMax.Y - plane.BoxMin.Y), (float)(plane.BoxMax.Z - plane.BoxMin.Z)));
         }
         catch (ArgumentException) { viewport.SetCutGizmo(null); }
@@ -521,16 +544,18 @@ public sealed partial class MainWindow
             if (cutHeightBox is not null)
             {
                 if (!cutHeightBox.IsFocused) ShowCutBox(cutHeightBox, F2(plane.Center.Z));
-                cutHeightBox.IsEnabled = plane.IsHorizontal && !cutCommitting;
+                cutHeightBox.IsEnabled = plane.IsHorizontal;
             }
+            if (cutDovetail) cutToParts = false;   // Bambu switch_to_mode: the Dovetail mode has no cut to parts
             if (cutToParts) { keepCutUpper!.IsChecked = true; keepCutLower!.IsChecked = true; cutPlace[0] = cutPlace[1] = cutFlipHalf[0] = cutFlipHalf[1] = false; }
             var options = editor.CutOptionsSupported;
+            RefreshCutGrooveRows(plane);
             for (var half = 0; half < 2; half++)
             {
                 var keep = (half == 0 ? keepCutUpper : keepCutLower)!;
-                keep.IsEnabled = !cutToParts && !cutCommitting;
+                keep.IsEnabled = !cutToParts;
                 cutHalfLabels[half].Text = (cutToParts ? CutText("Part") : CutText("Object")) + (half == 0 ? "A" : "B");
-                var rowOn = keep.IsChecked == true && !cutToParts && !cutCommitting;
+                var rowOn = keep.IsChecked == true && !cutToParts;
                 cutKeepOrientation[half].IsChecked = !cutPlace[half] && !cutFlipHalf[half];
                 cutPlaceOnCut[half].IsChecked = cutPlace[half];
                 cutFlip[half].IsChecked = cutFlipHalf[half];
@@ -542,19 +567,19 @@ public sealed partial class MainWindow
             if (cutToPartsBox is not null)
             {
                 cutToPartsBox.IsChecked = cutToParts;
-                cutToPartsBox.IsEnabled = options && !cutCommitting;
+                cutToPartsBox.IsEnabled = options && !cutDovetail;
                 ToolTip.SetTip(cutToPartsBox, options ? null : LocalText.Get("This engine does not support this tool yet."));
                 ToolTip.SetShowOnDisabled(cutToPartsBox, true);
             }
             var keepAny = keepCutUpper?.IsChecked == true || keepCutLower?.IsChecked == true;
-            var crosses = plane.CrossesObject;
+            // Bambu can_perform_cut: a half kept and, in Dovetail mode, a valid groove (the plane's centre may then lie beside the
+            // object). A groove whose validity is not known yet is not valid.
+            var crosses = cutDovetail ? CutGrooveReach(plane, plane.Rotation) == true : plane.CrossesObject;
             if (cutValidation is not null)
                 cutValidation.Text = !keepAny ? CutText("Warning") + ": " + CutText("Invalid state. \nNo one part is selected to keep after cut")
-                    : !crosses ? LocalText.Get("The cut plane must pass through the selected object.") : "";
-            if (applyCutButton is not null) applyCutButton.IsEnabled = keepAny && crosses && !busy && !cutCommitting;
-            if (resetCutButton is not null) resetCutButton.IsEnabled = !busy && !cutCommitting;
-            foreach (var box in cutRotationBoxes) box.IsEnabled = !cutCommitting;
-            if (cutMovementBox is not null) cutMovementBox.IsEnabled = !cutCommitting;
+                    : crosses || cutDovetail ? "" : LocalText.Get("The cut plane must pass through the selected object.");   // Dovetail: no text, as Bambu
+            if (applyCutButton is not null) applyCutButton.IsEnabled = keepAny && crosses && !busy;
+            if (resetCutButton is not null) resetCutButton.IsEnabled = !busy;
         }
         finally { cutSync = false; }
         RefreshCutView();
@@ -569,6 +594,7 @@ public sealed partial class MainWindow
         var handle = viewport.CutGizmoActive;
         if (handle < 0) return null;
         if (cutDragFrom is null) return handle == 0 ? CutText("Drag to move the cut plane") : null;
+        if (handle == 2) return null;   // Bambu get_tooltip: the heights only for the plane and the grabber on the normal
         var (upper, lower) = cutPlane.Heights;
         var name = cutToParts ? CutText("Part") : CutText("Object");
         var lines = new List<string>();
@@ -579,7 +605,7 @@ public sealed partial class MainWindow
 
     private void RefreshSurgeryAvailability()
     {
-        if (CutPanelActive && !cutCommitting && (cutRevision != editor.Document.Revision || cutSelection != editor.Selection || IsPreviewMode || PaintModeActive)) CloseCutPanel();
+        if (CutPanelActive && (cutRevision != editor.Document.Revision || cutSelection != editor.Selection || IsPreviewMode || PaintModeActive)) CloseCutPanel();
         if (mirrorButton is not null)
         { var reason = SurgerySelectionReason(false); mirrorButton.IsEnabled = reason is null && !CutToolActive; ToolTip.SetTip(mirrorButton, LocalText.Get("Mirror") + (reason is null ? "" : "\n" + reason)); ToolTip.SetShowOnDisabled(mirrorButton, true); }
         if (cutButton is not null)
@@ -605,29 +631,70 @@ public sealed partial class MainWindow
     {
         if (cutPlane is not { } plane) return null;
         bool upper = keepCutUpper?.IsChecked == true, lower = keepCutLower?.IsChecked == true;
-        if (cutToParts) return new CutRequest(plane.WorldMatrix, true, true, CutToParts: true);
-        return new CutRequest(plane.WorldMatrix, upper, lower, cutPlace[0], cutPlace[1], cutFlipHalf[0], cutFlipHalf[1]);
+        if (cutToParts && !cutDovetail) return new CutRequest(plane.WorldMatrix, true, true, CutToParts: true);
+        return new CutRequest(plane.WorldMatrix, upper, lower, cutPlace[0], cutPlace[1], cutFlipHalf[0], cutFlipHalf[1], Groove: cutDovetail ? cutGroove : null);
     }
+
+    /// <summary>The cut's card (Bambu's progress text).</summary>
+    internal const string CuttingText = "Cutting model object";
 
     private async Task ApplyModelCutAsync()
     {
+        cutApplied = null; cutStopped = null; LastCutAftermath = null;
         // a value typed but not yet entered counts (Bambu takes a box's value when it loses focus)
-        if (CutPanelActive && !cutCommitting) { CommitCutRotation(); CommitCutMovement(); CommitCutHeight(); }
-        if (busy || closing || cutCommitting || !CutPanelActive || cutPlane is not { } plane || !plane.CrossesObject || CutRequestShown() is not { } request
-            || !request.KeepUpper && !request.KeepLower) return;
+        if (CutPanelActive) { CommitCutRotation(); CommitCutMovement(); CommitCutHeight(); CommitCutGrooveBoxes(); }
+        if (busy || closing || !CutPanelActive || cutPlane is null) return;
+        // Dovetail: the groove is judged with the scene's picker; wait for it, and never take "not known yet" for valid
+        if (await CutJudgedAsync() is { } unjudged)
+        {
+            var late = unjudged.ErrorCode == ErrorCode.Busy;
+            cutStopped = (late ? "timeout" : "picker_failed", unjudged);
+            status.Text = LocalText.Get(late ? CutPickerLateText : CutPickerFailedText);
+            return;
+        }
+        if (busy || closing || !CutPanelActive || cutPlane is not { } plane || CutRequestShown() is not { } request
+            || !(request.Groove is null ? plane.CrossesObject : CutGrooveReach(plane, plane.Rotation) == true) || !request.KeepUpper && !request.KeepLower) return;
         if (!(await PrepareWorkspaceNavigationAsync()).IsSuccess) return;
-        if (busy || closing || cutCommitting || !CutPanelActive) return;
+        if (busy || closing || !CutPanelActive) return;
         if (cutRevision != editor.Document.Revision || cutSelection != editor.Selection) { CloseCutPanel(); return; }
         viewport.CancelCutDrag(); viewport.CancelTransformGizmo();
-        cutCommitting = true; busy = true; UpdateAvailability(); RefreshCutPanel();
+        // Bambu perform_cut 1262-1268: a painted object is cut only after the user said Yes. No leaves everything as it is; the
+        // question comes before the tool closes, so the tool stays open.
+        if (CutObjectPainted)
+        {
+            if (!await AskCutPaintAsync()) { cutStopped = ("answered_no", new(ErrorCode.Cancelled, CutPaintDeclinedText)); return; }
+            if (busy || closing || !CutPanelActive) return;
+            if (cutRevision != editor.Document.Revision || cutSelection != editor.Selection) { CloseCutPanel(); return; }
+        }
+        // Bambu perform_cut closes the tool before it cuts (reset_all_gizmos, GLGizmoAdvancedCut.cpp 1270-1271): the tool is closed
+        // whatever the cut then does (done, cancelled, failed). What the next opening keeps is told at OpenCutPanel.
+        CloseCutPanel();
+        var cutting = true; busy = true; UpdateAvailability();
         KernelResult result;
-        // In the background with the busy card (one undo step: the document records the cut as one edit).
-        try { result = await SceneWorkAsync("Cutting model…", () => (ModelCutter ?? (r => editor.CutSelectedObjectAsync(r)))(request)); }
+        IReadOnlyList<CutResultPart> parts = [];
+        // In the background with the busy card and its Cancel button (one undo step: the document records the cut as one edit, and
+        // the repair of its open edges, when the user asks for it, is folded into that step). The card shows the engine's percent.
+        var beforeCut = editor.MarkBeforeCut();
+        using var cancel = new CancellationTokenSource();
+        void Progress(int percent) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (cutting) SetPlateProgressValue(percent); });
+        editor.CutProgress += Progress;
+        try
+        {
+            result = await SceneWorkAsync(CuttingText, async () =>
+            {
+                var cut = await (ModelCutter ?? (r => editor.CutSelectedObjectAsync(r, cancel.Token)))(request);
+                // the cut selected what it made: the open edges of each part, counted while the card is still up
+                if (cut.IsSuccess) parts = await editor.SelectedPartOpenEdgesAsync();
+                return cut;
+            }, r => r.IsSuccess, cancel.Cancel);
+        }
         catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
-        finally { busy = false; cutCommitting = false; }
+        finally { editor.CutProgress -= Progress; busy = false; cutting = false; }
         if (closing) return;
-        if (result.IsSuccess) { CloseCutPanel(); ApplySceneChange(); }
-        else { UpdateAvailability(); RefreshCutPanel(); await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.Cut); }
+        cutApplied = result;
+        if (result.IsSuccess) { ApplySceneChange(); LastCutAftermath = await OfferCutRepairAsync(parts, beforeCut); }
+        else if (result.ErrorCode == ErrorCode.Cancelled && cancel.IsCancellationRequested) UpdateAvailability();   // the user's Cancel: the model as before, no message (as Bambu)
+        else { UpdateAvailability(); await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.Cut); }
     }
 
     private bool TryHandleSurgeryKey(KeyEventArgs e)
@@ -640,7 +707,6 @@ public sealed partial class MainWindow
             ToggleCutPanel(); e.Handled = true; return true;
         }
         if (e.Key != Key.Escape || !CutPanelActive) return false;
-        if (cutCommitting) { e.Handled = true; return true; }
         CloseCutPanel(); UpdateAvailability(); e.Handled = true; return true;
     }
 }

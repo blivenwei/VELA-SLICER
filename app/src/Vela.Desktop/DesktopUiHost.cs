@@ -9,7 +9,7 @@ namespace Vela.Desktop;
 /// <summary>Owns the primary runtime and managed windows. The UI loop stays alive until owned exit cleanup completes.</summary>
 internal sealed class DesktopUiHost : IAsyncDisposable
 {
-    internal const string NoActivateVariable="VELA_TEST_NO_ACTIVATE";
+    internal const string NoActivateVariable=CliProtocol.NoActivateVariable;
     private static int noActivateLogged;
     private sealed class Entry(MainWindow window, Control root, Control tools){public MainWindow Window {get;}=window;public Control Root {get;}=root;public Control Tools {get;}=tools;}
     private readonly UiHostRuntime runtime;
@@ -326,6 +326,19 @@ internal sealed class DesktopUiHost : IAsyncDisposable
             return await runtime.PresentationManager.SelectAsync(old);
         }
         return restored;
+    }
+    /// <summary>The window of the program window that keeps a click on a project tab from doing anything now, or null.</summary>
+    internal Window? CliNavigationBlocker=>hostWindow?.NavigationBlocker;
+    /// <summary>A click on a project tab, for slicer-cli: the same presentation with the same refusals (the picture viewer covers
+    /// the tabs, so it refuses too); the result is handed back instead of shown in the message bar. Like the click it never asks
+    /// for the foreground.</summary>
+    internal async Task<KernelResult> CliSelectTabAsync(Guid id)
+    {
+        var host=hostWindow;
+        if(stopping||closingTabs||host is null||host.IsTransitionBusy)return new(ErrorCode.Busy,"A project tab is closing.");
+        if(!host.CanNavigate||ImageViewerOverlay.On(host) is not null)return new(ErrorCode.Busy,"Close the current dialog before switching projects.");
+        if(!windows.ContainsKey(id)||runtime.Sessions.FirstOrDefault(x=>x.SessionId==id) is not { } session)return new(ErrorCode.Cancelled,"Session is not open.");
+        return await PresentOnUiAsync(session,lifetime.Token,false);
     }
     internal Task<KernelResult> CliCloseTabAsync(Guid id)=>CloseTabAsync(id);
     private async Task<KernelResult> CloseTabAsync(Guid id)

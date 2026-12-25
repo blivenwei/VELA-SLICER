@@ -33,7 +33,7 @@ public static class SceneSummaryWriter
 
             // 混色调色板（照 RC2 bridge_mixed_palette）：启用的配方行；无定义时为 []。
             w.WritePropertyName("mixedFilaments");
-            MixedFilamentEdit.WritePalette(w, s.Config);
+            MixedFilamentEdit.WritePalette(w, s.MixConfig, s.MixSwitchAdded); // 读入时开关开的模型文档带自动行（D-MIX-008）
 
             w.WriteStartArray("objects");
             foreach (DocumentObject o in s.Objects)

@@ -215,7 +215,7 @@ public static class LayerRangesEdit
 
         DocumentObject obj = current.Objects[objectIndex];
         ImmutableArray<DocumentLayerRange> existing = obj.LayerRanges ?? [];
-        int filaments = MixedFilamentEdit.FilamentIdLimit(current.Config); // 混色虚拟号同样可选
+        int filaments = MixedFilamentEdit.FilamentIdLimit(current.MixConfig); // 混色虚拟号同样可选（含读入时开关开的自动行，D-MIX-008）
         var next = new List<DocumentLayerRange>(ranges.Length);
         foreach (LayerRangeInput r in ranges)
         {

@@ -56,8 +56,8 @@ public sealed partial class MainWindow
             .ToArray();
     }
 
-    /// <summary>Colour painting opens in the assembly view: its colours and painting go to the prepare model first, so the painting
-    /// steps and the "enter" after each of them start from the same parts.</summary>
+    /// <summary>Colour painting opens in the assembly view: its colours go to the prepare model first, so the painting steps and the
+    /// "enter" after each of them start from the same parts.</summary>
     private void PreparePaintInAssemblyModel()
     {
         if (!AssemblyModelShown) return;
@@ -90,6 +90,19 @@ public sealed partial class MainWindow
         if (result.IsSuccess) { assemblyViewUndo.Add(true); assemblyViewRedo.Clear(); status.Text = ""; }
         else status.Text = OperationFailureText.Line(SceneOperation.AssemblyView, result.ErrorCode, result.Message);
         UpdateAvailability();
+    }
+
+    /// <summary>Sets the project's explosion plan (stored form), or removes it with null: one step on the view's undo order
+    /// (slicer-cli ui assembly_view --explosion_plan / --clear_explosion_plan).</summary>
+    internal async Task<KernelResult> SetAssemblyExplosionPlanAsync(System.Text.Json.Nodes.JsonObject? plan)
+    {
+        if (!AssemblyModelShown) return new(ErrorCode.InvalidArgument, "The assembly view does not show the assembly model.");
+        var result = await AssemblyModelStepAsync(ct => editor.SetAssemblyExplosionPlanAsync(plan, ct));
+        if (closing) return result;
+        if (result.IsSuccess) { assemblyViewUndo.Add(true); assemblyViewRedo.Clear(); status.Text = ""; }
+        else status.Text = OperationFailureText.Line(SceneOperation.AssemblyView, result.ErrorCode, result.Message);
+        UpdateAvailability();
+        return result;
     }
 
     /// <summary>Saving from the assembly view writes its colours back first.</summary>

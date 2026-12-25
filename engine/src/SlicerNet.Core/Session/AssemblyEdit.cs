@@ -9,8 +9,12 @@ using SlicerNet.Core.Paint;
 
 namespace SlicerNet.Core.Session;
 
-/// <summary>装配模型编辑的结果：候选状态、装配撤销基线是否失效（原版 <c>m_assemble_undo_baseline_dirty</c>）、快照号。</summary>
-public sealed record AssemblyEditOutcome(SessionOutcome Outcome, bool BaselineReset = false, string? Token = null)
+/// <summary>
+/// 装配模型编辑的结果：候选状态、装配撤销基线是否失效（原版 <c>m_assemble_undo_baseline_dirty</c>）、快照号、这一步有没有改动工程。
+/// <see cref="ProjectChanged"/> 为假：这一步只有引擎派生或同步出来的数据（进入视图、拍快照、没有写回的离开、换回当前的快照），应用不把工程标成未保存
+/// （原版进入、离开都不标已修改，Plater.cpp 23899–23944；D-UI-024 第 10 节）。缺省为真：没有说明的一步按改动算。
+/// </summary>
+public sealed record AssemblyEditOutcome(SessionOutcome Outcome, bool BaselineReset = false, string? Token = null, bool ProjectChanged = true)
 {
     public bool Succeeded => Outcome.Succeeded;
 
@@ -27,8 +31,9 @@ public static class AssemblyEdit
 
     // ---- 请求分派 ----
 
-    /// <summary>按 <c>op</c> 分派：<c>enter</c>、<c>leave</c>、<c>transforms</c>、<c>extruder</c>、<c>snapshot</c>、<c>restore</c>。形状不合回
-    /// InvalidArgument。</summary>
+    /// <summary>按 <c>op</c> 分派：<c>enter</c>、<c>leave</c>、<c>transforms</c>、<c>extruder</c>、<c>explosion_plan</c>、<c>snapshot</c>、<c>restore</c>。
+    /// 形状不合回 InvalidArgument。快照连同爆炸方案一起存、一起放回；另记着拍它时各准备零件的打印变换（<see cref="AssemblySnapshots"/>），
+    /// 换回时给 <see cref="MeshShift"/> 对证用。</summary>
     public static AssemblyEditOutcome Apply(DocumentState state, JsonElement edit)
     {
         ArgumentNullException.ThrowIfNull(state);
@@ -42,20 +47,43 @@ public static class AssemblyEdit
             case "enter" when Only(edit, "op"):
                 return Enter(state);
             case "leave" when Only(edit, "op"):
-                return new(SessionOutcome.Ok(Leave(state)));
+                DocumentState left = Leave(state);
+                // 写回了耗材号才算改动（PushRenderState 没有东西要写时返回原数组；涂色不写回）；assembly_model.json 的文本换成序列化不算。
+                return new(SessionOutcome.Ok(left), ProjectChanged: left.Objects != state.Objects);
             case "transforms" when Only(edit, "op", "instances", "volumes"):
                 return Transforms(state, edit);
             case "extruder" when Only(edit, "op", "volumes", "extruder"):
                 return Extruder(state, edit);
+            case "explosion_plan" when Only(edit, "op", "plan"):
+                return Plan(state, edit);
             case "snapshot" when Only(edit, "op"):
-                return state.Assembly is { } a ? new(SessionOutcome.Ok(state), Token: AssemblySnapshots.Add(a)) : Invalid(NoModel);
+                return state.Assembly is { } a ? new(SessionOutcome.Ok(state), Token: AssemblySnapshots.Add(a, state.ExplosionPlan, state.Objects), ProjectChanged: false) : Invalid(NoModel);
             case "restore" when Only(edit, "op", "token"):
-                return edit.GetProperty("token") is { ValueKind: JsonValueKind.String } t && AssemblySnapshots.Find(t.GetString()!) is { } snap
-                    ? new(SessionOutcome.Ok(state with { Assembly = snap }))
-                    : Invalid("Unknown assembly snapshot.");
+                return Restore(state, edit);
             default:
                 return Invalid("Unknown assembly edit op or fields.");
         }
+    }
+
+    /// <summary>
+    /// 换回一张快照。快照里有两样：装配模型和爆炸方案，一起放回。换回的与当前的是同一批对象、方案原文也相同时不算改动（准备视图撤销 / 重做之后
+    /// 应用先发 restore 再发 enter）；只要方案不同（装配视图里撤销、重做"设置方案"）就算改动。方案按原文逐字符比：写法不同而内容
+    /// 相同的两份按不同算，偏保守。
+    /// 快照可能比准备零件现在的网格早（替换为 STL 之后换回较早的快照；模型模式重新读过文件）：零件改用当前的网格，网格在零件坐标系里
+    /// 挪过位的把位置补上（<see cref="PullMeshes"/>，D-UI-024 13.3 第 4 条）；快照记着的准备零件打印变换一并交过去，同形状、
+    /// 在文件里换了位置的替换靠它认（13.8.3）。有零件改了网格时基线失效，下一次进入回 baselineReset
+    /// （与改前"进入时发现网格换了"的结果相同）。准备模型不动。
+    /// </summary>
+    private static AssemblyEditOutcome Restore(DocumentState state, JsonElement edit)
+    {
+        if (edit.GetProperty("token") is not { ValueKind: JsonValueKind.String } t || AssemblySnapshots.Find(t.GetString()!) is not { } snap)
+        {
+            return Invalid("Unknown assembly snapshot.");
+        }
+
+        (ImmutableArray<DocumentObject> restored, bool rebound) = PullMeshes(state.Objects, snap.Assembly, seen: snap.Transforms);
+        return new(SessionOutcome.Ok(state with { Assembly = restored, ExplosionPlan = snap.Plan, AssemblyStale = state.AssemblyStale || rebound }),
+            ProjectChanged: !(state.Assembly is { } live && SameObjects(live, restored) && string.Equals(state.ExplosionPlan, snap.Plan, StringComparison.Ordinal)));
     }
 
     private static bool Only(JsonElement e, params string[] keys)
@@ -73,10 +101,39 @@ public static class AssemblyEdit
 
     private static AssemblyEditOutcome Invalid(string message) => new(SessionOutcome.Fail("InvalidArgument", message));
 
+    /// <summary>
+    /// 两份装配模型是不是同一批对象：同一个数组，或逐个是同一个对象。<c>enter</c> 每次都重建外层数组、没变的对象原样放回，所以准备视图
+    /// 改过又撤销之后，引擎回到的旧状态与应用手里的当前快照往往只是数组不同。对象不可变，引用相同内容就相同；内容相同但重建过的对象
+    /// 按不同算（偏保守，D-UI-024 10.5 第 2 条）。
+    /// </summary>
+    internal static bool SameObjects(ImmutableArray<DocumentObject> a, ImmutableArray<DocumentObject> b)
+    {
+        if (a == b)
+        {
+            return true;
+        }
+
+        if (a.IsDefault || b.IsDefault || a.Length != b.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (!ReferenceEquals(a[i], b[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // ---- 进入：派生与同步 ----
 
     /// <summary>
     /// 进入装配视图：未派生或"需要重派生"时派生；然后进入时同步。基线失效时 <see cref="AssemblyEditOutcome.BaselineReset"/> 为真（应用清空装配撤销栈）。
+    /// 派生、同步出来的数据不算改动工程（<see cref="AssemblyEditOutcome.ProjectChanged"/> 为假）。
     /// </summary>
     public static AssemblyEditOutcome Enter(DocumentState state)
     {
@@ -96,7 +153,7 @@ public static class AssemblyEdit
         }
 
         (prepare, assembly, bool changed) = SyncOnEnter(prepare, assembly, ref nextId);
-        return new(SessionOutcome.Ok(state with { Objects = prepare, Assembly = assembly, NextId = nextId, AssemblyStale = false }), reset || changed);
+        return new(SessionOutcome.Ok(state with { Objects = prepare, Assembly = assembly, NextId = nextId, AssemblyStale = false }), reset || changed, ProjectChanged: false);
     }
 
     /// <summary>
@@ -379,7 +436,15 @@ public static class AssemblyEdit
         return b?.ToImmutable() ?? assembly;
     }
 
-    /// <summary>装配 → 准备：只有一个模型零件的对象把耗材号写到对象上并删零件覆盖（耗材号不同或零件带覆盖时），否则写零件；涂色不同就拷贝。</summary>
+    /// <summary>
+    /// 装配 → 准备：零件在装配侧解析出的耗材号与准备侧不同才写：只有一个模型零件的对象写到对象上并删零件覆盖，否则写零件。
+    /// 没有东西要写时返回 <paramref name="prepare"/> 本身（<c>leave</c> 据此判断这一步有没有改动工程）。
+    /// 涂色不写回（D-UI-024 12.1 丁）：本库没有给装配零件涂色的操作，视图里的涂色画在源准备零件上，装配零件带的只是 <c>enter</c> 时从准备
+    /// 零件拉来的一份（<see cref="PullRenderState"/>、<see cref="PullMeshes"/>）。视图自己的撤销 / 重做放回较早的快照时这一份是旧的，
+    /// 写回去会把之后涂的盖掉。原版的涂色画在装配模型上，离开时写回（Plater.cpp 23403–23409）。
+    /// 本库差异（D-UI-024 10.5 第 1 条）：原版对只有一个模型零件的对象在耗材号相同时也把零件上的覆盖挪到对象上（Plater.cpp 23386–23393），
+    /// 只进出装配视图就改了准备模型；本库此时不写。
+    /// </summary>
     internal static ImmutableArray<DocumentObject> PushRenderState(ImmutableArray<DocumentObject> prepare, ImmutableArray<DocumentObject> assembly)
     {
         ImmutableArray<DocumentObject>.Builder p = prepare.ToBuilder();
@@ -412,24 +477,22 @@ public static class AssemblyEdit
                 int parts = po.Volumes.Count(v => v.Type == DocumentVolumeType.ModelPart);
                 DocumentObject nextObject = po;
                 DocumentVolume nextVolume = pv;
-                if (parts == 1)
+                // 两侧解析出的耗材号相同（视图里没有改过这个零件的耗材）：不写。
+                if (ExtruderId(po, pv) != from)
                 {
-                    int objExtruder = po.Config.TryGetValue("extruder", out string? oe) && DocumentImport.Atoi(oe) != 0 ? DocumentImport.Atoi(oe) : 1;
-                    bool overrideOnVolume = pv.Config.ContainsKey("extruder");
-                    if (objExtruder != from || overrideOnVolume)
+                    if (parts != 1)
                     {
-                        nextObject = nextObject with { Config = nextObject.Config.SetItem("extruder", Text(from)) };
-                        nextVolume = nextVolume with { Config = nextVolume.Config.Remove("extruder") };
+                        nextVolume = nextVolume with { Config = nextVolume.Config.SetItem("extruder", Text(from)) };
                     }
-                }
-                else if (ExtruderId(po, pv) != from)
-                {
-                    nextVolume = nextVolume with { Config = nextVolume.Config.SetItem("extruder", Text(from)) };
-                }
-
-                if (!SamePaint(av, nextVolume))
-                {
-                    nextVolume = nextVolume with { PaintColor = av.PaintColor, BasePaintColor = av.BasePaintColor };
+                    else
+                    {
+                        int objExtruder = po.Config.TryGetValue("extruder", out string? oe) && DocumentImport.Atoi(oe) != 0 ? DocumentImport.Atoi(oe) : 1;
+                        if (objExtruder != from || pv.Config.ContainsKey("extruder"))
+                        {
+                            nextObject = nextObject with { Config = nextObject.Config.SetItem("extruder", Text(from)) };
+                            nextVolume = nextVolume with { Config = nextVolume.Config.Remove("extruder") };
+                        }
+                    }
                 }
 
                 if (!ReferenceEquals(nextVolume, pv) || !ReferenceEquals(nextObject, po))
@@ -443,8 +506,17 @@ public static class AssemblyEdit
         return changed ? p.ToImmutable() : prepare;
     }
 
-    /// <summary>原版 <c>sync_assemble_mesh_from_prepare</c>（23562–23604）：准备零件换了网格的，装配零件改用新网格。</summary>
-    internal static (ImmutableArray<DocumentObject>, bool) PullMeshes(ImmutableArray<DocumentObject> prepare, ImmutableArray<DocumentObject> assembly)
+    /// <summary>
+    /// 原版 <c>sync_assemble_mesh_from_prepare</c>（23562–23604）：准备零件换了网格的，装配零件改用新网格（连同涂色与来源记录）。
+    /// 原版这一步不动位置。这里网格在零件坐标系里挪过位的（替换为 STL、归一到读入不动点：打印变换补上了网格中心的位移），
+    /// 装配位置补同样多，零件在装配视图里原地不动（D-UI-024 13.3 第 3 条）。位移有两个来路：换网格的那一步自己知道的
+    /// （<paramref name="known"/>：零件 GUID → 位移，零表示不补）；不知道的从两边的来源记录认（<see cref="MeshShift"/>）。
+    /// 进入视图、换回快照、准备视图换网格之后的当场传播共用。<paramref name="seen"/> 只有换回快照时给：拍快照时各准备零件的
+    /// 打印变换（零件 GUID → 变换）。
+    /// </summary>
+    internal static (ImmutableArray<DocumentObject>, bool) PullMeshes(
+        ImmutableArray<DocumentObject> prepare, ImmutableArray<DocumentObject> assembly, IReadOnlyDictionary<string, MeshOffset>? known = null,
+        IReadOnlyDictionary<string, Affine34>? seen = null)
     {
         Dictionary<string, (DocumentObject Object, DocumentVolume Volume)> src = PrepareByGuid(prepare);
         ImmutableArray<DocumentObject>.Builder? b = null;
@@ -459,7 +531,9 @@ public static class AssemblyEdit
                     && !ReferenceEquals(av.Mesh, s.Volume.Mesh))
                 {
                     vols ??= ao.Volumes.ToBuilder();
-                    vols[vi] = av with { Mesh = s.Volume.Mesh, PaintColor = s.Volume.PaintColor, BasePaintColor = s.Volume.BasePaintColor, OtherPaint = s.Volume.OtherPaint };
+                    vols[vi] = Rebound(av, s.Volume, known is not null && known.TryGetValue(av.AssemblySource, out MeshOffset k)
+                        ? k
+                        : MeshShift(av, s.Volume, seen is not null && seen.TryGetValue(av.AssemblySource, out Affine34 t) ? t : null));
                 }
             }
 
@@ -471,6 +545,120 @@ public static class AssemblyEdit
         }
 
         return b is null ? (assembly, false) : (b.ToImmutable(), true);
+    }
+
+    /// <summary>装配零件改用准备零件的网格：网格、涂色、来源记录取准备零件的（来源记录里的源偏移说的是这份网格的位置，要跟着网格走，
+    /// 之后拍的快照才对得上）；网格挪过位（<paramref name="shift"/> 非零）时位置补上。</summary>
+    private static DocumentVolume Rebound(DocumentVolume av, DocumentVolume pv, MeshOffset? shift)
+    {
+        DocumentVolume bound = av with
+        {
+            Mesh = pv.Mesh,
+            PaintColor = pv.PaintColor,
+            BasePaintColor = pv.BasePaintColor,
+            OtherPaint = pv.OtherPaint,
+            SourceCleared = pv.SourceCleared,
+            SourceFile = pv.SourceFile,
+            SourceOffset = pv.SourceOffset,
+            SourceObjectIndex = pv.SourceObjectIndex,
+            SourceVolumeIndex = pv.SourceVolumeIndex,
+            SourceInInches = pv.SourceInInches,
+            SourceInMeters = pv.SourceInMeters,
+        };
+        return shift is { } d && !(d.X == 0 && d.Y == 0 && d.Z == 0) ? bound with { Assemble = AssemblePose.Shifted(AssemblePose.Volume(av), d.X, d.Y, d.Z) } : bound;
+    }
+
+    /// <summary>
+    /// 准备零件的网格相对装配零件带的那一份，在零件坐标系里挪了多少：两边源偏移之差（"源坐标 = 网格坐标 + 源偏移"；替换为 STL 时
+    /// 打印变换补的就是新旧零件的源偏移之差，<see cref="VolumeReloadEdit"/>）。只在换回快照、进入视图时用：那时只有两份零件可比，
+    /// 换网格的那一步已经过去。没挪或认不出来时 null，位置不动（改前的行为）。认不出来的有三种，都是"源偏移变了而网格没挪"：
+    /// <list type="bullet">
+    /// <item>任一边换算过单位：换算把源偏移清掉、零件偏移另有规则。</item>
+    /// <item>任一边的源偏移不能比（<see cref="Recorded"/>）。</item>
+    /// <item>两份网格形状相同、还在同一个位置（<see cref="SamePlace"/>）：模型模式重新读过文件、单位换算过去又换算回来。</item>
+    /// </list>
+    /// 第三种里混着另一种情形：换上去的是同一个形状、只是在文件里的位置不同（或换成别的形状之后又重新加载回原来的形状：重新加载
+    /// 保留旧的源偏移）。那时替换给打印变换补了这个差，零件在对象里挪了，装配位置也要补。只看两份零件分不出来，要在打印变换里
+    /// 找凭据（D-UI-024 13.8.3）：<paramref name="seen"/> 是装配零件那一份位置所对的准备状态里这个零件的打印变换（换回快照时
+    /// 由快照给；进入视图、替换之前的对齐没有，为 null）。准备零件现在的打印变换等于它再平移这个差（与替换那一步同一个算式），
+    /// 而且不等于它本身，才按这个差补；否则不补。
+    /// </summary>
+    internal static MeshOffset? MeshShift(DocumentVolume av, DocumentVolume pv, Affine34? seen = null)
+    {
+        if (av.SourceInInches || av.SourceInMeters || pv.SourceInInches || pv.SourceInMeters || Recorded(av) is not { } a || Recorded(pv) is not { } p)
+        {
+            return null;
+        }
+
+        MeshOffset d = p.Minus(a);
+        if (d.X == 0 && d.Y == 0 && d.Z == 0)
+        {
+            return null;
+        }
+
+        if (!SamePlace(av.Mesh, pv.Mesh))
+        {
+            return d;
+        }
+
+        return seen is { } then && SameTransform(pv.Transform, AssemblePose.Shifted(then, d.X, d.Y, d.Z)) && !SameTransform(pv.Transform, then) ? d : null;
+    }
+
+    /// <summary>两个变换相同：平移各分量相差不到 0.001 mm（同 <see cref="SamePlace"/> 比坐标的容差），线性部分各元素相差不到 1e-6。</summary>
+    private static bool SameTransform(Affine34 a, Affine34 b) =>
+        Math.Abs(a.A03 - b.A03) < 1e-3 && Math.Abs(a.A13 - b.A13) < 1e-3 && Math.Abs(a.A23 - b.A23) < 1e-3
+        && Math.Abs(a.A00 - b.A00) < 1e-6 && Math.Abs(a.A01 - b.A01) < 1e-6 && Math.Abs(a.A02 - b.A02) < 1e-6
+        && Math.Abs(a.A10 - b.A10) < 1e-6 && Math.Abs(a.A11 - b.A11) < 1e-6 && Math.Abs(a.A12 - b.A12) < 1e-6
+        && Math.Abs(a.A20 - b.A20) < 1e-6 && Math.Abs(a.A21 - b.A21) < 1e-6 && Math.Abs(a.A22 - b.A22) < 1e-6;
+
+    /// <summary>各准备零件的打印变换（模型零件，按 GUID，同 GUID 先到者）：拍快照时记下，见 <see cref="AssemblySnapshots"/>。</summary>
+    internal static Dictionary<string, Affine34> PartTransforms(ImmutableArray<DocumentObject> prepare)
+    {
+        var map = new Dictionary<string, Affine34>(StringComparer.Ordinal);
+        if (prepare.IsDefault)
+        {
+            return map;
+        }
+
+        foreach (DocumentObject o in prepare)
+        {
+            foreach (DocumentVolume v in o.Volumes)
+            {
+                if (v.Type == DocumentVolumeType.ModelPart && !string.IsNullOrEmpty(v.PartGuid))
+                {
+                    map.TryAdd(v.PartGuid, v.Transform);
+                }
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// 能拿来比的源偏移：没记的按零（写文件时也是零，读回来还是零）。来源已清空而内存里还记着非零偏移的不能比，返回 null：
+    /// 这是基本体（居中量只记在内存里，<see cref="VolumeEdit.Primitive"/>），文件里不写，重新读入后变成零，拿它比会把没挪过的零件挪走。
+    /// </summary>
+    private static MeshOffset? Recorded(DocumentVolume v) =>
+        v.SourceOffset is not { } o ? default(MeshOffset) : v.SourceCleared && !(o.X == 0 && o.Y == 0 && o.Z == 0) ? null : o;
+
+    /// <summary>两份网格是同一个形状、在同一个位置：顶点数、三角形数相同，坐标逐个相差不到 0.001 mm（单精度换算一个来回的误差远小于它）。</summary>
+    private static bool SamePlace(DocumentMesh a, DocumentMesh b)
+    {
+        double[] x = a.CoordinatesMm, y = b.CoordinatesMm;
+        if (x.Length != y.Length || a.Triangles.Length != b.Triangles.Length)
+        {
+            return false;
+        }
+
+        for (int k = 0; k < x.Length; k++)
+        {
+            if (!(Math.Abs(x[k] - y[k]) < 1e-3))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static (double X, double Y, double Z) Scale(Affine34 m) => PaintLinAlg.ScalingFactor(m);
@@ -695,7 +883,8 @@ public static class AssemblyEdit
 
     // ---- 离开、删除传播、改名 ----
 
-    /// <summary>离开装配视图或在视图里存工程：颜色与涂色写回准备模型，<see cref="DocumentState.AssemblyJson"/> 换成装配模型的序列化。未派生时原样。</summary>
+    /// <summary>离开装配视图或在视图里存工程：视图里改过的耗材号写回准备模型（涂色不写回，见 <see cref="PushRenderState"/>），
+    /// <see cref="DocumentState.AssemblyJson"/> 换成装配模型的序列化。未派生时原样。</summary>
     public static DocumentState Leave(DocumentState state)
     {
         ArgumentNullException.ThrowIfNull(state);
@@ -774,6 +963,28 @@ public static class AssemblyEdit
         }
 
         return changed ? after with { Assembly = result.ToImmutable(), AssemblyStale = true } : after;
+    }
+
+    /// <summary>
+    /// 准备视图换了零件网格（替换为 STL、从磁盘重新加载）的传播：零件还是原来的 GUID，装配模型里指着它的零件当场改用新网格，
+    /// 位置补上这一步给打印变换补的同一个位移（<paramref name="shifts"/>：零件 GUID → 位移，零表示不补）；基线失效。
+    /// 先把装配模型对齐到这一步之前的网格（中间有过不传播的换网格：简化、修复、局部拉伸），已知的位移才是相对装配零件手里那份网格的。
+    /// 当场做而不等到进入视图：不进视图直接存盘时写出的装配文本也要是补过的位置，文本里没有网格中心，写错了事后认不出来
+    /// （D-UI-024 13.3 第 2 条）。未派生或没有零件换网格时原样返回。
+    /// </summary>
+    public static DocumentState PropagateMeshes(DocumentState before, DocumentState after, IReadOnlyDictionary<string, MeshOffset> shifts)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(shifts);
+        if (after.Assembly is not { } assembly)
+        {
+            return after;
+        }
+
+        (assembly, bool synced) = PullMeshes(before.Objects, assembly);
+        (assembly, bool pulled) = PullMeshes(after.Objects, assembly, shifts);
+        return synced || pulled ? after with { Assembly = assembly, AssemblyStale = true } : after;
     }
 
     /// <summary>准备视图改零件名的同步（原版 <c>sync_assemble_volume_name</c>，23497–23523）：引用该 GUID 的第一个装配零件改同名。</summary>
@@ -948,6 +1159,35 @@ public static class AssemblyEdit
     }
 
     /// <summary>
+    /// 设置或清除分组爆炸的方案（D-UI-024 第 11 节）：<c>plan</c> 为一个 JSON 对象（照原文存，不解读，UTF-8 不超过
+    /// <see cref="ExplosionPlanEntry.MaxBytes"/>）或 <c>null</c>（清除）。与装配视图里的移动同一条路：进装配快照，不动准备模型。
+    /// </summary>
+    public static AssemblyEditOutcome Plan(DocumentState state, JsonElement edit)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.Assembly is null)
+        {
+            return Invalid(NoModel);
+        }
+
+        const string Shape = "Assembly explosion plan takes plan: a JSON object of at most 256 KiB, or null to clear it.";
+        if (!edit.TryGetProperty("plan", out JsonElement plan))
+        {
+            return Invalid(Shape);
+        }
+
+        if (plan.ValueKind == JsonValueKind.Null)
+        {
+            return new(SessionOutcome.Ok(state with { ExplosionPlan = null }));
+        }
+
+        string text = plan.GetRawText();
+        return plan.ValueKind == JsonValueKind.Object && ExplosionPlanEntry.Acceptable(text)
+            ? new(SessionOutcome.Ok(state with { ExplosionPlan = text }))
+            : Invalid(Shape);
+    }
+
+    /// <summary>
     /// 装配零件是否可打印（原版 <c>sync_assemble_printable_from_prepare</c>，23255–23299）：源准备对象与其各实例都可打印；没有源时可打印。
     /// </summary>
     public static bool Printable(ImmutableArray<DocumentObject> prepare, DocumentVolume assemblyVolume)
@@ -974,20 +1214,35 @@ public static class AssemblyEdit
     }
 }
 
-/// <summary>装配撤销栈的快照：引擎按快照号留装配模型（不可变，共用网格，存一份引用很便宜）；进程内有效，至多留 512 份（先存的先丢）。</summary>
+/// <summary>装配撤销栈的快照：引擎按快照号留装配模型（不可变，共用网格，存一份引用很便宜）和当时的爆炸方案原文；进程内有效，至多留 512 份（先存的先丢）。
+/// 另记着拍快照时各准备零件的打印变换（零件 GUID → 变换）：快照里的位置是对着那时的准备状态摆的，换回到另一个准备状态上时
+/// 靠它认"同形状、在文件里换了位置的替换"（<see cref="AssemblyEdit.MeshShift"/>，D-UI-024 13.8.3）。只在内存里，不写文件。</summary>
 public static class AssemblySnapshots
 {
     private const int Capacity = 512;
     private static readonly object Gate = new();
-    private static readonly Dictionary<string, ImmutableArray<DocumentObject>> Store = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (ImmutableArray<DocumentObject> Assembly, string? Plan, IReadOnlyDictionary<string, Affine34> Transforms)> Store = new(StringComparer.Ordinal);
     private static readonly Queue<string> Order = new();
 
-    public static string Add(ImmutableArray<DocumentObject> assembly)
+    // 上一张快照所对的准备对象与它们的变换表：视图里每一步拍一张，准备模型没变时共用同一张表。
+    private static ImmutableArray<DocumentObject> lastPrepare;
+    private static IReadOnlyDictionary<string, Affine34>? lastTransforms;
+
+    /// <param name="assembly">装配模型。</param>
+    /// <param name="plan">爆炸方案原文。</param>
+    /// <param name="prepare">拍快照时的准备模型：只取各模型零件的打印变换。</param>
+    public static string Add(ImmutableArray<DocumentObject> assembly, string? plan, ImmutableArray<DocumentObject> prepare)
     {
         string token = Guid.NewGuid().ToString("N");
         lock (Gate)
         {
-            Store[token] = assembly;
+            if (lastTransforms is null || !AssemblyEdit.SameObjects(prepare, lastPrepare))
+            {
+                lastPrepare = prepare;
+                lastTransforms = AssemblyEdit.PartTransforms(prepare);
+            }
+
+            Store[token] = (assembly, plan, lastTransforms);
             Order.Enqueue(token);
             while (Order.Count > Capacity)
             {
@@ -998,11 +1253,11 @@ public static class AssemblySnapshots
         return token;
     }
 
-    public static ImmutableArray<DocumentObject>? Find(string token)
+    public static (ImmutableArray<DocumentObject> Assembly, string? Plan, IReadOnlyDictionary<string, Affine34> Transforms)? Find(string token)
     {
         lock (Gate)
         {
-            return Store.TryGetValue(token, out ImmutableArray<DocumentObject> a) ? a : null;
+            return Store.TryGetValue(token, out (ImmutableArray<DocumentObject> Assembly, string? Plan, IReadOnlyDictionary<string, Affine34> Transforms) s) ? s : null;
         }
     }
 }

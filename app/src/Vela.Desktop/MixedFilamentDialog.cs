@@ -165,8 +165,10 @@ internal sealed partial class MixedFilamentDialog
         ratioTrack.Changed += _ => { if (!updating) { if (mode == 2) matchByTarget = false; QueuePreview(); } };
         triangle.Changed += () => { if (!updating) { if (mode == 2) matchByTarget = false; QueuePreview(); } };
         minimum.ValueChanged += (_, _) => { minimumLabel.Text = ((int)minimum.Value).ToString(CultureInfo.InvariantCulture) + "%"; if (!updating) { matchByTarget = true; QueuePreview(); } };
-        pattern.TextChanged += (_, _) => { if (!updating) QueuePreview(); };
-        target.TextChanged += (_, _) => { if (!updating) { matchByTarget = true; UpdateTargetColor(); QueuePreview(); } };
+        // TextChanging, not TextChanged: that one is raised after the new text was drawn, when updating is over, so a saved mix and a chosen
+        // recommendation, whose colour is written into the box, would be matched again
+        pattern.TextChanging += (_, _) => { if (!updating) QueuePreview(); };
+        target.TextChanging += (_, _) => { if (!updating) { matchByTarget = true; UpdateTargetColor(); QueuePreview(); } };
         layers.ValueChanged += (_, _) => { if (!updating) QueuePreview(); };
         FitModeTabs();
         Window.Opened += (_, _) =>

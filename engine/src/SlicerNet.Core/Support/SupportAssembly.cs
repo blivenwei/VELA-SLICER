@@ -10,7 +10,7 @@ using LayerAreas = SlicerNet.Core.Support.SupportCommon.LayerAreas;
 namespace SlicerNet.Core.Support;
 
 /// <summary>
-/// 有机树第 5 步的逐层组装〔Lix：TreeSupport3D.cpp、SupportCommon.cpp〕：基体、顶部接触与界面、过渡层、底部接触与底部界面（最低一片照原版不出线）、首层法兰、brim 区与碰撞扣除；随后做不重叠断言（失败 70）。
+/// 有机树第 5 步的逐层组装〔Lix：TreeSupport3D.cpp、SupportCommon.cpp〕：基体、顶部接触与界面、过渡层、底部接触与底部界面（最低一片照原版不出线）、首层法兰、brim 区与碰撞扣除；随后做不重叠断言（测试 / CI 失败 70；生产中削掉重叠后继续，ADR-057 4.2）。
 /// 照原版不做悬空删除；按原版阶段级行为自写，不逐函数对照、不翻译代码。坐标为参照实例的任务坐标，平移复用由调用方做。
 /// </summary>
 internal static partial class SupportAssembly
@@ -18,10 +18,10 @@ internal static partial class SupportAssembly
     internal static readonly SupportAreaUse[] Uses = SupportCommon.Uses;
 
     /// <summary>组装一个复用组（参照实例坐标）：成形结果 + S4 顶盖 → 每层四种用途；首层法兰；扣碰撞；不重叠断言。<paramref name="layer0Body"/>：第 0 层基体在首层法兰外扩之前的区域（有筏或无第 0 层时为空），
-    /// 供出线前只扣法兰外扩出的部分。</summary>
+    /// 供出线前只扣法兰外扩出的部分。<paramref name="trimmed"/>：不重叠断言在生产中削过的层（严格模式恒为空）。</summary>
     internal static List<SupportLayer> Assemble(
         TreeGrowthResult trees, TreeShaping.Shaped shaped, ModelVolumes v, LayerSet grid, OrganicSupportSettings s, ParallelOptions parallel, out PolygonSet layer0Body,
-        SafetyObstacles? obstacles = null)
+        out List<SupportOverlapTrim> trimmed, SafetyObstacles? obstacles = null)
     {
         var a = new Assembler(trees, shaped, v, grid, s, parallel, obstacles);
         a.Build();
@@ -32,7 +32,7 @@ internal static partial class SupportAssembly
 
         a.Clean();
         a.Flange();
-        a.AssertSafe();
+        trimmed = a.AssertSafe();
         layer0Body = a.Layer0Body;
         return a.Output();
     }
@@ -119,10 +119,11 @@ internal static partial class SupportAssembly
             });
         }
 
+        /// <summary>body = 本物体未简化轮廓 ⊕ xy_min（圆角，<see cref="SupportCommon.ObjectClearance"/>；第 0 层取 min(首层间隙, xy_min)）∪ 外部障碍。</summary>
         internal static PolygonSet Body(SupportGeo g, ModelVolumes v, CommonSupportParameters c, OrganicTreeParameters p, int layer)
         {
-            long xy = layer == 0 ? Math.Min(Math.Max(0, c.FirstLayerGapNm), p.XyMinNm) : p.XyMinNm;
-            return g.Union([g.Offset(v.ModelOutline(layer), xy, JoinKind.Square, 2.0), v.ExternalObstacle(layer)]);
+            long xy = SupportCommon.AssertClearanceNm(layer == 0, c.FirstLayerGapNm, p.XyMinNm);
+            return g.Union([SupportCommon.ObjectClearance(g, v.ModelOutline(layer), xy), v.ExternalObstacle(layer)]);
         }
 
         /// <summary>all = body ∪ 轮廓间隙。</summary>
@@ -407,7 +408,28 @@ internal static partial class SupportAssembly
             });
         }
 
-        internal void AssertSafe() => SupportCommon.AssertNoOverlap(_n, Violates, _parallel);
+        /// <summary>
+        /// 不重叠断言（S-SUP-001 第 6 节第 2 条；S-SUP-002 6.3）。严格模式（测试 / CI）违例即抛（失败 70）。生产中（ADR-057 4.2）违例的层各用途减去断言判它的同一份障碍后继续，
+        /// 返回削过的层（<see cref="SupportCommon.EnforceNoOverlap"/>）。
+        /// </summary>
+        internal List<SupportOverlapTrim> AssertSafe() => SupportCommon.EnforceNoOverlap(_n, Violates, Trim, k => _grid[k].TopNm, _parallel);
+
+        /// <summary>生产中的违例层：首层基体减 body，其余用途减 body ∪ 轮廓间隙（当场求，与断言同一函数、同一输入）；Bambu 版的闪电线是另算的线、不在四种用途里，
+        /// 同样裁到 body ∪ 轮廓间隙之外。返回削掉的面积（nm²）。</summary>
+        private double Trim(int k)
+        {
+            PolygonSet body = Ops(g => SafetyObstacles.Body(g, _v, _c, _p, k));
+            PolygonSet? all = null;
+            PolygonSet All() => all ??= Ops(g => SafetyObstacles.All(g, _v, body, k));
+            double removed = SupportCommon.CutOverlap(_areas[k], k == 0, body, All, Ops);
+            if (_lightning?[k] is { Count: > 0 } lines)
+            {
+                PolygonSet obstacle = All();
+                _lightning[k] = Ops0(g => g.Infill.ClipLinesOutside(lines, obstacle));
+            }
+
+            return removed;
+        }
 
         private bool Violates(int k)
         {

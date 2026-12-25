@@ -97,8 +97,8 @@ public sealed partial class SceneViewport
     private unsafe void DrawRanges(GlInterface gl, int[] first, int total, Func<int, int, int, IEnumerable<(int Start, int Count, uint? Color)>>? segments,
         Matrix4x4[]? deltas, (float Factor, float Units)? baseOffset)
     {
-        bool[] flags, movingFlags; byte[] partly, layers; Vector3 offset;
-        lock (paintGate) { flags = selectedMeshes; movingFlags = movingMeshes; partly = meshPartlyInside; offset = moveOffset; layers = DrawnLayers(); }
+        bool[] flags, movingFlags; byte[] partly, layers; Vector3 offset; bool plain;
+        lock (paintGate) { flags = selectedMeshes; movingFlags = movingMeshes; partly = meshPartlyInside; offset = moveOffset; layers = DrawnLayers(); plain = selectionPlain; }
         // Modifier-like volumes (layer 1) draw later in the transparent pass, hidden ones (2) not at all.
         var layered = layers.Length == flags.Length && layers.Any(x => x != 0);
         var vertexCount = total;
@@ -125,10 +125,10 @@ public sealed partial class SceneViewport
                 }
                 var kind = Kind(mesh);
                 SetRangeOffset(gl, baseOffset, (kind & 1) != 0);
-                if (highlightLocation >= 0) glUniform1i(highlightLocation, (kind & 1) != 0 && standIn is null && !Overridden(mesh) ? 1 : 0);
+                if (highlightLocation >= 0) glUniform1i(highlightLocation, (kind & 1) != 0 && !plain && standIn is null && !Overridden(mesh) ? 1 : 0);
                 UniformCutColor((kind & 1) != 0 && standIn is null);
                 UniformMoveOffset((kind & 4) != 0 ? offset : Vector3.Zero);
-                SetOutsideCheck((kind & 2) != 0);
+                SetOutsideCheck((kind & 2) != 0 && !plain);
                 if (standIn is { } s) UniformMeshMatrix(gl, BakedTransforms.Of(deltas, mesh) * s); else UniformMeshPreview(gl, mesh, (kind & 1) != 0, deltas);
                 UniformDecalProjection(gl, projection, mesh);
                 if (segments is null)
@@ -183,10 +183,10 @@ public sealed partial class SceneViewport
             if (count > 0 && (kind & 8) == 0)
             {
                 SetRangeOffset(gl, baseOffset, (kind & 1) != 0);
-                glUniform1i(highlightLocation, (kind & 1) != 0 ? 1 : 0);
+                glUniform1i(highlightLocation, (kind & 1) != 0 && !plain ? 1 : 0);
                 UniformCutColor((kind & 1) != 0);
                 UniformMoveOffset((kind & 4) != 0 ? offset : Vector3.Zero);
-                SetOutsideCheck((kind & 2) != 0);
+                SetOutsideCheck((kind & 2) != 0 && !plain);
                 UniformTransformPreview(gl, (kind & 1) != 0);
                 gl.DrawArrays(0x0004, start, count);
             }
@@ -201,7 +201,7 @@ public sealed partial class SceneViewport
 
     private unsafe void RenderSelectionBox(GlInterface gl, Matrix4x4 matrix)
     {
-        if (flatProgram == 0) return;
+        if (flatProgram == 0 || SelectionFrameHidden) return;
         float[] lines; bool upload;
         lock (paintGate) { lines = selectionLines; upload = selectionLinesDirty; selectionLinesDirty = false; }
         if (selectionVertexArray == 0) { selectionVertexArray = gl.GenVertexArray(); selectionVertexBuffer = gl.GenBuffer(); upload = true; }

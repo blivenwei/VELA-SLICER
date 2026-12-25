@@ -42,6 +42,39 @@ public sealed partial class EditorSession
         return new(ErrorCode.Success, before.Value.Binding.SnapshotId);
     }
 
+    /// <summary>Above the bound the oldest restore points are released (their history steps then report that they can no longer be
+    /// undone or redone).</summary>
+    private async Task TrimProjectRestorePointsAsync()
+    {
+        while (!projectGeometryRecoveryBlocked && projectRestorePoints.Count > MaximumProjectRestorePoints && TryDequeueEvictable(out var evicted))
+            await ReleaseProjectSnapshotAsync(evicted);
+    }
+
+    /// <summary>The current state lost its restore point <paramref name="replaced"/> to an in-place publish that changed the prepare
+    /// model (leaving the assembly view with a filament written back, entering it with a new baseline): it gets a new
+    /// one. The old point is released first unless another history state still comes back through it, so the new one takes its
+    /// place in the budget. One attempt, without the eviction a refused capture otherwise starts: this point serves a later
+    /// "undo, then redo back to this state" and is not worth the restore point of an older step. Refused, the state stays without
+    /// one and the step back to it reports that its snapshot was released.</summary>
+    private async Task ReplaceProjectRestorePointAsync(Guid replaced)
+    {
+        var start = Document.Snapshot();
+        if (start.ProjectAuthority is null) return;
+        if (replaced != protectedRestorePoint && !Document.RestorePointAttached(replaced)
+            && projectRestorePoints.FirstOrDefault(x => x.Binding.SnapshotId == replaced) is { } orphan)
+        {
+            var kept = projectRestorePoints.Where(x => !ReferenceEquals(x, orphan)).ToArray();
+            projectRestorePoints.Clear();
+            foreach (var point in kept) projectRestorePoints.Enqueue(point);
+            await ReleaseProjectSnapshotAsync(orphan);
+        }
+        var captured = await CaptureProjectSnapshotAsync(start.Revision, CancellationToken.None);
+        if (!captured.IsSuccess || captured.Value is null) return;
+        if (!Document.AttachRestorePoint(start.Revision, captured.Value.Binding.SnapshotId)) { await ReleaseProjectSnapshotAsync(captured.Value); return; }
+        projectRestorePoints.Enqueue(captured.Value);
+        await TrimProjectRestorePointsAsync();
+    }
+
     public Task<KernelResult> AddProjectFilamentAsync(string? colour = null, string? preset = null, CancellationToken ct = default) =>
         ChangeWithRestorePointsAsync((scene, authority) =>
             ("project-filament-count", new ProjectFilamentCountInput(SessionId, authority.AuthorityId, authority.NativeRevision, scene.Revision,
@@ -120,6 +153,7 @@ public sealed partial class EditorSession
         // A request that changes nothing or is invalid answers before a snapshot is taken (failed attempts must not evict valid history).
         var (_, _, early) = change(start, startAuthority);
         if (early is not null) return early;
+        var plateBefore = startAuthority.ActivePlateId;
         // Restore point of the state before the change: the one it already has, else a new capture; a refused capture leaves no undo.
         var existing = Document.CurrentRestorePoint(start.Revision);
         var undoable = existing != Guid.Empty && projectRestorePoints.Any(x => x.Binding.SnapshotId == existing);
@@ -156,8 +190,9 @@ public sealed partial class EditorSession
             if (after.IsSuccess && Document.AttachRestorePoint(start.Revision + 1, after.Value!.Binding.SnapshotId)) projectRestorePoints.Enqueue(after.Value);
             else if (after.IsSuccess) await ReleaseProjectSnapshotAsync(after.Value);
         }
-        while (!projectGeometryRecoveryBlocked && projectRestorePoints.Count > MaximumProjectRestorePoints && TryDequeueEvictable(out var evicted))
-            await ReleaseProjectSnapshotAsync(evicted);
+        await TrimProjectRestorePointsAsync();
+        // A rollback to a restore point taken on another plate selects that plate (FollowEnginePlateAsync).
+        if (Document.Snapshot().ProjectAuthority is { } now && now.ActivePlateId != plateBefore) ActivePlateChanged?.Invoke();
         return changed.IsSuccess && !undoable ? new(ErrorCode.Success, ProjectCountNotUndoable) : changed;
     }
 
@@ -201,6 +236,8 @@ public sealed partial class EditorSession
             // Accepted, cancellable commands: the caller's cancellation becomes cancel {jobId}.
             var response = command == OrientToolsProtocol.ProjectCommand || workflow || command == ModelCutProtocol.ProjectTransformCommand || command == DecalProtocol.ProjectEdit
                 || command == VolumeEditProtocol.ProjectCommand || command == LayerRangesProtocol.ProjectCommand || command == AssemblyModelProtocol.ProjectCommand
+                || command == ModelCutProtocol.ProjectCutCommand || command == ModelRepairProtocol.ProjectCommand
+                || command == ModelFileProtocol.ProjectReloadVolumesCommand
                 ? await worker.RequestNativeAsync(command!, request!, requestId ?? Guid.NewGuid(), linked.Token)
                 : await worker.RequestAsync(command!, request!, lifetime.Token);
             EditStage("engine " + command, tCommand);
@@ -248,7 +285,7 @@ public sealed partial class EditorSession
                     {
                         // A synchronisation replaces the current state in place (no history step).
                         if (!Document.PublishProjectTransformFlush(flush.Base, flush.Authority!, flush.Sent, next, prepared?.Geometry ?? ProjectGeometry(next, previous.Geometry),
-                            prepared?.Paint, replacePaint: prepared is not null, prepared?.EffectivePaint, flush.Moved, flush.AssembleOnly))
+                            prepared?.Paint, replacePaint: prepared is not null, prepared?.EffectivePaint, flush.Moved, flush.AssembleOnly, flush.DerivedOnly, flush.KeepRestorePoint))
                             throw new OperationCanceledException("Scene changed before the move was published.");
                         nativePaint = prepared?.Paint; nativePaintCurrent = true;
                         return;
@@ -299,6 +336,31 @@ public sealed partial class EditorSession
         var request = new ProjectSnapshotRestoreLiveInput(WorkerGeneration, SessionId, authority.AuthorityId, authority.NativeRevision,
             expectedSceneRevision, checked(expectedSceneRevision + 1), snapshotId);
         var response = await worker.RequestAsync("project-snapshot-restore-live", request, lifetime.Token);
-        return await ProjectEditReplyAsync("project-snapshot-restore-live", response, authority, allowTopologyChange: true);
+        var rebound = await ProjectEditReplyAsync("project-snapshot-restore-live", response, authority, allowTopologyChange: true);
+        if (!rebound.IsSuccess || rebound.Value is not { } restored) return rebound;
+        // The engine now holds the assembly model and the explosion plan of the restore point (an undo / redo, or the rollback of an
+        // edit whose read-back failed): the session's go back before their next use.
+        NoteDocumentHistoryRan();
+        await FollowEnginePlateAsync(restored);
+        return rebound;
+    }
+
+    /// <summary>A live restore puts the engine back on the plate that was selected when the snapshot was taken (as the original's undo
+    /// loads PartPlateList::m_current_plate from its snapshot). The app follows: the restored plate becomes the selected one, as if the
+    /// user had clicked it (the history command reports the switch through <see cref="ActivePlateChanged"/>). App and engine must agree:
+    /// every later snapshot capture compares the plates and refuses a mismatch. Only if the reported plate is not in the restored
+    /// project does the engine instead select the plate the app keeps.</summary>
+    private async Task FollowEnginePlateAsync(ProjectReadAuthority restored)
+    {
+        if (!restored.Summary.TryGetProperty("activePlateId", out var reported) || !reported.TryGetUInt64(out var engine)) return;
+        if (engine == restored.ActivePlateId) return;
+        if (restored.Plates.Any(p => p.EntityId == engine)) { restored.SelectPlate(engine); return; }
+        var kept = restored.ActivePlateId;
+        var response = await worker.RequestAsync("project-select-plate",
+            new ProjectPlateRequest(SessionId, restored.AuthorityId, restored.NativeRevision, kept), lifetime.Token);
+        if (response.ErrorCode != ErrorCode.Success || response.Data is not { ValueKind: JsonValueKind.Object } data
+            || data.GetProperty("authorityId").GetGuid() != restored.AuthorityId
+            || data.GetProperty("nativeRevision").GetUInt64() != restored.NativeRevision || data.GetProperty("plateEntityId").GetUInt64() != kept)
+            Diagnostics.AppLog.Warning("project-history", "restored plate is unknown and selecting the shown plate failed: " + response.ErrorCode + " " + response.Message);
     }
 }

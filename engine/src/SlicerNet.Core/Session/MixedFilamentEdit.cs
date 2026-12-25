@@ -88,7 +88,7 @@ public static partial class MixedFilamentEdit
         ArgumentNullException.ThrowIfNull(s);
         try
         {
-            SessionConfig c = QueryConfig(s.Config, payload);
+            SessionConfig c = QueryConfig(s.MixConfig, payload, s.MixSwitchAdded);
             ImmutableArray<DocumentObject> objects = payload.TryGetProperty("configuration", out _) ? [] : s.Objects;
             string? target = null;
             if (payload.TryGetProperty("edit", out JsonElement edit))
@@ -122,7 +122,10 @@ public static partial class MixedFilamentEdit
         ArgumentNullException.ThrowIfNull(select);
         try
         {
-            if (LegacyAuto(s.Config))
+            // 模型文档读入时开关开：照工程模式的派生配置叠上宿主开关键再编辑，结果配置去掉这个键（D-MIX-008）。
+            bool hostSwitch = s.MixSwitchAdded;
+            SessionConfig source = s.MixConfig;
+            if (LegacyAuto(source))
             {
                 return SessionOutcome.Fail("Unsupported", "Persisted automatic mixed recipes cannot be edited by this engine; original definitions retained");
             }
@@ -150,7 +153,7 @@ public static partial class MixedFilamentEdit
                     throw new MixedFilamentException(composed.Message ?? "Device filament preset or color is invalid for this printer");
                 }
 
-                config = SyncModelConfig(s.Config, selected.Config);
+                config = SyncModelConfig(source, selected.Config);
                 presets = selected.Presets;
                 // 各盘逐层换料 / 换色命令先改写〔mixed_filament_sync.inc〕。
                 plates = RemapPlateGcodes(s.Plates, sync, config);
@@ -161,7 +164,12 @@ public static partial class MixedFilamentEdit
             }
             else
             {
-                (config, objects) = Edit(s.Config, s.Objects, edit, s, new SortedSet<int>());
+                (config, objects) = Edit(source, s.Objects, edit, s, new SortedSet<int>());
+            }
+
+            if (hostSwitch)
+            {
+                config = config.Without(MixedFilamentManager.AutoGenerateKey);
             }
 
             if (SessionConfigValidation.FirstProblem(config.ExactMap) is { } invalid)
@@ -185,7 +193,7 @@ public static partial class MixedFilamentEdit
         ArgumentNullException.ThrowIfNull(s);
         try
         {
-            return State(s.Config, s.Objects);
+            return State(s.MixConfig, s.Objects);
         }
         catch (MixedFilamentException)
         {
@@ -194,10 +202,11 @@ public static partial class MixedFilamentEdit
     }
 
     /// <summary>场景摘要的 <c>mixedFilaments</c>〔<c>bridge_mixed_palette</c>〕：启用且未删除的配方行，虚拟号自 5 起。没有定义或读不出时为空。</summary>
-    internal static void WritePalette(Utf8JsonWriter w, SessionConfig c)
+    /// <param name="autoRows">读入时开关开的模型文档（D-MIX-008）：定义串为空时也照建表写出自动行。工程摘要不传（行为不变）。</param>
+    internal static void WritePalette(Utf8JsonWriter w, SessionConfig c, bool autoRows = false)
     {
         w.WriteStartArray();
-        if (Definitions(c).Length > 0)
+        if (Definitions(c).Length > 0 || (autoRows && SceneValidation.AutoGenerateOn(c)))
         {
             try
             {
@@ -223,7 +232,8 @@ public static partial class MixedFilamentEdit
     /// <summary>
     /// <c>bridge_mixed_query_config</c>：没有 configuration 时用会话配置；有时为缺省配置叠上各序列化串（未知键或值不合法即拒）。
     /// </summary>
-    private static SessionConfig QueryConfig(SessionConfig current, JsonElement payload)
+    /// <param name="hostSwitch">会话是读入时开关开的模型文档（D-MIX-008）：给了 configuration 时同样叠上宿主开关键（配置里没有这个键时）。</param>
+    private static SessionConfig QueryConfig(SessionConfig current, JsonElement payload, bool hostSwitch = false)
     {
         if (!payload.TryGetProperty("configuration", out JsonElement config))
         {
@@ -246,7 +256,8 @@ public static partial class MixedFilamentEdit
             pairs.Add(new(p.Name, canonical));
         }
 
-        return SessionConfig.Defaults.Overlay(pairs);
+        SessionConfig composed = SessionConfig.Defaults.Overlay(pairs);
+        return hostSwitch && !composed.TryGet(MixedFilamentManager.AutoGenerateKey, out _) ? composed.With(MixedFilamentManager.AutoGenerateKey, "1") : composed;
     }
 
     // ---- 配方表 ----
@@ -282,37 +293,9 @@ public static partial class MixedFilamentEdit
         ArgumentNullException.ThrowIfNull(c);
         // 宿主开关开时照切片侧建表（MixedFilamentSetup.FromConfig）：N 为物理耗材数（filament_map 的项数），颜色按 N 截补，清空 → 自动生成 C(N, 2) 配对行 → 读入定义串，材料数 = N + 启用的行数。
         // 不经编辑层的"恰为 4 个物理耗材"限制。
-        if (SceneValidation.AutoGenerateOn(c))
+        if (AutoTable(c) is { } auto)
         {
-            int n = 0;
-            foreach (string key in (ReadOnlySpan<string>)["filament_map", "filament_settings_id", "filament_colour"])
-            {
-                if (c.TryGet(key, out string text) && NativeOptionCodec.TryGetItems(key, text, out string[] items) && items.Length > 0)
-                {
-                    n = items.Length;
-                    break;
-                }
-            }
-
-            if (n >= 1)
-            {
-                var colours = new List<string>(n);
-                if (c.TryGet("filament_colour", out string fc) && NativeOptionCodec.TryGetItems("filament_colour", fc, out string[] fcItems))
-                {
-                    colours.AddRange(fcItems.Take(n));
-                }
-
-                while (colours.Count < n)
-                {
-                    colours.Add("#26A69A");
-                }
-
-                var auto = new MixedFilamentManager();
-                auto.ClearCustomEntries();
-                auto.AutoGenerate(colours, true);
-                auto.LoadCustomEntries(Definitions(c), colours);
-                return auto.TotalFilaments(n);
-            }
+            return auto.Table.TotalFilaments(auto.Physical);
         }
 
         if (Definitions(c).Length == 0)
@@ -329,6 +312,58 @@ public static partial class MixedFilamentEdit
         }
 
         return Manager(c).TotalFilaments(Physical);
+    }
+
+    /// <summary>宿主开关开时照切片侧建表（MixedFilamentSetup.FromConfig）：N 为物理耗材数（<c>filament_map</c> 的项数，没有时 <c>filament_settings_id</c>、<c>filament_colour</c>），
+    /// 颜色按 N 截补，清空 → 自动生成 C(N, 2) 配对行 → 读入定义串。开关关或读不出物理耗材数时为 null。不经编辑层的"恰为 4 个物理耗材"限制。</summary>
+    private static (MixedFilamentManager Table, int Physical)? AutoTable(SessionConfig c)
+    {
+        if (!SceneValidation.AutoGenerateOn(c))
+        {
+            return null;
+        }
+
+        int n = 0;
+        foreach (string key in (ReadOnlySpan<string>)["filament_map", "filament_settings_id", "filament_colour"])
+        {
+            if (c.TryGet(key, out string text) && NativeOptionCodec.TryGetItems(key, text, out string[] items) && items.Length > 0)
+            {
+                n = items.Length;
+                break;
+            }
+        }
+
+        if (n < 1)
+        {
+            return null;
+        }
+
+        var colours = new List<string>(n);
+        if (c.TryGet("filament_colour", out string fc) && NativeOptionCodec.TryGetItems("filament_colour", fc, out string[] fcItems))
+        {
+            colours.AddRange(fcItems.Take(n));
+        }
+
+        while (colours.Count < n)
+        {
+            colours.Add("#26A69A");
+        }
+
+        var auto = new MixedFilamentManager();
+        auto.ClearCustomEntries();
+        auto.AutoGenerate(colours, true);
+        auto.LoadCustomEntries(Definitions(c), colours);
+        return (auto, n);
+    }
+
+    /// <summary>保存时写进文件的混色定义（D-MIX-008 §4）：<paramref name="mix"/> 开着宿主开关且物理耗材不少于 2 个时，把全部行（含没动过的自动行）写进 <paramref name="target"/> 的
+    /// <c>mixed_filament_definitions</c>，否则原样返回 <paramref name="target"/>。不加开关键。〔原版侧栏同步 2.4.1 Plater.cpp 7397–7427（Lix 3bd21e04 Plater.cpp 9590–9619）：
+    /// auto_generate → clear_custom_entries → load_custom_entries，num_physical &gt;= 2 时 serialize_custom_entries（MixedFilament.cpp 2328–2366）写进工程配置，随工程保存。〕</summary>
+    public static SessionConfig WithAutoRows(SessionConfig target, SessionConfig mix)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(mix);
+        return AutoTable(mix) is { Physical: >= 2 } auto ? WithDefinitions(target, auto.Table.SerializeCustomEntries()) : target;
     }
 
     /// <summary>对象 / 部件 / 高度范围 <c>extruder</c> 的上限：<see cref="MaterialCount"/>（物理槽加启用的混色行，虚拟号接在物理号之后）。定义读不出时退回声明的耗材槽数。</summary>

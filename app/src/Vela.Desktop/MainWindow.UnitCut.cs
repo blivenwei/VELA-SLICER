@@ -5,7 +5,7 @@ using Vela.Desktop.ContextMenus;
 namespace Vela.Desktop;
 
 // The four unit conversion rows of the object, part and multi-selection menus and Invalidate cut info of the object menu. Each
-// runs on the centred busy card (cancellable until the engine commits), one operation at a time, one undo step.
+// runs on the scene card at the lower right (cancellable until the engine commits), one operation at a time, one undo step.
 public sealed partial class MainWindow
 {
     /// <summary>Test seams: the conversion and invalidate commands (default EditorSession.ConvertUnitsAsync / InvalidateCutAsync).</summary>
@@ -33,14 +33,14 @@ public sealed partial class MainWindow
         };
     }
 
-    /// <summary>A unit row on the current selection. One undo step on the busy card.</summary>
+    /// <summary>A unit row on the current selection. One undo step, on the scene card.</summary>
     internal async Task ConvertUnitsFromMenuAsync(UnitConversion conversion)
     {
         if (busy || closing) return;
         await RunVolumeEditAsync(ct => (UnitConverter ?? editor.ConvertUnitsAsync)(conversion, ct), SceneOperation.UnitConversion);
     }
 
-    /// <summary>Every object of the same cut. One undo step on the busy card.</summary>
+    /// <summary>Every object of the same cut. One undo step, on the scene card.</summary>
     internal async Task InvalidateCutFromMenuAsync()
     {
         if (busy || closing) return;

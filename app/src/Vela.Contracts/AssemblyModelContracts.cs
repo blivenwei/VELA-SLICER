@@ -5,8 +5,10 @@ namespace Vela.Contracts;
 public sealed record ProjectAssemblyEditInput(Guid SessionId, Guid AuthorityId, ulong ExpectedNativeRevision,
     long ExpectedSceneRevision, long PublishedSceneRevision, JsonElement Edit);
 
-/// <summary>The independent assembly model: model mode "assembly-edit" {edit, ownedPath} answers {baselineReset, token}; complete
-/// projects use "project-assembly-edit", whose workflowReport carries the same two values.</summary>
+/// <summary>The independent assembly model: model mode "assembly-edit" {edit, ownedPath} answers {baselineReset, token,
+/// projectChanged}; complete projects use "project-assembly-edit", whose workflowReport carries the same three values.
+/// projectChanged is false for a step that only derived or synchronised data (opening the view, a snapshot, leaving with nothing
+/// to write back): such a step does not make the project unsaved.</summary>
 public static class AssemblyModelProtocol
 {
     public const string Command = "assembly-edit";

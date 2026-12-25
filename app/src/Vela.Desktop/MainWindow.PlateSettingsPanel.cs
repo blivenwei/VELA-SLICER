@@ -135,15 +135,25 @@ public sealed partial class MainWindow
     private async Task CommitPlateSettingsAsync(int index, PlateSettingsEdit edit, long revision)
     {
         if (closing) return;
-        if (!PlateSettingsAvailable || editor.Document.Revision != revision)
-        { RefreshProcessObjectDetails(force: true); await ShowError(ErrorCode.Cancelled, "Scene changed while editing plate settings.", operation: SceneOperation.Plate); return; }
+        var result = await ApplyPlateSettingsAsync(index, edit, revision);
+        if (closing || result.IsSuccess) return;
+        RefreshProcessObjectDetails(force: true);
+        await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.Plate);
+    }
+
+    /// <summary>The plate settings step itself; a success redraws the scene. A failure (a changed scene included) goes back to the
+    /// caller: the panel shows it in a dialog, the command line's plate.rename in its reply.</summary>
+    private async Task<KernelResult> ApplyPlateSettingsAsync(int index, PlateSettingsEdit edit, long revision)
+    {
+        if (!PlateSettingsAvailable || editor.Document.Revision != revision) return new(ErrorCode.Cancelled, "Scene changed while editing plate settings.");
         KernelResult result;
         busy = true; UpdateAvailability();
         try { result = await (PlateSettingsCommitter is { } commit ? commit(index, edit, revision) : editor.SetPlateSettingsAsync(index, edit, revision)); }
         catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
         finally { busy = false; }
-        if (closing) return;
+        if (closing) return result;
         if (result.IsSuccess) { RefreshScene(); status.Text = ""; }
-        else { UpdateAvailability(); RefreshProcessObjectDetails(force: true); await ShowError(result.ErrorCode, result.Message, operation: SceneOperation.Plate); }
+        else UpdateAvailability();
+        return result;
     }
 }

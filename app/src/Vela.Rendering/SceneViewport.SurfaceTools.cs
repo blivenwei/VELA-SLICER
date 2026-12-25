@@ -28,6 +28,9 @@ public sealed partial class SceneViewport
     public Func<int, int, int, bool>? SurfacePickAccept { get; set; }
     /// <summary>Surface picks also hit modifier-like volumes (the measure tool measures every selected volume).</summary>
     public bool SurfacePickVolumes { get; set; }
+    /// <summary>A left press that surface picking does not take selects as without a tool: another model, or nothing with a click on
+    /// empty space (place on face). Off, such a press only turns the view.</summary>
+    public bool SurfaceMissSelects { get; set; }
     /// <summary>Asked first on a left press while surface picking (DIP position): true takes the press (the measure tool's
     /// centre spheres, which need not lie on a mesh).</summary>
     public Func<Avalonia.Point, bool>? SurfaceHandlePress { get; set; }

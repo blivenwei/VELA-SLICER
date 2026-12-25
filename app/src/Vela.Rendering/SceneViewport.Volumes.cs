@@ -21,8 +21,9 @@ public sealed partial class SceneViewport
     /// is set and on <see cref="RefreshHiddenVolumes"/>. Model parts are never hidden by it.</summary>
     public Func<RenderMesh, bool>? HiddenVolume { get; set; }
 
-    /// <summary>Only the meshes it admits are drawn (the measure tool hides what it does not measure); null: all. Evaluated on every
-    /// <see cref="SetScene"/>, so a scene rebuilt while the tool is open stays isolated.</summary>
+    /// <summary>Only the meshes it admits are drawn and hit (the measure tool hides what it does not measure, the cut and painting tools
+    /// what they do not edit); null: all. Evaluated on every <see cref="SetScene"/>, so a scene rebuilt while the tool is open stays
+    /// isolated.</summary>
     public Func<RenderMesh, bool>? ShowOnly
     {
         get => showOnly;
@@ -54,7 +55,10 @@ public sealed partial class SceneViewport
             changed = !layers.AsSpan().SequenceEqual(meshLayers);
             meshLayers = layers; hiddenVolumes.Clear(); hiddenVolumes.UnionWith(hidden);
         }
-        if (changed) RequestNextFrameRendering();
+        if (!changed) return;
+        // the selection's box is that of the shown meshes: a selected mesh that was hidden when it was selected has one from now on
+        RefreshSelectionLines();
+        RequestNextFrameRendering();
     }
 
     private byte[] MeshLayers(IReadOnlyList<RenderMesh> meshes, out HashSet<(int, int)> hidden)
@@ -88,13 +92,13 @@ public sealed partial class SceneViewport
     /// <summary>The transparent pass over the scene's vertex buffer: each translucent mesh far to near, its nearest surface blended.</summary>
     private unsafe void RenderVolumes(GlInterface gl, Matrix4x4 matrix, Matrix4x4 view)
     {
-        int[] first; byte[] layers; bool[] flags, movingFlags; Vector3 offset; Matrix4x4[]? deltas;
+        int[] first; byte[] layers; bool[] flags, movingFlags; Vector3 offset; Matrix4x4[]? deltas; bool plain;
         List<(int Mesh, float Depth)> order = [];
         // The decal tool's mesh preview: a hidden volume is not drawn, a stand-in draws at its matrix.
         var preview = DecalPreviewFrame().Preview;
         lock (paintGate)
         {
-            first = meshFirstVertex; layers = DrawnLayers(); flags = selectedMeshes; movingFlags = movingMeshes; offset = moveOffset; deltas = sceneDeltas;
+            first = meshFirstVertex; layers = DrawnLayers(); flags = selectedMeshes; movingFlags = movingMeshes; offset = moveOffset; deltas = sceneDeltas; plain = selectionPlain;
             if (!layers.Contains((byte)1) || first.Length != layers.Length + 1 || flags.Length != layers.Length) return;
             for (var m = 0; m < layers.Length; m++)
             {
@@ -133,7 +137,7 @@ public sealed partial class SceneViewport
             var selected = flags[mesh];
             var type = scene.Count > mesh ? scene[mesh].VolumeType : 2;
             if (glUniform1f != null && alphaLocation >= 0) glUniform1f(alphaLocation, SceneGeometry.VolumeStyle(type).Alpha);
-            if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, selected ? 1 : 0);
+            if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, selected && !plain ? 1 : 0);
             UniformMoveOffset(moving && mesh < movingFlags.Length && movingFlags[mesh] ? offset : Vector3.Zero);
             if (preview is not null && preview.Meshes.TryGetValue(mesh, out var standIn) && standIn is { } s) UniformMeshMatrix(gl, BakedTransforms.Of(deltas, mesh) * s);
             else UniformMeshPreview(gl, mesh, selected, deltas);

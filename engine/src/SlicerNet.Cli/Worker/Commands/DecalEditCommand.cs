@@ -88,7 +88,7 @@ internal sealed class DecalEditCommand : IWorkerCommand
             else
             {
                 DocumentState cur = session.Current;
-                DecalEditRequest? req = DecalEdit.Decode(request.Payload, ownedPath, MixedFilamentEdit.MaterialCount(cur.Config), out string code, out string? invalid);
+                DecalEditRequest? req = DecalEdit.Decode(request.Payload, ownedPath, MixedFilamentEdit.MaterialCount(cur.MixConfig), out string code, out string? invalid);
                 cancel.ThrowIfCancellationRequested();
                 if (req is null)
                 {

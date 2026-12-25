@@ -121,7 +121,7 @@ public sealed partial class EditorSession
                     }
                 }
             }
-            // Native first (it validates against the new slot count), then the Document map.
+            // Native first (it validates against the new slot count), then the Document map (read from native's scene below).
             var map = previous.ObjectFilaments ?? ObjectFilamentMap.Empty;
             JsonElement? summary = null;
             foreach (var change in reassigned)
@@ -129,8 +129,7 @@ public sealed partial class EditorSession
                 var applied = await worker.RequestAsync("object-config", new { objectIndex = change.ObjectIndex, volumeIndex = change.VolumeIndex,
                     config = new Dictionary<string, string> { ["extruder"] = change.Filament.ToString(System.Globalization.CultureInfo.InvariantCulture) } }, lifetime.Token);
                 if (applied.ErrorCode != ErrorCode.Success) return Diverged(applied.ErrorCode, "Filament reassignment failed: " + applied.Message);
-                if (applied.Data is { ValueKind: JsonValueKind.Object } data) summary = data.Clone();
-                map = map.With(change.ObjectIndex, change.VolumeIndex, change.Filament);
+                summary = applied.Data is { ValueKind: JsonValueKind.Object } data ? data.Clone() : null;
             }
             // Paint follows its slots; paint of a removed slot reverts to the part's own filament.
             var paint = previous.Paint;
@@ -151,6 +150,9 @@ public sealed partial class EditorSession
             }
             var effective = await ReadEffectivePaintAsync(lifetime.Token);
             var geometry = previous.Geometry is null ? null : RecolorGeometry(previous.Geometry, summary!.Value, final);
+            // The reassigned objects' entries as native holds them now (what an object's filament cleared is native's rule).
+            if (reassigned.Count != 0 && previous.Geometry is not null)
+                map = FilamentsFromReply(map, previous.Geometry.Json, summary!.Value, reassigned.Select(x => x.ObjectIndex));
             var stored = new PresetState(adopted, resolvedSelection.Clone());
             var nextMap = map.Count == 0 && previous.ObjectFilaments is null ? null : map;
             if (!Document.TryPublish(previous.Revision, () =>

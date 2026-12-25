@@ -105,6 +105,18 @@ public sealed class SharedCameraState
         var pitch=Math.Clamp(Math.Asin(backward.Z)+elevation,-Math.PI/2+1e-5,Math.PI/2-1e-5);
         backward=new((float)(Math.Sin(yaw)*Math.Cos(pitch)),(float)(-Math.Cos(yaw)*Math.Cos(pitch)),(float)Math.Sin(pitch));
     }
+    /// <summary>As <see cref="Orbit"/>, but the camera turns about <paramref name="pivot"/> as a rigid body. A pivot on the view axis stays
+    /// at the view centre, perspective or orthographic (D-UI-030). A pivot off the axis keeps its place on the screen in the
+    /// orthographic view; in perspective only while the frame does not move the eye back for the near plane.</summary>
+    public void OrbitAbout(Vector3 pivot,double azimuth,double elevation)
+    {
+        if(!CameraBounds.IsFinite(pivot)) throw new ArgumentOutOfRangeException(nameof(pivot));
+        var offset=Target-pivot;
+        float x=Vector3.Dot(offset,Right),y=Vector3.Dot(offset,Up),z=Vector3.Dot(offset,backward);
+        Orbit(azimuth,elevation);
+        var target=pivot+Right*x+Up*y+backward*z;
+        if(CameraBounds.IsFinite(target)) Target=target;
+    }
     public Vector3 Backward => backward;
     /// <summary>Eye placed along <paramref name="direction"/> from the target (Camera::look_at); straight up or down keeps +Y (or -Y)
     /// as screen up.</summary>

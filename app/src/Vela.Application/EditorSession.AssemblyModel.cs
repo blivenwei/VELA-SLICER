@@ -7,18 +7,28 @@ using Vela.Contracts;
 namespace Vela.Application;
 
 /// <summary>The engine's answer to an assembly edit: the assembly undo baseline is no longer valid (the application clears its
-/// assembly undo stack), and the snapshot token of a <c>snapshot</c>.</summary>
-public sealed record AssemblyEditReply(bool BaselineReset, string? Token);
+/// assembly undo stack), the snapshot token of a <c>snapshot</c>, and whether the step changed the project.
+/// <paramref name="ProjectChanged"/> is false when the step only derived or synchronised data that the next visit builds again
+/// (opening the view, taking a snapshot, leaving with nothing to write back): the document then stays as saved as it was and the
+/// slice results stay current. True when the engine does not say (an engine from before the field).</summary>
+public sealed record AssemblyEditReply(bool BaselineReset, string? Token, bool ProjectChanged = true);
 
 // The independent assembly model in the application. The engine holds the model; the application:
 // - shows it in the assembly view (AssemblyModel: the summary's "assembly" section as a scene with the prepare meshes);
-// - sends "enter" before the view opens and "leave" when it closes or a project is saved from it;
+// - sends "enter" before the view opens and "leave" when it closes or a project is saved from it; the engine says for every step
+//   whether it changed the project, and a step that did not is published without marking the document unsaved (opening the view and
+//   leaving it again is not an edit);
 // - commits the view's moves, rotations, assemble-tool steps and number-key filaments to it, published in place: no prepare history
 //   step, the slice results stay current;
 // - keeps a separate assembly undo stack as engine snapshots (each step holds the snapshot before and after); "enter" answering
 //   baselineReset clears it;
-// - after a prepare-view undo / redo (or an engine re-import of an older owned file) the current snapshot goes back before the next
-//   "enter", so the prepare history never moves the assembly model.
+// - after a prepare-view undo / redo (or an engine re-import of an older owned file) the current snapshot goes back before the
+//   engine's assembly model is used again: before the next "enter", before a step or an undo / redo of the view, and before a save.
+//   So the prepare history never moves the assembly model, and a saved file holds the assembly model the user last saw;
+// - a real assembly edit sets the document's "assembly model has unsaved edits" mark (SceneDocument.MarkAssemblyUnsaved), which
+//   only a save clears: a prepare undo back to the saved state leaves the project unsaved;
+// - in a complete project a step that left the prepare model as it was keeps the restore point of the current prepare state
+//   (RunProjectAssemblyEditAsync), so the prepare undo / redo work as before a visit.
 public sealed partial class EditorSession
 {
     private sealed record AssemblySnapshotStep(string Before, string After);
@@ -29,6 +39,7 @@ public sealed partial class EditorSession
     private bool assemblyRestoreNeeded;
     private long assemblyTokenLoad = -1;
     private long assemblyTokenReimports;
+    private long assemblyTokenHistory;
     private long nativeReimports;
     private SceneGeometry? assemblySceneSource;
     private AssemblyModelScene? assemblyScene;
@@ -59,9 +70,32 @@ public sealed partial class EditorSession
                     built = null;
                 }
                 assemblySceneSource = geometry; assemblyScene = built;
+                NoteExplosionPlan(built);
                 return built;
             }
         }
+    }
+
+    private string? explosionPlanNoted;
+
+    /// <summary>One log line per distinct stored plan that cannot be used as written: why it counts as no plan, or which entries were
+    /// skipped (engine D-UI-024 11.3.7).</summary>
+    private void NoteExplosionPlan(AssemblyModelScene? scene)
+    {
+        var text = scene?.ExplosionPlanText;
+        if (text == explosionPlanNoted) return;
+        explosionPlanNoted = text;
+        if (scene is null || text is null) return;
+        if (scene.ExplosionPlan is not { } plan) Diagnostics.AppLog.Warning("assembly", "explosion plan not used: " + scene.ExplosionPlanRefusal + ".");
+        else if (plan.Plan.Notes.Count > 0) Diagnostics.AppLog.Warning("assembly", "explosion plan read with skipped entries: " + string.Join("; ", plan.Plan.Notes) + ".");
+    }
+
+    /// <summary>Sets the project's explosion plan (stored form, engine D-UI-024 11.3.6), or clears it with null: one step on the
+    /// assembly undo stack, published in place like a move in the view.</summary>
+    public Task<KernelResult> SetAssemblyExplosionPlanAsync(JsonObject? plan, CancellationToken ct = default)
+    {
+        if (AssemblyModel is null) return Task.FromResult(new KernelResult(ErrorCode.InvalidArgument, "No assembly model."));
+        return AssemblyStepAsync(new JsonObject { ["op"] = "explosion_plan", ["plan"] = plan?.DeepClone() }, ct);
     }
 
     public bool AssemblySelectionActive { get; private set; }
@@ -99,7 +133,7 @@ public sealed partial class EditorSession
     private SceneGeometry? SelectionGeometry(SceneSnapshot snapshot) =>
         AssemblySelectionActive && AssemblyModel is { } model ? new SceneGeometry(model.Json, model.Meshes) : snapshot.Geometry;
 
-    public bool CanUndoAssemblyModel { get { lock (assemblyModelGate) return assemblyModelUndo.Count > 0; } }
+    public bool CanUndoAssemblyModel { get { lock (assemblyModelGate) { ForgetAssemblyStackOfOtherLoad(); return assemblyModelUndo.Count > 0; } } }
 
     internal int AssemblyModelHistoryDepth { get { lock (assemblyModelGate) return assemblyModelUndo.Count; } }
 
@@ -120,9 +154,56 @@ public sealed partial class EditorSession
             return true;
         }
     }
-    public bool CanRedoAssemblyModel { get { lock (assemblyModelGate) return assemblyModelRedo.Count > 0; } }
+    public bool CanRedoAssemblyModel { get { lock (assemblyModelGate) { ForgetAssemblyStackOfOtherLoad(); return assemblyModelRedo.Count > 0; } } }
 
     public void NoteDocumentHistoryRan() { lock (assemblyModelGate) assemblyRestoreNeeded = true; }
+
+    // The caller holds assemblyModelGate. The session's snapshot is the assembly model and the explosion plan the user last saw.
+    // The engine keeps both in its document state, so a prepare undo / redo (a restore point, or the re-import of an older owned
+    // file) puts those of another prepare state in their place.
+    private bool AssemblyPutBackNeededLocked() => assemblyToken is not null
+        && (assemblyRestoreNeeded || assemblyTokenReimports != nativeReimports || assemblyTokenHistory != Document.HistoryMoves);
+
+    /// <summary>True while the engine may hold another assembly model than the one the user last saw.</summary>
+    internal bool AssemblyPutBackNeeded { get { lock (assemblyModelGate) { ForgetAssemblyStackOfOtherLoad(); return AssemblyPutBackNeededLocked(); } } }
+
+    /// <summary>The session's assembly snapshot goes back to the engine when a prepare undo / redo or a re-import may have replaced
+    /// the engine's model. It only brings the engine in line with what the user already saw, so it is published without a new
+    /// content key and never sets the unsaved mark, whatever the engine holds at that moment. An engine that no longer knows the
+    /// snapshot (it was restarted) keeps its own model; the assembly undo stack is cleared.</summary>
+    internal async Task<KernelResult> PutBackAssemblyModelAsync(CancellationToken ct = default)
+    {
+        string? token; long history;
+        lock (assemblyModelGate)
+        {
+            ForgetAssemblyStackOfOtherLoad();
+            if (!AssemblyPutBackNeededLocked()) return new(ErrorCode.Success);
+            token = assemblyToken; history = Document.HistoryMoves;
+        }
+        var restored = await RunAssemblyEditAsync(new JsonObject { ["op"] = "restore", ["token"] = token }, ct, putBack: true);
+        if (!restored.IsSuccess)
+        {
+            if (restored.Message != AssemblyModelProtocol.UnknownSnapshot) return new(restored.ErrorCode, restored.Message);
+            ClearAssemblyModelStack();   // the engine was restarted: its snapshots are gone
+            return new(ErrorCode.Success);
+        }
+        // The history count read before the engine call: an undo / redo that came in meanwhile leaves the snapshot counted as replaced.
+        lock (assemblyModelGate)
+            if (assemblyToken == token) { assemblyRestoreNeeded = false; assemblyTokenReimports = nativeReimports; assemblyTokenHistory = history; }
+        return new(ErrorCode.Success);
+    }
+
+    /// <summary>Before a save at <paramref name="expectedRevision"/>: the file holds the assembly model and the explosion plan the
+    /// user last saw, so the session's snapshot goes back first when a prepare undo / redo replaced the engine's (in the original the
+    /// main undo restores the prepare model only and a save always writes the assembly model: Bambu Studio Plater.cpp 24284-24289,
+    /// 28565, 23883). The put-back is published in place and moves the revision; the answer is the revision to save at.</summary>
+    internal async Task<KernelResult<long>> PutBackAssemblyModelBeforeSaveAsync(long expectedRevision, CancellationToken ct)
+    {
+        if (!AssemblyPutBackNeeded) return new(ErrorCode.Success, expectedRevision);
+        if (Document.Revision != expectedRevision) return new(ErrorCode.Cancelled, 0, "Scene changed before the save started.");
+        var putBack = await PutBackAssemblyModelAsync(ct);
+        return putBack.IsSuccess ? new(ErrorCode.Success, Document.Revision) : new(putBack.ErrorCode, 0, putBack.Message);
+    }
 
     // ---- the view's flows ----
 
@@ -130,29 +211,29 @@ public sealed partial class EditorSession
     /// then "enter" (derive and sync), then a new baseline when the engine says so.</summary>
     public async Task<KernelResult<AssemblyEditReply>> EnterAssemblyModelAsync(CancellationToken ct = default)
     {
-        string? token; bool restore;
-        lock (assemblyModelGate)
-        {
-            ForgetAssemblyStackOfOtherLoad();
-            token = assemblyToken;
-            restore = token is not null && (assemblyRestoreNeeded || assemblyTokenReimports != nativeReimports);
-        }
-        if (restore)
-        {
-            var restored = await RunAssemblyEditAsync(new JsonObject { ["op"] = "restore", ["token"] = token }, ct);
-            if (!restored.IsSuccess && restored.Message != AssemblyModelProtocol.UnknownSnapshot) return new(restored.ErrorCode, null, restored.Message);
-            if (!restored.IsSuccess) ClearAssemblyModelStack();   // the engine was restarted: its snapshots are gone
-        }
+        var putBack = await PutBackAssemblyModelAsync(ct);
+        if (!putBack.IsSuccess) return new(putBack.ErrorCode, null, putBack.Message);
         var entered = await RunAssemblyEditAsync(new JsonObject { ["op"] = "enter" }, ct);
         if (!entered.IsSuccess) return entered;
-        lock (assemblyModelGate) assemblyRestoreNeeded = false;
         if (entered.Value!.BaselineReset) ClearAssemblyModelStack();
         var snapshot = await TakeAssemblySnapshotAsync(ct);
         return snapshot.IsSuccess ? entered : new(snapshot.ErrorCode, null, snapshot.Message);
     }
 
-    /// <summary>Leaving the view, or saving from it: colours and painting go back to the prepare model and the assembly model is written
-    /// into the project's assembly_model.json text.</summary>
+    /// <summary>Before a step or an undo / redo of the view while the engine may hold another model than the one shown (a prepare
+    /// undo / redo ran and the view was not entered again): the same as leaving the view and coming back. The snapshot goes back and
+    /// "enter" takes the colours and painting of the prepare state the step now belongs to, so a later "leave" does not write the
+    /// colours of the snapshot's time back (the painting is never written back).</summary>
+    private async Task<KernelResult> ReenterReplacedAssemblyModelAsync(CancellationToken ct)
+    {
+        if (!AssemblyPutBackNeeded) return new(ErrorCode.Success);
+        var entered = await EnterAssemblyModelAsync(ct);
+        return entered.IsSuccess ? new(ErrorCode.Success) : new(entered.ErrorCode, entered.Message);
+    }
+
+    /// <summary>Leaving the view, or saving from it: the filaments changed in the view go back to the prepare model and the assembly
+    /// model is written into the project's assembly_model.json text. The painting does not go back: it is drawn on the prepare parts,
+    /// the assembly parts only carry the copy "enter" gave them.</summary>
     public Task<KernelResult<AssemblyEditReply>> LeaveAssemblyModelAsync(CancellationToken ct = default) =>
         RunAssemblyEditAsync(new JsonObject { ["op"] = "leave" }, ct);
 
@@ -208,11 +289,15 @@ public sealed partial class EditorSession
 
     public async Task<KernelResult> ExecuteAssemblyModelHistoryAsync(SceneHistoryCommand command, CancellationToken ct = default)
     {
-        AssemblySnapshotStep? step;
+        // The engine says whether the step changed the project by comparing with the model it holds: that must be the one the user sees.
+        var current = await ReenterReplacedAssemblyModelAsync(ct);
+        if (!current.IsSuccess) return current;
+        AssemblySnapshotStep? step; long history;
         lock (assemblyModelGate)
         {
             var from = command == SceneHistoryCommand.Undo ? assemblyModelUndo : assemblyModelRedo;
             if (!from.TryPeek(out step)) return new(ErrorCode.Success);
+            history = Document.HistoryMoves;
         }
         var target = command == SceneHistoryCommand.Undo ? step.Before : step.After;
         var restored = await RunAssemblyEditAsync(new JsonObject { ["op"] = "restore", ["token"] = target }, ct);
@@ -221,18 +306,22 @@ public sealed partial class EditorSession
             if (restored.Message == AssemblyModelProtocol.UnknownSnapshot) ClearAssemblyModelStack();
             return new(restored.ErrorCode, restored.Message);
         }
+        if (restored.Value!.ProjectChanged) Document.MarkAssemblyUnsaved();
         lock (assemblyModelGate)
         {
             var from = command == SceneHistoryCommand.Undo ? assemblyModelUndo : assemblyModelRedo;
             var to = command == SceneHistoryCommand.Undo ? assemblyModelRedo : assemblyModelUndo;
             if (from.TryPeek(out var top) && ReferenceEquals(top, step)) { from.Pop(); to.Push(step); }
-            assemblyToken = target;
+            assemblyToken = target; assemblyRestoreNeeded = false; assemblyTokenReimports = nativeReimports; assemblyTokenHistory = history;
         }
         return new(ErrorCode.Success);
     }
 
     private async Task<KernelResult> AssemblyStepAsync(JsonObject edit, CancellationToken ct)
     {
+        // The step applies to the model the user sees.
+        var current = await ReenterReplacedAssemblyModelAsync(ct);
+        if (!current.IsSuccess) return current;
         string? before;
         lock (assemblyModelGate) { ForgetAssemblyStackOfOtherLoad(); before = assemblyToken; }
         if (before is null)
@@ -243,6 +332,8 @@ public sealed partial class EditorSession
         }
         var applied = await RunAssemblyEditAsync(edit, ct);
         if (!applied.IsSuccess) return new(applied.ErrorCode, applied.Message);
+        // By the engine's answer, not by the step's name: a move, a filament and the explosion plan all count.
+        if (applied.Value!.ProjectChanged) Document.MarkAssemblyUnsaved();
         var after = await TakeAssemblySnapshotAsync(ct);
         if (!after.IsSuccess) return after;
         lock (assemblyModelGate)
@@ -254,9 +345,14 @@ public sealed partial class EditorSession
 
     private async Task<KernelResult> TakeAssemblySnapshotAsync(CancellationToken ct)
     {
+        var history = Document.HistoryMoves;   // read first, as in PutBackAssemblyModelAsync
         var taken = await RunAssemblyEditAsync(new JsonObject { ["op"] = "snapshot" }, ct);
         if (!taken.IsSuccess || taken.Value!.Token is not { } token) return new(taken.IsSuccess ? ErrorCode.ProtocolMismatch : taken.ErrorCode, taken.Message ?? "No assembly snapshot.");
-        lock (assemblyModelGate) { assemblyToken = token; assemblyTokenLoad = Document.LoadGeneration; assemblyTokenReimports = nativeReimports; }
+        lock (assemblyModelGate)
+        {
+            assemblyToken = token; assemblyTokenLoad = Document.LoadGeneration;
+            assemblyRestoreNeeded = false; assemblyTokenReimports = nativeReimports; assemblyTokenHistory = history;
+        }
         return new(ErrorCode.Success);
     }
 
@@ -274,32 +370,39 @@ public sealed partial class EditorSession
 
     internal Func<JsonObject, (JsonElement? Summary, AssemblyEditReply Reply, KernelResult Result)>? AssemblyEditEngine { get; set; }
 
-    internal Task<KernelResult<AssemblyEditReply>> RunAssemblyEditAsync(JsonObject edit, CancellationToken ct)
+    /// <param name="putBack">The step is <see cref="PutBackAssemblyModelAsync"/>'s: published as no project change.</param>
+    internal Task<KernelResult<AssemblyEditReply>> RunAssemblyEditAsync(JsonObject edit, CancellationToken ct, bool putBack = false)
     {
-        if (AssemblyEditEngine is { } fake) return Task.FromResult(RunFakeAssemblyEdit(fake, edit));
-        return Document.Snapshot().ProjectAuthority is null ? RunModelAssemblyEditAsync(edit, ct) : RunProjectAssemblyEditAsync(edit, ct);
+        if (AssemblyEditEngine is { } fake) return Task.FromResult(RunFakeAssemblyEdit(fake, edit, putBack));
+        return Document.Snapshot().ProjectAuthority is null ? RunModelAssemblyEditAsync(edit, ct, putBack) : RunProjectAssemblyEditAsync(edit, ct, putBack);
     }
 
-    private KernelResult<AssemblyEditReply> RunFakeAssemblyEdit(Func<JsonObject, (JsonElement?, AssemblyEditReply, KernelResult)> fake, JsonObject edit)
+    private KernelResult<AssemblyEditReply> RunFakeAssemblyEdit(Func<JsonObject, (JsonElement?, AssemblyEditReply, KernelResult)> fake, JsonObject edit, bool putBack)
     {
         var previous = Document.Snapshot();
         var (summary, reply, result) = fake(edit);
         if (!result.IsSuccess) return new(result.ErrorCode, null, result.Message);
+        // Published as the complete-project command publishes it: in place, only leaving can move the slice revision, and a step
+        // that changed nothing in the project keeps the document as saved as it was.
         if (summary is { } next && previous.Geometry is { } geometry
-            && !Document.PublishTestTransformFlush(geometry, ImmutableDictionary<TransformKey, TransformTarget>.Empty, new SceneGeometry(next, geometry.Meshes)))
+            && !Document.PublishTestTransformFlush(geometry, ImmutableDictionary<TransformKey, TransformTarget>.Empty, new SceneGeometry(next, geometry.Meshes),
+                assembleOnly: edit["op"]?.GetValue<string>() != "leave", derivedOnly: putBack || !reply.ProjectChanged))
             return new(ErrorCode.Cancelled, null, "Scene changed during the assembly edit.");
         return new(ErrorCode.Success, reply);
     }
 
-    private static AssemblyEditReply ReadReply(JsonElement? data)
+    /// <summary>Reads the engine's answer (the model command's data, or the complete-project command's workflowReport). An answer
+    /// without <c>projectChanged</c> counts as a change, as every assembly edit did before the engine reported it.</summary>
+    internal static AssemblyEditReply ReadReply(JsonElement? data)
     {
         if (data is not { ValueKind: JsonValueKind.Object } d) return new(false, null);
         if (d.TryGetProperty("workflowReport", out var report) && report.ValueKind == JsonValueKind.Object) d = report;
         return new(d.TryGetProperty("baselineReset", out var b) && b.ValueKind == JsonValueKind.True,
-            d.TryGetProperty("token", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null);
+            d.TryGetProperty("token", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null,
+            !(d.TryGetProperty("projectChanged", out var c) && c.ValueKind == JsonValueKind.False));
     }
 
-    private async Task<KernelResult<AssemblyEditReply>> RunModelAssemblyEditAsync(JsonObject edit, CancellationToken ct)
+    private async Task<KernelResult<AssemblyEditReply>> RunModelAssemblyEditAsync(JsonObject edit, CancellationToken ct, bool putBack)
     {
         var op = edit["op"]?.GetValue<string>();
         TaskCompletionSource operation;
@@ -339,7 +442,10 @@ public sealed partial class EditorSession
             sha256 = await OwnedSha256Async(response, owned, lifetime.Token);
             assets.CompleteOutput(owned);
             var identity = new ProjectPipelineIdentity(SessionId, Guid.NewGuid(), previous.Revision, sha256);
-            if (!Document.PublishAssemblyModel(previous.Geometry, owned, geometry, identity, filaments, filaments is not null, () =>
+            // A step the engine reports as no project change (and that moved no filament here) leaves the document as saved as it was;
+            // so does the put-back of the session's snapshot.
+            if (!Document.PublishAssemblyModel(previous.Geometry, owned, geometry, identity, filaments, filaments is not null,
+                derivedOnly: putBack || (!reply.ProjectChanged && filaments is null), () =>
             {
                 KeepSelection(previous.Geometry, geometry);
                 published = true;
@@ -373,29 +479,20 @@ public sealed partial class EditorSession
         }
     }
 
+    /// <summary>The filament map after the assembly view was left: the entries of every object whose own filament numbers the engine
+    /// changed (it writes a part's number, or the object's when the object has one model part), read from the scene it returned;
+    /// null when it changed none.</summary>
     internal static ObjectFilamentMap? LeftFilaments(JsonElement before, JsonElement after, ObjectFilamentMap? map)
     {
         var a = before.GetProperty("objects"); var b = after.GetProperty("objects");
         if (a.GetArrayLength() != b.GetArrayLength()) return null;
-        var next = map ?? ObjectFilamentMap.Empty;
-        var changed = false;
+        var changed = new List<int>();
         for (var o = 0; o < b.GetArrayLength(); o++)
-        {
-            var va = a[o].GetProperty("volumes"); var vb = b[o].GetProperty("volumes");
-            if (va.GetArrayLength() != vb.GetArrayLength()) continue;
-            var parts = Enumerable.Range(0, vb.GetArrayLength()).Count(v => !vb[v].TryGetProperty("type", out var t) || t.GetInt32() == 0);
-            for (var v = 0; v < vb.GetArrayLength(); v++)
-            {
-                var now = MaterialSlot(vb[v]) + 1;
-                if (MaterialSlot(va[v]) + 1 == now) continue;
-                next = parts == 1 ? next.With(o, -1, now).With(o, v, 0) : next.With(o, v, now);
-                changed = true;
-            }
-        }
-        return changed ? next : null;
+            if (a[o].GetProperty("volumes").GetArrayLength() == b[o].GetProperty("volumes").GetArrayLength() && !SameOwnFilaments(a[o], b[o])) changed.Add(o);
+        return changed.Count == 0 ? null : FilamentsFromReply(map ?? ObjectFilamentMap.Empty, before, after, changed);
     }
 
-    private async Task<KernelResult<AssemblyEditReply>> RunProjectAssemblyEditAsync(JsonObject edit, CancellationToken ct)
+    private async Task<KernelResult<AssemblyEditReply>> RunProjectAssemblyEditAsync(JsonObject edit, CancellationToken ct, bool putBack)
     {
         var start = Document.Snapshot();
         if (start.ProjectAuthority is not { } startAuthority || start.Geometry is not { } geometry) return new(ErrorCode.InvalidArgument, null, "No complete project is loaded.");
@@ -403,11 +500,32 @@ public sealed partial class EditorSession
         var op = edit["op"]?.GetValue<string>();
         var body = JsonSerializer.SerializeToElement(edit);
         AssemblyEditReply? reply = null;
-        // In place (no restore points, no history step); leaving may write filaments back, so only that moves the slice revision.
+        // The restore point the current state has now (the prepare undo / redo come back to this state through it).
+        var point = Document.CurrentRestorePoint(start.Revision);
+        var hadRestorePoint = point != Guid.Empty && projectRestorePoints.Any(x => x.Binding.SnapshotId == point);
+        // In place (no history step); leaving may write filaments back, so only that moves the slice revision.
+        // The engine's answer arrives before the publish: a step it reports as no project change (opening the view, a snapshot,
+        // leaving with nothing to write back) keeps the document as saved as it was and the slice results current.
         var binding = new TransformFlushBinding(geometry, startAuthority, ImmutableDictionary<TransformKey, TransformTarget>.Empty) { AssembleOnly = op != "leave" };
         var result = await ApplyProjectChangeAsync(start.Revision, (scene, authority) =>
             (AssemblyModelProtocol.ProjectCommand, new ProjectAssemblyEditInput(SessionId, authority.AuthorityId, authority.NativeRevision, scene.Revision, checked(scene.Revision + 1), body), null),
-            undoable: false, rebaseline: false, ct, flush: binding, onReply: response => { if (response.ErrorCode == ErrorCode.Success) reply = ReadReply(response.Data); });
+            undoable: false, rebaseline: false, ct, flush: binding, onReply: response =>
+            {
+                if (response.ErrorCode != ErrorCode.Success) return;
+                reply = ReadReply(response.Data);
+                binding.DerivedOnly = putBack || !reply.ProjectChanged;
+                // A restore point holds a prepare state, and the prepare history never moves the assembly model (after an undo /
+                // redo the session's snapshot goes back, whatever the restore point held). So the point stays while the step left
+                // the prepare model as it was, as a visit does not touch the original's main undo stack (Bambu Studio Plater.cpp
+                // 23899-23944). By what the engine writes per step (SlicerNet.Core AssemblyEdit.cs): leaving writes the prepare
+                // model when it has a filament to write back (it then reports a project change); entering writes it
+                // when it derives the model, clones a new object or uses up the "baseline invalid" mark (it then reports a baseline
+                // reset); a move, a filament, the explosion plan, a snapshot and a put-back change the assembly model only.
+                binding.KeepRestorePoint = op switch { "leave" => !reply.ProjectChanged, "enter" => !reply.BaselineReset, _ => true };
+            });
+        // The publish took the state's restore point away because the prepare model changed in place: a new one, so that an undo
+        // followed by a redo (or the reverse) can still come back to this state.
+        if (result.IsSuccess && hadRestorePoint && !binding.KeepRestorePoint) await ReplaceProjectRestorePointAsync(point);
         return result.IsSuccess ? new(ErrorCode.Success, reply ?? new(false, null)) : new(result.ErrorCode, null, result.Message);
     }
 }

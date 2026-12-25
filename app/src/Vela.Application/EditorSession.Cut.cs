@@ -4,10 +4,35 @@ using Vela.Contracts;
 
 namespace Vela.Application;
 
+/// <summary>The groove of a Dovetail cut (Bambu <c>Groove</c>, CutUtils.hpp 64-76): depth and width in mm, the flap angle and the
+/// groove angle in radians, the two tolerances in mm. The groove runs along the plane's Y axis, centred on the plane's centre.</summary>
+public sealed record CutGroove(float Depth, float Width, float FlapsAngle, float Angle, float DepthTolerance = CutGroove.Tolerance, float WidthTolerance = CutGroove.Tolerance)
+{
+    /// <summary>Bambu CUT_TOLERANCE.</summary>
+    public const float Tolerance = 0.1f;
+
+    /// <summary>Bambu has_valid_groove_shape (GLGizmoAdvancedCut.cpp 2364-2374).</summary>
+    public bool ShapeValid => Depth > 0 && Width > 0 && MathF.Abs(MathF.Sin(FlapsAngle)) > 0.01f;
+
+    /// <summary>What the engine takes: the shape rule, six finite numbers, tolerances not below zero. The engine also refuses a
+    /// depth or a width above 1e4 mm; the panel and the command line keep both within half the sum of the object's box sides.</summary>
+    public bool IsValid => float.IsFinite(Depth) && float.IsFinite(Width) && float.IsFinite(FlapsAngle) && float.IsFinite(Angle)
+        && float.IsFinite(DepthTolerance) && float.IsFinite(WidthTolerance) && DepthTolerance >= 0 && WidthTolerance >= 0 && ShapeValid;
+
+    /// <summary>The values a tool opens with for an object whose box measures x, y, z (Bambu update_bb 2707-2710): depth
+    /// max(1, (x + y + z) / 60), width four times the depth, flap angle 60 degrees, groove angle 0.</summary>
+    public static CutGroove Initial(double x, double y, double z)
+    {
+        var depth = MathF.Max(1f, 0.5f * (float)((x + y + z) / 30.0));
+        return new(depth, 4f * depth, MathF.PI / 3f, 0f);
+    }
+}
+
 /// <summary>One cut: the plane (world, row-major rigid 4 x 4, normal pointing to the upper half = object A), the halves kept and what
-/// happens to each (keep orientation / place on cut / flip; cut to parts).</summary>
+/// happens to each (keep orientation / place on cut / flip; cut to parts). With <see cref="Groove"/> the cut is a Dovetail cut: the
+/// upper half takes the tongue, the lower half the groove.</summary>
 public sealed record CutRequest(IReadOnlyList<double> Plane, bool KeepUpper = true, bool KeepLower = true, bool PlaceUpperOnCut = false,
-    bool PlaceLowerOnCut = false, bool FlipUpper = false, bool FlipLower = false, bool CutToParts = false);
+    bool PlaceLowerOnCut = false, bool FlipUpper = false, bool FlipLower = false, bool CutToParts = false, CutGroove? Groove = null);
 
 public sealed partial class EditorSession
 {
@@ -23,19 +48,39 @@ public sealed partial class EditorSession
     public const string CutOptionsCapability = "cut-options";
     public bool CutOptionsSupported => Declares(CutOptionsCapability);
 
+    /// <summary>The engine takes <c>groove</c> (its <c>cut-groove</c> line): the Dovetail cut.</summary>
+    public const string CutGrooveCapability = "cut-groove";
+    public bool CutGrooveSupported => CutOptionsSupported && Declares(CutGrooveCapability);
+
+    internal const string CutGrooveInvalid = "The groove needs a depth and a width above zero and a flap angle that is not flat; it cannot be combined with cut to parts.";
+
+    /// <summary>The progress frames (percent 0..98) of the cut in flight: raised on the worker's progress thread.</summary>
+    public event Action<int>? CutProgress;
+
     /// <summary>A cut through any plane: the plane's world matrix, the halves kept, each half's placement. With an engine that declares
-    /// <c>cut-options</c> the halves are kept apart as Bambu does (separateHalves); without it only plane, keep and place on cut are sent.</summary>
-    public Task<KernelResult> CutSelectedObjectAsync(CutRequest request, CancellationToken ct = default)
+    /// <c>cut-options</c> the halves are kept apart as Bambu does (separateHalves); without it only plane, keep and place on cut are sent.
+    /// Cancelling <paramref name="ct"/> asks the engine to stop: the cut answers Cancelled and nothing has changed, unless the
+    /// engine had already published it.</summary>
+    public async Task<KernelResult> CutSelectedObjectAsync(CutRequest request, CancellationToken ct = default)
     {
         if (request.Plane is not { Count: 16 } plane || plane.Any(x => !double.IsFinite(x)) || !request.KeepUpper && !request.KeepLower)
-            return Task.FromResult(new KernelResult(ErrorCode.InvalidArgument, "Choose a finite cut height and keep at least one side."));
+            return new KernelResult(ErrorCode.InvalidArgument, "Choose a finite cut height and keep at least one side.");
         if (request.CutToParts && (!request.KeepUpper || !request.KeepLower))
-            return Task.FromResult(new KernelResult(ErrorCode.InvalidArgument, "Cut to parts keeps both halves."));
+            return new KernelResult(ErrorCode.InvalidArgument, "Cut to parts keeps both halves.");
+        if (request.Groove is { } groove && (request.CutToParts || !groove.IsValid))
+            return new KernelResult(ErrorCode.InvalidArgument, CutGrooveInvalid);
         var options = CutOptionsSupported;
-        if (!options && (request.FlipUpper || request.FlipLower || request.CutToParts))
-            return Task.FromResult(new KernelResult(ErrorCode.Unsupported, "This engine does not support this tool yet."));
+        if (!options && (request.FlipUpper || request.FlipLower || request.CutToParts) || request.Groove is not null && !CutGrooveSupported)
+            return new KernelResult(ErrorCode.Unsupported, "This engine does not support this tool yet.");
         var cut = CutPayload(request, options);
-        return Document.Snapshot().ProjectAuthority is null ? CutModelAsync(cut, ct) : CutProjectAsync(cut, ct);
+        void OnProgress(WorkerResponse response)
+        {
+            if (response.Message is ModelCutProtocol.Command or ModelCutProtocol.ProjectCutCommand && response.Data is { ValueKind: JsonValueKind.Object } data
+                && data.TryGetProperty("percent", out var percent) && percent.TryGetInt32(out var value)) CutProgress?.Invoke(Math.Clamp(value, 0, 98));
+        }
+        worker.Progress += OnProgress;
+        try { return await (Document.Snapshot().ProjectAuthority is null ? CutModelAsync(cut, ct) : CutProjectAsync(cut, ct)); }
+        finally { worker.Progress -= OnProgress; }
     }
 
     internal static Dictionary<string, object> CutPayload(CutRequest r, bool options)
@@ -49,6 +94,12 @@ public sealed partial class EditorSession
         if (!options) return cut;
         cut["flipUpper"] = !parts && r.FlipUpper; cut["flipLower"] = !parts && r.FlipLower;
         cut["cutToParts"] = parts; cut["separateHalves"] = !parts;
+        if (r.Groove is { } g)
+            cut["groove"] = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["depth"] = g.Depth, ["width"] = g.Width, ["flapsAngle"] = g.FlapsAngle, ["angle"] = g.Angle,
+                ["depthTolerance"] = g.DepthTolerance, ["widthTolerance"] = g.WidthTolerance,
+            };
         return cut;
     }
 
@@ -149,7 +200,8 @@ public sealed partial class EditorSession
             if (obj.TryGetProperty("config", out var objectConfig))
                 map = map.WithParameters(o, -1, objectConfig.EnumerateObject().Where(x => x.Name != "extruder")
                     .ToDictionary(x => x.Name, x => (string?)x.Value.GetString(), StringComparer.Ordinal));
-            if (obj.TryGetProperty("extruder", out var extruder) && extruder.TryGetInt32(out var filament) && filament > 0) map = map.With(o, -1, filament);
+            // The object's own number ("config"), not the effective "extruder": an object without one gets no entry (D-PRJ-004 15.7).
+            if (ConfigExtruder(obj) is > 0 and var filament) map = map.With(o, -1, filament);
             var v = 0;
             foreach (var part in obj.GetProperty("volumes").EnumerateArray())
             {

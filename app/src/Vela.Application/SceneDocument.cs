@@ -21,12 +21,16 @@ public sealed record SceneSnapshot(long Revision, string? ProjectPath, string Co
     /// since assembly positions are never sliced.</summary>
     public long SliceRevision { get => sliceRevision ?? Revision; init => sliceRevision = value; }
     private readonly long? sliceRevision;
+    /// <summary><see cref="SceneDocument.HistoryMoves"/> at the moment of this snapshot.</summary>
+    internal long HistoryMoves { get; init; }
 }
 public sealed record ProjectSaveState(string? CurrentLocation,long LocationGeneration,Guid ContentKey,Guid SavedContentKey,
-    string? SavedInputSha256,string? SavedInputPath,bool PendingTransforms=false)
+    string? SavedInputSha256,string? SavedInputPath,bool PendingTransforms=false,bool AssemblyUnsaved=false)
 {
-    /// <summary>A copy tab is always unsaved: its file is a temporary copy, never a save target.</summary>
-    public bool IsDirty=>ContentKey!=SavedContentKey||PendingTransforms||ProjectCopies.IsCopy(CurrentLocation);
+    /// <summary>A copy tab is always unsaved: its file is a temporary copy, never a save target. <see cref="AssemblyUnsaved"/>: the
+    /// assembly model holds an edit made since the last save (SceneDocument.MarkAssemblyUnsaved); the content key of the current
+    /// prepare state does not show it after a prepare undo.</summary>
+    public bool IsDirty=>ContentKey!=SavedContentKey||PendingTransforms||AssemblyUnsaved||ProjectCopies.IsCopy(CurrentLocation);
 }
 
 public sealed partial class SceneDocument
@@ -41,7 +45,8 @@ public sealed partial class SceneDocument
     private Contents current = new(null, "{}",ContentKey:Guid.NewGuid());
     private readonly Stack<Contents> undo = new(), redo = new();
     private long revision;
-    // Assembly view edits published in place: SliceRevision = revision - this count.
+    // Assembly view steps published in place that left what is sliced as it was (assembly edits, and steps that changed nothing in
+    // the project): SliceRevision = revision - this count.
     private long assembleOnlyPublishes;
     private long loadGeneration;
     public SceneDocument(){savedContentKey=current.ContentKey;}
@@ -54,7 +59,7 @@ public sealed partial class SceneDocument
     public bool CanUndo { get { lock (sync) return undo.Count != 0; } }
     public bool CanRedo { get { lock (sync) return redo.Count != 0; } }
     public SceneSnapshot Snapshot()
-    { lock (sync) return new(revision, savedLocation??current.ProjectPath, current.ConfigurationJson, current.KernelInputPath, current.Geometry, current.Presets, current.InputIdentity, current.ProjectAuthority,current.ContentKey,current.PresetBaselineJson,current.ObjectFilaments,current.Paint,current.ColourSource,current.EffectivePaint){Transforms=current.Transforms,SliceRevision=revision-assembleOnlyPublishes}; }
+    { lock (sync) return new(revision, savedLocation??current.ProjectPath, current.ConfigurationJson, current.KernelInputPath, current.Geometry, current.Presets, current.InputIdentity, current.ProjectAuthority,current.ContentKey,current.PresetBaselineJson,current.ObjectFilaments,current.Paint,current.ColourSource,current.EffectivePaint){Transforms=current.Transforms,SliceRevision=revision-assembleOnlyPublishes,HistoryMoves=historyMoves}; }
     public bool IsCurrent(long expectedRevision) { lock (sync) return expectedRevision == revision; }
     /// <summary>The revision is <paramref name="expectedRevision"/> and nothing is pending: a slice result of that revision
     /// describes what is shown.</summary>
@@ -77,6 +82,7 @@ public sealed partial class SceneDocument
         {
             EnsureEditable();var nextLocation=checked(locationGeneration+1);Commit(new(path,current.ConfigurationJson,PresetBaselineJson:current.PresetBaselineJson));
             savedLocation=null;savedContentKey=Guid.Empty;savedInputSha256=null;savedInputPath=null;locationGeneration=nextLocation;
+            assemblyUnsaved=false;assemblyEdited=false;
         }
     }
     internal void LoadProject(string path, string kernelInputPath, string configurationJson, SceneGeometry geometry, PresetState? presets = null, ProjectPipelineIdentity? inputIdentity = null, string? presetBaselineJson = null, PaintMap? paint = null, ProjectColourSource? colourSource = null, PaintMap? effectivePaint = null)
@@ -93,6 +99,7 @@ public sealed partial class SceneDocument
             Commit(new(path, configurationJson, kernelInputPath, owned, presets, inputIdentity, PresetBaselineJson: presetBaselineJson ?? configurationJson, Paint: paint, ColourSource: colourSource, EffectivePaint: effectivePaint, Lineage: Guid.NewGuid()));
             loadGeneration++;
             savedLocation=null;savedContentKey=Guid.Empty;savedInputSha256=null;savedInputPath=null;locationGeneration=nextLocation;
+            assemblyUnsaved=false;assemblyEdited=false;
             if(undo.TryPeek(out var old) && old.ProjectAuthority is not null) undo.Clear();
         }
     }
@@ -130,6 +137,8 @@ public sealed partial class SceneDocument
                 savedLocation=null;savedInputSha256=authority.Identity.SourceSha256;savedInputPath=inputPath;
                 savedContentKey=restoredContentKey is { } key&&key!=savedBefore?savedBefore:current.ContentKey;
             }
+            // Another project: its assembly model has no unsaved edit. A snapshot restore keeps the mark as it was.
+            if(restoredContentKey is null){assemblyUnsaved=false;assemblyEdited=false;}
             undo.Clear();redo.Clear();revision=nextRevision;loadGeneration++;
         }
     }
@@ -156,7 +165,7 @@ public sealed partial class SceneDocument
             if(next.PublishedSceneRevision<=revision)throw new InvalidOperationException("Project state revision mismatch.");
             var target=next.PublishedSceneRevision;
             Commit(current with{ProjectAuthority=next,ConfigurationJson=selected.ConfigurationJson,Geometry=geometry??current.Geometry});
-            revision=target;
+            revision=target;historyMoves++;
         }
     }
     internal void EditReadAuthority(ProjectReadAuthority next, SceneGeometry? geometry)
@@ -217,25 +226,34 @@ public sealed partial class SceneDocument
         }
     }
     internal Guid CurrentRestorePoint(long expectedRevision){lock(sync)return revision==expectedRevision?current.NativeRestorePoint:Guid.Empty;}
+    /// <summary>Whether the current state or a history state still comes back through the native restore point <paramref name="id"/>.</summary>
+    internal bool RestorePointAttached(Guid id)
+    {lock(sync)return id!=Guid.Empty&&(current.NativeRestorePoint==id||undo.Any(x=>x.NativeRestorePoint==id)||redo.Any(x=>x.NativeRestorePoint==id));}
     internal void ForgetHistory(){lock(sync){undo.Clear();redo.Clear();}}
-    internal Guid ProjectHistoryRestorePoint(SceneHistoryCommand command)
+    /// <summary>The state an undo / redo of a complete project goes to. <paramref name="Authority"/>: the engine's binding the state
+    /// was last published with; a state reached through history before carries the engine's of that time, so its summary is not
+    /// what the state shows. <paramref name="Shown"/>: the scene summary the display reads for that state (its geometry's).
+    /// <paramref name="RestorePoint"/>: its native restore point, Guid.Empty when it has none.</summary>
+    internal sealed record ProjectHistoryState(ProjectReadAuthority Authority,JsonElement? Shown,Guid RestorePoint);
+    internal ProjectHistoryState? ProjectHistoryTarget(SceneHistoryCommand command)
     {
         lock(sync)
         {
             var stack=command==SceneHistoryCommand.Undo?undo:redo;
-            return stack.TryPeek(out var target)?target.NativeRestorePoint:Guid.Empty;
+            return current.ProjectAuthority is not null&&stack.TryPeek(out var target)&&target.ProjectAuthority is { } authority
+                ?new(authority,target.Geometry?.Json,target.NativeRestorePoint):null;
         }
     }
-    internal ProjectReadAuthority? ProjectHistoryTarget(SceneHistoryCommand command)
+    /// <param name="plateFollowed">The restore selected another plate (the one the restored state had selected): the preset baseline
+    /// follows it as on a plate click (<see cref="SelectProjectPlate"/>).</param>
+    /// <param name="engineGeometry">Set when the engine could not be brought to what the target state shows (engine D-PRJ-004 15.6):
+    /// the reached state shows the engine's scene instead of its own, so display, engine and saved file agree. It is then another
+    /// content than the target was (a new content key: unsaved); the history states over the same confirmed scene follow
+    /// (<see cref="RebindHistory"/>).</param>
+    internal bool ApplyProjectHistory(SceneHistoryCommand command,long expectedRevision,ProjectReadAuthority rebound,bool plateFollowed=false,
+        SceneGeometry? engineGeometry=null)
     {
-        lock(sync)
-        {
-            var stack=command==SceneHistoryCommand.Undo?undo:redo;
-            return current.ProjectAuthority is not null&&stack.TryPeek(out var target)?target.ProjectAuthority:null;
-        }
-    }
-    internal bool ApplyProjectHistory(SceneHistoryCommand command,long expectedRevision,ProjectReadAuthority rebound)
-    {
+        var frozen=engineGeometry is null?null:FreezeGeometry(engineGeometry);
         lock(sync)
         {
             var from=command==SceneHistoryCommand.Undo?undo:redo;var to=command==SceneHistoryCommand.Undo?redo:undo;
@@ -245,7 +263,13 @@ public sealed partial class SceneDocument
                 ||current.ProjectAuthority?.AuthorityId!=rebound.AuthorityId||rebound.PublishedSceneRevision<=revision)return false;
             var selected=rebound.Plates.Single(x=>x.EntityId==rebound.ActivePlateId);
             from.Pop();to.Push(current);
-            current=target with{ProjectAuthority=rebound,ConfigurationJson=selected.ConfigurationJson};revision=rebound.PublishedSceneRevision;
+            var baseline=!plateFollowed?target.PresetBaselineJson
+                :target.PresetBaselineJson is { } old?PlateBaseline(old,selected.ConfigurationJson,rebound.PlateScopedKeys):selected.ConfigurationJson;
+            current=target with{ProjectAuthority=rebound,ConfigurationJson=selected.ConfigurationJson,PresetBaselineJson=baseline};
+            if(frozen is not null)
+                current=current with{Geometry=frozen,Transforms=TransformOverlay.Prune(frozen.Json,target.Transforms),ContentKey=Guid.NewGuid()};
+            revision=rebound.PublishedSceneRevision;
+            historyMoves++;
             RebindHistory(target,current);
             return true;
         }
@@ -276,7 +300,7 @@ public sealed partial class SceneDocument
             if (undo.Count == 0 || NeedsNativeHistory(undo.Peek())) return false;
             if (SameBase(undo.Peek(), current)) return ApplyTransformStep(SceneHistoryCommand.Undo);
             var nextRevision = checked(revision + 1);
-            var previous = undo.Pop(); redo.Push(current); current = previous; revision = nextRevision;
+            var previous = undo.Pop(); redo.Push(current); current = previous; revision = nextRevision; historyMoves++;
             return true;
         }
     }
@@ -287,7 +311,7 @@ public sealed partial class SceneDocument
             if (redo.Count == 0 || NeedsNativeHistory(redo.Peek())) return false;
             if (SameBase(redo.Peek(), current)) return ApplyTransformStep(SceneHistoryCommand.Redo);
             var nextRevision = checked(revision + 1);
-            var next = redo.Pop(); undo.Push(current); current = next; revision = nextRevision;
+            var next = redo.Pop(); undo.Push(current); current = next; revision = nextRevision; historyMoves++;
             return true;
         }
     }

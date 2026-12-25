@@ -82,8 +82,10 @@ public sealed partial class MainWindow
     }
 
     private bool ModelEditAvailable() => !busy && !closing && !IsPreviewMode && !PaintModeActive && !CutToolActive && SceneHasModel();
+    // Place on face takes a press on a face only; anywhere else on the object the press starts a drag, as with no tool (GLCanvas3D.cpp
+    // 5986-6120: the gizmo manager uses a press only with a grabber or face under it).
     private void RefreshModelEditAvailability() =>
-        viewport.MoveEnabled = ModelEditAvailable() && !SurfaceToolActive && (!AssemblyToolActive || AssemblyViewActive && AssemblyToolsAtRest);
+        viewport.MoveEnabled = ModelEditAvailable() && (!SurfaceToolActive || surfaceTool == SurfaceTool.Flatten) && (!AssemblyToolActive || AssemblyViewActive && AssemblyToolsAtRest);
 
     internal async Task CommitMoveAsync(Vector3 delta, bool nudge)
     {
@@ -267,7 +269,7 @@ public sealed partial class MainWindow
         if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return false;
         if (IsPreviewMode || e.Source is TextBox || DialogOwner.FocusManager?.GetFocusedElement() is TextBox) return false;
         if ((e.KeyModifiers & ~(KeyModifiers.Shift | KeyModifiers.Control)) != 0) return false;
-        if (!viewport.MoveEnabled || editor.Selection.IsEmpty) return false;
+        if (!viewport.MoveEnabled || EditToolOpen || editor.Selection.IsEmpty) return false;   // is_ban_move_glvolume, GLGizmosManager.cpp 627-637
         e.Handled = true;
         var step = (e.KeyModifiers & KeyModifiers.Shift) != 0 ? 1f : 10f;
         Vector3 direction = e.Key switch { Key.Left => -Vector3.UnitX, Key.Right => Vector3.UnitX, Key.Up => Vector3.UnitY, _ => -Vector3.UnitY };

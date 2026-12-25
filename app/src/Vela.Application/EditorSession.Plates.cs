@@ -48,9 +48,7 @@ public sealed partial class EditorSession
         {
             if (snapshot.ProjectAuthority is { } authority) return ProjectPlates(authority.Summary);
             if (snapshot.Geometry?.Json is not { ValueKind: JsonValueKind.Object } scene) return [];
-            if (!scene.TryGetProperty("plates", out var layout) || layout.ValueKind != JsonValueKind.Object
-                || !layout.TryGetProperty("plates", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
-                return [new PlateView(0, 0, "", false, 0, 0, [])];
+            if (PlateList(scene) is not { } list) return [new PlateView(0, 0, "", false, 0, 0, [])];
             var plates = new List<PlateView>();
             foreach (var plate in list.EnumerateArray())
             {
@@ -64,6 +62,19 @@ public sealed partial class EditorSession
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or IndexOutOfRangeException)
         { return []; }
+    }
+
+    /// <summary>The plates of a model scene; null when it has no plate layout.</summary>
+    private static JsonElement? PlateList(JsonElement scene) => scene.TryGetProperty("plates", out var layout) && layout.ValueKind == JsonValueKind.Object
+        && layout.TryGetProperty("plates", out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0 ? list : null;
+
+    /// <summary>The index in <see cref="Plates"/> of the plate an instance is on; null when it is on none. A scene without a plate
+    /// layout is one plate with everything on it.</summary>
+    public int? PlateOfInstance(int objectIndex, int instanceIndex)
+    {
+        var snapshot = Document.Snapshot();
+        if (snapshot.ProjectAuthority is null && snapshot.Geometry?.Json is { ValueKind: JsonValueKind.Object } scene && PlateList(scene) is null) return 0;
+        return ReadPlates(snapshot).FirstOrDefault(p => p.Members.Contains(new PlateMember(objectIndex, instanceIndex)))?.Index;
     }
 
     private static IReadOnlyList<PlateView> ProjectPlates(JsonElement summary)

@@ -7259,6 +7259,40 @@
    }
   },
   {
+   "code": "E-SELFCHECK.support_overlap",
+   "channel": "warning",
+   "severity": "warning",
+   "syntax": "named",
+   "template": "support of {object} (instance {instance}) at layer {layer} (z {z} mm): {area_mm2} mm2 of the support lay within the minimum clearance to the part or to another obstacle on the plate; that part of the support was removed and the slice continued",
+   "params": [
+    {
+     "name": "object",
+     "type": "object"
+    },
+    {
+     "name": "instance",
+     "type": "int"
+    },
+    {
+     "name": "layer",
+     "type": "int"
+    },
+    {
+     "name": "z",
+     "type": "number"
+    },
+    {
+     "name": "area_mm2",
+     "type": "number"
+    }
+   ],
+   "spec": "ADR-057 4.2、8.1；S-SUP-001 第 6 节第 2 条；D-SUP-001 第 4x 节",
+   "blocks_print": false,
+   "origin": {
+    "kind": "slicernet"
+   }
+  },
+  {
    "code": "E-SELFCHECK.tower_bound",
    "channel": "warning",
    "severity": "warning",

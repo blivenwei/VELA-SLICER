@@ -106,6 +106,7 @@ public sealed partial class MainWindow
         GizmoPanel.IsVisible = true;
         RefreshGizmoAvailability();
         RefreshGizmoPanel();
+        RefreshToolView();
     }
 
     // The rotation an object had when the tool opened, or when it joined the selection.
@@ -135,6 +136,7 @@ public sealed partial class MainWindow
         if (GizmoPanel is not null) GizmoPanel.IsVisible = false;
         foreach (var button in gizmoButtons.Values) MarkGizmoButton(button, false);
         RefreshGizmoCursorTip();
+        RefreshToolView();
     }
 
     private static void MarkGizmoButton(Button button, bool on)

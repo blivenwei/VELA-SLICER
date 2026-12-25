@@ -44,8 +44,9 @@ public static class MeshRepairEdit
 
     public const string OutsideMessage = "Repair target outside model";
 
-    /// <summary>零件目标跨对象，或零件与对象混选（原版对象列表不许跨对象多选零件）。</summary>
-    public const string MixedMessage = "Repair parts must belong to one object.";
+    /// <summary>零件与对象行混选（第一项是零件，后面有不是零件的项）。零件可以属于不同对象：原版对象列表选不出跨对象的零件，但它切割之后的修复
+    /// 逐个新对象、逐个零件修（GLGizmoAdvancedCut.cpp 1454–1491），本库把那些零件放进一次请求。</summary>
+    public const string MixedMessage = "Repair parts cannot be mixed with whole objects.";
 
     /// <summary>原版文字〔FixModelByWin10.cpp〕。</summary>
     public const string ExportFailedMessage = "Exporting 3mf file failed";
@@ -268,8 +269,8 @@ public static class MeshRepairEdit
     internal sealed record Unit(int Object, ImmutableArray<int> Volumes, string Name);
 
     /// <summary>
-    /// 目标换成逐件的计划〔<c>get_selection_indexes</c>〕，并做检查（<c>InvalidArgument</c>）：越界；第一项是零件时全部须是同一对象的零件；所涉对象带贴花；
-    /// 所修零件是贴花派生零件。重复的项只算一次。
+    /// 目标换成逐件的计划〔<c>get_selection_indexes</c>〕，并做检查（<c>InvalidArgument</c>）：越界；第一项是零件时全部须是零件（可以属于不同对象，
+    /// 每个零件一件，按请求次序）；所涉对象带贴花；所修零件是贴花派生零件。重复的项只算一次。
     /// </summary>
     internal static SessionOutcome? Resolve(DocumentState state, IReadOnlyList<DeleteTarget> targets, out List<Unit>? units)
     {
@@ -286,18 +287,17 @@ public static class MeshRepairEdit
         var list = new List<Unit>();
         if (targets.Count > 0 && targets[0].VolumeIndex >= 0)
         {
-            int o = targets[0].ObjectIndex;
-            var seen = new HashSet<int>();
+            var seen = new HashSet<(int Object, int Volume)>();
             foreach (DeleteTarget t in targets)
             {
-                if (t.VolumeIndex < 0 || t.ObjectIndex != o)
+                if (t.VolumeIndex < 0)
                 {
                     return SessionOutcome.Fail("InvalidArgument", MixedMessage);
                 }
 
-                if (seen.Add(t.VolumeIndex))
+                if (seen.Add((t.ObjectIndex, t.VolumeIndex)))
                 {
-                    list.Add(new Unit(o, [t.VolumeIndex], state.Objects[o].Volumes[t.VolumeIndex].Name));
+                    list.Add(new Unit(t.ObjectIndex, [t.VolumeIndex], state.Objects[t.ObjectIndex].Volumes[t.VolumeIndex].Name));
                 }
             }
         }

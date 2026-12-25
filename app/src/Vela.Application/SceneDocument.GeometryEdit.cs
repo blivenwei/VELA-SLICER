@@ -17,7 +17,11 @@ public sealed partial class SceneDocument
         }
     }
 
-    internal void RebindRolledBackProject(ProjectReadAuthority restored)
+    /// <summary>The engine moved to newer revisions and holds the scene the Document shows: the current state binds to
+    /// <paramref name="restored"/> in place, no history step. <paramref name="sliceInputUnchanged"/>: the engine's commands changed
+    /// nothing at all (a filament command that left every number as it was), so the slice revision does not move with the scene
+    /// revision and the plate results stay current; a rollback leaves it false.</summary>
+    internal void RebindRolledBackProject(ProjectReadAuthority restored, bool sliceInputUnchanged = false)
     {
         lock (sync)
         {
@@ -25,6 +29,7 @@ public sealed partial class SceneDocument
                 || restored.PublishedSceneRevision <= revision) throw new InvalidOperationException("Rollback authority binding mismatch.");
             var before = current;
             current = current with { ProjectAuthority = restored };
+            if (sliceInputUnchanged) assembleOnlyPublishes += restored.PublishedSceneRevision - revision;
             revision = restored.PublishedSceneRevision;
             RebindHistory(before, current);
         }

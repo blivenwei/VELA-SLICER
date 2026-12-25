@@ -16,6 +16,7 @@ public sealed partial class MainWindow
 {
     private Button? textToolButton;
     private bool textOpen, textOpening, textSending, textResend, textSliderHeld;
+    private int textOpenTurn;   // raised by every open and close: an opening that waited for the engine too long is dropped
     private int textObject = -1, textInstance;
     private ulong textVolumeId;
     private bool textStandalone;
@@ -99,11 +100,15 @@ public sealed partial class MainWindow
         if (!CloseOtherModelTools(ModelToolOwner.Text, retry: () => _ = OpenTextToolAsync(volumeType, hit))) return;
         if (TextToolReason() is { } reason) { status.Text = reason; return; }
         textOpening = true;
+        var turn = ++textOpenTurn;
+        // The engine is read, and a new text made, without locking the window. Another tool or page opened meanwhile stays: the text is
+        // there and selected, its tool does not open beside the other one.
+        void Open(TextPartView text) { if (turn == textOpenTurn) OpenOnText(text); }
         try
         {
             var read = await editor.ReadTextsAsync();
             if (!read.IsSuccess) { status.Text = TextFailure(read.ErrorCode, read.Message); return; }
-            if (editor.SelectedTextPart() is { } part) { OpenOnText(part); return; }
+            if (editor.SelectedTextPart() is { } part) { Open(part); return; }
             var fonts = InstalledTextFonts();
             var font = TextToolFonts.Default(fonts, DefaultTextFont(fonts));
             if (font is null) { status.Text = TT("No font is installed."); return; }
@@ -128,7 +133,7 @@ public sealed partial class MainWindow
                 ApplySceneChange();
                 editor.SelectObjects([count - 1]);
                 var again = await editor.ReadTextsAsync();
-                if (again.IsSuccess && editor.SelectedTextPart() is { } made) OpenOnText(made);
+                if (again.IsSuccess && editor.SelectedTextPart() is { } made) Open(made);
                 return;
             }
             if (editor.Selection.Items is not [{ VolumeIndex: < 0 } item]) { status.Text = LocalText.Get("Please select single object."); return; }
@@ -137,7 +142,7 @@ public sealed partial class MainWindow
             var created = await CreateTextOn(item.ObjectIndex, instance, values, place);
             if (created is not { } index) return;
             var list = await editor.ReadTextsAsync();
-            if (list.IsSuccess && list.Value!.Find(item.ObjectIndex, index) is { } fresh) OpenOnText(fresh);
+            if (list.IsSuccess && list.Value!.Find(item.ObjectIndex, index) is { } fresh) Open(fresh);
         }
         finally { textOpening = false; RefreshTextToolAvailability(); }
     }
@@ -184,6 +189,7 @@ public sealed partial class MainWindow
         FillTextPanel();
         RefreshTextHandle();
         RefreshTextToolAvailability();
+        RefreshToolView();
         _ = RefreshTextMetricsAsync();
     }
 
@@ -203,6 +209,7 @@ public sealed partial class MainWindow
     internal void CloseTextTool()
     {
         if (!textOpen && !textOpening) return;
+        textOpenTurn++;
         var pending = textDebounce?.IsEnabled == true;
         textDebounce?.Stop();
         if (pending && textOpen) _ = SendTextAsync();   // a change waiting for the pause is generated, as Bambu's job on close
@@ -212,6 +219,7 @@ public sealed partial class MainWindow
         viewport.SetTransformGizmo(TransformGizmoMode.None, default, editor.Document.Revision);
         RefreshTextToolAvailability();
         RefreshTransformHandles();
+        RefreshToolView();
     }
 
     private bool TryHandleTextToolKey(KeyEventArgs e)
@@ -241,6 +249,7 @@ public sealed partial class MainWindow
         textObject = part.Object; textStandalone = part.Standalone; textHitMesh = part.Info.HitMesh;
         if (textDebounce?.IsEnabled != true && !textSliderHeld) { LoadTextValues(part); FillTextPanel(); }
         RefreshTextHandle();
+        RefreshToolView();   // its object may have another number, or the text is an object of its own now
     }
 
     private async Task RefreshTextMetricsAsync()
@@ -297,7 +306,9 @@ public sealed partial class MainWindow
         finally
         {
             textSending = false;
-            if (textOpen) { FillTextPanel(); RefreshTextHandle(); }
+            // something else may have been selected while the text was generated
+            if (editor.TextScene.Revision == editor.Document.Revision) OnTextSelectionChanged();
+            if (textOpen) { FillTextPanel(); RefreshTextHandle(); RefreshToolView(); }
         }
     }
 

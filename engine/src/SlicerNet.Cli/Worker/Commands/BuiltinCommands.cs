@@ -42,6 +42,10 @@ internal static class BuiltinCommands
         WorkerCommandRegistry.Declare(new(FrontWorker.CutOptionsFeature, CommandHandling.Self,
             "cut-model / project-cut take flipUpper, flipLower, cutToParts and separateHalves (D-CUT-002)",
             (CommandHandling.Self, "cut-model / project-cut take flipUpper, flipLower, cutToParts and separateHalves (D-CUT-002)")));
+        // 功能声明：应用见到这一行才让切割的"燕尾榫"模式可选、才在切割请求里带 groove。
+        WorkerCommandRegistry.Declare(new(FrontWorker.CutGrooveFeature, CommandHandling.Self,
+            "cut-model / project-cut take groove (dovetail cut) and are accepted, cancellable commands with progress (D-CUT-002 section 7)",
+            (CommandHandling.Self, "cut-model / project-cut take groove (dovetail cut) and are accepted, cancellable commands with progress (D-CUT-002 section 7)")));
         WorkerCommandRegistry.Declare(new("tco-job-release", CommandHandling.Forwarded, "forwarded (the reference worker owns TCO jobs; Busy while a SliceCore job runs)",
             (CommandHandling.Self, "answered by SliceCore: releases its retained job; an unknown job is Success")));
     }

@@ -62,7 +62,7 @@ public static class SceneValidation
             return new("ImportFailed", "Import a model before validating.", None, None);
         }
 
-        if (HasAutoMixRecipe(s.Config))
+        if (HasAutoMixRecipe(s.MixConfig))
         {
             return new("Unsupported", "Persisted automatic mixed recipes are not supported by this engine slicing pipeline; definitions retained.", None, None);
         }

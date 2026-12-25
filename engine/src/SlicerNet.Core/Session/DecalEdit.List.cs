@@ -222,6 +222,52 @@ public static partial class DecalEdit
         w.WriteEndObject();
     }
 
+    /// <summary>
+    /// 工程摘要里的 <c>decals</c>（本库扩展，D-PRJ-004 15.14）：照对象里贴花的次序，键按字节序。贴花记录里摘要的 <c>decalKey</c>
+    /// （<see cref="DecalDerivation.InputHash"/>）没有盖住的字段都在这里：两项都相同时贴花的记录相同（<see cref="DecalCompare.SameDecals"/>，SVG 原文除外）。
+    /// 各值与 <see cref="WriteListDecal"/> 的同名字段相同；<c>nextGroupKey</c> 为 <see cref="DecalGroups.NextKeyOf"/>。
+    /// 不写会话 ID、SVG 原文，也不写放置、参数、各组的比例与多边形（哈希已盖住）。应用据此在撤销 / 重做时比较并重放贴花的记录；不进存档。
+    /// </summary>
+    internal static void WriteSummary(Utf8JsonWriter w, DocumentObject o)
+    {
+        w.WriteStartArray("decals");
+        foreach (DocumentDecal d in o.Decals.IsDefault ? [] : o.Decals)
+        {
+            w.WriteStartObject();
+            w.WriteStartArray("groups");
+            for (int gi = 0; gi < d.Groups.Length; gi++)
+            {
+                w.WriteStartObject();
+                w.WriteString("effect", d.Groups[gi].Effect);
+                w.WriteNumber("filament", d.Groups[gi].Filament);
+                w.WriteNumber("groupKey", DecalGroups.KeyOf(d, gi));
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+            w.WriteString("key", d.Key.ToString("D"));
+            w.WriteNumber("nextGroupKey", DecalGroups.NextKeyOf(d));
+            w.WriteStartObject("source");
+            if (d.Source.Kind == DecalSourceKind.Text)
+            {
+                Nullable(w, "fontFile", d.Source.FontFile);
+                Nullable(w, "fontSha256", d.Source.FontSha256);
+                w.WriteString("kind", "text");
+                TextMap(w, "layout", d.Source.Layout);
+                w.WriteString("text", d.Source.Content);
+            }
+            else
+            {
+                w.WriteString("kind", "svg");
+            }
+
+            w.WriteEndObject();
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+    }
+
     // 键 → 规整文本，原样写（同 u1_decals.json 的 layout / params）。
     private static void TextMap(Utf8JsonWriter w, string name, ImmutableSortedDictionary<string, string> map)
     {

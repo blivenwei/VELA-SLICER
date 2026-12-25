@@ -21,7 +21,7 @@
     <Company>SlicerNet</Company>
     <Product>SliceCore</Product>
     <!-- Product version, shared with the app (ADR-061, ADR-062): raised with every release (each one ships installer, portable zip and update manifest). -->
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
     <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
   </PropertyGroup>
 

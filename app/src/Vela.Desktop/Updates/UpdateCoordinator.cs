@@ -111,7 +111,7 @@ internal static class UpdateCoordinator
     /// once, offers an already downloaded update, else checks; then starts the re-check every <see cref="AppUpdateService.RecheckInterval"/>
     /// while the app stays open (D-PKG-003 v0.4).</summary>
     internal static Task StartupAsync() =>
-        StartupAsync(Vela.Desktop.Cli.DeviceCommands.IsolatedInstance, AppUpdateService.RecheckInterval, Task.Delay, startupCancel.Token);
+        StartupAsync(Vela.Desktop.Cli.DeviceCommands.IsolatedInstance || NoActivateHook.TestInstance, AppUpdateService.RecheckInterval, Task.Delay, startupCancel.Token);
 
     /// <summary>The re-check that runs while the app stays open; null until the start-up check started it. Tests wait on it.</summary>
     internal static Task? Recheck { get; private set; }
@@ -140,7 +140,7 @@ internal static class UpdateCoordinator
         { Vela.Application.Diagnostics.AppLog.Warning("update", "start-up check: " + ex.Message); return; }
         if (outcome is not null) ShowOutcome(outcome);
         if (staged is { } v) { ShowIndicator(v); return; }
-        // An isolated instance never checks; a user who switched the check off is not checked for while the app runs either (the
+        // An isolated or test instance never checks; a user who switched the check off is not checked for while the app runs either (the
         // switch is read again before every re-check, so switching it off later also stops the re-check).
         if (!due) return;
         await CheckAutomaticallyAsync(service, recheck: false, ct);

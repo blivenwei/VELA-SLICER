@@ -9,6 +9,14 @@ internal sealed record TransformFlushBinding(SceneGeometry Base, ProjectReadAuth
     /// <summary>An assembly view edit published in place: no history step, and the slice results stay current
     /// (<see cref="SceneSnapshot.SliceRevision"/> does not move).</summary>
     public bool AssembleOnly { get; init; }
+    /// <summary>Set from the engine's answer, before the publish: the step changed nothing in the project (it only derived or
+    /// synchronised data that the next visit builds again). The publish then keeps the content key, so the document stays as saved
+    /// as it was, and does not move <see cref="SceneSnapshot.SliceRevision"/>.</summary>
+    public bool DerivedOnly { get; set; }
+    /// <summary>Set before the publish: the step left the prepare model as it was, so the restore point of the current state still
+    /// holds it and stays attached (the prepare history never moves the assembly model: after an undo / redo the session's assembly
+    /// snapshot goes back, whatever the restore point held).</summary>
+    public bool KeepRestorePoint { get; set; }
     /// <summary>The revisions this synchronisation's publish moved the document from and to, recorded inside the document's lock
     /// (null: nothing published). The only proof that a revision is our own.</summary>
     public (long From, long To)? Published { get; private set; }

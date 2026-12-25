@@ -32,7 +32,7 @@ internal sealed class ClearModelCommand : IWorkerCommand
 
         DocumentSession session = DocumentSessionHost.Session;
         DocumentState cur = session.Current;
-        DocumentState next = cur with { Objects = [], Plates = [], ImportReportJson = null, Origin = null, PlateIndex = 0, AssemblyJson = null, Assembly = null };
+        DocumentState next = cur with { Objects = [], Plates = [], ImportReportJson = null, Origin = null, PlateIndex = 0, AssemblyJson = null, Assembly = null, ExplosionPlan = null };
         if (DocumentSessionHost.ReleaseUpstreamJobs() is { } failed)
         {
             DocumentSessionHost.Reply(request, context, "Busy", failed);

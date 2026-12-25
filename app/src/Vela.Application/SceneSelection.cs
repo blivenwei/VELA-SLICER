@@ -24,6 +24,8 @@ public sealed record SceneSelection(SelectionMode Mode, ImmutableArray<Selection
     public bool IsEmpty => Items.IsEmpty;
     public bool Contains(RenderMesh mesh) => Items.Any(item => item.Matches(mesh));
     public IReadOnlySet<int> Objects => Items.Select(x => x.ObjectIndex).ToHashSet();
+    /// <summary>The same things are selected; the native ids, which an edit renews, are not compared.</summary>
+    public bool SameTargets(SceneSelection other) => Mode == other.Mode && Items.Length == other.Items.Length && Items.Zip(other.Items).All(x => x.First.SameTarget(x.Second));
 
     internal static ulong? ObjectIdOf(JsonElement? scene, int objectIndex)
     {

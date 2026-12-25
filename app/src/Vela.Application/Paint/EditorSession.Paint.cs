@@ -178,15 +178,16 @@ public sealed partial class EditorSession
             return await PublishModelPaintAsync(snapshot, paint, token);
         }, ct));
 
-    /// <summary>Gap fill: patches smaller than <paramref name="area"/> mm² of every part painted on <paramref name="target"/> are merged
-    /// into a neighbour. <paramref name="apply"/> false only previews (native is left dirty and resyncs at the next operation).</summary>
-    public Task<KernelResult<GapFillResult>> GapFillAsync(PaintTarget target, float area, bool apply, CancellationToken ct = default) =>
+    /// <summary>Gap fill: patches smaller than <paramref name="area"/> mm² on the object's parts painted on <paramref name="target"/> are
+    /// merged into a neighbour. <paramref name="apply"/> false only previews (native is left dirty and resyncs at the next operation).
+    /// The overlays of the result are those of every object.</summary>
+    public Task<KernelResult<GapFillResult>> GapFillAsync(int objectIndex, PaintTarget target, float area, bool apply, CancellationToken ct = default) =>
         PaintOperation<GapFillResult>(async (snapshot, token) =>
         {
             if (snapshot.ProjectAuthority is not null) return new(ErrorCode.Unsupported, null, ProjectPaintUnsupported);
             if (!float.IsFinite(area) || area < 0 || area > 5) return new(ErrorCode.InvalidArgument, null, "Gap area outside 0..5.");
-            var parts = snapshot.Paint?.Volumes.Where(x => x.Target == target).Select(x => (x.ObjectIndex, x.VolumeIndex)).ToArray() ?? [];
-            if (parts.Any(p => IsPlateObjectLocked(snapshot, p.ObjectIndex))) return new(ErrorCode.InvalidArgument, null, PlateObjectsLocked);
+            if (IsPlateObjectLocked(snapshot, objectIndex)) return new(ErrorCode.InvalidArgument, null, PlateObjectsLocked);
+            var parts = snapshot.Paint?.Volumes.Where(x => x.Target == target && x.ObjectIndex == objectIndex).Select(x => (x.ObjectIndex, x.VolumeIndex)).ToArray() ?? [];
             if (parts.Length == 0 || area <= 0) return new(ErrorCode.Success, new GapFillResult(BuildPaintOverlays(snapshot, target, false), false));
             var resynced = await ResyncNativeModelAsync(token);
             if (!resynced.IsSuccess) return new(resynced.ErrorCode, null, resynced.Message);

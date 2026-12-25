@@ -133,20 +133,39 @@ public sealed partial class EditorSession
         return new(ErrorCode.Success, allowTopologyChange ? authority.RebindWorkflow(configuredState) : authority.Rebind(configuredState));
     }
 
-    /// <summary>Undo/redo of a complete project: native takes the target state's filaments, slot presets and layer, then the document
-    /// moves. A failure part-way leaves native ahead of the document (the next edit reports it; reopen the project).</summary>
     internal const string ProjectHistoryStopped = "Undo/redo stopped part-way; the project shows its current state.";
+    /// <summary>The notice of a step the engine could only take part of (engine D-PRJ-004 15.6): the project shows what the engine holds.</summary>
+    internal const string ProjectHistoryPartlyUndone = "Part of this step can no longer be undone.";
+    internal const string ProjectHistoryPartlyRedone = "Part of this step can no longer be redone.";
+
+    /// <summary>Undo/redo of a complete project: native is brought to what the target state shows, then the document moves
+    /// (engine D-PRJ-004 15.5). The engine's scene is compared with the target's, field by field, before and after the replays:
+    /// 1. the target's native restore point comes back when the step changes what native derives itself (<see cref="NeedsRestorePoint"/>:
+    ///    without the point the step is refused), or when the scenes differ in something no replay writes (a name, a part's type,
+    ///    "printable", a height range, ...: without the point the step goes on);
+    /// 2. the replays: the filaments of decal volume groups (<see cref="ReplayProjectDecalFilamentsAsync"/>), object and part
+    ///    filaments, slot presets, the global layer;
+    /// 3. the scenes still differ: the restore point comes back now if it did not before, and the replays run once more;
+    /// 4. they still differ: every difference is logged and kept in <see cref="HistoryDifferences"/>, the reached state shows the
+    ///    engine's scene instead of its own (so display, engine and saved file agree) and the result carries a notice.
+    /// A failure part-way leaves native ahead of the document; the document then records native's state as a new step.</summary>
     private async Task<KernelResult> ExecuteProjectHistoryAsync(SceneHistoryCommand command, long expectedRevision)
     {
         var snapshot = Document.Snapshot();
         if (snapshot.Revision != expectedRevision) return new(ErrorCode.Cancelled, "Scene changed before the history command.");
         if (snapshot.ProjectAuthority is not { } authority) return new(ErrorCode.InvalidArgument);
-        if (Document.ProjectHistoryTarget(command) is not { } target) return new(ErrorCode.InvalidArgument, "No document history is available.");
+        if (Document.ProjectHistoryTarget(command) is not { } state) return new(ErrorCode.InvalidArgument, "No document history is available.");
+        var target = state.Authority;
         if (target.AuthorityId != authority.AuthorityId) return new(ErrorCode.Unsupported, "History crosses another project authority.");
+        // What the display reads for the target state. Its authority's summary is the engine's of the time the state was last
+        // published, which is the same scene unless an earlier step ended in a notice.
+        var shown = state.Shown ?? target.Summary;
         try
         {
             var native = authority;
             var scene = snapshot.Revision;
+            var shownPlate = authority.ActivePlateId;
+            var restored = false;
             // A step that fails after native already moved: the document records native's state as a new step so its revision keeps binding.
             KernelResult Stop(KernelResult failure)
             {
@@ -156,46 +175,97 @@ public sealed partial class EditorSession
                 System.Diagnostics.Trace.TraceWarning("project history stopped: " + failure.ErrorCode + " " + failure.Message);
                 return new(failure.ErrorCode, ProjectHistoryStopped);   // translatable as a whole; the detail is in the log
             }
-            // Across a filament count or printer change the live project takes back the target's own snapshot; the diffs below then find nothing.
-            if (NeedsRestorePoint(authority, target))
+            // The live project takes back the target's own snapshot; the replays then find nothing to send.
+            async Task<KernelResult?> RestoreAsync(bool targetMeshes)
             {
-                var restored = await RequestProjectRestoreAsync(native, scene, Document.ProjectHistoryRestorePoint(command));
-                if (!restored.IsSuccess || restored.Value is null) return Stop(new(restored.ErrorCode, restored.Message));
-                native = restored.Value; scene = native.PublishedSceneRevision;
+                var back = await RequestProjectRestoreAsync(native, scene, state.RestorePoint);
+                if (!back.IsSuccess || back.Value is null) return Stop(new(back.ErrorCode, back.Message));
+                native = back.Value; scene = native.PublishedSceneRevision; restored = true;
+                if (!targetMeshes) return null;
                 // The target history state already owns the snapshot's immutable meshes/paint; avoid fallible I/O after native moved.
-                if (ProjectGeometryHistoryKey(authority) != ProjectGeometryHistoryKey(target))
+                // A part's type is on its mesh, so content outside the geometry key needs the target's meshes too.
+                try { native = native.WithSnapshotGeometryFrom(target); }
+                catch (InvalidOperationException ex)
+                { return BlockProjectGeometryRecovery(ErrorCode.ProtocolMismatch, "Restored geometry binding failed; editing has stopped: " + ex.Message); }
+                return null;
+            }
+            async Task<KernelResult?> ReplayAsync()
+            {
+                // The decal records first: their command also writes the record's filament to the decal's object or part.
+                var decals = await ReplayProjectDecalFilamentsAsync(native, scene, shown);
+                native = decals.Native; scene = decals.Scene;
+                if (decals.Failure is { } broken) return Stop(broken);
+                var filaments = await ReplayProjectFilamentsAsync(native, scene, shown);
+                native = filaments.Native; scene = filaments.Scene;
+                if (filaments.Failure is { } refused) return Stop(refused);
+                // Slot presets go back by name with their layer entries dropped; the target layer below restores those.
+                foreach (var (slot, preset) in ProjectSlotPresetDiff(native, target))
                 {
-                    try { native = native.WithSnapshotGeometryFrom(target); }
-                    catch (InvalidOperationException ex)
-                    { return BlockProjectGeometryRecovery(ErrorCode.ProtocolMismatch, "Restored geometry binding failed; editing has stopped: " + ex.Message); }
+                    var step = await RequestProjectFilamentPresetAsync(native, scene, slot, preset, keepEdits: false);
+                    if (!step.IsSuccess || step.Value is null) return Stop(new(step.ErrorCode, step.Message));
+                    native = step.Value; scene = native.PublishedSceneRevision;
                 }
+                // With nothing sent so far the layer is sent anyway: the document moves to a later engine revision.
+                if (ReferenceEquals(native, authority) || native.GlobalOverridesJson != target.GlobalOverridesJson)
+                {
+                    var layer = await RequestProjectLayerAsync(native, scene, target.GlobalOverridesJson);
+                    if (!layer.IsSuccess || layer.Value is null) return Stop(new(layer.ErrorCode, layer.Message));
+                    native = layer.Value; scene = native.PublishedSceneRevision;
+                }
+                return null;
             }
-            foreach (var edit in ProjectExtruderDiff(native.Summary, target.Summary))
+            var held = RestorePointHeld(state.RestorePoint);
+            var beyondReplay = SceneDifferences.Between(native.Summary, shown).Any(x => !x.Replayable);
+            if (NeedsRestorePoint(authority, target) || beyondReplay && held)
             {
-                var step = await RequestProjectObjectConfigAsync(native, scene, edit);
-                if (!step.IsSuccess || step.Value is null) return Stop(new(step.ErrorCode, step.Message));
-                native = step.Value; scene = native.PublishedSceneRevision;
+                var targetMeshes = beyondReplay || ProjectGeometryHistoryKey(authority) != ProjectGeometryHistoryKey(target);
+                if (await RestoreAsync(targetMeshes) is { } failed) return failed;
             }
-            // Slot presets go back by name with their layer entries dropped; the target layer below restores those.
-            foreach (var (slot, preset) in ProjectSlotPresetDiff(native, target))
+            if (await ReplayAsync() is { } stopped) return stopped;
+            var left = SceneDifferences.Between(native.Summary, shown);
+            if (left.Count != 0 && held && !restored)
             {
-                var step = await RequestProjectFilamentPresetAsync(native, scene, slot, preset, keepEdits: false);
-                if (!step.IsSuccess || step.Value is null) return Stop(new(step.ErrorCode, step.Message));
-                native = step.Value; scene = native.PublishedSceneRevision;
+                if (await RestoreAsync(targetMeshes: true) is { } failed) return failed;
+                if (await ReplayAsync() is { } stoppedAgain) return stoppedAgain;
+                left = SceneDifferences.Between(native.Summary, shown);
             }
-            if (native == authority || native.GlobalOverridesJson != target.GlobalOverridesJson)
+            var reached = native;
+            SceneGeometry? engineGeometry = null;
+            if (left.Count != 0)
             {
-                var layer = await RequestProjectLayerAsync(native, scene, target.GlobalOverridesJson);
-                if (!layer.IsSuccess || layer.Value is null) return Stop(new(layer.ErrorCode, layer.Message));
-                native = layer.Value;
+                NoteHistoryDifferences(command == SceneHistoryCommand.Undo ? "undo" : "redo", left);
+                engineGeometry = ProjectGeometry(reached, snapshot.Geometry);
             }
             if (!Document.TryPublish(snapshot.Revision, () =>
             {
                 if (Document.Snapshot().ContentKey != snapshot.ContentKey) throw new OperationCanceledException("Scene identity changed before publication.");
-                if (!Document.ApplyProjectHistory(command, snapshot.Revision, native)) throw new OperationCanceledException("History changed before publication.");
+                if (!Document.ApplyProjectHistory(command, snapshot.Revision, reached, plateFollowed: reached.ActivePlateId != shownPlate, engineGeometry))
+                    throw new OperationCanceledException("History changed before publication.");
             })) return new(ErrorCode.Cancelled, "Scene changed while replaying project history.");
-            return new(ErrorCode.Success);
+            return left.Count == 0 ? new(ErrorCode.Success)
+                : new(ErrorCode.Success, command == SceneHistoryCommand.Undo ? ProjectHistoryPartlyUndone : ProjectHistoryPartlyRedone);
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException) { return new(ErrorCode.ProtocolMismatch, ex.Message); }
+    }
+
+    /// <summary>Whether the native restore point <paramref name="id"/> can still be restored.</summary>
+    internal bool RestorePointHeld(Guid id) => id != Guid.Empty && projectHistorySnapshots.TryGetValue(id, out var point) && !point.IsReleased;
+
+    private const int MaximumHistoryDifferences = 256;
+    private readonly List<SceneDifference> historyDifferences = [];
+    /// <summary>Every place where the engine did not hold what the application shows after an undo or redo of a complete project
+    /// had done all it can, or after a model-mode re-import with its replays. Empty in a sound session: a test treats an entry it did
+    /// not provoke as a failure. Each entry is also in the log ("project-history"). Bounded: the first
+    /// <see cref="MaximumHistoryDifferences"/> are kept.</summary>
+    public IReadOnlyList<SceneDifference> HistoryDifferences { get { lock (historyDifferences) return historyDifferences.ToArray(); } }
+
+    private void NoteHistoryDifferences(string step, IReadOnlyList<SceneDifference> differences)
+    {
+        foreach (var difference in differences)
+            Diagnostics.AppLog.Warning("project-history", step + ": " + difference.Path + ": the engine holds " + (difference.Engine ?? "nothing")
+                + ", the application shows " + (difference.Shown ?? "nothing"));
+        lock (historyDifferences)
+            foreach (var difference in differences)
+                if (historyDifferences.Count < MaximumHistoryDifferences) historyDifferences.Add(difference);
     }
 }

@@ -385,12 +385,18 @@ public sealed partial class EditorSession : IAsyncDisposable
             progress?.Report(new(ProjectOpenStage.Loading));
             var importSource = SourceFileFor(path);
             RememberImportSource(inputPath, importSource);
+            // The engine places geometry on the bed of the printer it holds: after a step back over another choice that is the printer left.
+            // What cannot be brought over is told when the settings come back below.
+            if (previous.KernelInputPath is null) await ResyncNativeModelAsync(ct);
+            // A model document keeps the preference value it was opened with (as a project does): the engine holds it with the document.
+            var openAutoGradients = AutoGenerateGradients;
             var imported = reopenRules is { } rules
-                ? await worker.RequestNativeAsync("import", WithSourceFile(new { autoGenerateGradients = AutoGenerateGradients, path = inputPath, plateIndex = 0, allPlates, ownedPath = placedInput,
+                ? await worker.RequestNativeAsync("import", WithSourceFile(new { autoGenerateGradients = openAutoGradients, path = inputPath, plateIndex = 0, allPlates, ownedPath = placedInput,
                     processFollowsNozzle = rules.ProcessFollowsNozzle, nozzleFilamentEnabled = rules.FilamentFollowsNozzle }, importSource), Guid.NewGuid(), ct)
-                : await worker.RequestNativeAsync("import", WithSourceFile(new { autoGenerateGradients = AutoGenerateGradients, path = inputPath, plateIndex = 0, allPlates, ownedPath = placedInput },
+                : await worker.RequestNativeAsync("import", WithSourceFile(new { autoGenerateGradients = openAutoGradients, path = inputPath, plateIndex = 0, allPlates, ownedPath = placedInput },
                     importSource), Guid.NewGuid(), ct);
             if (imported.ErrorCode != ErrorCode.Success) return new(imported.ErrorCode, imported.Message);
+            Volatile.Write(ref modelOpenAutoGradients, openAutoGradients ? 1 : 0);
             var documentInput = inputPath;
             var documentIdentity = mergedInput is not null ? prepared.Identity with { SourceSha256 = plan!.MergedSha! } : prepared.Identity;
             if (ImportReplyField(imported, "importReport") is { } placedReport && placedReport.TryGetProperty("placedInput", out var placedFlag)
@@ -423,7 +429,7 @@ public sealed partial class EditorSession : IAsyncDisposable
             // a failed restore or readback becomes a warning on the successful result.
             PresetState? retainedPresets = null;
             string? retainedBaseline = null;
-            string? warning = preserveUncomposedU1 ? U1UncomposedProjectWarning : null;
+            string? warning = null;
             var sceneValidation = ImportReplyField(imported, "sceneValidation");
             // Geometry import keeps the session settings: a 3MF imported as geometry or opened without project settings gets them back
             // here; a 3MF opened as a native file keeps its own. A conversion selects the U1 presets instead, before the scene is
@@ -447,25 +453,11 @@ public sealed partial class EditorSession : IAsyncDisposable
                 var revalidated = await worker.RequestAsync("scene-validation", new { });
                 sceneValidation = revalidated.ErrorCode == ErrorCode.Success && revalidated.Data is { ValueKind: JsonValueKind.Object } checkedScene ? checkedScene : null;
             }
-            else if (preserveUncomposedU1 && await U1FallbackRequestAsync(prepared.OwnedPath) is { } fallback)
+            else if (preserveUncomposedU1)
             {
-                // Incomplete embedded presets: select the closest U1 system presets so the project slices, then put the project's own values
-                // back on top as parameter edits, as the original does when it skips such a preset. On any failure the project stays loaded as
-                // before.
-                var own = await worker.RequestAsync("configuration", new { });
-                var selected = await worker.RequestAsync("select-presets", fallback);
-                var resolved = selected.ErrorCode == ErrorCode.Success ? await worker.RequestAsync("selection", new { }) : selected;
-                if (resolved.ErrorCode == ErrorCode.Success && resolved.Data is { ValueKind: JsonValueKind.Object } fallbackSelection)
+                (retainedPresets, retainedBaseline, warning) = await PresetsForDamagedProjectAsync(prepared.OwnedPath, readByHeadRules: reopenRules is not null);
+                if (retainedPresets is not null)
                 {
-                    retainedPresets = new(FilamentSlots.AdoptNativeSlots(fallback, fallbackSelection), fallbackSelection);
-                    var baseline = await worker.RequestAsync("configuration", new { });
-                    if (own.ErrorCode == ErrorCode.Success && own.Data is { ValueKind: JsonValueKind.Object } ownConfiguration)
-                    {
-                        var restored = await worker.RequestAsync("configure", new { configuration = ownConfiguration });
-                        if (restored.ErrorCode == ErrorCode.Success && baseline.ErrorCode == ErrorCode.Success && baseline.Data is { ValueKind: JsonValueKind.Object } presetValues)
-                            retainedBaseline = presetValues.GetRawText();
-                    }
-                    warning = U1FallbackPresetsWarning;
                     var revalidated = await worker.RequestAsync("scene-validation", new { });
                     sceneValidation = revalidated.ErrorCode == ErrorCode.Success && revalidated.Data is { ValueKind: JsonValueKind.Object } checkedScene ? checkedScene : null;
                 }
@@ -473,26 +465,15 @@ public sealed partial class EditorSession : IAsyncDisposable
             else if ((request.Intent == ProjectOpenIntent.ImportGeometry || !withSettings || !Path.GetExtension(path).Equals(".3mf", StringComparison.OrdinalIgnoreCase))
                 && previous.ConfigurationJson != "{}")
             {
-                WorkerResponse? failed = null;
-                if (previous.Presets is not null)
+                var restored = await ReplaySettingsAsync(previous);
+                if (restored.Value) retainedPresets = previous.Presets;
+                if (restored is { IsSuccess: true, Value: true })
                 {
-                    var selected = await worker.RequestAsync("select-presets", previous.Presets.Request);
-                    if (selected.ErrorCode != ErrorCode.Success) failed = selected;
-                    else retainedPresets = previous.Presets;
+                    retainedBaseline = previous.PresetBaselineJson;
+                    var revalidated = await worker.RequestAsync("scene-validation", new { });
+                    sceneValidation = revalidated.ErrorCode == ErrorCode.Success && revalidated.Data is { ValueKind: JsonValueKind.Object } checkedScene ? checkedScene : null;
                 }
-                if (failed is null)
-                {
-                    using var existing = JsonDocument.Parse(previous.ConfigurationJson);
-                    var restored = await worker.RequestAsync("configure", new { configuration = existing.RootElement });
-                    if (restored.ErrorCode != ErrorCode.Success) failed = restored;
-                    else
-                    {
-                        retainedBaseline = previous.PresetBaselineJson;
-                        var revalidated = await worker.RequestAsync("scene-validation", new { });
-                        sceneValidation = revalidated.ErrorCode == ErrorCode.Success && revalidated.Data is { ValueKind: JsonValueKind.Object } checkedScene ? checkedScene : null;
-                    }
-                }
-                if (failed is not null) warning = ImportWarning(RestoreSettingsWarning, failed.ErrorCode, failed.Message);
+                else warning = ImportWarning(RestoreSettingsWarning, restored.IsSuccess ? ErrorCode.ConfigurationInvalid : restored.ErrorCode, restored.Message);
             }
             var summary = await worker.RequestAsync("scene", new { });
             if (summary.ErrorCode != ErrorCode.Success || summary.Data is not { ValueKind: JsonValueKind.Object } sceneData)
@@ -509,7 +490,7 @@ public sealed partial class EditorSession : IAsyncDisposable
             if (configuration.ErrorCode == ErrorCode.Success && configuration.Data is { ValueKind: JsonValueKind.Object } accepted)
             {
                 configurationJson = accepted.GetRawText();
-                if (reopenRules is { } adopted)
+                if (reopenRules is { } adopted && !preserveUncomposedU1)
                 {
                     var resolved = await worker.RequestAsync("selection", new { });
                     PresetSelection? rebuilt = null;
@@ -709,8 +690,13 @@ public sealed partial class EditorSession : IAsyncDisposable
                 if (!Document.TryPublish(snapshot.Revision, () =>
                 {
                     sliceId = id;
-                    // A model-mode slice re-imports in the Worker and replays the snapshot's filament assignments.
-                    if (projectBinding is null) { nativeObjectFilaments = snapshot.ObjectFilaments; nativeKernelInputPath = snapshot.KernelInputPath; nativePaint = snapshot.Paint; nativePaintCurrent = true; }
+                    // A model-mode slice re-imports in the Worker and replays the snapshot's filament assignments. The engine keeps its choice
+                    // of presets only when the slice was made with the same ones.
+                    if (projectBinding is null)
+                    {
+                        nativeObjectFilaments = snapshot.ObjectFilaments; nativeKernelInputPath = snapshot.KernelInputPath; nativePaint = snapshot.Paint; nativePaintCurrent = true;
+                        presetsLeftBehind |= settingsHistory != snapshot.HistoryMoves; settingsHistory = -1;
+                    }
                     if (restrictPlate is not null) Volatile.Write(ref nativeModelDiverged, true);
                     Volatile.Write(ref activeProjectSlice,projectBinding);
                     Volatile.Write(ref latestPreview, null); Volatile.Write(ref latestSlice, null);
