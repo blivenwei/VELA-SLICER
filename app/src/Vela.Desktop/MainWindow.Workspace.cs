@@ -240,7 +240,7 @@ public sealed partial class MainWindow
             finally { if (IsPresentationActive) sceneValidationTimer?.Start(); }
             if (!selected.IsSuccess) workspaceTaskStatus = selected.ErrorCode + ": " + selected.Message;
             if (!IsPresentationActive || generation != presentationGeneration) return;
-            // Borrowed workspaces never raise Opened: the first workspace of the process opens on Home.
+            // Borrowed workspaces never raise Opened: the first workspace of a start without a file opens on Home.
             ShowHomeAtStartOnce();
         }
         if (workspaceSceneDirty)

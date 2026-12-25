@@ -204,6 +204,7 @@ public sealed partial class ProjectSessionManager : IAsyncDisposable
             // to the U1 after its scene is published).
             using var dropOnCancel=linked.Token.Register(()=>{lock(gate){if(sessionPublished)return;}_=Task.Run(()=>starting.DisposeAsync().AsTask());});
             var forwarded=progress is null?null:new SynchronousProgress<ProjectOpenProgress>(p=>progress.Report(p with{Committed=false}));
+            if(!empty)await editor.SelectPrinterForModelAsync(absolute,linked.Token);
             var opened=empty?new KernelResult(ErrorCode.Success):await editor.OpenInputAsync(
                 new(editor.SessionId,Guid.NewGuid(),editor.Document.Revision,absolute,ProjectOpenIntent.OpenProject,origin),linked.Token,forwarded);
             if(linked.IsCancellationRequested)result=new(ErrorCode.Cancelled,null);

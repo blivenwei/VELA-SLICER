@@ -4,10 +4,10 @@ namespace Vela.Desktop;
 
 // First start without a printer: Orca never opens the plater without one. The wizard cannot install presets here, so the
 // startup session selects the one recommended printer like the sidebar drop-down does. A project or model opened at startup
-// that already brings presets keeps them.
+// that already brings presets keeps them (a model file gets its printer before it is read, EditorSession.StartPrinter.cs).
 public sealed partial class MainWindow
 {
-    internal const string RecommendedPrinter = "Snapmaker U1 (0.4 nozzle)";
+    internal const string RecommendedPrinter = EditorSession.RecommendedPrinter;
 
     /// <summary>Selects <see cref="RecommendedPrinter"/> when the session has no presets yet. Success without a change when presets
     /// exist; the catalog/native error otherwise (the sidebar hint then stays).</summary>

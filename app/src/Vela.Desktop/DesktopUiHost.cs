@@ -51,6 +51,8 @@ internal sealed class DesktopUiHost : IAsyncDisposable
         var bound=runtime.BindPresentationHandler(PresentAsync);if(!bound.IsSuccess)return bound;
         bound=runtime.BindLinkHandler(OpenLinkAsync);if(!bound.IsSuccess)return bound;
         using var linked=CancellationTokenSource.CreateLinkedTokenSource(ct,lifetime.Token);
+        // A start with a file goes straight to Prepare, as in the original, also when the file cannot be opened.
+        if(input.Paths.Count!=0)MainWindow.HomeShownAtStart=true;
         try
         {
             var opened=input.Paths.Count==0?await runtime.CreateEmptySessionAsync(linked.Token)

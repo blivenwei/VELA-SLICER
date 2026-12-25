@@ -5,7 +5,7 @@ using Vela.Localization;
 
 namespace Vela.Desktop;
 
-/// <summary>Home tab: laid over the work area like the Device page; shown at start-up, hidden by Prepare / Preview / Device. A model
+/// <summary>Home tab: laid over the work area like the Device page; shown at a start without a file, hidden by Prepare / Preview / Device. A model
 /// downloaded from the online page opens like a recent file (unsaved changes asked first, foreign printer projects converted to U1)
 /// and ends in Prepare.</summary>
 public partial class MainWindow
@@ -53,12 +53,14 @@ public partial class MainWindow
         return result;
     }
 
-    private static bool homeShownAtStart;
+    /// <summary>The start page of the process is settled: only the first tab of a start without a file opens on Home, every other tab in
+    /// Prepare. A start with a file (double click, "Open with", command line) settles it before its tab is shown (D-HOME-001).</summary>
+    internal static bool HomeShownAtStart { get; set; }
 
     private void ShowHomeAtStartOnce()
     {
-        if (homeShownAtStart) return;
-        homeShownAtStart = true;
+        if (HomeShownAtStart) return;
+        HomeShownAtStart = true;
         ShowHomePage();
     }
 
