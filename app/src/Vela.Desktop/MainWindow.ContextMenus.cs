@@ -297,7 +297,7 @@ public sealed partial class MainWindow
             PlateLocked = plate?.Locked == true,
             CanArrangePlate = plate is { Locked: false } && PlateArrangeAvailable,
             CanOrientPlate = plate is { Locked: false } && PlateEditingAvailable,
-            CanDeletePlate = plate is { Members.Count: 0 } && plates.Count > 1 && PlateEditingAvailable,
+            CanDeletePlate = plate is not null && plates.Count > 1 && PlateEditingAvailable,
             CanEditPlate = plate is not null && PlateEditingAvailable,
         }, kind)));
     }
@@ -390,7 +390,7 @@ public sealed partial class MainWindow
                 return Task.CompletedTask;
             case ContextMenuTables.Arrange: return PreparePlateOperation = RunArrangeAsync(ArrangeScope.Plate, plate);
             case ContextMenuTables.AutoRotate: return PreparePlateOperation = RunPlateEditAsync(() => editor.OrientPlateAsync(plate), "Auto-orienting...");
-            case ContextMenuTables.DeletePlate: return PreparePlateOperation = RunPlateEditAsync(() => editor.DeletePlateAsync(plate));
+            case ContextMenuTables.DeletePlate: return PreparePlateOperation = RunPlateEditAsync(() => editor.DeletePlateAsync(plate), reorder: (plate, null));
             case ContextMenuTables.LockPlate:
                 if (plate < 0 || plate >= editor.Plates.Count) return Task.CompletedTask;
                 var locked = editor.Plates[plate].Locked;

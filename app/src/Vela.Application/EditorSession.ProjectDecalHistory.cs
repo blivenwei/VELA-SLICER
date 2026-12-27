@@ -55,7 +55,7 @@ public sealed partial class EditorSession
     /// the update the decal row sends, built from the engine's own list (the decal's session id, its groups, its stored parameters
     /// as they are; no source, no placement). It runs before the object and part filaments: the command also writes the record's
     /// filament to the decal's object or part, and those replays then set the numbers the target state shows.
-    /// A decal the engine refuses to edit (its object on a locked plate or on none, waiting for a confirmation, ...) keeps its
+    /// A decal the engine refuses to edit (its object on a locked plate, waiting for a confirmation, ...) keeps its
     /// record, and the comparison after the replays reports it. A failed read or a broken link stops the step. The returned
     /// authority is native after the last command that succeeded, also when a later one failed.</summary>
     private async Task<(ProjectReadAuthority Native, long Scene, KernelResult? Failure)> ReplayProjectDecalFilamentsAsync(ProjectReadAuthority native, long scene, JsonElement shown)
@@ -69,7 +69,8 @@ public sealed partial class EditorSession
             try
             {
                 update = ProjectDecalFilamentUpdate(read.Data, native, edit);
-                // The plate the decal row's own edit names now: the object's instance on the current plate, else its first one's.
+                // The plate the decal row's own edit names now: the object's instance on the current plate, else its first one's
+                // (on no plate: the current plate).
                 var plates = ProjectPlates(native.Summary);
                 plate = DecalPlate(plates, plates.FirstOrDefault(p => p.EntityId == native.ActivePlateId)?.Index ?? 0, ObjectIds(native.Summary)[edit.ObjectId]);
             }

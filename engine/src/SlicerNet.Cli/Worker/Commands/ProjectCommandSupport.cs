@@ -121,7 +121,8 @@ internal static class ProjectCommandSupport
     /// <c>plateEntityId</c>（原版 <c>GetProperty("plateEntityId").GetUInt64()</c>）：键名区分大小写；缺键、不是数、不是 uint64 时回 InvalidArgument 带 .NET 原文，
     /// 为 0 回 InvalidArgument（原版无 message）；都已应答、返回 null。
     /// </summary>
-    public static ulong? PlateId(WorkerRequest request, WorkerCommandContext context)
+    /// <param name="offPlate">0 也收下：不在任何盘上的实例（D-MPL-005），只有读几何的三个命令给。</param>
+    public static ulong? PlateId(WorkerRequest request, WorkerCommandContext context, bool offPlate = false)
     {
         ulong plate = 0;
         string? refused = request.Payload.ValueKind != JsonValueKind.Object ? WrongType("Object", request.Payload.ValueKind)
@@ -135,7 +136,7 @@ internal static class ProjectCommandSupport
             return null;
         }
 
-        if (plate == 0)
+        if (plate == 0 && !offPlate)
         {
             Reply(request, context, "InvalidArgument", null);
             return null;

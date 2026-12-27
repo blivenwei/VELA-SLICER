@@ -71,13 +71,14 @@ public sealed partial class EditorSession
     }
 
     /// <summary>The plate entity a project decal edit names: the object's instance on the active plate, else its first instance's plate;
-    /// a new standalone object: the active plate.</summary>
+    /// a new standalone object, or an object on no plate (the engine then takes any plate): the active plate.</summary>
     internal static ulong? DecalPlate(IReadOnlyList<PlateView> plates, int activeIndex, int? objectIndex)
     {
         if (objectIndex is not { } o) return plates.ElementAtOrDefault(activeIndex)?.EntityId;
         var active = plates.ElementAtOrDefault(activeIndex);
         if (active is not null && active.Members.Any(m => m.ObjectIndex == o)) return active.EntityId;
-        return plates.Where(p => p.Members.Any(m => m.ObjectIndex == o)).OrderBy(p => p.Members.Where(m => m.ObjectIndex == o).Min(m => m.InstanceIndex)).FirstOrDefault()?.EntityId;
+        return plates.Where(p => p.Members.Any(m => m.ObjectIndex == o)).OrderBy(p => p.Members.Where(m => m.ObjectIndex == o).Min(m => m.InstanceIndex)).FirstOrDefault()?.EntityId
+            ?? active?.EntityId;
     }
 
     // ---- reading ----

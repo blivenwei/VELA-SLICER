@@ -16,16 +16,25 @@ public sealed partial class EditorSession
         if (PartialReadbackDisabled || previous.ProjectAuthority is not { } old || previous.Geometry is null || old.AuthorityId != next.AuthorityId) return null;
         var configsBefore = old.Plates.ToDictionary(p => p.EntityId, p => p.ConfigurationJson);
         var configsAfter = next.Plates.ToDictionary(p => p.EntityId, p => p.ConfigurationJson);
-        if (ProjectReadPlan.Plan(old.Summary, next.Summary, configsBefore, configsAfter) is not { } plan) return null;
+        // The instances on no plate are read as plate id 0, in the colours of the first plate.
+        configsBefore[0] = old.Plates[0].ConfigurationJson; configsAfter[0] = next.Plates[0].ConfigurationJson;
+        if (ProjectReadPlan.Plan(old.Summary, next.Summary, configsBefore, configsAfter, ReadsOffPlate) is not { } plan) return null;
         var summary = next.Summary;
         var membersOf = summary.GetProperty("plates").EnumerateArray().ToDictionary(p => p.GetProperty("id").GetUInt64(), p => p.GetProperty("members").GetArrayLength());
         var oldViews = old.Plates.ToDictionary(p => p.EntityId);
-        if (next.Plates.Any(p => membersOf.GetValueOrDefault(p.EntityId) > 0 && (!oldViews.TryGetValue(p.EntityId, out var was) || was.Geometry is null))) return null;
+        var plates = next.Plates.ToList();
+        if (ReadsOffPlate && ProjectReadAuthority.OffPlateInstances(summary).Count is > 0 and var loose)
+        {
+            membersOf[0] = loose;
+            oldViews[0] = new(0, -1, configsBefore[0], old.OffPlateGeometry);
+            plates.Add(new(0, -1, configsAfter[0], null));
+        }
+        if (plates.Any(p => membersOf.GetValueOrDefault(p.EntityId) > 0 && (!oldViews.TryGetValue(p.EntityId, out var was) || was.Geometry is null))) return null;
 
         var oldIds = SummaryIds(old.Summary);
         var oldMeshData = new Dictionary<(ulong, ulong), MeshData>();
         var oldRender = new Dictionary<(ulong, ulong, ulong), RenderMesh>();
-        foreach (var view in old.Plates)
+        foreach (var view in oldViews.Values)
             foreach (var mesh in view.Geometry?.Meshes ?? [])
                 if (oldIds.Id(mesh.ObjectIndex, mesh.VolumeIndex, mesh.InstanceIndex) is { } id)
                 {
@@ -43,11 +52,12 @@ public sealed partial class EditorSession
         var owner = new ProjectWorkerOpened(next.AuthorityId, next.Identity, next.PublishedSceneRevision, next.NativeRevision, summary);
         var parts = ProjectPartIndices(summary);
         var views = new List<ProjectPlateView>();
+        SceneGeometry? offPlate = null;
         var meshes = new List<RenderMesh>();
         var paint = previous.Paint ?? PaintMap.Empty;
         var effective = previous.EffectivePaint;
         var painted = new List<(ulong, Func<int, int, (int, int)?>)>();
-        foreach (var plate in next.Plates)
+        foreach (var plate in plates)
         {
             ct.ThrowIfCancellationRequested();
             var id = plate.EntityId;
@@ -82,21 +92,22 @@ public sealed partial class EditorSession
                 }
                 meshes.AddRange(geometry.Meshes);
             }
-            views.Add(new(id, plate.FileIndex, plate.ConfigurationJson, geometry));
+            if (id == 0) offPlate = geometry;
+            else views.Add(new(id, plate.FileIndex, plate.ConfigurationJson, geometry));
         }
         if (plan.EffectiveNone) effective = null;
         else if (effective is null) effective = await ReadProjectEffectivePaintAsync(owner, painted, ct);   // decals appeared: read them all
-        var authority = new ProjectReadAuthority(owner, next.ActivePlateId, views, next.ArchiveEntries, next.EngineIdentity);
+        var authority = new ProjectReadAuthority(owner, next.ActivePlateId, views, next.ArchiveEntries, next.EngineIdentity, offPlate);
         LastProjectReadDelta = plan.Delta;
         return new(authority, new(summary.Clone(), meshes.AsReadOnly()), paint.IsEmpty ? null : paint, effective);
     }
 
-    /// <summary>Every summary part key (object index, part index) of the objects on plate <paramref name="plateId"/>, under the
+    /// <summary>Every summary part key (object index, part index) of the objects on plate <paramref name="plateId"/> (0: on no plate), under the
     /// part indices before and after the edit (a part list that changed moves its later parts' indices).</summary>
     private static IEnumerable<(int Object, int Volume)> PlatePartKeys(JsonElement before, JsonElement after, ulong plateId)
     {
-        var plate = after.GetProperty("plates").EnumerateArray().First(p => p.GetProperty("id").GetUInt64() == plateId);
-        var objects = plate.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("objectId").GetUInt64()).ToHashSet();
+        var objects = plateId == 0 ? ProjectReadAuthority.OffPlateInstances(after).Select(m => m.Object).ToHashSet()
+            : after.GetProperty("plates").EnumerateArray().First(p => p.GetProperty("id").GetUInt64() == plateId).GetProperty("members").EnumerateArray().Select(m => m.GetProperty("objectId").GetUInt64()).ToHashSet();
         var o = 0;
         var oldObjects = before.GetProperty("objects");
         foreach (var obj in after.GetProperty("objects").EnumerateArray())

@@ -177,7 +177,11 @@ public static partial class ProjectSave
                     pictures[i] = plan.ThumbnailPath;
                 }
 
-                images?.Add(i, plan.FileIndex + 1);
+                // 盘次序变过时按源包里的序号取；新加的盘源包里没有。
+                if (plan.SourceIndex >= 0)
+                {
+                    images?.Add(i, plan.SourceIndex + 1);
+                }
             }
         }
 

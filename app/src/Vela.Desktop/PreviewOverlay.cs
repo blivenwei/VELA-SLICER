@@ -497,6 +497,7 @@ internal sealed class PreviewOverlay : Grid
     }
     private void UpdateLayerLabel(int first, int last)
     {
+        viewport.PreviewTop = layerZ.Length == 0 ? null : layerZ[last];
         layerLabel.Text = layerZ.Length == 0 ? "" : (last+1).ToString(CultureInfo.InvariantCulture) + " / " +
             layerZ[last].ToString("0.00",CultureInfo.InvariantCulture) + " mm";
     }

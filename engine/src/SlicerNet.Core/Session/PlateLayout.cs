@@ -111,6 +111,27 @@ internal sealed class PlateLayout
     }
 
     /// <summary>
+    /// 停放格的原点：删掉的盘上的物体放在这里，不属于任何盘〔Bambu Studio 2.9.2.62 PartPlate.cpp <c>compute_origin_for_unprintable</c>〕。盘网格的下一个空格；
+    /// 盘数恰为列数的平方时下一块盘会多出一列，停放格取右侧新列的末行（列 <c>cols</c>、行 <c>cols − 1</c>）。
+    /// </summary>
+    public (double X, double Y) Parking
+    {
+        get
+        {
+            if (PlateCount == Columns * Columns)
+            {
+                return (Columns * StrideX, -(double)(Columns - 1) * StrideY);
+            }
+
+            (double x, double y, _) = Origin(PlateCount);
+            return (x, y);
+        }
+    }
+
+    /// <summary>实例与停放格的盒子是否严格相交（同归盘的判定）。</summary>
+    public bool InParking(DocumentObject o, DocumentInstance i) => Intersects(Parking, WorldBounds(o, i) ?? (0, 0, 0, 0, 0, 0));
+
+    /// <summary>
     /// 实例所在盘：第一个盘盒（床 + 原点，外扩 <see cref="SceneEpsilon"/>，z 到 printable_height）与实例世界包围盒严格相交的盘；
     /// 都不相交为 null。原版用凸包包围盒，凸包顶点是网格顶点的子集且极值相同，故用全部模型部件顶点的包围盒等价。
     /// 无模型部件顶点时按原版空包围盒（原点处的点）判断。
@@ -136,6 +157,12 @@ internal sealed class PlateLayout
     private bool Intersects(int k, (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) b)
     {
         (double ox, double oy, _) = Origin(k);
+        return Intersects((ox, oy), b);
+    }
+
+    private bool Intersects((double X, double Y) origin, (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) b)
+    {
+        (double ox, double oy) = origin;
         double bx0 = BedMin.X + ox - SceneEpsilon, by0 = BedMin.Y + oy - SceneEpsilon, bz0 = -SceneEpsilon;
         double bx1 = BedMax.X + ox + SceneEpsilon, by1 = BedMax.Y + oy + SceneEpsilon, bz1 = _height + SceneEpsilon;
         return bx0 < b.MaxX && bx1 > b.MinX && by0 < b.MaxY && by1 > b.MinY && bz0 < b.MaxZ && bz1 > b.MinZ;

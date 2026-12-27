@@ -156,14 +156,9 @@ public static class InstanceSplitEdit
 
         foreach (int i in Moved(obj, selected!))
         {
-            if (ProjectGeomEdit.MemberPlate(state, obj.Id, obj.Instances[i].Id, out string? memberError) is not { } plate)
+            if (ProjectGeomEdit.EditRefusal(state, obj.Id, obj.Instances[i].Id) is { } blocked)
             {
-                return ProjectGeomOutcome.Fail("InvalidArgument", memberError);
-            }
-
-            if (plate.Locked)
-            {
-                return ProjectGeomOutcome.Fail("InvalidArgument", InstanceTransformEdit.LockedPlateMessage);
+                return ProjectGeomOutcome.Fail("InvalidArgument", blocked);
             }
         }
 

@@ -46,9 +46,12 @@ public sealed partial class EditorSession
     }
     public async Task<KernelResult> OrientSelectionOrAllAsync(CancellationToken ct = default)
     {
-        var start = Document.Snapshot(); var selection = Selection;
-        var targets = OrientTargets(start, selection);
-        if (targets is null) return new(ErrorCode.InvalidArgument, OrientCompleteInstances);
+        var start = Document.Snapshot();
+        return OrientTargets(start, Selection) is { } targets ? await OrientTargetsAsync(start, targets, ct) : new(ErrorCode.InvalidArgument, OrientCompleteInstances);
+    }
+
+    private async Task<KernelResult> OrientTargetsAsync(SceneSnapshot start, IReadOnlyList<(int Object, int Instance)> targets, CancellationToken ct)
+    {
         var reason = CheckOrientTargets(start, targets);
         if (reason is not null) return new(ErrorCode.InvalidArgument, reason);
         double last = -1;

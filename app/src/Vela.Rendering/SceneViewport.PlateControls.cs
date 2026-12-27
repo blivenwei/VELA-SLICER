@@ -129,7 +129,7 @@ public sealed partial class SceneViewport
     // Keep the plane controls keyboard-operable without drawing a second screen overlay. F6 cycles; Enter activates.
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (!e.Handled && ViewShortcut(e)) { e.Handled = true; base.OnKeyDown(e); return; }   // Ctrl+0..6 views
+        if (!e.Handled && ViewShortcut(e)) { e.Handled = true; base.OnKeyDown(e); return; }   // Ctrl+0..7 views
         // As a click on them: not while they are not drawn.
         var usable = !showToolpaths && !paintMode && !assemblyView;
         if (usable && e.Key == Key.F6)

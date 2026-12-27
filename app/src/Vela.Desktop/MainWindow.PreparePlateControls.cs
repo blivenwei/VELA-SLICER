@@ -39,7 +39,9 @@ public sealed partial class MainWindow
         return preparePlateControls;
     }
     private bool PlateEditingAvailable => !closing && !busy && !IsPreviewMode && !PaintModeActive && !CutToolActive
-        && editor.Document.Snapshot() is { ProjectAuthority: null, Geometry: not null } && EngineReason("model-plate-op") is null;
+        && editor.Document.Snapshot() is { } snapshot && (snapshot.ProjectAuthority is not null
+            ? editor.EngineServes(ProjectWorkflowProtocol.PlateEditCommand)
+            : snapshot.Geometry is not null && EngineReason("model-plate-op") is null);
 
     // Adding a plate also works on complete projects (the original adds plates to any project: OrcaSlicer 2.5.2 Plater::add_plate), through
     // SliceCore's project-plate-add.
@@ -48,7 +50,7 @@ public sealed partial class MainWindow
             ? editor.EngineServes(ProjectWorkflowProtocol.PlateAddCommand)
             : snapshot.Geometry is not null && EngineReason("model-plate-op") is null);
 
-    // Arranging one plate also works on complete projects; the other plate edits stay model-only.
+    // Arranging one plate needs only the arrange command of the project's mode.
     private bool PlateArrangeAvailable => !closing && !busy && !IsPreviewMode && !PaintModeActive && !CutToolActive
         && editor.Document.Snapshot() is { } snapshot && (snapshot.ProjectAuthority is not null || snapshot.Geometry is not null) && EngineReason(ArrangeProtocol.Command, ProjectWorkflowProtocol.ArrangeCommand) is null;
 
@@ -83,7 +85,7 @@ public sealed partial class MainWindow
         foreach (var plate in plates)
         {
             var index = plate.Index; var ox = (float)plate.OriginX; var oy = (float)plate.OriginY; var row = 0;
-            Icon("plate_close", "Delete plate", PlateSurfaceAction.Delete, editable && plates.Count > 1 && plate.Members.Count == 0);
+            Icon("plate_close", "Delete plate", PlateSurfaceAction.Delete, editable && plates.Count > 1);
             Icon("plate_orient", "Auto orient objects on this plate", PlateSurfaceAction.Orient, editable && !plate.Locked && plate.Members.Count > 0);
             Icon("plate_arrange", "Arrange objects on this plate", PlateSurfaceAction.Arrange, arrangeable && !plate.Locked && plate.Members.Count > 0);
             Icon(plate.Locked ? "plate_locked" : "plate_unlocked", plate.Locked ? "Unlock plate" : "Lock plate", PlateSurfaceAction.Lock, editable);
@@ -105,7 +107,8 @@ public sealed partial class MainWindow
                 var top = maxY + oy - gapTop - row++ * (size + gapY);
                 var tip = LocalText.Get(label);
                 if (busy) tip += "\n" + LocalText.Get("An operation is running. Please wait.");
-                else if (!editable && action is not (PlateSurfaceAction.Settings or PlateSurfaceAction.Arrange) && editor.Document.Snapshot().ProjectAuthority is not null) tip += "\n" + LocalText.Get(EditorSession.ProjectPlateEditUnsupported);
+                else if (!editable && action is not (PlateSurfaceAction.Settings or PlateSurfaceAction.Arrange) && editor.Document.Snapshot().ProjectAuthority is not null
+                    && !editor.EngineServes(ProjectWorkflowProtocol.PlateEditCommand)) tip += "\n" + LocalText.Get(EditorSession.ProjectPlateEditUnsupported);
                 else if (plate.Locked && action is PlateSurfaceAction.Orient or PlateSurfaceAction.Arrange) tip += "\n" + LocalText.Get(EditorSession.PlateObjectsLocked);
                 pending.Add((index, action, new(maxX + ox + gapLeft, top - size), size, atlas.AddIcon(asset + ".svg", enabled), enabled, tip, -1));
             }
@@ -133,31 +136,34 @@ public sealed partial class MainWindow
         Vela.Application.Diagnostics.AppLog.Info("plates", "plate " + (index + 1) + " action " + item.Action);
         PreparePlateOperation = item.Action switch
         {
-            PlateSurfaceAction.Delete => RunPlateEditAsync(() => editor.DeletePlateAsync(index)),
+            PlateSurfaceAction.Delete => RunPlateEditAsync(() => editor.DeletePlateAsync(index), reorder: (index, null)),
             PlateSurfaceAction.Orient => RunPlateEditAsync(() => editor.OrientPlateAsync(index), "Auto-orienting..."),
             PlateSurfaceAction.Arrange => RunArrangeAsync(ArrangeScope.Plate, index),
             PlateSurfaceAction.Lock => RunPlateEditAsync(() => editor.LockPlateAsync(index, !editor.Plates[index].Locked)),
             PlateSurfaceAction.Rename => RenamePlateAsync(index),
-            PlateSurfaceAction.MoveFront => RunPlateEditAsync(() => editor.MovePlateAsync(index, 0)),
+            PlateSurfaceAction.MoveFront => RunPlateEditAsync(() => editor.MovePlateAsync(index, 0), reorder: (index, 0)),
             PlateSurfaceAction.Add => RunPlateEditAsync(AddPlate, add: true),
             PlateSurfaceAction.Settings => OpenPlateSettingsAsync(index),
             _ => Task.CompletedTask
         };
     }
 
-    private async Task RunPlateEditAsync(Func<Task<KernelResult<PlateOpOutcome>>> edit, string? operationText = null, bool add = false)
+    private async Task RunPlateEditAsync(Func<Task<KernelResult<PlateOpOutcome>>> edit, string? operationText = null, bool add = false,
+        (int From, int? To)? reorder = null)
     {
         if (!(add ? PlateAddAvailable : PlateEditingAvailable)) return;
         var timer = System.Diagnostics.Stopwatch.StartNew();
-        var result = await PlateEditAsync(edit, operationText);
+        var result = await PlateEditAsync(edit, operationText, reorder);
         if (closing) return;
         if (!result.IsSuccess) await ShowError(result.ErrorCode, result.Message, operation: operationText is null ? SceneOperation.Plate : SceneOperation.Orient);
         Vela.Application.Diagnostics.AppLog.Info("plates", $"plate edit UI completed in {timer.ElapsedMilliseconds} ms; {result.ErrorCode}");
     }
 
     /// <summary>One plate edit on the busy card; a success redraws the scene. The caller has tested that the edit can run now and
-    /// reports a failure (the window in a dialog, the command line in its reply).</summary>
-    private async Task<KernelResult<PlateOpOutcome>> PlateEditAsync(Func<Task<KernelResult<PlateOpOutcome>>> edit, string? operationText = null)
+    /// reports a failure (the window in a dialog, the command line in its reply). <paramref name="reorder"/> names the plate the edit
+    /// moves and where to (null: deletes).</summary>
+    private async Task<KernelResult<PlateOpOutcome>> PlateEditAsync(Func<Task<KernelResult<PlateOpOutcome>>> edit, string? operationText = null,
+        (int From, int? To)? reorder = null)
     {
         busy = true; UpdateAvailability();
         KernelResult<PlateOpOutcome> result;
@@ -165,6 +171,7 @@ public sealed partial class MainWindow
         catch (Exception ex) { result = new(ErrorCode.InternalError, null, ex.Message); }
         finally { busy = false; }
         if (closing) return result;
+        if (result.IsSuccess && reorder is { } r) ReorderPlateMarks(r.From, r.To);
         if (result.IsSuccess) { ApplySceneChange(); status.Text = operationText is null ? "" : LocalText.Get("Auto-orienting done."); }
         else UpdateAvailability();
         return result;

@@ -51,9 +51,17 @@ public sealed partial class SceneViewport
         var p = e.GetCurrentPoint(this);
         if (p.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed || p.Properties.IsRightButtonPressed || p.Properties.IsMiddleButtonPressed) return false;
         SurfacePressModifiers = e.KeyModifiers;
-        if (SurfaceHandlePress?.Invoke(p.Position) == true) { Focus(); e.Handled = true; return true; }
+        if (SurfaceHandlePress?.Invoke(p.Position) == true) { SurfaceTaken(e, p); return true; }
         if (SurfaceHit(p.Position) is not { } hit) return false; // blank left drag and right/middle camera gestures remain available
-        Focus(); e.Handled = true; SurfacePointPicked?.Invoke(hit); return true;
+        SurfacePointPicked?.Invoke(hit); SurfaceTaken(e, p); return true;
+    }
+
+    /// <summary>The measure and assemble tools pick with the press, and a drag from it turns the view all the same (GLCanvas3D.cpp 6206:
+    /// with a tool open the left drag rotates over a model too).</summary>
+    private void SurfaceTaken(PointerPressedEventArgs e, PointerPoint point)
+    {
+        Focus(); e.Handled = true;
+        if (SurfacePickingEnabled && !SurfaceMissSelects) BeginCameraGesture(e, point);
     }
 
     public void SetMeasurementPoints(Vector3? first, Vector3? second)

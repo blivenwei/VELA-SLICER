@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 
 namespace SlicerNet.Core.Session;
@@ -205,7 +206,7 @@ public static partial class ProjectAuthorities
         ArgumentNullException.ThrowIfNull(next);
         lock (Gate)
         {
-            committed = authority.Session.Current;
+            DocumentState before = committed = authority.Session.Current;
             if (!Registry.TryGetValue(authority.Id, out ProjectAuthority? a) || !ReferenceEquals(a, authority) || a.PublishedSceneRevision != expectedSceneRevision
                 || !a.Session.TryCommit(expectedNativeRevision, next, out committed))
             {
@@ -213,11 +214,33 @@ public static partial class ProjectAuthorities
             }
 
             a.PublishedSceneRevision = publishedSceneRevision;
+            FollowDeletedPlate(a, before, committed);
             ProjectFacts f = facts ?? a.Facts;
             a.Facts = cloned && !f.BundleCloned ? f with { BundleCloned = true } : f;
 
             return true;
         }
+    }
+
+    /// <summary>当前盘被这次编辑删掉时换到前一块盘（第一块被删时为新的第一块）〔Bambu Studio 2.9.2.62 PartPlate.cpp <c>delete_plate</c>〕。</summary>
+    private static void FollowDeletedPlate(ProjectAuthority a, DocumentState before, DocumentState after)
+    {
+        if (after.Plates.IsEmpty || after.Plates.Any(p => p.EntityId == a.ActivePlate))
+        {
+            return;
+        }
+
+        int old = 0;
+        for (int k = 0; k < before.Plates.Length; k++)
+        {
+            if (before.Plates[k].EntityId == a.ActivePlate)
+            {
+                old = k;
+            }
+        }
+
+        a.ActivePlate = after.Plates[Math.Clamp(old - 1, 0, after.Plates.Length - 1)].EntityId;
+        a.SelectionGeneration = a.SelectionGeneration == ulong.MaxValue ? ulong.MaxValue : a.SelectionGeneration + 1;
     }
 
     /// <summary>当前盘与选择代次的一致快照（摘要用）。</summary>

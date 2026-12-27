@@ -123,14 +123,9 @@ public static class CutInfoEdit
             DocumentObject obj = state.Objects[o];
             foreach (DocumentInstance inst in obj.Instances)
             {
-                if (ProjectGeomEdit.MemberPlate(state, obj.Id, inst.Id, out string? memberError) is not { } plate)
+                if (ProjectGeomEdit.EditRefusal(state, obj.Id, inst.Id) is { } blocked)
                 {
-                    return ProjectGeomOutcome.Fail("InvalidArgument", memberError);
-                }
-
-                if (plate.Locked)
-                {
-                    return ProjectGeomOutcome.Fail("InvalidArgument", InstanceTransformEdit.LockedPlateMessage);
+                    return ProjectGeomOutcome.Fail("InvalidArgument", blocked);
                 }
             }
         }

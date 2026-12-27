@@ -43,6 +43,33 @@ public sealed partial class MainWindow
     /// <summary>Plates Slice all skips.</summary>
     internal IReadOnlySet<int> BlockedPlates => (LastBedTypeCheck?.BlockedPlates ?? new HashSet<int>()).Concat(invalidPlates.Keys).ToHashSet();
 
+    /// <summary>The marks kept by plate index (failed check, failed slice, refused plate type) follow a plate moved from
+    /// <paramref name="from"/> to <paramref name="to"/>, or deleted (null): the deleted plate's marks go, the plates between move along.</summary>
+    internal void ReorderPlateMarks(int from, int? to)
+    {
+        int? Now(int index) => index == from ? to
+            : to is { } target ? index + (from < index && index <= target ? -1 : target <= index && index < from ? 1 : 0)
+            : index > from ? index - 1 : index;
+        var invalid = invalidPlates.Select(p => (Index: Now(p.Key), Text: p.Value)).Where(p => p.Index is not null).ToArray();
+        invalidPlates.Clear();
+        foreach (var (index, text) in invalid) invalidPlates[index!.Value] = text;
+        int[] Follow(IEnumerable<int> plates) => plates.Select(Now).OfType<int>().ToArray();
+        var failed = Follow(failedPlates);
+        failedPlates.Clear(); failedPlates.UnionWith(failed);
+        if (LastBedTypeCheck is { BlockedPlates.Count: > 0 } bed) LastBedTypeCheck = bed with { BlockedPlates = Follow(bed.BlockedPlates).ToHashSet() };
+    }
+
+    /// <summary>The plates of the scene and what is on them, for <see cref="DropPlateMarksOfOtherPlates"/>.</summary>
+    private string PlateOrder() => string.Join("|", editor.Plates.Select(p => p.EntityId + ":" + p.Name + ":" + string.Join(",", p.Members)));
+
+    /// <summary>After an undo / redo from <paramref name="before"/>: when it changed the plates, an index may name another plate and the
+    /// marks go (the active plate is checked again at once, the others when they are shown or sliced).</summary>
+    private void DropPlateMarksOfOtherPlates(string before)
+    {
+        if (PlateOrder() == before) return;
+        invalidPlates.Clear(); failedPlates.Clear();
+    }
+
     /// <summary>Why the active plate cannot be sliced, in the UI language: the check's first error, else the plate type refusal.</summary>
     private string? BlockedReasonText => invalidPlates.TryGetValue(editor.ActivePlateIndex, out var text) ? text
         : ActivePlateBedBlocked ? BedRefusalText ?? LocalText.Get(BedRefusedFallback) : null;

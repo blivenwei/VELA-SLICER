@@ -250,7 +250,7 @@ public static class ProjectGeomEdit
 
     /// <summary>
     /// 移动后按位置重新归盘〔OrcaSlicer 2.5.2 <c>PartPlate.cpp</c> 7257–7389 <c>PartPlateList::notify_instance_update</c>，Snapmaker Orca 2.4.1 同〕：存储的所在盘仍与实例相交时
-    /// 不动；否则从原盘移出，加到第一块（盘序）与之相交的盘。都不相交时原版归"不可打印盘"，本库留在原盘（K-MPL-11），原本不在任何盘上的仍不在。相交同 <see cref="PlateLayout.PlateOf"/>（盘盒外扩
+    /// 不动；否则从原盘移出，加到第一块（盘序）与之相交的盘。都不相交时不属于任何盘（原版的"不可打印盘"，D-MPL-005）。相交同 <see cref="PlateLayout.PlateOf"/>（盘盒外扩
     /// 1e-4、z 到 printable_height、只计模型部件）。新成员按（对象、实例）次序插入目标盘的成员表（原版 <c>obj_to_instance_set</c> 为有序集合）。目标盘锁定时拒绝
     /// （<see cref="EnteredLocked"/>）。<paramref name="gained"/> 为新进了实例的盘实体 ID；盘布局建不成时不改成员表。
     /// </summary>
@@ -289,9 +289,9 @@ public static class ProjectGeomEdit
                 continue;
             }
 
-            // 移到所有盘外：原版归"不可打印盘"（不属于任何盘）；本库留在原盘（K-MPL-11：应用只画盘成员，不在任何盘上的实例画不出来）。
+            // 移到所有盘外：从原盘移出，不属于任何盘（照原版的"不可打印盘"，D-MPL-005）。
             int? destination = layout.PlateOf(obj, inst);
-            if (destination is null || destination == stored)
+            if ((destination ?? -1) == stored)
             {
                 continue;
             }
@@ -462,15 +462,13 @@ public static class ProjectGeomEdit
     private static ProjectGeomOutcome Topology(DocumentState state, ProjectFacts facts, ulong objectId, ulong instanceId, bool splitsObject,
         Func<DocumentState, (SessionOutcome Built, List<int> Added)> build)
     {
-        if (MemberPlate(state, objectId, instanceId, out string? memberError) is not { } source)
+        if (EditRefusal(state, objectId, instanceId) is { } blocked)
         {
-            return Invalid(memberError!);
+            return Invalid(blocked);
         }
 
-        if (source.Locked)
-        {
-            return Invalid(InstanceTransformEdit.LockedPlateMessage);
-        }
+        // 不在任何盘上的来源（D-MPL-005）为 null：拆出的对象按位置归盘。
+        DocumentPlate? source = StoredPlate(state, objectId, instanceId, out _).Plate;
 
         (SessionOutcome built, List<int> added) = build(state);
         if (!built.Succeeded || built.State is not { } candidate)
@@ -492,11 +490,11 @@ public static class ProjectGeomEdit
                     }
                 }
 
-                if (plates[k].EntityId == source.EntityId)
+                foreach (int o in added)
                 {
-                    foreach (int o in added)
+                    DocumentObject obj = candidate.Objects[o];
+                    if (plates[k].EntityId == (source ?? PlateAt(state, obj, obj.Instances[0]))?.EntityId)
                     {
-                        DocumentObject obj = candidate.Objects[o];
                         members.Add((obj.Id, obj.Instances[0].Id));
                     }
                 }
@@ -547,17 +545,13 @@ public static class ProjectGeomEdit
 
         DocumentObject obj = state.Objects[index];
         ulong firstInstance = obj.Instances.IsEmpty ? 0 : obj.Instances[0].Id;
-        if (MemberPlate(state, objectId, firstInstance, out string? memberError) is not { } plate)
+        if (EditRefusal(state, objectId, firstInstance) is { } blocked)
         {
-            return Invalid(memberError!);
+            return Invalid(blocked);
         }
 
-        if (plate.Locked)
-        {
-            return Invalid(InstanceTransformEdit.LockedPlateMessage);
-        }
-
-        if (ProjectLoad.PlateConfiguration(state, facts, plate.EntityId, out string code, out string? message) is not { } config)
+        // 不在任何盘上时按全局的有效配置（D-MPL-005）。
+        if (ProjectLoad.InstanceConfiguration(state, facts, StoredPlate(state, objectId, firstInstance, out _).Plate, out string code, out string? message) is not { } config)
         {
             return ProjectGeomOutcome.Fail(code, message);
         }
@@ -620,29 +614,15 @@ public static class ProjectGeomEdit
         return found;
     }
 
-    /// <summary>实例所在的盘（存储的成员表，须唯一）；不唯一或没有时 null 与原版文字。</summary>
-    internal static DocumentPlate? MemberPlate(DocumentState state, ulong objectId, ulong instanceId, out string? error)
+    /// <summary>不在任何盘上的来源产生的新实例按位置归盘（不进锁定盘）：落在盘上的归那块盘，否则为 null、仍不在盘上（D-MPL-005）。</summary>
+    internal static DocumentPlate? PlateAt(DocumentState state, DocumentObject obj, DocumentInstance inst) =>
+        PlateLayout.TryCreate(state.Config, state.Plates.Length)?.PlateOf(obj, inst) is int k && k < state.Plates.Length && !state.Plates[k].Locked ? state.Plates[k] : null;
+
+    /// <summary>工程编辑能否改这个实例：成员表有歧义、所在盘锁定时为拒绝的原文；不在任何盘上的实例（D-MPL-005）没有盘锁，可以改，为 null。</summary>
+    internal static string? EditRefusal(DocumentState state, ulong objectId, ulong instanceId)
     {
-        DocumentPlate? found = null;
-        foreach (DocumentPlate p in state.Plates)
-        {
-            foreach ((ulong o, ulong i) in p.Members ?? [])
-            {
-                if (o == objectId && i == instanceId)
-                {
-                    if (found is not null)
-                    {
-                        error = "Project instance has ambiguous plate membership";
-                        return null;
-                    }
-
-                    found = p;
-                }
-            }
-        }
-
-        error = found is null ? "Project instance has no verified plate membership" : null;
-        return found;
+        DocumentPlate? plate = StoredPlate(state, objectId, instanceId, out string? error).Plate;
+        return error ?? (plate is { Locked: true } ? InstanceTransformEdit.LockedPlateMessage : null);
     }
 
     /// <summary>结果不得进入锁定盘：<paramref name="objects"/> 的各实例按位置归盘（盘数为盘记录数），落在锁定盘上时拒绝。</summary>

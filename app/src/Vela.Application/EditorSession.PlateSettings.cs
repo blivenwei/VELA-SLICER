@@ -81,5 +81,6 @@ public sealed partial class EditorSession
     // A plate settings step (including the vase-related object options) restores its native snapshot as one undo step.
     private static string PlateHistoryConfiguration(ProjectReadAuthority authority) =>
         JsonSerializer.Serialize(authority.Summary.GetProperty("plates").EnumerateArray()
-            .Select(p => new { id = p.GetProperty("id").GetUInt64(), name = p.GetProperty("name").GetString(), config = p.GetProperty("config") }));
+            .Select(p => new { id = p.GetProperty("id").GetUInt64(), name = p.GetProperty("name").GetString(),
+                locked = p.TryGetProperty("locked", out var locked) && locked.ValueKind == JsonValueKind.True, config = p.GetProperty("config") }));
 }

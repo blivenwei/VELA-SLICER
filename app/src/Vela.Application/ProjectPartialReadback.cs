@@ -20,12 +20,15 @@ internal sealed record ProjectReadPlan(ProjectReadDelta Delta, IReadOnlySet<ulon
     private sealed record Part(ulong Id, int Type, string MeshKey, string Annotation, string Transform, string Config);
     private sealed record Obj(ulong Id, Part[] Parts, (ulong Id, string Transform)[] Instances, string Config, string DecalKey, string Decals);
 
-    internal static ProjectReadPlan? Plan(JsonElement before, JsonElement after, IReadOnlyDictionary<ulong, string> configsBefore, IReadOnlyDictionary<ulong, string> configsAfter)
+    /// <summary><paramref name="offPlate"/>: the instances on no plate count as one more plate, id 0 (its configuration is the one they are
+    /// drawn with); an engine that cannot read them leaves them out.</summary>
+    internal static ProjectReadPlan? Plan(JsonElement before, JsonElement after, IReadOnlyDictionary<ulong, string> configsBefore, IReadOnlyDictionary<ulong, string> configsAfter,
+        bool offPlate = false)
     {
         try
         {
             if (Objects(before) is not { } oldObjects || Objects(after) is not { } newObjects || oldObjects.Length != newObjects.Length) return null;
-            var oldPlates = Plates(before); var newPlates = Plates(after);
+            var oldPlates = Plates(before, offPlate); var newPlates = Plates(after, offPlate);
             // Plates, their file indices and members unchanged, in order.
             if (oldPlates.Length != newPlates.Length) return null;
             for (var p = 0; p < oldPlates.Length; p++)
@@ -94,7 +97,14 @@ internal sealed record ProjectReadPlan(ProjectReadDelta Delta, IReadOnlySet<ulon
 
     private sealed record PlateRow(ulong Id, int FileIndex, string Members, HashSet<ulong> Objects);
 
-    private static PlateRow[] Plates(JsonElement summary) => summary.GetProperty("plates").EnumerateArray().Select(p => new PlateRow(
+    private static PlateRow[] Plates(JsonElement summary, bool offPlate)
+    {
+        var rows = ListedPlates(summary);
+        return offPlate && ProjectReadAuthority.OffPlateInstances(summary) is { Count: > 0 } loose
+            ? [.. rows, new PlateRow(0, -1, string.Join(";", loose.Select(m => m.Object + "/" + m.Instance)), loose.Select(m => m.Object).ToHashSet())] : rows;
+    }
+
+    private static PlateRow[] ListedPlates(JsonElement summary) => summary.GetProperty("plates").EnumerateArray().Select(p => new PlateRow(
         p.GetProperty("id").GetUInt64(), p.GetProperty("fileIndex").GetInt32(),
         string.Join(";", p.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("objectId").GetUInt64() + "/" + m.GetProperty("instanceId").GetUInt64())),
         p.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("objectId").GetUInt64()).ToHashSet())).ToArray();

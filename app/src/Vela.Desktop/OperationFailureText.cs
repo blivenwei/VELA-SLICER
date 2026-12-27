@@ -98,7 +98,6 @@ internal static class OperationFailureText
             "Add another part first, or change the type of another part."),
         (["A text or SVG part can only be"], "A text part can only be a part, a negative part or a modifier.", "Choose part, negative part or modifier."),
         (["Precise seam volumes cannot change type."], "Seam helper volumes cannot change type.", "Choose another part, then try again."),
-        (["Only an empty plate can be deleted"], "Only an empty plate can be deleted.", "Move or delete the objects on the plate first."),
         (["Only one plate left"], "Only one plate left, it cannot be deleted.", "A project keeps at least one plate."),
         (["The project has the most plates"], "The project has the most plates (36).", "Delete a plate you do not need, then add one."),
         // The engine's limits (DocumentImport.MaxObjects / MaxFileBytes; no triangle limit and no 500 MB file limit since owner 12-18, as the

@@ -11,14 +11,15 @@ namespace Vela.Rendering;
 
 /// <summary>Lix's 3D navigator (ImGuizmo ViewManipulate): a 128 px cube in the lower left corner turned with the camera. Each face is cut
 /// into 3 x 3 panels (0.25 / 0.5 / 0.25); a click on a panel turns the camera toward that face, edge or corner over 40 frames (direction
-/// lerp 0.2 per frame), a drag on the cube rotates the camera (0.01 rad per pixel). auto_perspective is off by default, so a face click
+/// lerp 0.2 per frame), a drag on the cube rotates the camera at the view's own speed. Both turn about the view's rotation
+/// centre (D-UI-032). auto_perspective is off by default, so a face click
 /// keeps the perspective camera.</summary>
 public sealed class ViewNavigator : Control, ICustomHitTest
 {
     public const double CubeSize = 116;
     private readonly SceneViewport viewport;
     private readonly DispatcherTimer animation = new() { Interval = TimeSpan.FromMilliseconds(16) };
-    private Vector3 animationTarget;
+    private Vector3 animationTarget, animationPivot;
     private int animationFrames;
     private (int Face, int Panel)? hover, pressed;
     private bool dragging;
@@ -164,9 +165,9 @@ public sealed class ViewNavigator : Control, ICustomHitTest
             var dx = position.X - lastPointer.X; var dy = position.Y - lastPointer.Y;
             if (dx != 0 || dy != 0)
             {
-                if (!dragging) viewport.BeginOrbit();   // about the view centre's scene point, as a rotation drag on the view
+                if (!dragging) viewport.BeginOrbit();
                 dragging = true; animationFrames = 0; animation.Stop();
-                viewport.OrbitCamera(-dx * .01, dy * .01);
+                viewport.OrbitCamera(-dx * viewport.OrbitRadiansPerDip, dy * viewport.OrbitRadiansPerDip);
                 lastPointer = position;
             }
             e.Handled = true;
@@ -203,7 +204,7 @@ public sealed class ViewNavigator : Control, ICustomHitTest
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (dragging) viewport.EndOrbit(); pressed = null; dragging = false; base.OnPointerCaptureLost(e); }
     protected override void OnPointerExited(PointerEventArgs e) { if (hover is not null) { hover = null; InvalidateVisual(); } base.OnPointerExited(e); }
 
-    internal void StartAnimation(Vector3 target) { animationTarget = target; animationFrames = 40; animation.Start(); }
+    internal void StartAnimation(Vector3 target) { animationTarget = target; animationPivot = viewport.RotationCentre(); animationFrames = 40; animation.Start(); }
     internal bool Animating => animationFrames > 0;
 
     internal void Animate()
@@ -212,7 +213,7 @@ public sealed class ViewNavigator : Control, ICustomHitTest
         animationFrames--;
         var next = animationFrames == 0 ? animationTarget : Vector3.Lerp(CamBack, animationTarget, .2f);
         if (next.LengthSquared() < 1e-8f) next = animationTarget;   // straight through the cube: jump
-        viewport.LookFrom(next);
+        viewport.TurnTo(next, animationPivot);
         InvalidateVisual();
         if (animationFrames == 0) animation.Stop();
     }

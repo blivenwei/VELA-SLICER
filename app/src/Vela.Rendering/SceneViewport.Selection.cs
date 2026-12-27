@@ -265,7 +265,7 @@ public sealed partial class SceneViewport
             var wasSelected = towerSelected;
             towerSelected = true; RequestNextFrameRendering();
             WipeTowerPicked?.Invoke();
-            ArmTowerMove(ray!.Value.Origin + ray.Value.Direction * t, position, requiresThreshold: !wasSelected);
+            if (!CtrlTurnsView(e.KeyModifiers)) ArmTowerMove(ray!.Value.Origin + ray.Value.Direction * t, position, requiresThreshold: !wasSelected);
             return;
         }
         if (hit is { } h)
@@ -277,10 +277,14 @@ public sealed partial class SceneViewport
             ModelPicked?.Invoke(h, (keys & (Avalonia.Input.KeyModifiers.Control | Avalonia.Input.KeyModifiers.Meta)) != 0,
                 (keys & Avalonia.Input.KeyModifiers.Alt) != 0);
             // Alt turns the press into a part pick, no move until Alt is released (as Bambu).
-            if ((keys & Avalonia.Input.KeyModifiers.Alt) == 0)
+            if ((keys & Avalonia.Input.KeyModifiers.Alt) == 0 && !CtrlTurnsView(keys))
                 ArmMove(h, position, requiresThreshold: !already, shift: (keys & Avalonia.Input.KeyModifiers.Shift) != 0);
         }
     }
+
+    /// <summary>With a tool open Ctrl keeps a press on a model or tower for the camera (GLCanvas3D.cpp 6111).</summary>
+    private bool CtrlTurnsView(Avalonia.Input.KeyModifiers keys) => SelectionFrameHidden
+        && (keys & (Avalonia.Input.KeyModifiers.Control | Avalonia.Input.KeyModifiers.Meta)) != 0;
 
     private void SelectionMoved(Avalonia.Point position)
     {

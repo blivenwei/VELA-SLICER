@@ -24,7 +24,7 @@ internal sealed class ProjectSceneCommand : IWorkerCommand
         }
 
         if (ProjectCommandSupport.ReplyIfBusy(request, context) || ProjectCommandSupport.Bind(request, context) is not { } authority
-            || ProjectCommandSupport.PlateId(request, context) is not { } plate
+            || ProjectCommandSupport.PlateId(request, context, offPlate: true) is not { } plate
             || ProjectCommandSupport.Derive(request, context, authority, plate, out _) is not { } derived)
         {
             return true;

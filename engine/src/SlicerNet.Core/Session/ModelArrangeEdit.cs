@@ -591,14 +591,30 @@ public static class ModelArrangeEdit
         {
             foreach (Record record in records)
             {
-                if (record.Applied || record.OldPlate < 0)
+                if (record.Applied)
                 {
                     continue;
                 }
 
-                (double nx, double ny, _) = afterLayout.Origin(record.OldPlate);
-                (double ox, double oy, _) = layout.Origin(record.OldPlate);
-                double dx = nx - ox, dy = ny - oy;
+                double dx, dy;
+                if (record.OldPlate >= 0)
+                {
+                    (double nx, double ny, _) = afterLayout.Origin(record.OldPlate);
+                    (double ox, double oy, _) = layout.Origin(record.OldPlate);
+                    dx = nx - ox;
+                    dy = ny - oy;
+                }
+                else if (layout.InParking(objects[record.Object], objects[record.Object].Instances[record.Instance]))
+                {
+                    // 停放格里的物体跟到新的停放格，不落进新盘（D-MPL-005）。
+                    dx = afterLayout.Parking.X - layout.Parking.X;
+                    dy = afterLayout.Parking.Y - layout.Parking.Y;
+                }
+                else
+                {
+                    continue;
+                }
+
                 if (dx == 0 && dy == 0)
                 {
                     continue;

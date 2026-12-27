@@ -28,7 +28,7 @@ internal sealed class ProjectPaintExportCommand : IWorkerCommand
         }
 
         if (ProjectCommandSupport.ReplyIfBusy(request, context) || ProjectCommandSupport.Bind(request, context) is not { } authority
-            || ProjectCommandSupport.PlateId(request, context) is not { } plate)
+            || ProjectCommandSupport.PlateId(request, context, offPlate: true) is not { } plate)
         {
             return true;
         }

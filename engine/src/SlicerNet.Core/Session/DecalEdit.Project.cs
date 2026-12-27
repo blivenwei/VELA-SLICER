@@ -82,15 +82,23 @@ public static partial class DecalEdit
         bool created = request.Op == DecalEditOp.Create && target is null;
         if (target is int t)
         {
-            bool onPlate = false;
+            // 整个对象都不在任何盘上时（D-MPL-005）没有所在盘可核对，盘只用来定位新建的对象，照样可以编辑。
+            bool onPlate = false, anyPlate = false;
             DocumentObject owner = state.Objects[t];
             foreach (DocumentInstance inst in owner.Instances)
             {
-                if (ProjectEditSupport.MemberPlate(state, owner.Id, inst.Id, out string? problem) is not { } plate)
+                DocumentPlate? plate = ProjectGeomEdit.StoredPlate(state, owner.Id, inst.Id, out string? problem).Plate;
+                if (problem is not null)
                 {
                     return ProjectGeomOutcome.Fail("InvalidArgument", problem);
                 }
 
+                if (plate is null)
+                {
+                    continue;
+                }
+
+                anyPlate = true;
                 if (plate.Locked)
                 {
                     return ProjectGeomOutcome.Fail("InvalidArgument", "Objects on a locked plate cannot be edited");
@@ -99,7 +107,7 @@ public static partial class DecalEdit
                 onPlate |= plate.EntityId == plateId;
             }
 
-            if (!onPlate)
+            if (anyPlate && !onPlate)
             {
                 return ProjectGeomOutcome.Fail("InvalidArgument", "Decal requires its actual destination plate identity");
             }

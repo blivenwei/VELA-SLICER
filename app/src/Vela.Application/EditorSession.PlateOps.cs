@@ -9,13 +9,14 @@ public sealed record PlateOpOutcome(PlateOp Op, int Plate, int PlateCount, int O
 
 // Plates of a model-mode scene: "model-plate-op" edits the live model and writes it as a geometry-only 3MF with the plate records into the
 // owned assets; that 3MF becomes the Document's single source and the edit is one undo step (the plate name edit and the orient job take
-// none). The active plate is selection state, not part of the step; adding keeps the current plate selected. Complete projects can only add
-// a plate (SliceCore "project-plate-add", one undo step like the other project edits); their other plate edits are Unsupported.
+// none). The active plate is selection state, not part of the step; adding keeps the current plate selected. Complete projects use SliceCore's
+// "project-plate-add" and "project-plate-edit" (delete, move, lock), their plate settings (rename) and "project-orient", one undo step each
+// like the other project edits. Deleting a plate keeps its objects in both modes, as Bambu Studio 2.9.2.62: they move beside the plates and are
+// on no plate.
 public sealed partial class EditorSession
 {
     internal const string ProjectPlateEditUnsupported = "Plates cannot be edited in complete 3MF projects.";
     internal const string PlateEditedSourceName = "plates.3mf";
-    public const string OnlyEmptyPlateDeletable = "Only an empty plate can be deleted.";
     public const string LastPlateNotDeletable = "Only one plate left, it cannot be deleted.";
     public const string PlateLimitReached = "The project has the most plates (36).";
     public const string PlateLockedNoOrient = "This plate is locked.\nCannot auto-orient on this plate.";
@@ -50,20 +51,83 @@ public sealed partial class EditorSession
         return new(ErrorCode.Success, outcome);
     }
 
-    /// <summary>Deletes the empty plate <paramref name="plate"/>; the plates after it move up.</summary>
-    public Task<KernelResult<PlateOpOutcome>> DeletePlateAsync(int plate, CancellationToken ct = default) => PlateOpAsync(PlateOp.Delete, plate, ct: ct);
+    /// <summary>A complete project's plate delete, move or lock. The moved plate becomes the active one, as in model mode; when the active
+    /// plate is deleted the engine selects the one before it.</summary>
+    private async Task<KernelResult<PlateOpOutcome>> EditProjectPlateAsync(PlateOp op, int plate, int? target, bool? locked, CancellationToken ct)
+    {
+        var start = Document.Snapshot();
+        if (start.ProjectAuthority is not { } initial) return new(ErrorCode.Cancelled, null, "Project changed before the plate edit.");
+        if (!EngineServes(ProjectWorkflowProtocol.PlateEditCommand)) return new(ErrorCode.Unsupported, null, ProjectPlateEditUnsupported);
+        var plates = ReadPlates(start);
+        if (CheckPlateOp(op, plate, plates) is { } refused) return new(ErrorCode.InvalidArgument, null, refused);
+        if (op == PlateOp.Move && (target < 0 || target >= plates.Count || target == plate)) return new(ErrorCode.InvalidArgument, null, "Unknown or unchanged target plate.");
+        var id = plates[plate].EntityId;
+        var activeId = initial.ActivePlateId; var activeIndex = ActiveIndex(start);
+        PlateOpOutcome? outcome = null;
+        var changed = await ChangeWithRestorePointsAsync((scene, authority) =>
+        {
+            if (scene.Revision != start.Revision || authority.AuthorityId != initial.AuthorityId)
+                return (null, null, new(ErrorCode.Cancelled, "Scene changed before the plate edit."));
+            return (ProjectWorkflowProtocol.PlateEditCommand, new ProjectPlateEditInput(SessionId, authority.AuthorityId, authority.NativeRevision,
+                scene.Revision, checked(scene.Revision + 1), id, PlateOpProtocol.OpName(op), target, locked), null);
+        }, rebaseline: false, ct, reprojectGeometry: true,
+            onPublished: (response, _) =>
+            {
+                var report = response.Data!.Value.GetProperty("workflowReport").GetProperty("plateReport");
+                outcome = new(op, report.GetProperty("plate").GetInt32(), report.GetProperty("plateCount").GetInt32(), 0);
+            });
+        if (!changed.IsSuccess) return new(changed.ErrorCode, null, changed.Message);
+        // The same plate at another index is not reported by the change itself.
+        if (Document.Snapshot() is { ProjectAuthority: { } now } after && now.ActivePlateId == activeId && ActiveIndex(after) != activeIndex) ActivePlateChanged?.Invoke();
+        if (op == PlateOp.Move && await SelectPlateAsync(outcome!.Plate, ct) is { IsSuccess: false } selected)
+            Diagnostics.AppLog.Warning("plates", "the moved plate was not selected: " + selected.ErrorCode + ": " + selected.Message);
+        return new(ErrorCode.Success, outcome);
+    }
+
+    /// <summary>A complete project's plate name: its plate settings with only the name changed.</summary>
+    private async Task<KernelResult<PlateOpOutcome>> RenameProjectPlateAsync(int plate, string name, CancellationToken ct)
+    {
+        var read = GetPlateSettings(plate);
+        if (!read.IsSuccess || read.Value is not { } settings) return new(read.ErrorCode, null, read.Message);
+        var renamed = await SetPlateSettingsAsync(plate, settings.Values with { Name = name }, settings.SceneRevision, ct);
+        return new(renamed.ErrorCode, renamed.IsSuccess ? new(PlateOp.Rename, plate, Plates.Count, 0) : null, renamed.Message);
+    }
+
+    /// <summary>Selects the plate of a complete project, then auto-orients the instances on it.</summary>
+    private async Task<KernelResult<PlateOpOutcome>> OrientProjectPlateAsync(int plate, CancellationToken ct)
+    {
+        if (CheckPlateOp(PlateOp.Orient, plate, Plates) is { } refused) return new(ErrorCode.InvalidArgument, null, refused);
+        var selected = await SelectPlateAsync(plate, ct);
+        if (!selected.IsSuccess) return new(selected.ErrorCode, null, selected.Message);
+        var start = Document.Snapshot();
+        var plates = ReadPlates(start);
+        if (CheckPlateOp(PlateOp.Orient, plate, plates) is { } changed) return new(ErrorCode.InvalidArgument, null, changed);
+        var targets = plates[plate].Members.Select(m => (m.ObjectIndex, m.InstanceIndex)).ToArray();
+        var oriented = await OrientTargetsAsync(start, targets, ct);
+        return new(oriented.ErrorCode, oriented.IsSuccess ? new(PlateOp.Orient, plate, plates.Count, targets.Length) : null, oriented.Message);
+    }
+
+    private bool IsProject => Document.Snapshot().ProjectAuthority is not null;
+
+    /// <summary>Deletes the plate <paramref name="plate"/>; the plates after it move up and its objects stay, on no plate.</summary>
+    public Task<KernelResult<PlateOpOutcome>> DeletePlateAsync(int plate, CancellationToken ct = default) =>
+        IsProject ? EditProjectPlateAsync(PlateOp.Delete, plate, null, null, ct) : PlateOpAsync(PlateOp.Delete, plate, ct: ct);
 
     /// <summary>Locks or unlocks a plate (a locked plate keeps its objects when arranging or orienting).</summary>
-    public Task<KernelResult<PlateOpOutcome>> LockPlateAsync(int plate, bool locked, CancellationToken ct = default) => PlateOpAsync(PlateOp.Lock, plate, locked: locked, ct: ct);
+    public Task<KernelResult<PlateOpOutcome>> LockPlateAsync(int plate, bool locked, CancellationToken ct = default) =>
+        IsProject ? EditProjectPlateAsync(PlateOp.Lock, plate, null, locked, ct) : PlateOpAsync(PlateOp.Lock, plate, locked: locked, ct: ct);
 
     /// <summary>Names a plate (an empty name clears it).</summary>
-    public Task<KernelResult<PlateOpOutcome>> RenamePlateAsync(int plate, string name, CancellationToken ct = default) => PlateOpAsync(PlateOp.Rename, plate, name: name, ct: ct);
+    public Task<KernelResult<PlateOpOutcome>> RenamePlateAsync(int plate, string name, CancellationToken ct = default) =>
+        IsProject ? RenameProjectPlateAsync(plate, name, ct) : PlateOpAsync(PlateOp.Rename, plate, name: name, ct: ct);
 
     /// <summary>Auto-orients the printable objects of a plate; the plate becomes the active one.</summary>
-    public Task<KernelResult<PlateOpOutcome>> OrientPlateAsync(int plate, CancellationToken ct = default) => PlateOpAsync(PlateOp.Orient, plate, ct: ct);
+    public Task<KernelResult<PlateOpOutcome>> OrientPlateAsync(int plate, CancellationToken ct = default) =>
+        IsProject ? OrientProjectPlateAsync(plate, ct) : PlateOpAsync(PlateOp.Orient, plate, ct: ct);
 
     /// <summary>Reorders a plate with its instances, name, lock and settings.</summary>
-    public Task<KernelResult<PlateOpOutcome>> MovePlateAsync(int plate, int target, CancellationToken ct = default) => PlateOpAsync(PlateOp.Move, plate, target: target, ct: ct);
+    public Task<KernelResult<PlateOpOutcome>> MovePlateAsync(int plate, int target, CancellationToken ct = default) =>
+        IsProject ? EditProjectPlateAsync(PlateOp.Move, plate, target, null, ct) : PlateOpAsync(PlateOp.Move, plate, target: target, ct: ct);
 
     private async Task<KernelResult<PlateOpOutcome>> PlateOpAsync(PlateOp op, int plate, bool locked = false, string? name = null, int target = -1,
         IReadOnlyDictionary<string, string?>? config = null, long? expectedRevision = null, CancellationToken ct = default, IReadOnlyList<(int Object, int Instance)>? instances = null)
@@ -126,11 +190,24 @@ public sealed partial class EditorSession
             string sha256;
             sha256 = await OwnedSha256Async(response, owned, lifetime.Token);
             assets.CompleteOutput(owned);
+            string? configuration = null;
+            if (op == PlateOp.Delete && WithoutPlateTower(previous.ConfigurationJson, plate, plates.Count) is { } withoutPlate)
+            {
+                // The engine takes the settings without the deleted plate's tower position; the document follows with its readback. A
+                // failure leaves the document as it was, and native is resynced from it.
+                using var candidate = JsonDocument.Parse(withoutPlate);
+                var configured = await worker.RequestAsync("configure", new { configuration = candidate.RootElement }, lifetime.Token);
+                if (configured.ErrorCode != ErrorCode.Success) return new(configured.ErrorCode, null, configured.Message);
+                var readback = await worker.RequestAsync("configuration", new { }, lifetime.Token);
+                if (readback.ErrorCode != ErrorCode.Success || readback.Data is not { ValueKind: JsonValueKind.Object } accepted)
+                    return new(readback.ErrorCode == ErrorCode.Success ? ErrorCode.ProtocolMismatch : readback.ErrorCode, null, readback.Message ?? "Missing native configuration readback.");
+                configuration = accepted.GetRawText();
+            }
             var identity = new ProjectPipelineIdentity(SessionId, Guid.NewGuid(), previous.Revision, sha256);
             var active = ActiveIndex(previous);
             if (!Document.TryPublish(previous.Revision, () =>
             {
-                Document.ArrangeModel(owned, geometry, identity);
+                Document.ArrangeModel(owned, geometry, identity, configuration);
                 KeepSelection(previous.Geometry, geometry);
                 published = true;
                 nativeKernelInputPath = owned;
@@ -169,6 +246,26 @@ public sealed partial class EditorSession
         }
     }
 
+    /// <summary>The configuration without plate <paramref name="plate"/>'s item of wipe_tower_x / wipe_tower_y, as Bambu Studio's
+    /// PartPlateList::delete_plate, so the plates after it keep their tower positions. A vector shorter than the plate count is first
+    /// filled with its first item, which the plates past its end read. Null when nothing changes (one value for every plate).</summary>
+    internal static string? WithoutPlateTower(string configurationJson, int plate, int plateCount)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(configurationJson) is not System.Text.Json.Nodes.JsonObject config) return null;
+        var changed = false;
+        foreach (var key in (string[])["wipe_tower_x", "wipe_tower_y"])
+        {
+            if (config[key] is not System.Text.Json.Nodes.JsonValue value || !value.TryGetValue<string>(out var text)) continue;
+            var items = text.Split(',').Select(i => i.Trim()).ToList();
+            if (items.Count < 2) continue;
+            while (items.Count < plateCount) items.Add(items[0]);
+            items.RemoveAt(plate);
+            config[key] = string.Join(',', items);
+            changed = true;
+        }
+        return changed ? config.ToJsonString() : null;
+    }
+
     // The checks a plate edit needs before native is asked (native repeats them): the message is shown as the reason.
     internal static string? CheckPlateOp(PlateOp op, int plate, IReadOnlyList<PlateView> plates)
     {
@@ -178,8 +275,7 @@ public sealed partial class EditorSession
         switch (op)
         {
             case PlateOp.Delete:
-                if (plates.Count <= 1) return LastPlateNotDeletable;
-                return view.Members.Count > 0 ? OnlyEmptyPlateDeletable : null;
+                return plates.Count <= 1 ? LastPlateNotDeletable : null;
             case PlateOp.Orient:
                 if (view.Locked) return PlateLockedNoOrient;
                 return view.Members.Count == 0 ? PlateNothingToOrient : null;

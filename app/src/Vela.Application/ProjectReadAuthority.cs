@@ -26,12 +26,16 @@ public sealed class ProjectReadAuthority
     public JsonElement Summary { get; }
     public JsonElement EngineIdentity { get; }
     public IReadOnlyList<ProjectPlateView> Plates { get; }
+    /// <summary>The meshes of the instances on no plate (the objects of a deleted plate, objects moved off every plate); null when there
+    /// are none or the engine cannot read them.</summary>
+    public SceneGeometry? OffPlateGeometry { get; }
     public IReadOnlyList<ArchiveEntryManifest> ArchiveEntries { get; }
     internal ProjectReadAuthority(ProjectWorkerOpened opened,ulong active,IEnumerable<ProjectPlateView> plates,
-        IEnumerable<ArchiveEntryManifest> entries,JsonElement engine):this(opened,new PlateSelection{Active=active},plates,entries,engine){}
+        IEnumerable<ArchiveEntryManifest> entries,JsonElement engine,SceneGeometry? offPlate=null):this(opened,new PlateSelection{Active=active},plates,entries,engine,offPlate){}
     private ProjectReadAuthority(ProjectWorkerOpened opened,PlateSelection selection,IEnumerable<ProjectPlateView> plates,
-        IEnumerable<ArchiveEntryManifest> entries,JsonElement engine)
+        IEnumerable<ArchiveEntryManifest> entries,JsonElement engine,SceneGeometry? offPlate)
     {
+        OffPlateGeometry=offPlate;
         AuthorityId=opened.AuthorityId;NativeRevision=opened.NativeRevision;Identity=opened.Identity;
         PublishedSceneRevision=opened.PublishedSceneRevision;this.selection=selection;
         Summary=opened.Summary.Clone();EngineIdentity=engine.Clone();
@@ -72,14 +76,16 @@ public sealed class ProjectReadAuthority
             var prior = Plates.ToDictionary(p => p.EntityId);
             var views = rows.Select(p => { var id = p.GetProperty("id").GetUInt64(); return new ProjectPlateView(id,
                 p.GetProperty("fileIndex").GetInt32(), byId[id].Configuration.GetRawText(), prior.GetValueOrDefault(id)?.Geometry); }).ToArray();
-            var active = ids.Contains(ActivePlateId) ? selection : new PlateSelection { Active = ids[0] };
+            // The active plate was deleted: the engine has chosen the one before it.
+            var active = ids.Contains(ActivePlateId) ? selection : new PlateSelection { Active =
+                configured.Summary.TryGetProperty("activePlateId", out var chosen) && chosen.TryGetUInt64(out var follow) && ids.Contains(follow) ? follow : ids[0] };
             var openedWorkflow = new ProjectWorkerOpened(AuthorityId, Identity, configured.PublishedSceneRevision, configured.NativeRevision, configured.Summary);
-            return new(openedWorkflow, active, views, ArchiveEntries, EngineIdentity);
+            return new(openedWorkflow, active, views, ArchiveEntries, EngineIdentity, OffPlateGeometry);
         }
         if(byId.Count!=Plates.Count||Plates.Any(p=>!byId.TryGetValue(p.EntityId,out var c)||c.Configuration.ValueKind!=JsonValueKind.Object))
             throw new InvalidOperationException("Edited project plates differ from the opened plates.");
         var opened=new ProjectWorkerOpened(AuthorityId,Identity,configured.PublishedSceneRevision,configured.NativeRevision,configured.Summary);
-        return new(opened,selection,Plates.Select(p=>p with{ConfigurationJson=byId[p.EntityId].Configuration.GetRawText()}),ArchiveEntries,EngineIdentity);
+        return new(opened,selection,Plates.Select(p=>p with{ConfigurationJson=byId[p.EntityId].Configuration.GetRawText()}),ArchiveEntries,EngineIdentity,OffPlateGeometry);
     }
     internal void SelectPlate(ulong plateId)
     {
@@ -93,7 +99,7 @@ public sealed class ProjectReadAuthority
         if (fresh.AuthorityId != AuthorityId || fresh.Identity != Identity || fresh.NativeRevision != NativeRevision
             || fresh.PublishedSceneRevision != PublishedSceneRevision) throw new InvalidOperationException("Geometry authority binding mismatch.");
         return new(new ProjectWorkerOpened(fresh.AuthorityId, fresh.Identity, fresh.PublishedSceneRevision, fresh.NativeRevision, fresh.Summary),
-            selection, fresh.Plates, fresh.ArchiveEntries, fresh.EngineIdentity);
+            selection, fresh.Plates, fresh.ArchiveEntries, fresh.EngineIdentity, fresh.OffPlateGeometry);
     }
 
     internal ProjectReadAuthority WithSnapshotGeometryFrom(ProjectReadAuthority target)
@@ -104,6 +110,16 @@ public sealed class ProjectReadAuthority
         if (byId.Count != Plates.Count || Plates.Any(p => !byId.ContainsKey(p.EntityId)))
             throw new InvalidOperationException("History geometry plates mismatch.");
         return new(new ProjectWorkerOpened(AuthorityId, Identity, PublishedSceneRevision, NativeRevision, Summary), selection,
-            Plates.Select(p => p with { Geometry = byId[p.EntityId].Geometry }), ArchiveEntries, EngineIdentity);
+            Plates.Select(p => p with { Geometry = byId[p.EntityId].Geometry }), ArchiveEntries, EngineIdentity, target.OffPlateGeometry);
+    }
+
+    /// <summary>The instances of a project summary that no plate lists, as (object id, instance id) in scene order.</summary>
+    internal static IReadOnlyList<(ulong Object, ulong Instance)> OffPlateInstances(JsonElement summary)
+    {
+        var members = summary.GetProperty("plates").EnumerateArray().SelectMany(p => p.GetProperty("members").EnumerateArray())
+            .Select(m => (m.GetProperty("objectId").GetUInt64(), m.GetProperty("instanceId").GetUInt64())).ToHashSet();
+        if (!summary.TryGetProperty("objects", out var objects) || objects.ValueKind != JsonValueKind.Array) return [];
+        return objects.EnumerateArray().SelectMany(o => o.TryGetProperty("instances", out var instances) && instances.ValueKind == JsonValueKind.Array
+            ? instances.EnumerateArray().Select(i => (o.GetProperty("id").GetUInt64(), i.GetProperty("id").GetUInt64())) : []).Where(x => !members.Contains(x)).ToArray();
     }
 }

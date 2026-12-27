@@ -20,12 +20,21 @@ public readonly record struct CameraBounds(Vector3 Minimum,Vector3 Maximum)
             (bits&2)==0 ? Minimum.Y:Maximum.Y,(bits&4)==0 ? Minimum.Z:Maximum.Z);
     }
 }
+/// <summary>A camera as saved and given back. <paramref name="FreeRight"/> is the right axis of a tilted view, null for a level one.</summary>
+public readonly record struct CameraPose(Vector3 Target,double Distance,double Zoom,Vector3 Backward,Vector3? FreeRight,Vector3 Settled);
 public readonly record struct CameraFrame(Matrix4x4 View,Matrix4x4 Projection,double Near,double Far);
 
 /// <summary>Camera fit / zoom / frustum rules of the original; rendering storage uses the GL matrix transpose.</summary>
 public sealed class SharedCameraState
 {
     private Vector3 backward=Vector3.Normalize(new(0,-1,1));
+    // The right axis after a free rotation (painting, assembly view), where the view may tilt; null: the right axis is level.
+    private Vector3? freeRight;
+    // The target the view shortcuts look at. Bambu's m_target: a rotation about another point does not renew it, a pan, a zoom at the
+    // cursor or a fit does (Camera.cpp 481-545, update_target).
+    private Vector3 settled;
+    // Near and far plane of the last frame, as distances from the eye.
+    private double near,far;
     public Vector3 Target { get; private set; }
     public double Distance { get; private set; }=1000;
     public double Zoom { get; private set; }=1;
@@ -35,14 +44,14 @@ public sealed class SharedCameraState
     {
         // Original topfront uses the literal0.707 then look_at recomputes norm.
         Distance*=Math.Sqrt(2*.707*.707);
-        backward=Vector3.Normalize(new Vector3(0,-1,1));
+        backward=Vector3.Normalize(new Vector3(0,-1,1)); freeRight=null; Target=settled;
     }
     /// <summary>The view as it is now (the assembly view has a camera of its own; ours keeps the prepare view's and gives it back on
     /// leaving).</summary>
-    public (Vector3 Target,double Distance,double Zoom,Vector3 Backward) Save() => (Target,Distance,Zoom,backward);
-    public void Restore((Vector3 Target,double Distance,double Zoom,Vector3 Backward) saved)
-    { Target=saved.Target; Distance=saved.Distance; Zoom=saved.Zoom; backward=saved.Backward; }
-    public Vector3 Right => Vector3.Normalize(Vector3.Cross(Vector3.UnitZ,backward));
+    public CameraPose Save() => new(Target,Distance,Zoom,backward,freeRight,settled);
+    public void Restore(CameraPose saved)
+    { Target=saved.Target; Distance=saved.Distance; Zoom=saved.Zoom; backward=saved.Backward; freeRight=saved.FreeRight; settled=saved.Settled; }
+    public Vector3 Right => freeRight ?? Vector3.Normalize(Vector3.Cross(Vector3.UnitZ,backward));
     public Vector3 Up => Vector3.Normalize(Vector3.Cross(backward,Right));
     private Matrix4x4 View => Matrix4x4.CreateLookAt(Target+backward*(float)Distance,Target,Up);
     public void Fit(CameraBounds bounds,int width,int height,double margin)
@@ -55,7 +64,7 @@ public sealed class SharedCameraState
             var target=bounds.Center;
             if(!double.IsFinite(fit) || !IsFinite(Matrix4x4.CreateLookAt(target+backward*(float)Distance,target,Up)))
                 throw new ArgumentOutOfRangeException(nameof(bounds),"Camera fit is not representable.");
-            Zoom=fit; Target=target;
+            Zoom=fit; Target=settled=target;
         }
     }
     private double FitZoom(CameraBounds bounds,int width,int height,double margin)
@@ -73,9 +82,9 @@ public sealed class SharedCameraState
         var dx=(maxX-minX)*margin; var dy=(maxY-minY)*margin;
         return dx<=0 || dy<=0 ? -1 : Math.Min(Math.Max(10,width)/dx,Math.Max(10,height)/dy);
     }
-    /// <param name="anchor">Null: zoom about the view centre. Else the cursor's offset from the viewport centre (physical pixels, y down):
-    /// the target-plane point under it keeps its screen place.</param>
-    public void Wheel(double delta,CameraBounds scene,int width,int height,(double X,double Y)? anchor=null)
+    /// <param name="displacement">Null: zoom about the view centre. Else the way from the scene point at the view centre to the one to
+    /// zoom at: the camera moves by the part of it that the zoom takes away (GLCanvas3D::_update_camera_zoom), depth included.</param>
+    public void Wheel(double delta,CameraBounds scene,int width,int height,Vector3? displacement=null)
     {
         if(!double.IsFinite(delta)) throw new ArgumentOutOfRangeException(nameof(delta));
         ValidateBounds(scene);
@@ -83,20 +92,22 @@ public sealed class SharedCameraState
         var requested=Zoom/(1-Math.Clamp(delta,-4,4)*.1);
         var minimum=FitZoom(scene,width,height,1.025)*.2;
         Zoom=Math.Min(250,minimum>0 ? Math.Max(minimum,requested):requested);
-        if(anchor is {} a && double.IsFinite(a.X) && double.IsFinite(a.Y) && before>0 && Zoom>0)
+        if(displacement is { } d && CameraBounds.IsFinite(d) && before>0 && Zoom>0)
         {
-            var shift=(float)(1/before-1/Zoom);
-            var target=Target+(Right*(float)a.X-Up*(float)a.Y)*shift;
-            if(CameraBounds.IsFinite(target)) Target=target;
+            var target=Target+d*(float)(1-before/Zoom);
+            if(CameraBounds.IsFinite(target)) Target=settled=target;
         }
     }
+    /// <summary>What one pixel of a pan is worth of a pixel on the target plane: Bambu pans by the way on the near plane, so in
+    /// perspective what is nearest to the eye follows the cursor and what lies farther moves less.</summary>
+    public double PanScale => Perspective && near>0 && Distance>0 ? near/Distance : 1;
     /// <summary>Deltas are physical pixels, matching the viewport used to calculate Zoom.</summary>
     public void Pan(double dx,double dy)
     {
         if(!double.IsFinite(dx) || !double.IsFinite(dy)) throw new ArgumentOutOfRangeException(nameof(dx));
-        var target=Target+(-Right*(float)dx+Up*(float)dy)/(float)Zoom;
+        var target=Target+(-Right*(float)dx+Up*(float)dy)*(float)(PanScale/Zoom);
         if(!CameraBounds.IsFinite(target)) throw new ArgumentOutOfRangeException(nameof(dx));
-        Target=target;
+        Target=settled=target;
     }
     public void Orbit(double azimuth,double elevation)
     {
@@ -104,30 +115,57 @@ public sealed class SharedCameraState
         var yaw=Math.Atan2(backward.X,-backward.Y)+azimuth;
         var pitch=Math.Clamp(Math.Asin(backward.Z)+elevation,-Math.PI/2+1e-5,Math.PI/2-1e-5);
         backward=new((float)(Math.Sin(yaw)*Math.Cos(pitch)),(float)(-Math.Cos(yaw)*Math.Cos(pitch)),(float)Math.Sin(pitch));
+        freeRight=null;   // a tilted view is level again from its first ordinary rotation (recover_from_free_camera)
     }
-    /// <summary>As <see cref="Orbit"/>, but the camera turns about <paramref name="pivot"/> as a rigid body. A pivot on the view axis stays
-    /// at the view centre, perspective or orthographic (D-UI-030). A pivot off the axis keeps its place on the screen in the
-    /// orthographic view; in perspective only while the frame does not move the eye back for the near plane.</summary>
+    /// <summary>As <see cref="Orbit"/>, but the camera turns about <paramref name="pivot"/> as a rigid body: the pivot keeps its place on
+    /// the screen, in perspective only while the frame does not move the eye back for the near plane.</summary>
     public void OrbitAbout(Vector3 pivot,double azimuth,double elevation)
+    {
+        TurnAbout(pivot,() => Orbit(azimuth,elevation));
+    }
+    /// <summary>Turns about the screen's own axes and <paramref name="pivot"/>, without a limit; the view may tilt or stand on its head
+    /// (Camera::rotate_local_with_target). Angles as <see cref="Orbit"/>.</summary>
+    public void OrbitFree(Vector3 pivot,double azimuth,double elevation)
+    {
+        if(!double.IsFinite(azimuth) || !double.IsFinite(elevation)) throw new ArgumentOutOfRangeException(nameof(azimuth));
+        var angle=Math.Sqrt(azimuth*azimuth+elevation*elevation);
+        if(angle<1e-9) return;
+        TurnAbout(pivot,() =>
+        {
+            var axis=Vector3.Normalize(Up*(float)(azimuth/angle)-Right*(float)(elevation/angle));
+            var turn=Quaternion.CreateFromAxisAngle(axis,(float)angle);
+            var right=Vector3.Transform(Right,turn);
+            backward=Vector3.Normalize(Vector3.Transform(backward,turn));
+            freeRight=Vector3.Normalize(right-Vector3.Dot(right,backward)*backward);
+        });
+    }
+    /// <summary>Looks from <paramref name="direction"/> with <paramref name="pivot"/> kept in its place on the screen (a click on the view
+    /// cube, Camera::set_rotation).</summary>
+    public void TurnTo(Vector3 direction,Vector3 pivot) => TurnAbout(pivot,() => Face(direction));
+    private void TurnAbout(Vector3 pivot,Action turn)
     {
         if(!CameraBounds.IsFinite(pivot)) throw new ArgumentOutOfRangeException(nameof(pivot));
         var offset=Target-pivot;
         float x=Vector3.Dot(offset,Right),y=Vector3.Dot(offset,Up),z=Vector3.Dot(offset,backward);
-        Orbit(azimuth,elevation);
+        turn();
         var target=pivot+Right*x+Up*y+backward*z;
         if(CameraBounds.IsFinite(target)) Target=target;
     }
     public Vector3 Backward => backward;
     /// <summary>Eye placed along <paramref name="direction"/> from the target (Camera::look_at); straight up or down keeps +Y (or -Y)
     /// as screen up.</summary>
-    public void LookFrom(Vector3 direction)
+    public void LookFrom(Vector3 direction) { Face(direction); Target=settled; }
+    private void Face(Vector3 direction)
     {
         if(!CameraBounds.IsFinite(direction) || direction.LengthSquared()<1e-12f) throw new ArgumentOutOfRangeException(nameof(direction));
         var d=Vector3.Normalize(direction);
         var yaw=Math.Abs(d.X)<1e-6f && Math.Abs(d.Y)<1e-6f ? 0 : Math.Atan2(d.X,-d.Y);
         var pitch=Math.Clamp(Math.Asin(Math.Clamp(d.Z,-1f,1f)),-Math.PI/2+1e-5,Math.PI/2-1e-5);
         backward=new((float)(Math.Sin(yaw)*Math.Cos(pitch)),(float)(-Math.Cos(yaw)*Math.Cos(pitch)),(float)Math.Sin(pitch));
+        freeRight=null;
     }
+    /// <summary>The far plane's distance from the eye in the last frame; 0 before one.</summary>
+    public double Far => far;
     public CameraFrame CreateFrame(CameraBounds scene,int width,int height)
     {
         ValidateBounds(scene);
@@ -161,12 +199,13 @@ public sealed class SharedCameraState
             projection=new((float)(1/w),0,0,0, 0,(float)(1/h),0,0,
                 0,0,(float)(-2/(far-near)),0, 0,0,(float)(-(near+far)/(far-near)),1);
         if(!IsFinite(view) || !IsFinite(projection)) throw new ArgumentOutOfRangeException(nameof(scene),"Camera frame is not representable.");
-        Distance=distance;
+        if(distance!=Distance) settled=Target;   // Camera::set_distance renews the target
+        Distance=distance; this.near=near; this.far=far;
         return new(view,projection,near,far);
     }
     public CameraFrame CreateFrame(CameraBounds scene,int width,int height,CameraBounds? fitBounds)
     {
-        var previousTarget=Target; var previousZoom=Zoom; var previousDistance=Distance;
+        var previous=Save();
         try
         {
             if(fitBounds is { } bounds) Fit(bounds,width,height,2);
@@ -174,7 +213,7 @@ public sealed class SharedCameraState
         }
         catch
         {
-            Target=previousTarget; Zoom=previousZoom; Distance=previousDistance;
+            Restore(previous);
             throw;
         }
     }

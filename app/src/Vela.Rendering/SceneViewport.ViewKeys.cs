@@ -3,7 +3,7 @@ using Avalonia.Input;
 namespace Vela.Rendering;
 
 // View shortcuts as the original: Ctrl + a digit of the main keyboard or the number pad picks a view, Ctrl+0 the plate view framing
-// the bed. Ctrl+7 (select a plate) is not done; a bare digit is left alone (the original gives the selected object that filament).
+// the bed, Ctrl+7 the isometric view (D-UI-032). A bare digit is left alone (the original gives the selected object that filament).
 // The keys reach the viewport only while it has the keyboard focus (it takes it on a press), so a text box with the focus never triggers them.
 public sealed partial class SceneViewport
 {
@@ -17,6 +17,7 @@ public sealed partial class SceneViewport
         4 => ViewNavigator.PanelDirection(1, 4),
         5 => ViewNavigator.PanelDirection(3, 4),
         6 => ViewNavigator.PanelDirection(2, 4),
+        7 => new(-.5f, -.5f, MathF.Sqrt(2) / 2),   // Camera::set_iso_orientation
         _ => null,
     };
 
@@ -31,7 +32,7 @@ public sealed partial class SceneViewport
 
     private bool ViewShortcut(KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.Control || Digit(e.Key) is not { } digit || digit > 6) return false;
+        if (e.KeyModifiers != KeyModifiers.Control || Digit(e.Key) is not { } digit || digit > 7) return false;
         ViewShortcutPicked?.Invoke();   // a running navigator animation must not take the view back
         if (digit == 0) ShowPlateView();
         else LookFrom(ShortcutDirection(digit)!.Value);

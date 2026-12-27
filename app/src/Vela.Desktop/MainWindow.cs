@@ -594,6 +594,7 @@ public sealed partial class MainWindow : Window
         if (editor.ApplyTransformHistory(command)) { status.Text = ""; AssembleHistoryDone(assemble); UpdateAvailability(); ShowObjectInfo(); return; }
         var snapshot = editor.Document.Snapshot();
         var card = command == SceneHistoryCommand.Undo ? UndoingText : RedoingText;
+        var plateOrder = PlateOrder();
         if (snapshot.ProjectAuthority is null)
         {
             if (!(command == SceneHistoryCommand.Undo ? editor.Document.Undo() : editor.Document.Redo())) return;
@@ -603,6 +604,7 @@ public sealed partial class MainWindow : Window
             try { await SceneWorkAsync(card, () => Task.FromResult(new KernelResult(ErrorCode.Success))); }
             finally { busy = false; }
             if (closing) { assemblyHistoryRunning = false; return; }
+            DropPlateMarksOfOtherPlates(plateOrder);
             ApplySceneChange();
             await ReconcileAssemblyAfterHistoryAsync();
             AssembleHistoryDone(assemble);
@@ -620,6 +622,7 @@ public sealed partial class MainWindow : Window
         busy = false;
         if (!result.IsSuccess) Vela.Application.Diagnostics.AppLog.Warning("ui-error", "History failed: " + result.ErrorCode + (string.IsNullOrWhiteSpace(result.Message) ? "" : ": " + result.Message));
         status.Text = CliHistoryNotice = result.IsSuccess ? HistoryNotice(result) : OperationFailureText.Line(SceneOperation.History, result.ErrorCode, result.Message);
+        DropPlateMarksOfOtherPlates(plateOrder);
         ApplySceneChange();
         await ReconcileAssemblyAfterHistoryAsync();
         if (result.IsSuccess) AssembleHistoryDone(assemble);

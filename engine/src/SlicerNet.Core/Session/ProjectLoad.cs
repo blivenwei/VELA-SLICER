@@ -17,7 +17,17 @@ namespace SlicerNet.Core.Session;
 /// 组合失败的原因、盘记录里的切片产物路径（摘要 <c>artifactState</c>）。
 /// </summary>
 public sealed record ProjectPlatePlan(int FileIndex, double OriginX, double OriginY, SessionConfig? Composed, string? ResolvedJson, string? ComposeError,
-    string GcodePath, string ThumbnailPath);
+    string GcodePath, string ThumbnailPath)
+{
+    /// <summary>源包里该盘的序号（0 起，照写盘图时按它取）；-1 为工作流新加的盘，源包里没有。null 时同 <see cref="FileIndex"/>（盘次序没变过）。</summary>
+    public int? SourceFileIndex { get; init; }
+
+    /// <summary>源包里的序号，没有时 -1。</summary>
+    public int SourceIndex => SourceFileIndex ?? FileIndex;
+
+    /// <summary>盘次序变后的新序号；源包里的序号记住不变。</summary>
+    public ProjectPlatePlan Renumbered(int index) => index == FileIndex ? this : this with { SourceFileIndex = SourceIndex, FileIndex = index };
+}
 
 /// <summary>工程载入时的事实：预设能否重建（<c>configurationSupported</c>，不能时 <see cref="ConfigurationError"/>
 /// 为原因或空串）、成员表是否可验证、文件的工程配置（只含文件里有的键）、源路径与哈希、各盘的载入计划（按盘实体 ID）。</summary>
@@ -520,15 +530,36 @@ public static class ProjectLoad
         return Effective(state, facts, plate, out code, out message, planned: true);
     }
 
+    /// <summary>实例所用的有效配置：所在盘的（<see cref="PlateConfiguration"/>）；<paramref name="plate"/> 为 null（不在任何盘上）时为全局的。</summary>
+    internal static SessionConfig? InstanceConfiguration(DocumentState state, ProjectFacts facts, DocumentPlate? plate, out string code, out string? message) =>
+        plate is not null ? PlateConfiguration(state, facts, plate.EntityId, out code, out message)
+            : Effective(state, facts, OffPlate, out code, out message, planned: true);
+
+    /// <summary>不在任何盘上的实例所用的盘记录：没有盘设置、没有载入计划，有效配置即全局的。实体 ID 0 不属于任何盘。</summary>
+    private static readonly DocumentPlate OffPlate = new(0, string.Empty, false, DocumentState.EmptySettings);
+
+    private static ImmutableArray<(ulong ObjectId, ulong InstanceId)> UnassignedMembers(DocumentState state)
+    {
+        var assigned = new HashSet<(ulong, ulong)>(state.Plates.SelectMany(p => p.Members ?? []));
+        return [.. state.Objects.SelectMany(o => o.Instances.Select(i => (o.Id, i.Id))).Where(m => !assigned.Contains(m))];
+    }
+
     /// <summary>按盘派生（project-scene / project-mesh / project-paint-export / project-scene-validation 与 open
     /// 的场景检查）：判定次序与文字照原版；成功时为只含该盘成员的状态（ID 与世界坐标不变，没有成员的对象去掉），配置为该盘的有效配置（塔位向量只留本盘那一项），盘记录为空，<c>plate_index</c> 为盘序号。<paramref name="plan"/>
-    /// 为该盘的载入计划（场景检查用原点）。</summary>
+    /// 为该盘的载入计划（场景检查用原点）。<paramref name="plateEntityId"/> 为 0 时派生不在任何盘上的实例（D-MPL-005），配置为全局的有效配置。</summary>
     public static DocumentState? Derive(DocumentState state, ProjectFacts facts, ulong plateEntityId, out string code, out string? message, out ProjectPlatePlan? plan)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(facts);
         plan = null;
-        if (FindPlate(state, plateEntityId) is not { } plate || !facts.Plates.TryGetValue(plateEntityId, out ProjectPlatePlan? p))
+        ProjectPlatePlan? p = null;
+        if (plateEntityId == 0)
+        {
+            p = new ProjectPlatePlan(0, 0, 0, null, null, null, string.Empty, string.Empty);
+        }
+
+        DocumentPlate? plate = plateEntityId == 0 ? OffPlate with { Members = UnassignedMembers(state) } : FindPlate(state, plateEntityId);
+        if (plate is null || (p is null && !facts.Plates.TryGetValue(plateEntityId, out p)))
         {
             code = "InvalidArgument";
             message = "Unknown plate entity";

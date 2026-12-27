@@ -78,8 +78,8 @@ public static class ModelPlates
     }
 
     /// <summary>
-    /// 盘换到新布局的格子并带走其实例（偏移 += 新原点 − 旧原点，只动 x、y）。<paramref name="plateOf"/> 为旧布局下的归盘；<paramref name="newIndex"/> 把旧盘号映到新盘号（负数为该盘没了）。不在任
-    /// 何盘上的实例不动。没动的对象保持同一引用。
+    /// 盘换到新布局的格子并带走其实例（偏移 += 新原点 − 旧原点，只动 x、y）。<paramref name="plateOf"/> 为旧布局下的归盘；<paramref name="newIndex"/> 把旧盘号映到新盘号（负数为该盘没了，其实例移到新布局的停放格）。不在任
+    /// 何盘上的实例：在旧停放格里的跟到新停放格，其余不动。没动的对象保持同一引用。
     /// </summary>
     internal static ImmutableArray<DocumentObject> MoveWithPlates(ImmutableArray<DocumentObject> objects, int?[][] plateOf, PlateLayout oldLayout, PlateLayout newLayout, Func<int, int> newIndex)
     {
@@ -94,20 +94,25 @@ public static class ModelPlates
             ImmutableArray<DocumentInstance>.Builder? insts = null;
             for (int i = 0; i < obj.Instances.Length; i++)
             {
-                if (plateOf[o][i] is not int k)
+                double dx, dy;
+                if (plateOf[o][i] is int k)
+                {
+                    int n = newIndex(k);
+                    (double ox, double oy, _) = oldLayout.Origin(k);
+                    (double nx, double ny) = n < 0 ? newLayout.Parking : (newLayout.Origin(n).X, newLayout.Origin(n).Y);
+                    dx = nx - ox;
+                    dy = ny - oy;
+                }
+                else if (oldLayout.PlateCount != newLayout.PlateCount && oldLayout.InParking(obj, obj.Instances[i]))
+                {
+                    dx = newLayout.Parking.X - oldLayout.Parking.X;
+                    dy = newLayout.Parking.Y - oldLayout.Parking.Y;
+                }
+                else
                 {
                     continue;
                 }
 
-                int n = newIndex(k);
-                if (n < 0)
-                {
-                    continue;
-                }
-
-                (double nx, double ny, _) = newLayout.Origin(n);
-                (double ox, double oy, _) = oldLayout.Origin(k);
-                double dx = nx - ox, dy = ny - oy;
                 if (dx == 0 && dy == 0)
                 {
                     continue;

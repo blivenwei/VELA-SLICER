@@ -377,6 +377,28 @@ public sealed class MeshPicker
         return distance > 0 ? distance : float.PositiveInfinity;
     }
 
+    /// <summary>Whether <paramref name="point"/> lies inside a model part <paramref name="accept"/> admits (crossings of the ray straight
+    /// up).</summary>
+    public bool Contains(Vector3 point, Func<int, int, int, bool>? accept)
+    {
+        var inverseDirection = new Vector3(float.PositiveInfinity, float.PositiveInfinity, 1);
+        foreach (var entry in entries)
+        {
+            if (!entry.Mesh.IsModelPart || accept is not null && !accept(entry.Mesh.ObjectIndex, entry.Mesh.InstanceIndex, entry.Mesh.VolumeIndex)) continue;
+            if (!Slab(point, inverseDirection, entry.Minimum, entry.Maximum, float.PositiveInfinity)) continue;
+            var inside = false; var bounds = entry.ChunkBounds; var n = entry.Facets.Length;
+            for (var k = 0; k * ChunkSize < n; k++)
+            {
+                if (!Slab(point, inverseDirection, new(bounds[k * 6], bounds[k * 6 + 1], bounds[k * 6 + 2]),
+                    new(bounds[k * 6 + 3], bounds[k * 6 + 4], bounds[k * 6 + 5]), float.PositiveInfinity)) continue;
+                for (int i = k * ChunkSize, end = Math.Min(n, i + ChunkSize); i < end; i++)
+                    if (float.IsFinite(Intersect(point, Vector3.UnitZ, entry.Triangles.AsSpan(i * 9, 9)))) inside = !inside;
+            }
+            if (inside) return true;
+        }
+        return false;
+    }
+
     private static bool Slab(Vector3 origin, Vector3 inverseDirection, Vector3 minimum, Vector3 maximum, float limit)
     {
         var a = (minimum - origin) * inverseDirection; var b = (maximum - origin) * inverseDirection;

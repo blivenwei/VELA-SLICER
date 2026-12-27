@@ -419,7 +419,8 @@ public sealed class PackageWriteContext
             for (int ii = 0; ii < o.Instances.Length; ii++)
             {
                 // 只有一块盘时全部实例记在这块盘上（含移出床外的），多盘时按位置归盘〔RC2 model_plates.inc〕。
-                int? plate = layout is null || count == 1 ? 0 : layout.PlateOf(o, o.Instances[ii]);
+                // 停放格里的除外：删盘删到只剩一块时，留下的物体不属于任何盘（D-MPL-005），记进去的话重开后就成了这块盘的成员。
+                int? plate = layout is null || (count == 1 && !Parked(layout, o, o.Instances[ii])) ? 0 : layout.PlateOf(o, o.Instances[ii]);
                 if (plate is int k && k < count)
                 {
                     lists[k].Add(new PlateMember(oi, ii));
@@ -435,6 +436,10 @@ public sealed class PackageWriteContext
 
         return result;
     }
+
+    /// <summary>有盘记录的场景里，实例在停放格而不在任何盘上。</summary>
+    private bool Parked(PlateLayout layout, DocumentObject o, DocumentInstance i) =>
+        State.Plates.Length > 0 && layout.InParking(o, i) && layout.PlateOf(o, i) is null;
 
     /// <summary>工程模式（每块盘都有存储的成员表）：盘与成员照存储的表，次序同盘记录与表内次序，不按位置重算〔RC2 project_save.inc：<c>objects_and_instances</c>
     /// 换成应用持有的成员表再写〕。会话里找不到的成员跳过。模型模式（成员表为 null）返回 null。</summary>

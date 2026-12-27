@@ -243,14 +243,9 @@ public static class MeshBooleanEdit
 
             foreach (DocumentInstance inst in obj.Instances)
             {
-                if (ProjectGeomEdit.MemberPlate(state, obj.Id, inst.Id, out string? memberError) is not { } plate)
+                if (ProjectGeomEdit.EditRefusal(state, obj.Id, inst.Id) is { } blocked)
                 {
-                    return ProjectGeomOutcome.Fail("InvalidArgument", memberError);
-                }
-
-                if (plate.Locked)
-                {
-                    return ProjectGeomOutcome.Fail("InvalidArgument", InstanceTransformEdit.LockedPlateMessage);
+                    return ProjectGeomOutcome.Fail("InvalidArgument", blocked);
                 }
             }
         }
@@ -263,9 +258,16 @@ public static class MeshBooleanEdit
             for (int k = 0; k < created.Instances.Length; k++)
             {
                 (ulong so, ulong si) = built.Origins[k];
-                if (ProjectGeomEdit.MemberPlate(state, so, si, out string? destinationError) is not { } destination)
+                DocumentPlate? destination = ProjectGeomEdit.StoredPlate(state, so, si, out string? destinationError).Plate;
+                if (destinationError is not null)
                 {
                     return ProjectGeomOutcome.Fail("InvalidArgument", destinationError);
+                }
+
+                destination ??= ProjectGeomEdit.PlateAt(state, created, created.Instances[k]);
+                if (destination is null)
+                {
+                    continue; // 来源与结果都不在任何盘上（D-MPL-005）
                 }
 
                 if (destination.Locked)

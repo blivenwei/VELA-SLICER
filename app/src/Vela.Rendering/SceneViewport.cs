@@ -545,10 +545,12 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         return true;
     }
     public event Action? CameraDirectionChanged;
-    private Vector3 notifiedDirection;
+    private (Vector3, Vector3) notifiedDirection;
     /// <summary>The view navigator turns the camera (rotate drag, face click): not an automatic framing any more.</summary>
     public void OrbitCamera(double azimuth,double elevation) { Camera.OrbitAbout(orbitPivot ?? Camera.Target,azimuth,elevation); autoFit = null; RequestNextFrameRendering(); }
     public void LookFrom(Vector3 direction) { Camera.LookFrom(direction); autoFit = null; RequestNextFrameRendering(); }
+    /// <summary>As <see cref="LookFrom"/>, with <paramref name="pivot"/> kept in its place on the screen.</summary>
+    public void TurnTo(Vector3 direction, Vector3 pivot) { Camera.TurnTo(direction, pivot); autoFit = null; RequestNextFrameRendering(); }
     private Vector3? pendingLookFit;
     /// <summary>Looks at the bed from <paramref name="direction"/> (from the target toward the eye) and frames it as a view button does: a
     /// direct jump, applied with the next frame (the viewport may not have its size yet). Overrides a still-queued automatic framing.</summary>
@@ -562,7 +564,9 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
     {
         Camera.SelectPlateView();
         var (width,height)=PixelViewport();
-        if(SelectionBounds is { } selected) { Camera.Fit(selected,width,height,1.25); autoFit = null; fitBedNeeded = fitPlateNeeded = false; }
+        // The preview has no selection of its own; the assembly view has no bed (GLCanvas3D::zoom_to_fit).
+        if(!showToolpaths && SelectionBounds is { } selected) { Camera.Fit(selected,width,height,1.25); autoFit = null; fitBedNeeded = fitPlateNeeded = false; }
+        else if(assemblyView && FitModelParts()) return;
         else if(bedBounds is { } bed) Camera.Fit(bed,width,height,2);
         else if(modelBounds is { } model) Camera.Fit(model,width,height,1.25);
         RequestNextFrameRendering();
@@ -595,11 +599,12 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
     {
         // Defaults as Bambu (left_mouse_drag_action Rotation, middle and right Pan): the left button rotates where it does not take a model
         // (over blank space, and in the preview), the right and middle buttons pan.
-        rotating = point.Properties.IsLeftButtonPressed && (showToolpaths || paintMode || SurfacePickingEnabled && !SurfaceMissSelects || !leftOnModel);
+        rotating = point.Properties.IsLeftButtonPressed && (showToolpaths || paintMode || SurfacePickingEnabled && !SurfaceMissSelects || !leftOnModel
+            || SelectionFrameHidden && !moveArmed);   // with a tool open a press on a model that moves nothing rotates (any_gizmo_active)
         // The right button pans only from its second move, so a click stays a click.
         panning = point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed && rightGesture == RightGesture.Panning;
         BeginRightGesture(e, point);
-        if (rotating) BeginOrbit();   // the view centre's scene point, held for the whole drag (D-UI-030)
+        if (rotating) BeginOrbit();
         if (moveArmed && !rotating) { lastPointer = point.Position; e.Pointer.Capture(this); Focus(); e.Handled = true; }
         if (rotating || panning || rightGesture != RightGesture.None)
         {
@@ -627,7 +632,7 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         {
             // The scene turns with the mouse (a drag to the right turns the model's front to the right), a drag down raises the eye; the angle
             // per DIP is the stored sensitivity.
-            Camera.OrbitAbout(orbitPivot ?? Camera.Target,-dx*OrbitRadiansPerDip,dy*OrbitRadiansPerDip);
+            RotateDragged(e.KeyModifiers,-dx*OrbitRadiansPerDip,dy*OrbitRadiansPerDip);
         }
         if (panning)
         {
@@ -663,18 +668,13 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
     {
         DiagnoseOnce("input-wheel", () => "first wheel in the viewport: delta " + e.Delta + " at " + e.GetPosition(this) + ", zoom before " + Camera.Zoom.ToString("0.###"));
         if (PaintWheeled(e)) { e.Handled = true; base.OnPointerWheelChanged(e); return; }
-        var (width,height)=PixelViewport();
-        // The direction may be reversed; the anchor is the cursor, as physical pixels from the viewport centre (the target plane's
-        // point under it keeps its place on the screen).
-        var delta=ReverseWheelZoom ? -e.Delta.Y : e.Delta.Y;
-        (double X,double Y)? anchor=null;
-        if (ZoomToMouse)
+        // not while the middle button pans
+        if (e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed) { e.Handled = true; base.OnPointerWheelChanged(e); return; }
+        if (!WheelPanned(e))
         {
-            var scaling=(VisualRoot as Avalonia.Controls.TopLevel)?.RenderScaling ?? 1;
-            var at=e.GetPosition(this);
-            anchor=(at.X*scaling-width*.5,at.Y*scaling-height*.5);
+            var (width,height)=PixelViewport();
+            Camera.Wheel(ReverseWheelZoom ? -e.Delta.Y : e.Delta.Y,ClippingBounds(),width,height,ZoomDisplacement(e.GetPosition(this)));
         }
-        Camera.Wheel(delta,ClippingBounds(),width,height,anchor);
         autoFit = null;
         RequestNextFrameRendering();
         e.Handled = true;
@@ -812,7 +812,7 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
             fitPlateNeeded=fitBedNeeded=false;
             cameraFrame=Camera.CreateFrame(ClippingBounds(),width,height);
             Volatile.Write(ref pickFrame,new(cameraFrame,width,height));
-            if(Camera.Backward!=notifiedDirection) { notifiedDirection=Camera.Backward; Avalonia.Threading.Dispatcher.UIThread.Post(() => CameraDirectionChanged?.Invoke()); }
+            if((Camera.Backward,Camera.Right)!=notifiedDirection) { notifiedDirection=(Camera.Backward,Camera.Right); Avalonia.Threading.Dispatcher.UIThread.Post(() => CameraDirectionChanged?.Invoke()); }
         }
         catch(ArgumentOutOfRangeException ex) { RenderError?.Invoke(ex.Message); gl.Disable(0x0B71); EndMsaa(gl, target, fb, width, height); return; }
         var view=cameraFrame.View; var projection=cameraFrame.Projection;

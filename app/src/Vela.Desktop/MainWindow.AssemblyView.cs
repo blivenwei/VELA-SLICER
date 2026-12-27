@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     private bool refreshingAssemblyView;
     private Vector3? assemblySectionNormal;
     private RenderMesh[] assemblyViewMeshes = [];
-    private (Vector3 Target, double Distance, double Zoom, Vector3 Backward)? assemblyPrepareCamera;
+    private Vela.Rendering.CameraPose? assemblyPrepareCamera;
 
     internal bool AssemblyViewActive => assemblyOverview;
     /// <summary>The assembly view's selection mode is Part: a left click picks the part.</summary>

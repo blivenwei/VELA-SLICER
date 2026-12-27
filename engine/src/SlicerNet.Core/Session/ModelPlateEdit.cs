@@ -34,7 +34,7 @@ public sealed record PlateOpRequest(
 /// <summary>
 /// model-plate-op：模型模式场景的盘编辑（add / delete / move / lock / rename / settings / orient）。只建候选，不发布；由调用方写 owned 3MF 后 CAS 换入。照译〔RC2
 /// model_plate_ops.inc、model_plates.inc、plate_settings.inc〕，规则出自〔Lix PartPlate.cpp、OrientJob.cpp、Orient.cpp〕。add 至多 36 块盘；delete
-/// 只删空盘（本产品的决定，Lix 允许删有物体的盘），最后一块不能删；lock / rename 只改盘记录，不改切片输入；orient 把盘上（或所列）可打印实例按"最小支撑面积"转到最优朝向并落床，锁定的盘不转。原版另有"增盘时复用已写的 owned
+/// 照 Bambu Studio（D-MPL-005）：盘上有物体也删，物体移到停放格、不属于任何盘；最后一块不能删；lock / rename 只改盘记录，不改切片输入；orient 把盘上（或所列）可打印实例按"最小支撑面积"转到最优朝向并落床，锁定的盘不转。原版另有"增盘时复用已写的 owned
 /// 包"的捷径（只是写得快）；这里总是整包重写，报告 <c>archiveReused</c> 恒为 false。原版在删盘、换盘时把逐盘的逐层自定义 G 代码一并改号；会话不保存逐层自定义 G 代码，无此一步。
 /// </summary>
 public static class ModelPlateEdit
@@ -191,19 +191,8 @@ public static class ModelPlateEdit
                     return Invalid("Only one plate left, it cannot be deleted");
                 }
 
-                foreach (int?[] instances in plateOf)
-                {
-                    foreach (int? p in instances)
-                    {
-                        if (p == k)
-                        {
-                            return Invalid("Only an empty plate can be deleted");
-                        }
-                    }
-                }
-
                 PlateLayout shrunk = PlateLayout.TryCreate(current.Config, count - 1)!;
-                objects = ModelPlates.MoveWithPlates(objects, plateOf, layout, shrunk, p => p < k ? p : p - 1);
+                objects = ModelPlates.MoveWithPlates(objects, plateOf, layout, shrunk, p => p < k ? p : p == k ? -1 : p - 1);
                 set.RemoveAt(k);
                 reportCount = count - 1;
                 break;

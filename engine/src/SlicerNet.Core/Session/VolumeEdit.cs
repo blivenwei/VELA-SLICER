@@ -298,14 +298,9 @@ public static class VolumeEdit
 
         foreach (DocumentInstance inst in obj.Instances)
         {
-            if (ProjectGeomEdit.MemberPlate(state, obj.Id, inst.Id, out string? memberError) is not { } plate)
+            if (ProjectGeomEdit.EditRefusal(state, obj.Id, inst.Id) is { } blocked)
             {
-                return ProjectGeomOutcome.Fail("InvalidArgument", memberError);
-            }
-
-            if (plate.Locked)
-            {
-                return ProjectGeomOutcome.Fail("InvalidArgument", InstanceTransformEdit.LockedPlateMessage);
+                return ProjectGeomOutcome.Fail("InvalidArgument", blocked);
             }
         }
 
@@ -315,8 +310,8 @@ public static class VolumeEdit
             int limit = int.MaxValue;
             foreach (DocumentInstance inst in obj.Instances)
             {
-                DocumentPlate plate = ProjectGeomEdit.MemberPlate(state, obj.Id, inst.Id, out _)!;
-                if (ProjectLoad.PlateConfiguration(state, facts, plate.EntityId, out string code, out string? message) is not { } config)
+                DocumentPlate? plate = ProjectGeomEdit.StoredPlate(state, obj.Id, inst.Id, out _).Plate;
+                if (ProjectLoad.InstanceConfiguration(state, facts, plate, out string code, out string? message) is not { } config)
                 {
                     return ProjectGeomOutcome.Fail(code, message);
                 }

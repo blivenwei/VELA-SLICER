@@ -602,7 +602,7 @@ public static class ProjectFullSave
         {
             if (facts.Plates.TryGetValue(plate.EntityId, out ProjectPlatePlan? plan) && plan.ThumbnailPath.Length == 0)
             {
-                dirty.Add(plan.FileIndex + 1);
+                dirty.Add(plan.SourceIndex + 1);
             }
         }
 

@@ -153,56 +153,11 @@ public static class ProjectWorkflow
         plates.Add(created);
         // 新盘没有盘设置：用全局的组合结果（载入时没有自己映射的盘也是它，ProjectLoad）。不沿用第一块盘的：第一块盘有自己的耗材映射时那是按它的映射另组的，
         // 新盘带着它会与重开后的不同（保存前的重开核对拒绝）。
-        plans[created.EntityId] = new ProjectPlatePlan(initial, 0, 0, state.Config, state.Presets?.ResolvedJson, null, string.Empty, string.Empty);
+        plans[created.EntityId] = new ProjectPlatePlan(initial, 0, 0, state.Config, state.Presets?.ResolvedJson, null, string.Empty, string.Empty) { SourceFileIndex = -1 };
 
-        // 盘网格：各盘新原点；原点变了的盘，其成员随盘平移（盘内坐标不变）。
-        var shift = new Dictionary<(ulong, ulong), (double X, double Y)>();
-        for (int k = 0; k < count; k++)
-        {
-            (double x, double y, _) = grid.Origin(k);
-            // 没有载入计划的盘（不应出现）按加盘前的网格原点算。
-            ProjectPlatePlan p = plans.GetValueOrDefault(plates[k].EntityId)
-                ?? (PlateLayout.TryCreate(state.Config, Math.Max(1, initial)) is { } before && k < initial
-                    ? new ProjectPlatePlan(k, before.Origin(k).X, before.Origin(k).Y, null, null, null, string.Empty, string.Empty)
-                    : new ProjectPlatePlan(k, x, y, null, null, null, string.Empty, string.Empty));
-            if (k < initial && (p.OriginX != x || p.OriginY != y))
-            {
-                foreach ((ulong, ulong) m in plates[k].Members ?? [])
-                {
-                    shift.TryAdd(m, (x - p.OriginX, y - p.OriginY));
-                }
-            }
-
-            plans[plates[k].EntityId] = p with { OriginX = x, OriginY = y };
-        }
-
-        ImmutableArray<DocumentObject> objects = state.Objects;
-        if (shift.Count > 0)
-        {
-            ImmutableArray<DocumentObject>.Builder moved = objects.ToBuilder();
-            for (int o = 0; o < moved.Count; o++)
-            {
-                DocumentObject obj = moved[o];
-                ImmutableArray<DocumentInstance>.Builder insts = obj.Instances.ToBuilder();
-                bool changed = false;
-                for (int i = 0; i < insts.Count; i++)
-                {
-                    if (shift.TryGetValue((obj.Id, insts[i].Id), out (double X, double Y) d))
-                    {
-                        Affine34 t = insts[i].Transform;
-                        insts[i] = insts[i] with { Transform = t with { A03 = t.A03 + d.X, A13 = t.A13 + d.Y } };
-                        changed = true;
-                    }
-                }
-
-                if (changed)
-                {
-                    moved[o] = obj with { Instances = insts.ToImmutable() };
-                }
-            }
-
-            objects = moved.ToImmutable();
-        }
+        // 盘网格：原有各盘带着成员移到新格（盘内坐标不变），停放格里的物体跟到新停放格；其他不在盘上而与新盘相交的归新盘（D-MPL-005）。
+        ImmutableArray<DocumentObject> objects = Regrid(state, facts, plates, plans, k => k);
+        plates[initial] = created with { Members = OnGrid(state with { Objects = objects, Plates = plates.ToImmutable() }, grid, initial) };
 
         // 塔位向量补到新盘数（补首项）：各盘取值不变，保存时每盘一项。
         SessionConfig global = state.Config;
@@ -224,6 +179,195 @@ public static class ProjectWorkflow
             ["plateId"] = created.EntityId,
         };
         return ProjectGeomOutcome.Ok(candidate, nextFacts, Wrap("plate-add", "plateReport", details, state.Revision + 1));
+    }
+
+    /// <summary>
+    /// project-plate-edit：删除、移动、锁定一块盘（D-MPL-005，照 Bambu Studio 2.9.2.62 PartPlate.cpp <c>delete_plate</c>、<c>move_plate_to_index</c>、<c>lock_plate</c>）。
+    /// <paramref name="op"/> 为 "delete"（只要盘数大于 1，盘上有物体、锁定都可删：物体移到停放格，与最后一块盘相交的归它，其余不属于任何盘；塔位向量删去该盘那一项）、
+    /// "move"（<paramref name="target"/> 为新的盘号；塔位向量不跟着换，同原版）、"lock"（<paramref name="locked"/>，只改标记）。
+    /// </summary>
+    public static ProjectGeomOutcome EditPlate(DocumentState state, ProjectFacts facts, string op, ulong plateId, int? target, bool? locked, Action<int> progress, CancellationToken cancel)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(progress);
+        if (!facts.MembershipVerified || !facts.ConfigurationSupported)
+        {
+            return ProjectGeomOutcome.Fail("Unsupported", MembershipUnsupported);
+        }
+
+        progress(0);
+        int index = PlateIndex(state, plateId);
+        int count = state.Plates.Length;
+        if (index < 0)
+        {
+            return Invalid("Unknown project plate ID");
+        }
+
+        if (!(op == "delete" && target is null && locked is null) && !(op == "move" && target is not null && locked is null)
+            && !(op == "lock" && target is null && locked is not null))
+        {
+            return Invalid("op requires delete, move with target, or lock with locked");
+        }
+
+        var plates = state.Plates.ToBuilder();
+        ImmutableDictionary<ulong, ProjectPlatePlan>.Builder plans = facts.Plates.ToBuilder();
+        DocumentState candidate;
+        ProjectFacts nextFacts = facts;
+        int reported = index;
+        if (op == "lock")
+        {
+            plates[index] = plates[index] with { Locked = locked!.Value };
+            candidate = state with { Plates = plates.ToImmutable() };
+        }
+        else
+        {
+            if (op == "delete" && count <= 1)
+            {
+                return Invalid("Only one plate left, it cannot be deleted");
+            }
+
+            if (op == "move" && (target < 0 || target >= count || target == index))
+            {
+                return Invalid("Unknown or unchanged target plate");
+            }
+
+            int after = op == "delete" ? count - 1 : count;
+            if (PlateLayout.TryCreate(state.Config, after, out string? layoutError) is not { } grid)
+            {
+                return ProjectGeomOutcome.Fail("ConfigurationInvalid", layoutError ?? "Invalid project build volume");
+            }
+
+            cancel.ThrowIfCancellationRequested();
+            SessionConfig global = state.Config;
+            ImmutableArray<DocumentObject> objects;
+            DocumentPlate moved = plates[index];
+            plates.RemoveAt(index);
+            if (op == "delete")
+            {
+                plans.Remove(moved.EntityId);
+                objects = Regrid(state, facts, plates, plans, k => k < index ? k : k == index ? -1 : k - 1);
+
+                // 移到停放格后与最后一块盘相交的归那块盘（比盘大的物体），其余不属于任何盘。
+                var dropped = new HashSet<(ulong, ulong)>(moved.Members ?? []);
+                ImmutableArray<(ulong, ulong)> joined = OnGrid(state with { Objects = objects, Plates = plates.ToImmutable() }, grid, after - 1, dropped);
+                if (!joined.IsEmpty)
+                {
+                    DocumentPlate last = plates[after - 1];
+                    var members = new HashSet<(ulong, ulong)>([.. last.Members ?? [], .. joined]);
+                    plates[after - 1] = last with { Members = [.. objects.SelectMany(o => o.Instances.Select(i => (o.Id, i.Id))).Where(members.Contains)] };
+                }
+
+                // 塔位向量先补到原盘数（补首项），再删去该盘那一项：其余各盘的塔位不变。
+                ImmutableSortedDictionary<string, string> fileConfig = facts.GlobalConfig, layer = facts.GlobalOverrides;
+                PadTower(ref global, ref fileConfig, ref layer, plans, count);
+                EditTower(ref global, ref fileConfig, ref layer, plans, (key, text) => WithoutPlate(key, text, index, count));
+                nextFacts = facts with { GlobalConfig = fileConfig, GlobalOverrides = layer };
+            }
+            else
+            {
+                int to = target!.Value;
+                plates.Insert(to, moved);
+                reported = to;
+                objects = Regrid(state, facts, plates, plans, k => k == index ? to : index < to && k > index && k <= to ? k - 1 : index > to && k >= to && k < index ? k + 1 : k);
+            }
+
+            candidate = state with { Objects = objects, Plates = plates.ToImmutable(), Config = global };
+            nextFacts = nextFacts with { Plates = plans.ToImmutable() };
+        }
+
+        progress(85);
+        var details = new JsonObject
+        {
+            ["op"] = op,
+            ["plate"] = reported,
+            ["plateCount"] = candidate.Plates.Length,
+            ["plateId"] = plateId,
+        };
+        return ProjectGeomOutcome.Ok(candidate, nextFacts, Wrap("plate-edit", "plateReport", details, state.Revision + 1));
+    }
+
+    /// <summary>
+    /// 盘集变后重排盘网格：<paramref name="plates"/> 为新的盘记录（成员表照旧），<paramref name="plans"/> 改写各盘的原点与序号；<paramref name="newIndex"/> 把旧盘号映到新盘号，
+    /// 负数为删掉的盘（其成员移到新停放格）。成员随盘平移，盘内坐标不变。不在任何盘上而在旧停放格里的实例跟到新停放格，其余不动。盘数不变时停放格也不变。
+    /// </summary>
+    private static ImmutableArray<DocumentObject> Regrid(DocumentState state, ProjectFacts facts, ImmutableArray<DocumentPlate>.Builder plates,
+        ImmutableDictionary<ulong, ProjectPlatePlan>.Builder plans, Func<int, int> newIndex)
+    {
+        PlateLayout before = PlateLayout.TryCreate(state.Config, state.Plates.Length)!, after = PlateLayout.TryCreate(state.Config, plates.Count)!;
+        for (int k = 0; k < plates.Count; k++)
+        {
+            (double x, double y, _) = after.Origin(k);
+            ProjectPlatePlan p = plans.GetValueOrDefault(plates[k].EntityId) ?? new ProjectPlatePlan(k, x, y, null, null, null, string.Empty, string.Empty);
+            plans[plates[k].EntityId] = p.Renumbered(k) with { OriginX = x, OriginY = y };
+        }
+
+        Dictionary<(ulong, ulong), int> plateOf = PlateOfMembers(state);
+        return MoveInstances(state.Objects, (obj, inst) =>
+        {
+            if (plateOf.TryGetValue((obj.Id, inst.Id), out int k))
+            {
+                // 载入时的原点（D-MPL-001）；没有载入计划的盘（不应出现）按原盘数的网格。
+                ProjectPlatePlan? plan = facts.Plates.GetValueOrDefault(state.Plates[k].EntityId);
+                (double ox, double oy) = plan is null ? (before.Origin(k).X, before.Origin(k).Y) : (plan.OriginX, plan.OriginY);
+                int n = newIndex(k);
+                (double nx, double ny) = n < 0 ? after.Parking : (after.Origin(n).X, after.Origin(n).Y);
+                return (nx - ox, ny - oy);
+            }
+
+            return before.PlateCount != after.PlateCount && before.InParking(obj, inst)
+                ? (after.Parking.X - before.Parking.X, after.Parking.Y - before.Parking.Y)
+                : (0, 0);
+        });
+    }
+
+    /// <summary>各实例按 <paramref name="shift"/> 平移（x、y）；没动的对象保持同一引用。</summary>
+    private static ImmutableArray<DocumentObject> MoveInstances(ImmutableArray<DocumentObject> objects, Func<DocumentObject, DocumentInstance, (double X, double Y)> shift)
+    {
+        ImmutableArray<DocumentObject>.Builder? moved = null;
+        for (int o = 0; o < objects.Length; o++)
+        {
+            DocumentObject obj = objects[o];
+            ImmutableArray<DocumentInstance>.Builder? insts = null;
+            for (int i = 0; i < obj.Instances.Length; i++)
+            {
+                (double dx, double dy) = shift(obj, obj.Instances[i]);
+                if (dx != 0 || dy != 0)
+                {
+                    insts ??= obj.Instances.ToBuilder();
+                    Affine34 t = insts[i].Transform;
+                    insts[i] = insts[i] with { Transform = t with { A03 = t.A03 + dx, A13 = t.A13 + dy } };
+                }
+            }
+
+            if (insts is not null)
+            {
+                moved ??= objects.ToBuilder();
+                moved[o] = obj with { Instances = insts.ToImmutable() };
+            }
+        }
+
+        return moved?.ToImmutable() ?? objects;
+    }
+
+    /// <summary>不在任何盘上（且在 <paramref name="among"/> 里，不为 null 时）而与盘 <paramref name="plate"/> 相交的实例，按（对象、实例）次序。</summary>
+    private static ImmutableArray<(ulong, ulong)> OnGrid(DocumentState state, PlateLayout grid, int plate, HashSet<(ulong, ulong)>? among = null)
+    {
+        Dictionary<(ulong, ulong), int> assigned = PlateOfMembers(state);
+        var found = ImmutableArray.CreateBuilder<(ulong, ulong)>();
+        foreach (DocumentObject o in state.Objects)
+        {
+            foreach (DocumentInstance i in o.Instances)
+            {
+                (ulong, ulong) key = (o.Id, i.Id);
+                if (!assigned.ContainsKey(key) && (among is null || among.Contains(key)) && grid.Intersects(plate, o, i))
+                {
+                    found.Add(key);
+                }
+            }
+        }
+
+        return found.ToImmutable();
     }
 
     /// <summary>
@@ -418,6 +562,7 @@ public static class ProjectWorkflow
                 plans[created.EntityId] = (sourcePlan ?? new ProjectPlatePlan(next, 0, 0, null, null, null, string.Empty, string.Empty)) with
                 {
                     FileIndex = next,
+                    SourceFileIndex = -1,
                     GcodePath = string.Empty,
                     ThumbnailPath = string.Empty,
                 };
@@ -511,6 +656,7 @@ public static class ProjectWorkflow
             memberLists[k] = ImmutableArray.CreateBuilder<(ulong, ulong)>();
         }
 
+        PlateLayout? oldGrid = PlateLayout.TryCreate(global, initial);
         ImmutableArray<DocumentObject>.Builder objects = state.Objects.ToBuilder();
         var finalOffset = new Dictionary<(ulong, ulong), (double X, double Y)>();
         for (int o = 0; o < objects.Count; o++)
@@ -522,7 +668,17 @@ public static class ProjectWorkflow
                 (ulong, ulong) key = (obj.Id, insts[i].Id);
                 if (!destinations.TryGetValue(key, out int destination))
                 {
-                    continue; // 不在任何盘上（只排一块盘时）：位置不变、仍不在盘上
+                    // 不在任何盘上（只排一块盘时）：仍不在盘上；新建了盘时停放格里的跟到新停放格，不落进新盘（D-MPL-005），其余位置不变。
+                    if (count != initial && grid is not null && oldGrid is not null && oldGrid.InParking(obj, insts[i]))
+                    {
+                        Affine34 t = insts[i].Transform;
+                        insts[i] = insts[i] with
+                        {
+                            Transform = t with { A03 = t.A03 + grid.Parking.X - oldGrid.Parking.X, A13 = t.A13 + grid.Parking.Y - oldGrid.Parking.Y },
+                        };
+                    }
+
+                    continue;
                 }
 
                 Affine34 local;
@@ -792,11 +948,16 @@ public static class ProjectWorkflow
     /// 4086–4087，上游 OrcaSlicer 2.5 PartPlate.cpp 6336–6337 同）。越界本来就取首项，所以各盘读到的值不变；已够长或没有这个键的不动。
     /// </summary>
     private static void PadTower(ref SessionConfig global, ref ImmutableSortedDictionary<string, string> fileConfig, ref ImmutableSortedDictionary<string, string> layer,
-        ImmutableDictionary<ulong, ProjectPlatePlan>.Builder plans, int count)
+        ImmutableDictionary<ulong, ProjectPlatePlan>.Builder plans, int count) =>
+        EditTower(ref global, ref fileConfig, ref layer, plans, (key, text) => PadPlateVector(key, text, count));
+
+    /// <summary>塔位向量的四处（全局配置、文件工程配置、全局编辑层、各盘组合结果）凡有这个键的都过一遍 <paramref name="edit"/>（返回 null 为不用改）；与全局同一引用的组合结果保持同一引用。</summary>
+    private static void EditTower(ref SessionConfig global, ref ImmutableSortedDictionary<string, string> fileConfig, ref ImmutableSortedDictionary<string, string> layer,
+        ImmutableDictionary<ulong, ProjectPlatePlan>.Builder plans, Func<string, string, string?> edit)
     {
         foreach (string key in (ReadOnlySpan<string>)["wipe_tower_x", "wipe_tower_y"])
         {
-            string? Pad(string? old) => old is not null && PadPlateVector(key, old, count) is { } padded ? padded : null;
+            string? Pad(string? old) => old is null ? null : edit(key, old);
 
             SessionConfig oldGlobal = global;
             if (Pad(global.TryGet(key, out string g) ? g : null) is { } nextGlobal)
@@ -833,6 +994,11 @@ public static class ProjectWorkflow
             }
         }
     }
+
+    /// <summary>盘向量 <paramref name="text"/> 删去盘 <paramref name="plate"/> 那一项；读不出或项数不足 <paramref name="count"/> 时 null（不用改）。</summary>
+    private static string? WithoutPlate(string key, string text, int plate, int count) =>
+        NativeOptionCodec.TryGetItems(key, text, out string[] items) && items.Length >= count && items.Length > 1
+            ? NativeOptionCodec.BuildVector(key, [.. items.Where((_, k) => k != plate)]) : null;
 
     /// <summary>盘向量 <paramref name="text"/> 补到 <paramref name="count"/> 项（补首项）；读不出、为空或已够长时 null（不用改）。</summary>
     internal static string? PadPlateVector(string key, string text, int count)

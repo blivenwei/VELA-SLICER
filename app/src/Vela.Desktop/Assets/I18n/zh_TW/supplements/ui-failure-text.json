@@ -79,7 +79,6 @@
     "Choose ordinary parts, then try again.": "請選擇一般零件後再試。",
     "The layer heights would fall outside the nozzle's layer height limits.": "產生的層高會超出噴嘴允許的層高範圍。",
     "Check the nozzle's minimum and maximum layer height, then try again.": "請檢查噴嘴的最小和最大層高後再試。",
-    "Move or delete the objects on the plate first.": "請先移走或刪除這個列印盤上的物件。",
     "A project keeps at least one plate.": "專案至少要保留一個列印盤。",
     "Delete a plate you do not need, then add one.": "請先刪除不需要的列印盤，再新增新盤。",
     "Deleting did not finish": "刪除沒有完成",

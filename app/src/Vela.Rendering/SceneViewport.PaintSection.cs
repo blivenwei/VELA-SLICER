@@ -102,14 +102,14 @@ public sealed partial class SceneViewport
     public void LookHorizontal(double radians, Vector3 pivot)
     {
         var from = CameraLevel ? Camera.Backward with { Z = 0 } : -Vector3.UnitY;
-        Camera.LookFrom(from);
+        Camera.TurnTo(from, Camera.Target);
         Camera.OrbitAbout(pivot, -radians - Math.Atan2(from.X, -from.Y), 0);
         autoFit = null;
         RequestNextFrameRendering();
     }
 
     /// <summary>The camera is level (Bambu is_looking_front: up · Z = 1 within 0.001).</summary>
-    public bool CameraLevel => MathF.Abs(Camera.Backward.Z) < 0.0447f;
+    public bool CameraLevel => MathF.Abs(Camera.Up.Z - 1) < 0.001f;
 
     public double CameraHorizontalRadians
     {

@@ -81,13 +81,18 @@ public sealed partial class SceneDocument
     }
 
     /// <summary>One undoable step after an arrange: the owned single source holding the arranged model and the moved geometry.
-    /// Everything else (configuration, presets, filament map, paint) stays.</summary>
-    internal void ArrangeModel(string kernelInputPath, SceneGeometry geometry, ProjectPipelineIdentity inputIdentity)
+    /// Everything else (presets, filament map, paint) stays, the configuration too unless the edit brings its own
+    /// (<paramref name="configurationJson"/>: a deleted plate takes its tower position along).</summary>
+    internal void ArrangeModel(string kernelInputPath, SceneGeometry geometry, ProjectPipelineIdentity inputIdentity, string? configurationJson = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(kernelInputPath);
         ArgumentNullException.ThrowIfNull(inputIdentity);
         var owned = FreezeGeometry(geometry);
-        lock (sync) { EnsureEditable(); Commit(current with { KernelInputPath = kernelInputPath, Geometry = owned, InputIdentity = inputIdentity }); }
+        lock (sync)
+        {
+            EnsureEditable();
+            Commit(current with { KernelInputPath = kernelInputPath, Geometry = owned, InputIdentity = inputIdentity, ConfigurationJson = configurationJson ?? current.ConfigurationJson });
+        }
     }
 
     /// <summary>One undoable step after a move / rotate / scale: the owned single source holding the edited model and the moved

@@ -180,12 +180,27 @@ public sealed partial class EditorSession
             }
             if(views.Count==0 || !ids.Contains(active)) throw new ProjectInputException(ErrorCode.ProtocolMismatch,"Active plate is missing from the project.");
             ct.ThrowIfCancellationRequested();
-            var authority=new ProjectReadAuthority(candidate,active,views,entries,engine);
+            SceneGeometry? offPlate=null;
+            if(ReadsOffPlate&&ProjectReadAuthority.OffPlateInstances(summary).Count!=0)
+            {
+                // Plate id 0: the instances on no plate, in the colours of the first plate.
+                var scene=RequireProjectData(await worker.RequestAsync("project-scene",new ProjectPlateRequest(SessionId,candidate.AuthorityId,candidate.NativeRevision,0)),candidate,0).GetProperty("scene");
+                (int,int)? Global(int o,int v)=>SummaryPart(parts,scene,o,v);
+                using var config=JsonDocument.Parse(views[0].ConfigurationJson);
+                offPlate=await ReadProjectMeshesAsync(candidate,0,scene,config.RootElement,ct,Global,(o,instance)=>SummaryInstance(summary,o,instance));
+                meshes.AddRange(offPlate.Meshes);
+                paint=paint.Union((await ReadProjectPaintAsync(candidate,0,ct)).Remap(Global));
+                painted.Add((0,Global));
+            }
+            var authority=new ProjectReadAuthority(candidate,active,views,entries,engine,offPlate);
             var tEffective=System.Diagnostics.Stopwatch.GetTimestamp();
             var effective=await ReadProjectEffectivePaintAsync(candidate,painted,ct);
             EditStage("read-back effective paint",tEffective);
             return new(authority,new(summary.Clone(),meshes.AsReadOnly()),paint.IsEmpty?null:paint,effective);
     }
+
+    /// <summary>Whether the engine reads the instances on no plate (as plate id 0).</summary>
+    private bool ReadsOffPlate=>EngineServes(ProjectWorkflowProtocol.PlateEditCommand);
 
     private static List<double> ProjectPlateWeights(JsonElement summary)
     {

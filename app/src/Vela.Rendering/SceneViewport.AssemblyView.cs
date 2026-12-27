@@ -34,9 +34,9 @@ public sealed partial class SceneViewport
         return true;
     }
 
-    public (Vector3 Target, double Distance, double Zoom, Vector3 Backward) SaveCamera() => Camera.Save();
+    public CameraPose SaveCamera() => Camera.Save();
 
-    public void RestoreCamera((Vector3 Target, double Distance, double Zoom, Vector3 Backward) saved)
+    public void RestoreCamera(CameraPose saved)
     {
         Camera.Restore(saved);
         autoFit = null; fitBedNeeded = fitPlateNeeded = false;

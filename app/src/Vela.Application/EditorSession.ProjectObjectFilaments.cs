@@ -126,10 +126,12 @@ public sealed partial class EditorSession
             }
         }
         var meshes = new List<RenderMesh>();
-        foreach (var plate in authority.Plates)
+        // The instances on no plate come last, in the colours of the first plate.
+        foreach (var (shown, configuration) in authority.Plates.Select(p => (p.Geometry, p.ConfigurationJson))
+            .Append((authority.OffPlateGeometry, authority.Plates[0].ConfigurationJson)))
         {
-            if (plate.Geometry is not { } geometry) continue;
-            using var config = JsonDocument.Parse(plate.ConfigurationJson);
+            if (shown is not { } geometry) continue;
+            using var config = JsonDocument.Parse(configuration);
             foreach (var mesh in geometry.Meshes)
             {
                 if (!effective.TryGetValue((mesh.ObjectIndex, mesh.VolumeIndex), out var extruder)) { meshes.Add(mesh); continue; }

@@ -204,26 +204,23 @@ public static class AssembleEdit
                     continue;
                 }
 
-                if (ProjectGeomEdit.MemberPlate(state, obj.Id, inst.Id, out string? memberError) is not { } plate)
+                if (ProjectGeomEdit.EditRefusal(state, obj.Id, inst.Id) is { } blocked)
                 {
-                    return ProjectGeomOutcome.Fail("InvalidArgument", memberError);
-                }
-
-                if (plate.Locked)
-                {
-                    return ProjectGeomOutcome.Fail("InvalidArgument", InstanceTransformEdit.LockedPlateMessage);
+                    return ProjectGeomOutcome.Fail("InvalidArgument", blocked);
                 }
             }
         }
 
-        DocumentPlate? destination = ProjectGeomEdit.MemberPlate(state, built.FirstOrigin.Object, built.FirstOrigin.Instance, out string? destinationError);
-        if (destination is null)
+        // 第一个来源不在任何盘上时（D-MPL-005）合并出的对象按位置归盘。
+        DocumentPlate? destination = ProjectGeomEdit.StoredPlate(state, built.FirstOrigin.Object, built.FirstOrigin.Instance, out string? destinationError).Plate;
+        if (destinationError is not null)
         {
             return ProjectGeomOutcome.Fail("InvalidArgument", destinationError);
         }
 
         DocumentState candidate = built.State;
         DocumentObject merged = candidate.Objects[^1];
+        destination ??= ProjectGeomEdit.PlateAt(state, merged, merged.Instances[0]);
         ImmutableArray<DocumentPlate>.Builder plates = candidate.Plates.ToBuilder();
         for (int k = 0; k < plates.Count; k++)
         {
@@ -236,7 +233,7 @@ public static class AssembleEdit
                 }
             }
 
-            if (plates[k].EntityId == destination.EntityId)
+            if (plates[k].EntityId == destination?.EntityId)
             {
                 members.Add((merged.Id, merged.Instances[0].Id));
             }

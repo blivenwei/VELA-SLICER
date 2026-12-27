@@ -30,31 +30,6 @@ internal static class ProjectEditSupport
         return null;
     }
 
-    /// <summary>
-    /// 实例的成员盘：恰好一块盘的成员表含它时返回该盘；多块回 "Project instance has ambiguous plate membership"，没有回 "Project instance has no verified plate
-    /// membership"（<paramref name="problem"/>，码为 InvalidArgument）。
-    /// </summary>
-    public static DocumentPlate? MemberPlate(DocumentState state, ulong objectId, ulong instanceId, out string? problem)
-    {
-        DocumentPlate? found = null;
-        foreach (DocumentPlate p in state.Plates)
-        {
-            if (p.Members is { } members && members.Contains((objectId, instanceId)))
-            {
-                if (found is not null)
-                {
-                    problem = "Project instance has ambiguous plate membership";
-                    return null;
-                }
-
-                found = p;
-            }
-        }
-
-        problem = found is null ? "Project instance has no verified plate membership" : null;
-        return found;
-    }
-
     public static SortedSet<int> PlateObjects(DocumentState state, DocumentPlate plate)
     {
         var set = new SortedSet<int>();
