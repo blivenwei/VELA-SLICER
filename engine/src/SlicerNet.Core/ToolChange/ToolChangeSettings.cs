@@ -70,6 +70,9 @@ internal readonly record struct ObjectBrimSettings(bool Enabled, bool Auto, long
 /// </summary>
 internal sealed record ToolChangeSettings
 {
+    /// <summary>本次运行的取消令牌：块首重排逐层查（<see cref="Paths.BlockStartReplan"/>）。测试不给时不查。</summary>
+    public System.Threading.CancellationToken Cancellation { get; init; }
+
     /// <summary>写出器的按耗材设置（挤出换算、喷嘴直径、回抽、温度、耗材类型）；下标 = 逻辑耗材号。</summary>
     public required IReadOnlyList<FilamentSettings> Filaments { get; init; }
 
@@ -276,21 +279,6 @@ internal sealed record ToolChangeSettings
     /// </summary>
     public double MachineMaxSpeedMmS { get; init; } = 500;
 
-    /// <summary>
-    /// 试验开关 <c>u1tco_tower_unified_wall_filament</c>（D-TCO-041 B，照 Bambu 2.9.2.62）：官方 2.4.1 写法下，未指定 <c>wipe_tower_filament</c> 时
-    /// 塔墙耗材按全塔统一选（<see cref="GlobalWallFilament"/>），逐层优先用它、其次同类别耗材。Lix 写法不接。
-    /// </summary>
-    public bool UnifiedWallFilament { get; init; }
-
-    /// <summary>全塔墙耗材（<c>get_wall_filament_for_all_layer</c>）：只在 <see cref="UnifiedWallFilament"/> 时由塔规划前求出；否则 null。</summary>
-    public FilamentId? GlobalWallFilament { get; init; }
-
-    /// <summary>
-    /// 普通塔生成器（内部开关）：缺省按进程环境变量 <c>SLICERNET_TOWER_GENERATOR</c>（<c>241</c> 为官方 2.4.1），未设为 Lix。
-    /// 不是配置键，只供测试与基准工具。
-    /// </summary>
-    public TowerGenerator TowerGenerator { get; init; } = TowerGeneratorSwitch.FromEnvironment;
-
     /// <summary><c>prime_tower_enable_framework</c>：分块模式下各塔层的块深取首层〔2.4.1：WipeTower2.cpp〕。</summary>
     public bool TowerFramework { get; init; }
 
@@ -427,7 +415,6 @@ internal sealed record ToolChangeSettings
                 ClassicBands = !WallGap,
                 PurgeExact = PurgeExact,
                 WideTowerLine = WideFastPurge,
-                Generator = TowerGenerator,
                 Categories = CategoriesOf(TowerFilaments),
                 TowerFramework = TowerFramework,
             };

@@ -16,7 +16,7 @@ public readonly record struct TcoJobQuery(string Query, string File, string Json
 /// <param name="ToolchangeIndex">此前的换刀次数。</param>
 public readonly record struct TcoTimeRow(double ModelTimeS, long ByteOffset, int Layer, int ToolchangeIndex);
 
-/// <summary>U1-TCO 作业数据：原版 <c>tco_get_json</c> 六个查询与 <c>LANE_*</c> 的回答、<c>tco_get_time_table</c> 的行〔Core
+/// <summary>U1-TCO 作业数据：原版 <c>tco_get_json</c> 的三个查询与 <c>LANE_*</c> 的回答、<c>tco_get_time_table</c> 的行〔Core
 /// tco_abi.cpp〕。本库在有开关行或调用方要（<see cref="Pipeline.SliceRequest.WantTcoJob"/>）时产出，文件（<see
 /// cref="Pipeline.SliceRunResult.TcoJob"/>）仍只在有开关行时写。</summary>
 public sealed class TcoJobData
@@ -30,12 +30,13 @@ public sealed class TcoJobData
         Lane = lane;
     }
 
-    /// <summary>六个查询，次序同原版 <c>QUERY_NAMES</c>：<c>PRINT_SUMMARY</c>、<c>TOOLCHANGE_EVENTS</c>、<c>TIME_BREAKDOWN</c>、<c>HEATER_PLAN</c>、<c>PURGE_PLAN</c>、<c>REGION_EXPOSURE</c>。</summary>
+    /// <summary>三个查询：<c>PRINT_SUMMARY</c>、<c>TOOLCHANGE_EVENTS</c>、<c>TIME_BREAKDOWN</c>。</summary>
     public IReadOnlyList<TcoJobQuery> Queries { get; }
 
     /// <summary>时间表，按文件次序（字节偏移升序，时刻不倒退），末行为结束行。</summary>
     public IReadOnlyList<TcoTimeRow> TimeTable { get; }
 
+    /// <summary><c>LANE_INPUT</c>、<c>LANE_PLAN</c> 的回答；分道塔开关关着（不求分道计划）或成文失败时为 null。</summary>
     public (string Input, string Plan)? Lane { get; }
 
     public string? Json(string query)

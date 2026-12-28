@@ -19,6 +19,16 @@ public sealed partial class EditorSession
         return new(ErrorCode.Success, new EditorUploadSource(this, slice, UploadProjectName(Document.Snapshot().ProjectPath) + PlateFileSuffix(), length));
     }
 
+    /// <summary>The G-code file name of a slice before {print_time} is filled in. A saved project gives its own name and the plate
+    /// (<see cref="PlateFileSuffix()"/>) where filename_format asks for the input file, so the printer shows the project the user
+    /// knows (owner 2026-12-27; the original takes the first object's name there). Unsaved: the engine's name.</summary>
+    public string? GcodeFileName(PreviewSnapshot? preview) =>
+        GcodeFileName(preview?.OutputName, preview?.OutputNamePattern, Document.SaveState.CurrentLocation, PlateFileSuffix());
+
+    internal static string? GcodeFileName(string? engineName, string? pattern, string? projectLocation, string plateSuffix) =>
+        pattern is null || string.IsNullOrWhiteSpace(projectLocation) ? engineName
+            : pattern.Replace("{input_filename_base}", UploadProjectName(projectLocation) + plateSuffix, StringComparison.Ordinal);
+
     /// <summary>The active plate in a file name: "_" + the plate name when it has one, else "_plate_" + its number when there is
     /// more than one plate, else nothing.</summary>
     public string PlateFileSuffix()
@@ -42,7 +52,7 @@ public sealed partial class EditorSession
     internal static string UploadProjectName(string? projectPath)
     {
         var name = string.IsNullOrWhiteSpace(projectPath) ? "plate" : Path.GetFileNameWithoutExtension(projectPath);
-        var cleaned = new string(name.Select(c => char.IsControl(c) || c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' ? '_' : c).ToArray()).Trim().TrimEnd('.').Trim();
+        var cleaned = new string(name.Select(c => PrintFileName.IsUnsafe(c) ? '_' : c).ToArray()).Trim().TrimEnd('.').Trim();
         if (cleaned.Length > 80) cleaned = cleaned[..80].Trim();
         return cleaned.Length == 0 || cleaned is "." or ".." ? "plate" : cleaned;
     }

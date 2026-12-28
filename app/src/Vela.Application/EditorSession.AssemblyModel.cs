@@ -502,6 +502,7 @@ public sealed partial class EditorSession
         AssemblyEditReply? reply = null;
         // The restore point the current state has now (the prepare undo / redo come back to this state through it).
         var point = Document.CurrentRestorePoint(start.Revision);
+        if (point == Guid.Empty) point = Document.OlderRestorePoint(start.Revision);
         var hadRestorePoint = point != Guid.Empty && projectRestorePoints.Any(x => x.Binding.SnapshotId == point);
         // In place (no history step); leaving may write filaments back, so only that moves the slice revision.
         // The engine's answer arrives before the publish: a step it reports as no project change (opening the view, a snapshot,

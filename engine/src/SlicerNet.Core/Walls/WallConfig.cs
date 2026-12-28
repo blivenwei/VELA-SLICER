@@ -260,7 +260,7 @@ public static partial class WallConfig
         // 交替额外墙〔v2.5.2〕：奇数层、非螺旋层、稀疏密度截成整数后 > 0 时 loop_number 加 1；首层单墙、顶面单墙在其后施加。wall_loops 原值另存（悬垂额外外墙用）。
         int wallLoopsSetting = loops;
         if (TextBool(view, d, AlternateExtraWallKey) && (d.ObjectLayerIndex + raftLayers) % 2 == 1 && !spiral
-            && Math.Truncate(NonNegative(view, d, GapFillKeys[1], 0, allowPercent: true)) > 0)
+            && Math.Truncate(NonNegative(view.OnlySize, d, GapFillKeys[1], 0, allowPercent: true)) > 0)
         {
             loops++;
             if (loops > WallSpacing.MaxLoops)
@@ -372,8 +372,8 @@ public static partial class WallConfig
             ReverseInternalOnly = internalOnly,
             ReverseThresholdPercent = pct,
             ReverseThresholdNm = nm,
-            GapFillEnabled = GapSpeed(view, d, head) > 0,
-            GapExtraPass = NonNegative(view, d, GapFillKeys[1], 0, allowPercent: true) != 0,
+            GapFillEnabled = GapSpeed(view.OnlySize, d, head) > 0,
+            GapExtraPass = NonNegative(view.OnlySize, d, GapFillKeys[1], 0, allowPercent: true) != 0,
             GapFilterNm = NonNegative(view, d, GapFillKeys[2], 0, allowPercent: false) * 1_000_000,
             GapSimplifyNm = (TextBool(view, d, GapFillKeys[3]) ? 0.2 : 1.0) * Math.Max(resolution, 100), // 原版 resolution 不大于 EPSILON 时取 EPSILON（0.0001 mm）
             ArcFittingKey = TextBool(view, d, GapFillKeys[3]),

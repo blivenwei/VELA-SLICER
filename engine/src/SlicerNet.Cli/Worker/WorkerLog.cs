@@ -24,7 +24,7 @@ internal sealed class WorkerLog(TextWriter sink)
 {
     private readonly Lock _gate = new();
 
-    public void Job(string requestId, string command, string outcome, int? exitCode, IReadOnlyList<WorkerReason> reasons, string? fingerprint)
+    public void Job(string requestId, string command, string outcome, int? exitCode, IReadOnlyList<WorkerReason> reasons, string? fingerprint, string? reuse = null)
     {
         var buffer = new ArrayBufferWriter<byte>(256);
         using (var w = new Utf8JsonWriter(buffer))
@@ -44,6 +44,11 @@ internal sealed class WorkerLog(TextWriter sink)
             if (fingerprint is not null)
             {
                 w.WriteString("fingerprint", fingerprint);
+            }
+
+            if (reuse is not null)
+            {
+                w.WriteString("reuse", reuse);
             }
 
             w.WriteStartArray("reasons");

@@ -2,6 +2,7 @@
   "schema": "orca.ui_supplement/1",
   "feature": "context-menu",
   "messages": {
+    "No room for another copy on this plate.": "這塊列印板上放不下更多副本。",
     "To objects": "拆分到物件",
     "To parts": "到零件",
     "Along X axis": "沿 X 軸",

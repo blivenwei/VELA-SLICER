@@ -31,6 +31,9 @@ public sealed record PreviewSnapshot(long SceneRevision, string Path, PreviewInf
     /// <summary>The output file name SliceCore evaluated from the process setting filename_format (reply "outputName"); null = not
     /// reported, in which case the upload keeps its own default name.</summary>
     public string? OutputName { get; init; }
+    /// <summary>The same name with a literal <c>{input_filename_base}</c> where the first object's name goes (reply
+    /// "outputNamePattern"), for the project's name; null = not reported.</summary>
+    public string? OutputNamePattern { get; init; }
 }
 public sealed record SliceSnapshot(long SceneRevision, string GcodePath, PreviewSnapshot Preview)
 {

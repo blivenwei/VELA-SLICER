@@ -212,8 +212,27 @@ public sealed partial class MainWindow
         viewport.SetWipeTower(placed, TowerFilamentColor);
     }
 
+    // A new prime tower waits for its place while the document must stay as it is: a paint stroke is running, or a tool is open that
+    // closes itself when the revision moves. A slice places it all the same.
+    private bool TowerHold()
+    {
+        var hold = paintStroke is not null || Dispatcher.UIThread.CheckAccess() && (CutPanelActive || StretchToolActive || layerHeightPanel?.IsVisible == true
+            || booleanOpen || geometryFlyout is not null || SurfaceToolActive && !MeasureActive || LegacyAssembleOpen);
+        if (hold) towerHeld = true;
+        return hold;
+    }
+    private bool towerHeld;
+
+    /// <summary>A prime tower that waited is placed once nothing holds the document any more.</summary>
+    private void ReleaseHeldTower()
+    {
+        if (!towerHeld || busy || closing || TowerHold()) return;
+        QueueWipeTowerRefresh();
+    }
+
     private void QueueWipeTowerRefresh()
     {
+        towerHeld = false;
         if (!IsPresentationActive) { workspaceSceneDirty = true; return; }
         var sequence = ++towerSequence;
         WipeTowerRefresh = RefreshWipeTowerAsync(sequence);
@@ -222,27 +241,36 @@ public sealed partial class MainWindow
     private async Task RefreshWipeTowerAsync(long sequence)
     {
         KernelResult<IReadOnlyList<WipeTowerEstimate>> result;
+        var moved = false;
         try
         {
             if (!SceneHasModel()) result = new(ErrorCode.Success, []);
             // no tower without enable_prime_tower; the engine is not asked.
-            else if (Config("enable_prime_tower") is "0" or "false") result = new(ErrorCode.Success, []);
+            else if (Config("enable_prime_tower") is "0" or "false") { editor.NoteNoWipeTowers(); result = new(ErrorCode.Success, []); }
             else if (TowersEstimator is { } towers) result = await towers();
             else if (TowerEstimator is { } single)
             {
                 var one = await single();
                 result = one.IsSuccess ? new(ErrorCode.Success, one.Value is { Visible: true } tower ? [tower] : []) : new(one.ErrorCode, null, one.Message);
             }
-            // One per plate, model and complete project alike (D-TWC-010).
-            else result = await editor.EstimateWipeTowersAsync();
+            // One per plate, model and complete project alike (D-TWC-010); a new one finds its place first (engine D-TWC-011).
+            else
+            {
+                var placed = await editor.PlaceNewWipeTowersAsync(TowerHold);
+                moved = placed.Value is { Moved: true };
+                result = new(placed.ErrorCode, placed.Value?.Towers, placed.Message);
+            }
         }
         catch (Exception ex) { result = new(ErrorCode.InternalError, null, ex.Message); }
-        if (sequence != towerSequence) return;
+        if (sequence != towerSequence && !moved) return;
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => Apply()); return; }
         Apply();
         void Apply()
         {
-            if (closing || sequence != towerSequence) return;
+            if (closing) return;
+            // The document changed, whatever a newer refresh draws.
+            if (moved) { moved = false; ShowTowerMoved(); }
+            if (sequence != towerSequence) return;
             if (!IsPresentationActive) { pendingTowerPresentation = Apply; return; }
             // Drops are still being applied: the dropped tower stays drawn; the last drop asks again.
             if (TowerMovesPending) { towerRefreshDeferred = true; return; }

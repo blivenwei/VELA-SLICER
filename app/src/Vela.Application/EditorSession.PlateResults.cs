@@ -249,9 +249,6 @@ public sealed partial class EditorSession
         try
         {
             await cache.TimeBreakdownAsync(key, ct).ConfigureAwait(false);
-            await cache.HeaterPlanAsync(key, ct).ConfigureAwait(false);
-            await cache.PurgePlanAsync(key, ct).ConfigureAwait(false);
-            await cache.LanePlanAsync(key, ct).ConfigureAwait(false);
             await cache.ToolchangeEventsAsync(key, ct).ConfigureAwait(false);
             await cache.TimeTableAsync(key, ct).ConfigureAwait(false);
         }

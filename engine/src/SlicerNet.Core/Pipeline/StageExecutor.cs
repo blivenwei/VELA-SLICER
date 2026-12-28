@@ -144,6 +144,15 @@ public sealed class UnitContext : IWarningSink
 }
 
 /// <summary>
+/// 不执行、由别的槽位的结果得出的槽位（D-PERF-011 副本）。
+/// </summary>
+/// <param name="SourceOf">槽位 → 来源槽位；−1 为照常执行。来源本身必须照常执行。</param>
+/// <param name="Move">（槽位，来源的结果）→ 本槽位的结果。</param>
+/// <param name="Warnings">（槽位，本槽位的单元键，来源的警告）→ 本槽位的警告；来源发不出警告的阶段为 null。</param>
+internal sealed record CopiedSlots<T>(Func<int, int> SourceOf, Func<int, T, T> Move, Func<int, long, WarningRecord[]?, WarningRecord[]?>? Warnings = null)
+    where T : class;
+
+/// <summary>
 /// 并行阶段执行器。循环体只写自己的槽位；失败写入槽位；键大于已知最小安全拒绝键（E-SAFETY-REJECT）的单元可直接跳过
 /// （非安全类失败不跳过）；取消路径不置完成。
 /// </summary>
@@ -166,6 +175,19 @@ public static class StageExecutor
         RunOptions options,
         Func<int, int>? slotAt = null,
         Func<int, long>? progressWeight = null)
+        where T : class => RunParallel(stageId, stageName, count, rankOf, body, options, null, slotAt, progressWeight);
+
+    /// <summary>同上；<paramref name="copies"/> 给出的槽位不执行 <paramref name="body"/>，全部其余单元结束后由来源槽位填出。来源失败或被跳过的记为跳过（失败仍由来源报出）。</summary>
+    internal static UnitSlot<T>[] RunParallel<T>(
+        int stageId,
+        string stageName,
+        int count,
+        Func<int, int> rankOf,
+        Func<UnitContext, T> body,
+        RunOptions options,
+        CopiedSlots<T>? copies,
+        Func<int, int>? slotAt = null,
+        Func<int, long>? progressWeight = null)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(rankOf);
@@ -183,13 +205,14 @@ public static class StageExecutor
         if (SliceProgress.Sink.Value is not null && SliceProgress.StageBand(stageId) is not null)
         {
             long total = count;
-            if (progressWeight is not null)
+            if (progressWeight is not null || copies is not null)
             {
                 weights = new long[count];
                 total = 0;
                 for (int t = 0; t < count; t++)
                 {
-                    total += weights[t] = Math.Max(1, progressWeight(t));
+                    // 副本槽位不占进度：填出的时间可以不计。
+                    total += weights[t] = copies is not null && copies.SourceOf(t) >= 0 ? 0 : Math.Max(1, progressWeight?.Invoke(t) ?? 1);
                 }
             }
 
@@ -199,6 +222,11 @@ public static class StageExecutor
         void Unit(int k)
         {
             int t = slotAt is null ? permutation[k] : slotAt(permutation[k]);
+            if (copies is not null && copies.SourceOf(t) >= 0)
+            {
+                return; // 由 Fill 填出
+            }
+
             long key = UnitKey.Of(stageId, rankOf(t));
             if (options.Schedule.Kind == ScheduleKind.Yield)
             {
@@ -265,7 +293,54 @@ public static class StageExecutor
             Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(Positions(count), System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering), parallel, Unit);
         }
 
+        if (copies is not null)
+        {
+            Fill(slots, copies, stageId, stageName, rankOf, options, parallel);
+        }
+
         return slots;
+    }
+
+    /// <summary>由来源槽位填出副本槽位：值经 <see cref="CopiedSlots{T}.Move"/>，警告经 <see cref="CopiedSlots{T}.Warnings"/>，旁路记录照抄、换成本单元的键。</summary>
+    private static void Fill<T>(UnitSlot<T>[] slots, CopiedSlots<T> copies, int stageId, string stageName, Func<int, int> rankOf, RunOptions options, ParallelOptions parallel)
+        where T : class
+    {
+        Parallel.For(0, slots.Length, parallel, t =>
+        {
+            int source = copies.SourceOf(t);
+            if (source < 0)
+            {
+                return;
+            }
+
+            long key = UnitKey.Of(stageId, rankOf(t));
+            UnitSlot<T> from = slots[source];
+            if (from.State != SlotState.Ok)
+            {
+                slots[t].State = SlotState.Skipped;
+            }
+            else
+            {
+                try
+                {
+                    slots[t].Value = copies.Move(t, from.Value!);
+                    slots[t].Warnings = copies.Warnings?.Invoke(t, key, from.Warnings);
+                    slots[t].Records = from.Records?.WithKey(key);
+                    slots[t].State = SlotState.Ok;
+                }
+#pragma warning disable CA1031 // 同单元体：失败写入槽位而不穿出循环体（ADR-004 P4-4.1）。
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    slots[t].Failure = FailureRecord.FromException(ex, key, stageName, default);
+                    slots[t].State = SlotState.Failed;
+                }
+
+                UnitRunProbe.Value?.Invoke(stageId, t);
+            }
+
+            options.Progress?.UnitFinished(stageId);
+        });
     }
 
     /// <summary>收集各阶段槽位中的失败，返回键最小的一条（E-SAFETY-REJECT 优先）。</summary>

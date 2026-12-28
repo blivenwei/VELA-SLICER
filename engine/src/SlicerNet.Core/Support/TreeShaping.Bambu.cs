@@ -6,7 +6,7 @@ using SlicerNet.Core.Geo;
 namespace SlicerNet.Core.Support;
 
 /// <summary>
-/// 有机树成形的 Bambu 版（开关 <c>u1tco_bambu_tree_support</c>）：照 Bambu Studio <c>organic_draw_branches</c> 翻译。与 Orca 版（<see cref="Work.Draw"/>）的差别：
+/// 有机树成形的 Bambu 版（<see cref="BambuOrganicTree"/>，恒开）：照 Bambu Studio <c>organic_draw_branches</c> 翻译。与 Orca 版（<see cref="Work.Draw"/>）的差别：
 /// 分叉处截面圆相交的边单独成段、平盖封口并按解析式补半球；层范围按层中面；到床的树根加二维贴盘脚；非优雅落模型的根一直向下补到面积不足或到床；
 /// 同一棵树各枝按层并起来后只保留与枝节点连通的块；不补顶盖。
 /// <para>

@@ -1419,7 +1419,8 @@ public static class ModelArrangeEdit
 
     // ---------------------------------------------------------------- 核验
 
-    /// <summary>排后核验：件的轮廓带外扩不得与已占区域相交（固定件带其外扩，先放的件按原始轮廓），原始轮廓须在收缩后的床内；不合的件在床上的网格中取离排布中心最近的空位（轮廓包围盒中心落到网格点上）。</summary>
+    /// <summary>排后核验：件的轮廓带外扩不得与已占区域相交（固定件带其外扩，先放的件按原始轮廓），原始轮廓须在收缩后的床内；不合的件在床上的网格中取离排布中心最近的空位（轮廓包围盒中心落到网格点上）。
+    /// 外扩与排样器同一种做法（方角，<see cref="NestGeo.Offset"/>）：换成斜接，外扩后的角会多出一小块，排样器贴着放好的件会被误判为相交。</summary>
     internal sealed class PlacementCheck
     {
         private readonly List<Point2[]> _occupied = [];
@@ -1476,7 +1477,25 @@ public static class ModelArrangeEdit
             }
         }
 
-        private static List<Point2[]> Inflated(Point2[] ring, long inflation) => inflation > 0 ? AppendPlacement.Inflate(ring, inflation) : [ring];
+        /// <summary>固定件外扩的让量（nm）：排样器把固定件收 0.2 µm，贴着固定件放的件按原外扩量会重叠这一点。</summary>
+        private const long FixedSlack = 1000;
+
+        private static List<Point2[]> Inflated(Point2[] ring, long inflation)
+        {
+            if (inflation <= 0 || ring.Length < 3)
+            {
+                return [ring];
+            }
+
+            Point2[] clockwise = ring;
+            if (NestGeo.PathArea(ring) >= 0)
+            {
+                clockwise = (Point2[])ring.Clone();
+                Array.Reverse(clockwise);
+            }
+
+            return [NestGeo.Offset(new NShape(clockwise), inflation).Contour];
+        }
 
         private void Occupy(List<Point2[]> rings)
         {
@@ -1488,7 +1507,7 @@ public static class ModelArrangeEdit
             }
         }
 
-        public void OccupyFixed(ArrangePolygon ap) => Occupy(Inflated(Rotated(ap.Contour, ap.Rotation, ap.Translation), ap.Inflation));
+        public void OccupyFixed(ArrangePolygon ap) => Occupy(Inflated(Rotated(ap.Contour, ap.Rotation, ap.Translation), ap.Inflation - FixedSlack));
 
         public void OccupyPlaced(ArrangePolygon ap) => Occupy([Rotated(ap.Contour, ap.Rotation, ap.Translation)]);
 

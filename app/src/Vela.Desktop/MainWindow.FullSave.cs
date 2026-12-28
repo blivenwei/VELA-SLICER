@@ -113,6 +113,7 @@ public sealed partial class MainWindow
                         // Saving from the assembly view writes its colours back first.
                         if((await LeaveAssemblyModelBeforeSaveAsync(fullSaveLifetime.Token)) is{IsSuccess:false} left){result=left;return;}
                         status.Text=LocalText.Get(pickAs?"Save Project as":"Save Project");
+                        await editor.TowersPlaced;   // the managed save reads the revision at once
                         result=ProjectSaver is{} saver?await saver(path):managedManager is null
                             ?await editor.SaveProjectAsync(path,fullSaveLifetime.Token)
                             :await managedManager.SaveProjectAsync(editor.SessionId,path,fullSaveLifetime.Token);

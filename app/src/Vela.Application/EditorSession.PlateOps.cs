@@ -208,6 +208,7 @@ public sealed partial class EditorSession
             if (!Document.TryPublish(previous.Revision, () =>
             {
                 Document.ArrangeModel(owned, geometry, identity, configuration);
+                if (op is PlateOp.Delete or PlateOp.Move) Document.MoveTowerMarks(PlateOrder(op, plate, target, plates.Count));
                 KeepSelection(previous.Geometry, geometry);
                 published = true;
                 nativeKernelInputPath = owned;
@@ -281,6 +282,15 @@ public sealed partial class EditorSession
                 return view.Members.Count == 0 ? PlateNothingToOrient : null;
             default: return null;
         }
+    }
+
+    /// <summary>The plates' old indices in their order after a delete or a move.</summary>
+    internal static IReadOnlyList<int> PlateOrder(PlateOp op, int plate, int target, int plateCount)
+    {
+        var order = Enumerable.Range(0, plateCount).ToList();
+        order.RemoveAt(plate);
+        if (op == PlateOp.Move) order.Insert(target, plate);
+        return order;
     }
 
     // Adding keeps the active plate; deleting keeps the current plate selected; orienting selects the plate first.

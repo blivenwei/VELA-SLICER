@@ -156,7 +156,7 @@ public sealed partial class MainWindow
         try
         {
             // New objects are placed around the positions shown.
-            if (TransformsPending) await FlushTransformsAsync();
+            if (SceneSettling) await FlushTransformsAsync();
             if (!editor.Document.Snapshot().Transforms.IsEmpty) { status.Text = LocalText.Get(TransformRevertedText); return; }
             foreach (var path in paths)
             {

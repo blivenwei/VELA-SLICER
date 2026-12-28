@@ -15,9 +15,12 @@ public sealed partial class SceneDocument
     internal HistoryMark MarkHistory() { lock (sync) return new(current, undo.Count); }
 
     /// <summary>The marked state, recognised also after a restore point was attached to it (AttachRestorePoint replaces the state
-    /// object, changing only NativeRestorePoint).</summary>
+    /// object, changing only NativeRestorePoint) and after its prime tower found its place (<see cref="Amended"/>).</summary>
     private static bool IsMarked(Contents state, HistoryMark mark) => ReferenceEquals(state, mark.State)
-        || mark.State is Contents marked && (marked with { NativeRestorePoint = default }) == (state with { NativeRestorePoint = default });
+        || mark.State is Contents marked && (Bare(marked) == Bare(state)
+            || state.AmendedFrom != Guid.Empty && (state.AmendedFrom == marked.ContentKey || state.AmendedFrom == marked.AmendedFrom));
+
+    private static Contents Bare(Contents state) => state with { NativeRestorePoint = default, RestorePointBehind = false, Towers = TowerMarks.None, AmendedFrom = default };
 
     /// <summary>The state an undo would go back to (null: none). The assemble tool knows by it whether an undo goes back to the
     /// state before the moves of a session it folded.</summary>

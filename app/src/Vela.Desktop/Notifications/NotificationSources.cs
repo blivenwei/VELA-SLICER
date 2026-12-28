@@ -190,6 +190,11 @@ public static class NotificationSources
             // slice is no longer current.
             if (warning.Source == "validate" && !red)
             {
+                if (IsSettled(warning))
+                {
+                    validation.Add(SettledNote(warning));
+                    continue;
+                }
                 // The generated tower lying on an object (the slice goes on, as the original's Print::validate warning) is always shown, in any UI
                 // language. The scene check's own overlap lines are still dropped.
                 if (warning.EngineMessageId == TowerOverlapMessageId)
@@ -308,6 +313,22 @@ public static class NotificationSources
         ["W-TC-026"] = "The prime tower is printed at full size on every layer: with \"No sparse layers\" the toolhead would hit a model, and there was no free place to move the tower. This uses more filament; to save it, move the models and the prime tower further apart and slice again.",
         ["W-TC-027"] = "With \"No sparse layers\" the toolhead may hit a model on the lowered prime tower, and there is no free place to move the tower. If slicing confirms it, the prime tower is printed at full size on every layer. To avoid that, move the models and the prime tower further apart.",
     };
+
+    /// <summary>A note on something the slice has already put right by itself: the tower moved, or printed at full size, so the toolhead
+    /// does not hit a model. Information, not a warning: it fades out like Bambu Studio's notes and is not listed before a print. A moved
+    /// tower leaves the user nothing to do and is a debug-only note (owner 2026-12-28); a full-size one uses more filament, which the user
+    /// can avoid.</summary>
+    internal static bool IsSettled(SliceWarning warning) => !warning.BlocksPrint && warning.EngineMessageId is "W-TC-025" or "W-TC-026";
+
+    private static Notification SettledNote(SliceWarning warning)
+    {
+        var moved = warning.EngineMessageId == "W-TC-025";
+        return new()
+        {
+            Kind = NotificationKind.ValidateWarning, Level = NotificationLevel.PrintInfo, DurationSeconds = NotificationCenter.StandardDuration(NotificationLevel.PrintInfo),
+            Text = moved ? T(DebugInfoHeading) + "\n" + warning.Message : warning.Message, DebugOnly = moved, ToolTip = moved ? "W-TC-025" : ""
+        };
+    }
 
     internal static string? PlainText(string messageId, System.Text.Json.JsonElement? parameters)
     {

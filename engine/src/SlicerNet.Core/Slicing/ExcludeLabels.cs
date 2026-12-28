@@ -25,6 +25,8 @@ public sealed class ExcludeLabels
 
     public ReadOnlySpan<(ObjectIndex Obj, InstanceIndex Inst)> Order => _order;
 
+    internal bool SameAs(ExcludeLabels other) => Order.SequenceEqual(other.Order) && Pipeline.SliceBase.Pairs(_labels, other._labels, static (a, b) => a == b);
+
     public bool TryGet(ObjectIndex obj, InstanceIndex inst, out int id, out int copy)
     {
         if (_labels.TryGetValue((obj.Value, inst.Value), out (int Id, int Copy) l))

@@ -70,6 +70,7 @@ internal sealed class DevicePage : UserControl
     private bool snapmakerConfigured;
     public Button PauseButton { get; } = PrintButton("DevicePause", "print_control_pause");
     public Button StopButton { get; } = PrintButton("DeviceStop", "print_control_stop");
+    public Button SkipPartsButton { get; } = PrintButton("DeviceSkipParts", "print_control_partskip");
     public TextBox HeadTarget => ControlCard.HeadTarget;
     public Button LoadButton => ControlCard.LoadButton;
     public Button UnloadButton => ControlCard.UnloadButton;
@@ -80,6 +81,8 @@ internal sealed class DevicePage : UserControl
     public event Action<DeviceCommand>? CommandRequested;
     /// <summary>A head's filament slot was clicked: the main window opens the material settings window.</summary>
     public event Action<int>? FilamentSlotRequested;
+    /// <summary>The skip parts button: the main window opens the dialog.</summary>
+    public event Action? SkipPartsRequested;
     public DeviceSection Section { get; private set; } = DeviceSection.Status;
     /// <summary>The printer selector of the header (arrow + printer name; the list drops down on a click).</summary>
     internal DeviceSelector Selector { get; } = new();
@@ -138,6 +141,7 @@ internal sealed class DevicePage : UserControl
         Grid.SetRow(progressCard, 1); centre.Children.Add(progressCard);
         PauseButton.Click += (_, _) => CommandRequested?.Invoke(lastStatus?.State == PrintJobState.Paused ? DeviceCommand.Resume() : DeviceCommand.Pause());
         StopButton.Click += (_, _) => CommandRequested?.Invoke(DeviceCommand.Cancel(false));
+        SkipPartsButton.Click += (_, _) => SkipPartsRequested?.Invoke();
         ControlCard.CommandRequested += c => CommandRequested?.Invoke(c);
         ControlCard.HeadPicked += SelectHead;
         ControlCard.FilamentSlotClicked += head => FilamentSlotRequested?.Invoke(head);
@@ -213,7 +217,7 @@ internal sealed class DevicePage : UserControl
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 16, Margin = new Thickness(14, 12) };
         layout.Children.Add(thumb);
         Grid.SetColumn(text, 1); layout.Children.Add(text);
-        var actions = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Top, Children = { PauseButton, StopButton } };
+        var actions = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Top, Children = { PauseButton, StopButton, SkipPartsButton } };
         Grid.SetColumn(actions, 2); layout.Children.Add(actions);
         return Card(LocalText.Get("Printing progress"), layout, "DeviceProgressCard");
     }
@@ -232,6 +236,7 @@ internal sealed class DevicePage : UserControl
         PauseButton.Content = ShellStyles.Icon(paused ? "print_control_resume" : "print_control_pause", 18);
         Gate(PauseButton, check(paused ? DeviceCommand.Resume() : DeviceCommand.Pause()), LocalText.Get(paused ? "Resume" : "Pause"));
         Gate(StopButton, check(DeviceCommand.Cancel(true)), LocalText.Get("Stop"));
+        Gate(SkipPartsButton, check(PartSkipDialog.Probe(lastStatus)), LocalText.Get("Skip parts"));
     }
 
     private static void Gate(Control control, GateDecision decision, string? tip)

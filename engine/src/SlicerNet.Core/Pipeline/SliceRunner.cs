@@ -80,6 +80,13 @@ public sealed class SliceRequest
     public bool KeepResumePoint { get; init; }
 
     public SliceResumePoint? ResumeFrom { get; init; }
+
+    /// <summary>上一次切片留下的中间结果（<see cref="SliceRunResult.Memory"/>）：没有受本次改动影响的阶段沿用它，不重算，产物与从头切逐字节相同（D-PERF-012）。
+    /// 只能用一次。续切（<see cref="ResumeFrom"/>）时不用，只放掉。</summary>
+    public SliceMemory? Previous { get; init; }
+
+    /// <summary>把中间结果留给下一次切片（<see cref="SliceRunResult.Memory"/>）的上限，字节；0 为不留。</summary>
+    public long MemoryLimit { get; init; }
 }
 
 /// <summary>阶段体工厂：内部类型，由 SliceRunner 在内部调用，CLI 不构造阶段体。</summary>
@@ -87,6 +94,9 @@ internal interface IStageBodyFactory
 {
     /// <summary>为一次运行构造全部阶段体（P0、P1 为"已提供"，不在其中）。</summary>
     public IReadOnlyDictionary<int, StageBody> Create(SliceRequest request);
+
+    /// <summary>同上，并把 P3–P7 各阶段读过的键记进 <paramref name="reads"/>；不接读键记录的工厂（测试）照旧，其运行不留中间结果。</summary>
+    public IReadOnlyDictionary<int, StageBody> Create(SliceRequest request, StageReads? reads) => Create(request);
 
     public bool FailClosedOnRecordedR1 => true;
 }
@@ -187,6 +197,7 @@ public static class SliceRunner
     {
         // 碰撞模拟随定稿通知在后台起跑，再转给调用方的监听者（CLI 的 U1 校验）。
         Action<byte[]>? finalized = earlyCollision is null ? request.GcodeFinalized : earlyCollision.Chain(request.GcodeFinalized);
+        SliceMemory.Content? previous = request.Previous?.Take();
         PipelineRun Create(SliceResumePoint.State? resume, bool speculate, int announcedThrough)
         {
             Action<int, PipelineRun>? announce = request.ConfigOutput is M4ConfigOutput { NativeStatus: { } status } ? status.Announce : null;
@@ -197,6 +208,9 @@ public static class SliceRunner
                 KeepResumePoint = request.KeepResumePoint && request.ResumeFrom is null && !SliceResumePoint.ForceFullRerun.Value,
                 ResumeFrom = resume,
                 SpeculateSupport = speculate && !SliceResumePoint.ForceNoSupportSpeculation.Value,
+                Reads = request.MemoryLimit > 0 ? new StageReads() : null,
+                MemoryLimit = request.MemoryLimit,
+                Previous = resume is null ? previous : null,
                 GcodeFinalized = finalized,
                 TimeTable = request.TimeTable,
                 Materials = request.Materials,
@@ -222,6 +236,7 @@ public static class SliceRunner
 
         // 取走即释放续切点（续切状态交给运行，P3 写回后运行即放掉；先用 P6s 时保留到核对结束）。
         PipelineRun run = Create(request.ResumeFrom?.Take(request.LoadOutput, request.Objects, request.ConfigOutput), speculate: true, announcedThrough: -1);
+        previous = null; // 交给运行：不能沿用的部分在进入 P3 之前放掉
         bool resumed = run.ResumeFrom is not null;
         if (resumed)
         {
@@ -231,7 +246,7 @@ public static class SliceRunner
         IReadOnlyDictionary<int, StageBody> stageBodies;
         try
         {
-            stageBodies = bodies.Create(request);
+            stageBodies = bodies.Create(request, run.Reads);
         }
 #pragma warning disable CA1031 // 工厂失败转为内部错误结果，不向 CLI 抛出（D-PIPE-001 2.12）。
         catch (Exception ex)
@@ -248,7 +263,7 @@ public static class SliceRunner
             SliceResumePoint.SupportSpeculationProbe.Value?.Invoke(true, true);
             run = Create(fallback, speculate: false, announcedThrough: run.LastExecutedStage);
             fallback = null;
-            stageBodies = bodies.Create(request);
+            stageBodies = bodies.Create(request, run.Reads);
             result = run.Execute(stageBodies);
         }
         else if (resumed)
@@ -262,6 +277,8 @@ public static class SliceRunner
             ? new SliceResumePoint(request.LoadOutput, request.Objects, composedConfig, captured)
             : null;
 
+        // 失败、取消也交：已正常结束的阶段下次照样能用。内部错误不交。
+        SliceMemory? memory = result.Status == RunStatus.Internal ? null : run.TakeMemory();
         byte[]? warningsJson = null;
         CollisionCheck.Result? collision = null;
         if (result.Status == RunStatus.Ok && result.Warnings is not null)
@@ -278,12 +295,12 @@ public static class SliceRunner
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                 {
-                    return new SliceRunResult(RunResult.Cancelled, null, null, null, null);
+                    return new SliceRunResult(RunResult.Cancelled, null, null, null, null) { Memory = memory };
                 }
 
                 if (cancellation.IsCancellationRequested)
                 {
-                    return new SliceRunResult(RunResult.Cancelled, null, null, null, null);
+                    return new SliceRunResult(RunResult.Cancelled, null, null, null, null) { Memory = memory };
                 }
 
                 if (collision.Warnings.Count > 0)
@@ -304,8 +321,8 @@ public static class SliceRunner
             products?.Gcode,
             request.WantEstimate ? products?.Estimate : null,
             request.WantPreview ? products?.Preview : null,
-            warningsJson) { TcoTowerJson = products?.TcoTowerJson, TcoLane = products?.TcoLane, TcoJob = products?.TcoJob, TcoJobData = products?.TcoJobData, ValidationGcode = products?.ValidationGcode, OutputName = products?.OutputName,
-            CollisionJson = collision?.ReportJson, ResumePoint = resumePoint };
+            warningsJson) { TcoTowerJson = products?.TcoTowerJson, TcoLane = products?.TcoLane, TcoJob = products?.TcoJob, TcoJobData = products?.TcoJobData, ValidationGcode = products?.ValidationGcode, OutputName = products?.OutputName, OutputNamePattern = products?.OutputNamePattern,
+            CollisionJson = collision?.ReportJson, ResumePoint = resumePoint, Memory = memory, ReusedStages = run.ReusedStages, ReuseMisses = run.ReuseMisses, ReuseRefused = run.ReuseRefused };
     }
 }
 
@@ -417,11 +434,11 @@ public sealed class SliceRunResult
     /// <summary>TCO 头 final 文档的 <c>tower</c> 值；G-code 没有开关行时为 null。</summary>
     public string? TcoTowerJson { get; init; }
 
-    /// <summary>分道塔作业数据：<c>tco_lane_input.json</c>、<c>tco_lane_plan.json</c> 的内容；没有开关时为 null。调用方要的数据见
+    /// <summary>分道塔作业数据：<c>tco_lane_input.json</c>、<c>tco_lane_plan.json</c> 的内容；分道塔开关关着时为 null。调用方要的数据见
     /// <see cref="ToolChange.Report.TcoJobData.Lane"/>。</summary>
     public (string Input, string Plan)? TcoLane { get; init; }
 
-    /// <summary>U1-TCO 作业报告：六份 <c>tco_*.json</c> 的文件名与内容；没有开关时为 null。</summary>
+    /// <summary>U1-TCO 作业报告：三份 <c>tco_*.json</c> 的文件名与内容；没有开关时为 null。</summary>
     public IReadOnlyList<KeyValuePair<string, string>>? TcoJob { get; init; }
 
     public ToolChange.Report.TcoJobData? TcoJobData { get; init; }
@@ -432,11 +449,26 @@ public sealed class SliceRunResult
     /// <summary>照 <c>filename_format</c> 求出的输出文件名（report.json <c>output_name</c>）；没有时 null。</summary>
     public string? OutputName { get; init; }
 
+    /// <summary>同一文件名，物体名处留字面 <c>{input_filename_base}</c>（report.json <c>output_name_pattern</c>）：应用填工程名。</summary>
+    public string? OutputNamePattern { get; init; }
+
     /// <summary><c>tco_collision.json</c> 字节（<see cref="SliceRequest.CheckCollision"/>）；没有检查或读不出 G-code 时 null。</summary>
     public byte[]? CollisionJson { get; init; }
 
     /// <summary>挪塔续切点：<see cref="SliceRequest.KeepResumePoint"/> 打开且本次以挪塔结束时非空，否则 null。</summary>
     public SliceResumePoint? ResumePoint { get; init; }
+
+    /// <summary>留给下一次切片的中间结果：<see cref="SliceRequest.MemoryLimit"/> 大于 0 且有可留的时非空（成功、失败、取消都可能有）。</summary>
+    public SliceMemory? Memory { get; init; }
+
+    /// <summary>沿用了上一次输出的阶段号，升序；只供日志与测试。</summary>
+    public IReadOnlyCollection<int> ReusedStages { get; init; } = [];
+
+    /// <summary>仅测试与诊断：留有记录而没有沿用的阶段号与原因（<see cref="PipelineRun.ReuseMisses"/>）。</summary>
+    internal IReadOnlyDictionary<int, string> ReuseMisses { get; init; } = new Dictionary<int, string>();
+
+    /// <summary>仅测试与诊断：给了上一次的中间结果而两次的底子不同时，第一处不同的名字。</summary>
+    internal string? ReuseRefused { get; init; }
 }
 
 /// <summary><see cref="SliceRunner.PreSliceCheck"/> 的结果：执行到 P2 的运行结局（状态、失败、场景校验、支持判定、挪塔），与切片的 warnings.json 同形的警告字节。</summary>

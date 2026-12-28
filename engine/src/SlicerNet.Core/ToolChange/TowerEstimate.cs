@@ -11,11 +11,7 @@ internal enum TowerWallKind
     Rib = 2,
 }
 
-internal readonly record struct TowerFootprintEstimate(double Width, double Depth, double Height, double BrimWidth)
-{
-    /// <summary>官方 2.4.1 估算的夹取宽：<c>prime_tower_width</c>（官方夹取按配置塔宽，不按估算宽）；Lix 一支为 NaN。</summary>
-    public double ClampWidth { get; init; } = double.NaN;
-}
+internal readonly record struct TowerFootprintEstimate(double Width, double Depth, double Height, double BrimWidth);
 
 /// <summary>估算的输入（口径照原版 <c>estimate_wipe_tower_footprint</c>）。逐耗材 / 逐头数组照原版 <c>get_at</c>：下标越界取第 0 个元素，数组为空取缺省。</summary>
 internal sealed record TowerEstimateInputs
@@ -78,9 +74,6 @@ internal sealed record TowerEstimateInputs
 
     public required IReadOnlyList<double> MinimalPurgeOnWipeTower { get; init; }
 
-    /// <summary>配置 <c>layer_height</c>（mm）：官方 2.4.1 估算只读它；未给为 NaN（取 <see cref="LayerHeight"/>）。</summary>
-    public double ConfigLayerHeight { get; init; } = double.NaN;
-
     /// <summary>type1 塔（D-WT1-001 块 D）：以下各项只在为真时读。</summary>
     public bool Type1 { get; init; }
 
@@ -106,8 +99,6 @@ internal sealed record TowerEstimateInputs
 
     /// <summary>塔宽线（试验开关 <c>u1tco_tower_wide_fast_purge</c>）：type2 的塔线宽按 Bambu H3C 规则表，卸料线宽仍按 1.25 × 喷嘴 × ρ；type1 不读。</summary>
     public bool WideTowerLine { get; init; }
-
-    public TowerGenerator Generator { get; init; } = TowerGeneratorSwitch.FromEnvironment;
 }
 
 internal sealed class Type1PurgeEstimate
@@ -136,18 +127,6 @@ internal static class TowerEstimate
     private const double ScalingFactor = 0.000001;
 
     public static TowerFootprintEstimate Footprint(TowerEstimateInputs s)
-    {
-        ArgumentNullException.ThrowIfNull(s);
-        if (s.Generator == TowerGenerator.Official241 && !s.Type1)
-        {
-            return Footprint241(s);
-        }
-
-        return FootprintLix(s);
-    }
-
-    /// <summary>Lix 的估算（不看内部开关）：切片前的塔位夹回一律用它。</summary>
-    internal static TowerFootprintEstimate FootprintLix(TowerEstimateInputs s)
     {
         ArgumentNullException.ThrowIfNull(s);
 
@@ -261,11 +240,6 @@ internal static class TowerEstimate
     /// 锥底超出量）。</summary>
     internal static (float X, float Y, float Brim) Place(float x, float y, TowerFootprintEstimate f, float plateWidth, float plateDepth, TowerWallKind wall, double coneAngle)
     {
-        if (!double.IsNaN(f.ClampWidth))
-        {
-            return Place241(x, y, f, plateWidth, plateDepth);
-        }
-
         float w = (float)f.Width;
         float depth = (float)f.Depth;
         float brim = (float)f.BrimWidth;
@@ -294,70 +268,6 @@ internal static class TowerEstimate
         const float tol = 5f;
         x = x < margin - tol || x > xHi + tol ? Math.Clamp(x, xLoC, xHiC) : Math.Clamp(x, margin, xHi);
         y = y < margin - tol || y > yHi + tol ? Math.Clamp(y, yLoC, yHiC) : Math.Clamp(y, margin, yHi);
-        return (x, y, brim);
-    }
-
-    /// <summary>官方 2.4.1 的塔尺寸估算〔2.4.1 PartPlate.cpp <c>estimate_wipe_tower_size</c>，照译〕：层高取配置 <c>layer_height</c>；体积 =
-    /// <c>prime_volume</c> × n + max(<c>filament_multitool_ramming_volume</c>，缺省 0.5) × (n − 1)；肋形墙与其余墙分别求宽深；brim 取配置值。</summary>
-    private static TowerFootprintEstimate Footprint241(TowerEstimateInputs s)
-    {
-        double layerHeight = double.IsNaN(s.ConfigLayerHeight) ? s.LayerHeight : s.ConfigLayerHeight;
-        double maxHeight = s.MaxObjectHeight;
-        int n = s.FilamentIds.Count;
-        double wipeVolume = s.PrimeVolume;
-        double width = 0, depth = 0;
-        if (n == 0)
-        {
-            return new TowerFootprintEstimate(wipeVolume, 0, maxHeight, s.PrimeTowerBrimWidth) { ClampWidth = s.PrimeTowerWidth };
-        }
-
-        double extraSpacing = s.ExtraSpacingPercent / 100.0;
-        double changeVolume = 0.5;
-        if (s.MultitoolRammingVolume.Count > 0)
-        {
-            changeVolume = s.MultitoolRammingVolume[0];
-            foreach (double v in s.MultitoolRammingVolume)
-            {
-                changeVolume = Math.Max(changeVolume, v);
-            }
-        }
-
-        double volume = (wipeVolume * n) + (changeVolume * (n - 1));
-        if (s.WallKind == TowerWallKind.Rib)
-        {
-            width = wipeVolume;   // 原版尺寸初值 (wipe_volume, 0)：单耗材且无平滑延时时不改
-            double d = Math.Sqrt(volume / layerHeight * extraSpacing);
-            if (s.SmoothTimelapse || n > 1)
-            {
-                double rib = Math.Min(s.RibWidth, d / 2);
-                // 按塔高保底的肋长（D-TCO-041 A，上游 OrcaSlicer 2.5.2 WipeTower2.cpp 2510–2514）：估算深不足按塔高的最小塔深时，肋按最小塔深外伸；
-                // 同官方估算的粗算口径（肋宽 + 深 + 额外肋长），深取最小塔深。
-                double ribDepth = d + Epsilon < LimitDepthByHeight((float)maxHeight) ? LimitDepthByHeight((float)maxHeight) : d;
-                d = rib + Math.Max(ribDepth + s.ExtraRibLength, ribDepth);
-                width = d;
-                depth = d;
-            }
-        }
-        else
-        {
-            depth = volume / (layerHeight * wipeVolume) * extraSpacing;
-            width = s.PrimeTowerWidth;
-        }
-
-        return new TowerFootprintEstimate(width, depth, maxHeight, s.PrimeTowerBrimWidth) { ClampWidth = s.PrimeTowerWidth };
-    }
-
-    /// <summary>官方 2.4.1 的塔位夹取〔2.4.1 PartPlate.cpp <c>estimate_wipe_tower_polygon</c>〕：边距 m = 1 + brim，按
-    /// std::clamp（低于下限取下限，否则高于上限取上限）。官方只在排版时夹，切片前不夹（开关打开时本库同样不做切片前夹回，见 <see cref="TowerClampPlanner"/>）。</summary>
-    private static (float X, float Y, float Brim) Place241(float x, float y, TowerFootprintEstimate f, float plateWidth, float plateDepth)
-    {
-        float w = (float)f.ClampWidth;
-        float depth = (float)f.Depth;
-        float brim = (float)f.BrimWidth;
-        float margin = (float)(Margin + brim);
-        static float StdClamp(float v, float lo, float hi) => v < lo ? lo : hi < v ? hi : v;
-        x = StdClamp(x, margin, plateWidth - w - margin - brim);
-        y = StdClamp(y, margin, plateDepth - depth - margin - brim);
         return (x, y, brim);
     }
 

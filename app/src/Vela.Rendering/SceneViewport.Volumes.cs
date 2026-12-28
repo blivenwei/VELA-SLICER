@@ -89,17 +89,26 @@ public sealed partial class SceneViewport
         lock (paintGate) return !hiddenVolumes.Contains((objectIndex, volumeIndex));
     }
 
+    /// <summary>Polygon offset (factor, units) of the translucent volumes: in front of the paint overlays' own (-1, -2). A text part stands
+    /// 0.015 mm proud of the surface and would disappear under a painted or selected part drawn with its own offset; the second step of the
+    /// factor covers a surface curving away under a flat letter (known difference: Bambu offsets neither).</summary>
+    internal static readonly (float Factor, float Units) VolumeLift = (-2, -3);
+
     /// <summary>The transparent pass over the scene's vertex buffer: each translucent mesh far to near, its nearest surface blended.</summary>
     private unsafe void RenderVolumes(GlInterface gl, Matrix4x4 matrix, Matrix4x4 view)
     {
         int[] first; byte[] layers; bool[] flags, movingFlags; Vector3 offset; Matrix4x4[]? deltas; bool plain;
         List<(int Mesh, float Depth)> order = [];
+        // The parts of a selected object are drawn lifted by SelectedLift: a volume of that object takes that lift on top of VolumeLift.
+        HashSet<(int, int)> liftedCopies = [];
         // The decal tool's mesh preview: a hidden volume is not drawn, a stand-in draws at its matrix.
         var preview = DecalPreviewFrame().Preview;
         lock (paintGate)
         {
             first = meshFirstVertex; layers = DrawnLayers(); flags = selectedMeshes; movingFlags = movingMeshes; offset = moveOffset; deltas = sceneDeltas; plain = selectionPlain;
             if (!layers.Contains((byte)1) || first.Length != layers.Length + 1 || flags.Length != layers.Length) return;
+            for (var m = 0; m < flags.Length && m < scene.Count; m++)
+                if (flags[m]) liftedCopies.Add((scene[m].ObjectIndex, scene[m].InstanceIndex));
             for (var m = 0; m < layers.Length; m++)
             {
                 if (layers[m] != 1 || first[m + 1] <= first[m]) continue;
@@ -141,6 +150,7 @@ public sealed partial class SceneViewport
             UniformMoveOffset(moving && mesh < movingFlags.Length && movingFlags[mesh] ? offset : Vector3.Zero);
             if (preview is not null && preview.Meshes.TryGetValue(mesh, out var standIn) && standIn is { } s) UniformMeshMatrix(gl, BakedTransforms.Of(deltas, mesh) * s);
             else UniformMeshPreview(gl, mesh, selected, deltas);
+            SetRangeOffset(gl, VolumeLift, scene.Count > mesh && liftedCopies.Contains((scene[mesh].ObjectIndex, scene[mesh].InstanceIndex)));
             var start = first[mesh]; var count = first[mesh + 1] - start;
             if (glColorMask != null)
             {
@@ -150,6 +160,7 @@ public sealed partial class SceneViewport
             }
             gl.DrawArrays(0x0004, start, count);
         }
+        SetRangeOffset(gl, null, false);
         if (glUniform1f != null && alphaLocation >= 0) glUniform1f(alphaLocation, 1);
         if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, 0);
         UniformMoveOffset(Vector3.Zero);

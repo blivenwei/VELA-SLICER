@@ -2655,12 +2655,6 @@ internal sealed partial class GcodeWriter
     private (bool Retract, int? End) CloseExit(ExitKind kind, Point2? next, ExtrusionPath? nextPath, ObjectRef? nextOwner, ExtrusionRole? crossingRole, long? toolchangeRetractNm, FilamentSettings fil)
     {
         StopSegment();
-        if (_exitAfterStop is { } afterStop)
-        {
-            _exitAfterStop = null;
-            afterStop();   // 照官方 2.4.1 换刀段：塔段头写在 stop 行之后、出口回抽之前
-        }
-
         bool canRetract = _retracted[_tool.Value] == 0 && (toolchangeRetractNm ?? fil.RetractLengthNm) > 0;
 
         // 避免跨墙空驶：其后那次空驶在出口处规划（出口之后只走 XY），按折线判回抽；擦嘴移动了位置时从擦嘴终点重算。
@@ -2726,12 +2720,6 @@ internal sealed partial class GcodeWriter
         // 换层：其后那次空驶（自擦嘴终点，按规划的折线）是否照 needs_retraction 回抽；下一条路径未知，只看长度与上一条挤出（FinishExit 用）。
         _exitTravelRetracts = kind == ExitKind.LayerChange && NextTravelNeedsRetract(next, fil, null, null, poly);
         _finalWipeArmed = false;
-        if (_exitBeforeEnd is { } beforeEnd)
-        {
-            _exitBeforeEnd = null;
-            beforeEnd();   // 照官方 2.4.1 换刀段：进塔空驶的加速度在出口回抽之后、END 之前
-        }
-
         int? endLine = CloseSegment();
         _lastExitEnd = endLine;
         return (retract, endLine);
@@ -3372,9 +3360,9 @@ internal sealed partial class GcodeWriter
 
     private void EmitRequests(TaskTranslation t)
     {
-        if (_s.EnableArcFitting || _forceArcSpiral)
+        if (_s.EnableArcFitting)
         {
-            TravelPlanner.ArcSpirals(_requests); // 螺旋抬升写一条 G3（官方 2.4.1 进塔不看圆弧拟合开关）
+            TravelPlanner.ArcSpirals(_requests); // 螺旋抬升写一条 G3
         }
 
         FitLiftToBed(_requests, t);

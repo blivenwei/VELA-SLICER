@@ -42,9 +42,9 @@ internal sealed class RunTcoJobReports : ITcoJobReports
         _answers.TryGetValue(name, out byte[]? json) ? json : Array.IndexOf(QueryNames, name) >= 0 ? [] : null;
 
     /// <summary>
-    /// 取数据：八个查询名都经 <see cref="TcoJobData.Json"/>（六份报告，PRINT_SUMMARY 含 <c>materials_applied</c>；LANE_INPUT / LANE_PLAN 取其 <see cref="TcoJobData.Lane"/>，
-    /// 不论开关都有），时间表取 <see cref="TcoJobData.TimeTable"/>。没有 <see cref="TcoJobData"/> 时 null（本次切片不留存作业）。
-    /// <see cref="TcoJobData.Lane"/> 为 null（分道成文失败）时 LANE_* 没有回答（协议回 TCO_E_INTERNAL）。
+    /// 取数据：八个查询名都经 <see cref="TcoJobData.Json"/>（三份报告，PRINT_SUMMARY 含 <c>materials_applied</c>；HEATER_PLAN、PURGE_PLAN、REGION_EXPOSURE 没有读者，引擎不出，照没有数据回答；LANE_INPUT / LANE_PLAN 取其 <see cref="TcoJobData.Lane"/>，
+    /// 只在分道塔开关打开时有），时间表取 <see cref="TcoJobData.TimeTable"/>。没有 <see cref="TcoJobData"/> 时 null（本次切片不留存作业）。
+    /// <see cref="TcoJobData.Lane"/> 为 null（分道塔开关关着或成文失败）时 LANE_* 没有回答（协议回 TCO_E_INTERNAL）。
     /// </summary>
     internal static RunTcoJobReports? From(SliceRunResult run)
     {
@@ -372,7 +372,7 @@ internal static class TcoJobStore
                 }
                 else
                 {
-                    // 原版的查询名、本作业没有数据（LANE_* 在 TcoJobData.Lane 为 null，即分道成文失败时）：本库差别，原版总能回答。
+                    // 原版的查询名、本作业没有数据（LANE_* 在 TcoJobData.Lane 为 null，即分道塔开关关着或成文失败时）：本库差别，原版总能回答。
                     w.WriteString("tcoStatus", "TCO_E_INTERNAL");
                     w.WriteString("errorCode", "InternalError");
                     w.WriteNull("json");

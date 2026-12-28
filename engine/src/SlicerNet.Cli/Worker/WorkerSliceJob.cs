@@ -35,6 +35,9 @@ internal enum SliceClass
 /// 三项（JSON 对象原文，见 <see cref="WorkerSliceJob.SliceExtras"/>）；没有时 null。</param>
 internal sealed record SliceVerdict(SliceClass Class, int? ExitCode, IReadOnlyList<WorkerReason> Reasons, string? Message = null, string? Gcode = null, string? Preview = null, string? Fingerprint = null, string? Data = null)
 {
+    /// <summary>沿用了上一次切片的哪些步骤，写本地日志（<see cref="SliceMemorySlot.Summary"/>）。</summary>
+    public string? Reuse { get; init; }
+
     public string? TcoCalibration { get; init; }
 
     public CapturedTcoJob? TcoJob { get; init; }
@@ -74,8 +77,9 @@ internal static class WorkerSliceJob
     /// <c>project-slice</c>：Worker 侧唯一的物体映射：带交 CLI 的尺寸校准表（已核过原文大小并改好物体号），应答的物体序号与校准回报在写出时按它换回一次；
     /// 为 null 时（<c>slice</c>）按载荷读 <c>dimensionCalibration</c>，序号不换。
     /// </param>
+    /// <param name="memory">上一次切片中间结果的存取口；null 时由会话（文档会话开着）按盘号取，会话关着为不留。</param>
     public static SliceVerdict Judge(WorkerRequest request, string stage, CancellationToken cancellationToken, byte[]? snapshot = null, bool sessionOwnedInput = false,
-        ProjectObjectMap? project = null)
+        ProjectObjectMap? project = null, SliceMemorySlot? memory = null)
     {
         WorkerTcoSplit.Input? tcoInput = null;
         if (request.HasPayload("tco", out JsonElement tco) && tco.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
@@ -342,10 +346,16 @@ internal static class WorkerSliceJob
             backend = backend.WithTcoJob(r => captured = TcoJobStore.Capture(r));
         }
 
+        memory ??= DocumentSessionHost.Enabled ? new SliceMemorySlot(new SliceMemoryStore.Key(Guid.Empty, (ulong)(restrictPlate + 1 ?? plate))) : null;
+        if (memory is not null)
+        {
+            backend = backend.WithMemory(memory);
+        }
+
         int code = Program.Run([.. args], stdout, stderr, backend, cancellationToken);
         return Classify(code, outDir, stderr.ToString(), ProcessorSettings(config), project) with
         {
-            Fingerprint = fingerprint, TcoCalibration = composed is null ? null : TcoCalibrationJson(composed),
+            Fingerprint = fingerprint, Reuse = memory?.Summary, TcoCalibration = composed is null ? null : TcoCalibrationJson(composed),
             TcoJob = code == ExitCode.Success ? captured : null, Calibration = composed,
         };
     }
@@ -838,6 +848,15 @@ internal static class WorkerSliceJob
                 else
                 {
                     w.WriteNull("outputName");
+                }
+
+                if (Member(report?.RootElement, "output_name_pattern", JsonValueKind.String) is { } outputNamePattern)
+                {
+                    w.WriteString("outputNamePattern", outputNamePattern.GetString());
+                }
+                else
+                {
+                    w.WriteNull("outputNamePattern");
                 }
 
                 w.WriteEndObject();
@@ -1421,6 +1440,7 @@ internal static class WorkerSliceJob
             w.WriteNull("shrinkage");
             w.WriteNull("dimensionCalibration");
             w.WriteNull("outputName");
+            w.WriteNull("outputNamePattern");
         }
 
         if (collisionPath is null)

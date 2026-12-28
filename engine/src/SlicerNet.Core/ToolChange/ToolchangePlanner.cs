@@ -377,9 +377,7 @@ internal static partial class ToolchangePlanner
         // 缠绕检测〔Lix Print.cpp；ToolOrdering.cpp〕：禁区多于 2 点时没有换刀也出塔；前 wrapping_detection_layers 个不可免塔片的层都有塔片，塔顶取它与末次换刀层的较高者。
         // 筏层一律有塔片：没有换刀也出塔（RaftForcesTower）。
         bool raftTower = s.RaftForcesTower && initial is not null;
-        // 官方 2.4.1 生成器：全塔没有一次换刀时各计划层深都 < w，generate_new 整层跳过，塔一行不出；筏层与缠绕检测强制的塔（Lix 出首层塔料）在这一支照官方不出塔。type1 塔不受开关影响。
-        bool degenerate241 = s.TowerGenerator == TowerGenerator.Official241 && !s.Type1 && drafts.Count == 0;
-        bool hasTower = s.EnablePrimeTower && !degenerate241 && (drafts.Count > 0 || (s.WrappingForcesTower && s.WrappingTowerLayers > 0 && initial is not null) || raftTower);
+        bool hasTower = s.EnablePrimeTower && (drafts.Count > 0 || (s.WrappingForcesTower && s.WrappingTowerLayers > 0 && initial is not null) || raftTower);
         if (!hasTower && s.DockPrime)
         {
             PlanDockPrime(drafts, s);
@@ -490,12 +488,6 @@ internal static partial class ToolchangePlanner
         FinalCpBlock? finalCp = null;
         RectNm lastInner;
         TowerActual? towerActual = null;
-        if (hasTower && lane is null && !s.Type1 && s.UnifiedWallFilament && s.TowerGenerator == TowerGenerator.Official241 && baseSlabs is not null)
-        {
-            // 塔墙全塔统一耗材（D-TCO-041 B）：按全部塔片层求一次，塔层与收尾段位置（ClosureAfter，含下面的 Steps）都用它。
-            s = s with { GlobalWallFilament = GlobalWallFilament241(eventsByLayer, drafts, SlabLayers(baseSlabs, lastSlab), s) };
-        }
-
         if (hasTower && lane is null && !s.Type1)
         {
             tower = BuildTower(reordered, output, drafts, eventsByLayer, baseSlabs!, lastSlab, servesList.ToArray(), initial!.Value, objects, s, issues, out lastInner, out towerActual, slabs);
@@ -570,19 +562,15 @@ internal static partial class ToolchangePlanner
         TowerPlan? towerPlan = tower;
         Func<int, Geo.Point2?> eventExit = e => lane is not null ? (lane.Visits[e].InTower ? objects.Translation.ToInternal(lane.ToBed(lane.Visits[e].End)) : null)
                 : events[e].Band is int band && towerPlan?.LayerFor(drafts[e].Layer) is TowerLayer bl && band < bl.Bands.Length
-                // 官方 2.4.1 一支：冲刷后有块填充时写出终点是填充的末点（merge_tcr 的 end_pos）。
-                ? (towerPlan.Official241 ? Paths.BlockStartReplan.LastPoint(bl.Bands[band].PostWipeFill) : null)
-                    ?? Paths.BlockStartReplan.LastPoint(bl.Bands[band].Wipe) ?? Paths.BlockStartReplan.LastPoint(bl.Bands[band].Unload)
+                ? Paths.BlockStartReplan.LastPoint(bl.Bands[band].Wipe) ?? Paths.BlockStartReplan.LastPoint(bl.Bands[band].Unload)
                 : null;
         Func<int, Geo.Point2?> closureExit = j => lane is not null ? (j == 0 ? objects.Translation.ToInternal(lane.ToBed(lane.Base.End)) : null)
                 : towerPlan?.LayerFor(j) is TowerLayer tl
-                // 官方 2.4.1 一支：块填充并在收尾段之后时写出终点是最后一段填充的末点。
-                ? (tl.FillsAfterWall241 ? Paths.BlockStartReplan.LastPoint(tl.SparseGrid) : null)
-                    ?? Paths.BlockStartReplan.LastPoint(tl.Brim) ?? Paths.BlockStartReplan.LastPoint(tl.Walls) ?? Paths.BlockStartReplan.LastPoint(tl.SparseGrid)
+                ? Paths.BlockStartReplan.LastPoint(tl.Brim) ?? Paths.BlockStartReplan.LastPoint(tl.Walls) ?? Paths.BlockStartReplan.LastPoint(tl.SparseGrid)
                 : null;
         bool startDefined = priming is not null; // 初始换刀之后位置未定义；预挤之后已定义
         Func<ToolBlock, Geo.Point2?> layerWipe = b => LayerChangeWipeEnd(b, s.Filaments);
-        Paths.BlockStartReplan.Apply(planned, startPos, eventExit, closureExit, System.Threading.CancellationToken.None, startDefined, layerChangeWipe: layerWipe);
+        Paths.BlockStartReplan.Apply(planned, startPos, eventExit, closureExit, s.Cancellation, startDefined, layerChangeWipe: layerWipe);
 
         // 预挤时初始耗材为预挤次序的第一个（原版 first_extruder）。
         FilamentId? initFilament = primeTools is not null ? primeTools[0] : initial;
@@ -603,7 +591,7 @@ internal static partial class ToolchangePlanner
             Lane = lane, LaneOffReason = laneOff, S4SkippedLayers = lane is null ? s4Skipped : null, TowerInterface = iface, Priming = priming,
             CombinedAwayLayers = lane is null ? combinedAwayLayers : null,
             RedoBlockStarts = (layerSkirt, blockStart) => Paths.BlockStartReplan.Apply(
-                planned, startPos, eventExit, closureExit, System.Threading.CancellationToken.None, startDefined, layerSkirt, blockStart, layerWipe),
+                planned, startPos, eventExit, closureExit, s.Cancellation, startDefined, layerSkirt, blockStart, layerWipe),
         };
         ToolchangeInvariants.CheckSteps(plan, j => lane is not null ? j == 0 : slabs is not null && j <= lastSlab && slabs[j]);
         return new ToolchangePlanResult(plan, issues.ToArray()) { TowerActual = towerActual };
@@ -1739,11 +1727,6 @@ internal static partial class ToolchangePlanner
             return -1;
         }
 
-        if (s.TowerGenerator == TowerGenerator.Official241)
-        {
-            return ClosureAfter241(evs, drafts, s);
-        }
-
         if (s.ToolOrder.TowerFilament is int w)
         {
             // 指定塔耗材时 w 以外一律视为可溶：收尾段接在第一次换入 w 之后，没有则在全部换刀之前。
@@ -2684,10 +2667,6 @@ internal static partial class ToolchangePlanner
 
         // ---- 首层墙外形包围盒最小点 = ToInternal(wipe_tower_x, y)，塔主体 R（= 原版墙框）缩进 δ；逐层 R_j 在 Y 向居中。
         TowerPlacement placement = TowerFootprint.Place(sizing, s, objects.Translation, height, layers[0].ZNm);
-        if (sizing.Plan241 is Tower241Plan pp && Placement241(pp, s, objects.Translation, placement, height, layers[0].ZNm) is TowerPlacement placed241)
-        {
-            placement = placed241;
-        }
         RectNm inner = placement.Inner, outer = placement.R;
 
         // ---- 塔层 q = 1 … n（n = 塔片层数；没有免塔片的层时 n = L₀ + 1）。
@@ -2701,7 +2680,6 @@ internal static partial class ToolchangePlanner
         long compactedZ = 0;                  // 压缩塔顶：已打塔层的片厚累加〔Lix GCode.cpp m_last_wipe_tower_print_z + layer_height；起点 z_offset，打印坐标为 0〕
         int toolchangesDone = 0;              // 〔Lix〕`m_num_tool_changes`：此前已生成的塔换刀数
         bool prevInterface = false;
-        Tower241State? state241 = sizing.Plan241 is null ? null : new Tower241State();
         for (int j = 0, t = 0; j <= l0; j++)
         {
             if (!slabs[j])
@@ -2725,9 +2703,9 @@ internal static partial class ToolchangePlanner
 
             // 跳过稀疏层时塔层打在压缩高度（锥形墙半径按它取）。
             long towerZ = skipSparse ? compactedZ : layers[j].ZNm;
-            (RectNm innerJ, RectNm rJ) = sizing.Plan241 is null ? placement.Layer(sizing.LayerDepth(t)) : (inner, outer);
+            (RectNm innerJ, RectNm rJ) = placement.Layer(sizing.LayerDepth(t));
             // 原版肋长按本层打印高度 m_z_pos（不压缩），跳过稀疏层时恢复层肋端一次内收、新墙悬空。本库跳层时肋形墙与锥形墙一样按压缩高度（已知差异）。
-            Point2[] outline = sizing.Plan241 is null ? LayerOutline(outer, rJ, s, height, towerZ) : [];
+            Point2[] outline = LayerOutline(outer, rJ, s, height, towerZ);
             // brim 倒角在本层规划深与首层不同时停；分块时规划深为 Σ 块的逐层深。
             bool depthChanged = sizing.PlanDepth(t) != sizing.PlanDepth(0);
 
@@ -2742,18 +2720,9 @@ internal static partial class ToolchangePlanner
             }
 
             // 跳过稀疏层时，已做换刀不超过 1 次的冲刷与收尾段按首层打。
-            if (sizing.Plan241 is Tower241Plan p241)
-            {
-                towerLayers[t] = BuildTowerLayer241(t, j, towerZ, thickness[t], evs, drafts, fc, closureAfter, p241, state241!, outer, height, widths, wMax, s,
-                    firstBrimExtentCenterNm, solubleNext, skipSparse ? toolchangesDone : int.MaxValue, prevInterface);
-                innerJ = towerLayers[t].Body!.Value.Expand(-TowerFootprint.WallOffset(wMax));
-            }
-            else
-            {
-                towerLayers[t] = BuildTowerLayer(t, j, towerZ, thickness[t], evs, drafts, fc, innerJ, rJ, wMax, widths, s, outline,
-                    firstBrimExtentCenterNm, sizing.PlanWidthNm, depthChanged, solubleNext, closureAfter, ref sparseLeftToRight, ref prevBandsDepth,
-                    skipSparse ? toolchangesDone : int.MaxValue, prevInterface, sizing.Blocks, sizingInputs);
-            }
+            towerLayers[t] = BuildTowerLayer(t, j, towerZ, thickness[t], evs, drafts, fc, innerJ, rJ, wMax, widths, s, outline,
+                firstBrimExtentCenterNm, sizing.PlanWidthNm, depthChanged, solubleNext, closureAfter, ref sparseLeftToRight, ref prevBandsDepth,
+                skipSparse ? toolchangesDone : int.MaxValue, prevInterface, sizing.Blocks, sizingInputs);
             prevInterface = s.TowerInterface is not null && evs.Count > 0;
             toolchangesDone = checked(toolchangesDone + evs.Count);
             if (t == 0)
@@ -2792,21 +2761,13 @@ internal static partial class ToolchangePlanner
         var report = new TowerReport(
             s.S4 is { } s4State ? new TowerS4Report(s4State.Active, s4State.OffReason, s4SkippedCount, s4FirstSkippedZ) : null, planDepths, inner.Depth);
         bool blockMode = sizing.Blocks is not null;
-        bool official = sizing.Plan241 is not null;
-        var plan = new TowerPlan(0, serves, inner, outer, wMax, WallLoops, height, towerLayers) { Report = report, CategoryBlocks = blockMode, Official241 = official, WallGap241 = official && s.WallGap, ExtraFlow241 = official ? Tower241Float.ExtraFlowOf(s.WipeTowerExtraFlowPercent) : 1f };
+        var plan = new TowerPlan(0, serves, inner, outer, wMax, WallLoops, height, towerLayers) { Report = report, CategoryBlocks = blockMode };
         if (ApplyIroningFallback(towerLayers, FootprintEdge(plan)))   // 起擦越界退化；外缘只取首层墙与 brim，不随带改变
         {
-            plan = new TowerPlan(0, serves, inner, outer, wMax, WallLoops, height, towerLayers) { Report = report, CategoryBlocks = blockMode, Official241 = official, WallGap241 = official && s.WallGap, ExtraFlow241 = official ? Tower241Float.ExtraFlowOf(s.WipeTowerExtraFlowPercent) : 1f };
+            plan = new TowerPlan(0, serves, inner, outer, wMax, WallLoops, height, towerLayers) { Report = report, CategoryBlocks = blockMode };
         }
 
-        if (sizing.Plan241 is Tower241Plan pl)
-        {
-            CheckTower241(plan, FirstLayerOverrun241(pl), s.WideFastPurge);
-        }
-        else
-        {
-            ToolchangeInvariants.CheckTower(plan);
-        }
+        ToolchangeInvariants.CheckTower(plan);
         // 安全判定用旋转后外缘的轴对齐包围盒；计划不变式已在局部坐标判过。
         TowerRotation rotation = TowerFootprint.Rotation(s, objects.Translation);
         actual = new TowerActual(sizing, rotation.Bounds(FootprintEdge(plan)), false)
@@ -2845,7 +2806,7 @@ internal static partial class ToolchangePlanner
         }
         CheckMixedFamily(plan, s, issues);
 
-        if (rotation.IsIdentity && !blockMode && !official)
+        if (rotation.IsIdentity && !blockMode)
         {
             // 分块模式不吸附：吸附按 Lix 逐层内转角的 float 运算串，分块各层不转。
             // 塔点吸附到原版 float 运算串的输出格：在全部判定之后做，移动 ≤ 1 µm；写出器、P7c 与 W-1 都看这份几何。塔有旋转角时原版另有一次 float 旋转，暂不吸附（已知差异）。
@@ -3622,7 +3583,7 @@ internal static partial class ToolchangePlanner
     /// 下一段起点离当前位置超过 <see cref="GeneratorEpsilonNm"/> 时回抽 → 空移 F600 → 回填（都用回抽速度）。
     /// <paramref name="arcFitting"/> 时各折线先按 <see cref="WallArcToleranceNm"/> 圆弧拟合并简化〔Lix simplify_by_fitting_arc〕：每条圆弧整条一段，挤出项带圆弧表，写出器按链写 G2 / G3。
     /// </summary>
-    private static void WriteGappedWall(List<TowerItem> walls, List<Point2[]> pieces, Point2? here, long w, long h, bool first, int feed, FilamentSettings fil, bool arcFitting, int? startSegment = null)
+    private static void WriteGappedWall(List<TowerItem> walls, List<Point2[]> pieces, Point2? here, long w, long h, bool first, int feed, FilamentSettings fil, bool arcFitting)
     {
         // 段：所在折线、起止点下标（圆弧段跨整条链）。
         var pts = new List<Point2[]>(pieces.Count);
@@ -3680,11 +3641,7 @@ internal static partial class ToolchangePlanner
         }
 
         int best = 0;
-        if (startSegment is int ss && ss >= 0 && ss < segs.Count)
-        {
-            best = ss;   // 官方 2.4.1 生成器按局部 float 坐标选起段
-        }
-        else if (here is Point2 f)
+        if (here is Point2 f)
         {
             Int128 bestD = Int128.MaxValue;
             for (int k = 0; k < segs.Count; k++)
@@ -4551,12 +4508,9 @@ internal static partial class ToolchangePlanner
     /// 冲刷后有块填充时的离塔擦嘴路径：填充最后一条挤出线的末段反向（同收尾段的取法）。填充以空移结束（外框之后空移到框角、
     /// 或只有空移）时喷嘴不在挤出线上，不给路径（空数组，写出器原地回抽）。
     /// </summary>
-    private static Point2[] FillExitWipe(List<TowerItem> items) => FillExitWipe(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(items));
-
-    /// <summary>同上，按项序列（官方 2.4.1 一支的收尾段后块填充也用）。</summary>
-    internal static Point2[] FillExitWipe(ReadOnlySpan<TowerItem> items)
+    private static Point2[] FillExitWipe(List<TowerItem> items)
     {
-        if (items.Length == 0 || items[^1].Kind != TowerItemKind.Extrude || items[^1].Path is not ExtrusionPath p || p.Points.Length < 2)
+        if (items.Count == 0 || items[^1].Kind != TowerItemKind.Extrude || items[^1].Path is not ExtrusionPath p || p.Points.Length < 2)
         {
             return [];
         }
@@ -4793,11 +4747,6 @@ internal static partial class ToolchangePlanner
 
     internal static RectNm FootprintEdge(TowerPlan t)
     {
-        if (t.Official241)
-        {
-            return FootprintEdge241(t);   // 全部塔层的实际挤出外缘
-        }
-
         TowerLayer l0 = t.Layers[0];
         RectNm outline = ToolchangeInvariants.WallBounds(l0); // 开墙缺口时取全部墙段（原只取第一段，外缘偏小）
         long pitch = TowerFootprint.BrimPitch(l0.ClosureWidthNm, l0.ThicknessNm);

@@ -95,6 +95,9 @@ internal sealed class BrimStage : StageBody
         return ConfigReadDeclaration.Create(StageRegistry.M4[StageIds.Brim].Name, keys, [], dims);
     }
 
+    /// <summary>自动 brim 的宽度照公式取各速度的最大值：改速度就要重算，算出的 brim 通常相同，路径规划不必跟着重算（D-PERF-012 3.3）。</summary>
+    internal override Func<object, object, bool>? SameOutput => static (a, b) => a is BrimPlan x && b is BrimPlan y && x.SameAs(y);
+
     public override void Execute(PipelineRun run)
     {
         ArgumentNullException.ThrowIfNull(run);

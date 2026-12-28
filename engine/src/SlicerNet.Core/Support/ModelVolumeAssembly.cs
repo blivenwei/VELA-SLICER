@@ -13,24 +13,51 @@ namespace SlicerNet.Core.Support;
 
 /// <summary>
 /// 模型体积的场景量：可打印区（热床坐标）、停靠区界线（`toolchange.dock_zone_y_min_mm`，热床坐标 nm；档案缺键时调用方按 `MACHINE_PROFILE_MISSING` 不放行，不得到这里）、
-/// 换刀设置（brim 保守估计 b̂_o）、P2 塔上界外缘（无塔为 null）、对象表。
+/// 由换刀设置估出的塔与 brim（<see cref="SupportTowerReads"/>）、对象表。
 /// </summary>
-internal sealed record ModelVolumeEnvironment(
-    Point2[] BedPolygonBed, long DockZoneYMinBedNm, ToolChangeSettings ToolChange, RectNm? TowerEdge, ObjectTable Objects)
+internal sealed record ModelVolumeEnvironment(Point2[] BedPolygonBed, long DockZoneYMinBedNm, SupportTowerReads Tower, ObjectTable Objects)
 {
+    /// <summary>P2 塔上界外缘；无塔为 null。</summary>
+    internal RectNm? TowerEdge => Tower.TowerEdge;
+}
+
+/// <summary>
+/// 支撑从换刀设置取用的全部：P2 塔上界外缘（无塔为 null）与各实例的 brim 保守估计 b̂_o（按物体、实例；该物体不出 brim 为 0）。
+/// 换刀设置有约两百个键，支撑只用这几个数：改参数后按这几个数、而不是按键判断支撑能否沿用（D-PERF-012 3.1）。
+/// </summary>
+internal sealed record SupportTowerReads(RectNm? TowerEdge, long[][] BrimNm)
+{
+    public bool Equals(SupportTowerReads? other)
+    {
+        if (other is null || TowerEdge != other.TowerEdge || BrimNm.Length != other.BrimNm.Length)
+        {
+            return false;
+        }
+
+        for (int o = 0; o < BrimNm.Length; o++)
+        {
+            if (!BrimNm[o].AsSpan().SequenceEqual(other.BrimNm[o]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public override int GetHashCode() => BrimNm.Length;
+
     /// <summary>
-    /// 由 P7t 同一声明的视图组装（与 P2 塔预查、PB 扣塔同一上界）：换刀设置按 U_all 构造（<see cref="TowerPreCheck.SettingsFor"/>），
+    /// 由 P7t 同一声明的视图读出（与 P2 塔预查、PB 扣塔同一上界）：换刀设置按 U_all 构造（<see cref="TowerPreCheck.SettingsFor"/>），
     /// 塔上界取 <see cref="TowerPreCheck.EdgeUpperBoundOrNull"/>。设置读不出时以"不支持"结束（不估 brim、不估塔即不能证明避开，fail-closed）。
     /// </summary>
     /// <param name="towerObjectViews">逐物体的 P7t 声明视图（物体 brim 估计按物体取）；null 表示全部物体取全局值。</param>
-    internal static ModelVolumeEnvironment Create(
-        ConfigView towerView, IReadOnlyList<int> usedFilaments, ObjectTable objects, long firstLayerNm, long layerNm, Point2[] bedPolygonBed, long dockZoneYMinBedNm,
-        IReadOnlyDictionary<int, ConfigView>? towerObjectViews = null)
+    internal static SupportTowerReads Read(
+        ConfigView towerView, IReadOnlyList<int> usedFilaments, ObjectTable objects, long firstLayerNm, long layerNm, IReadOnlyDictionary<int, ConfigView>? towerObjectViews = null)
     {
         ArgumentNullException.ThrowIfNull(towerView);
         ArgumentNullException.ThrowIfNull(usedFilaments);
         ArgumentNullException.ThrowIfNull(objects);
-        ArgumentNullException.ThrowIfNull(bedPolygonBed);
         // 读不出时"不支持"原样抛出（不出件；P2 已用同一构造先行一次）：不估 brim、不估塔即不能证明避开，不放行。
         (ToolChangeSettings settings, _) = TowerPreCheck.SettingsOrThrow(towerView, usedFilaments, towerObjectViews);
 
@@ -40,11 +67,27 @@ internal sealed record ModelVolumeEnvironment(
             throw new PipelineFailureException("prime tower upper bound unavailable; support collision cannot avoid the tower (S-SUP-002 3.2.2; K-SUP2-09)");
         }
 
-        return new ModelVolumeEnvironment(bedPolygonBed, dockZoneYMinBedNm, settings, tower, objects);
+        // brim 保守估计 b̂_o（每实例按会出 brim 计；实例包围盒最大边与高度取对象表）。换刀碰撞检查（E-TC-001）不再用它，这里只多避让，不变。
+        var brim = new long[objects.Objects.Length][];
+        for (int o = 0; o < brim.Length; o++)
+        {
+            var obj = new ObjectIndex(o);
+            var instances = objects[obj].Instances;
+            brim[o] = new long[instances.Length];
+            for (int i = 0; settings.BrimOf(obj).Enabled && i < instances.Length; i++)
+            {
+                ObjectInstanceInfo info = instances[i];
+                BoundingBox2 bb = info.ConvexHull.Length > 0 ? BoundingBox2.Of(info.ConvexHull) : info.Bounds;
+                long side = bb.IsEmpty ? 0 : Math.Max(bb.Max.X - bb.Min.X, bb.Max.Y - bb.Min.Y);
+                brim[o][i] = TowerChecks.ObjectBrimNm(settings, obj, side, info.HeightNm);
+            }
+        }
+
+        return new SupportTowerReads(tower, brim);
     }
 }
 
-/// <summary>一个复用组：同一物体中非平移部分相同的实例，参照实例为组内编号最小、有层的实例；<see cref="Copies"/> 含参照实例本身（平移 0）。支撑在参照实例处生成一次、平移到组内各实例；其他组的实例互为外部障碍。</summary>
+/// <summary>一个复用组：同一物体中非平移部分相同的实例，连同内容相同的别的物体的实例（D-PERF-011）；参照实例为本物体组内编号最小、有层的实例；<see cref="Copies"/> 含参照实例本身（平移 0）。支撑在参照实例处生成一次、平移到组内各实例；其他组的实例互为外部障碍。</summary>
 internal sealed record SupportReuseGroup(ObjectIndex ObjectIndex, InstanceIndex Reference, IReadOnlyList<SupportCopy> Copies);
 
 /// <summary>模型体积外部障碍的组装。</summary>
@@ -55,14 +98,18 @@ internal static class ModelVolumeAssembly
     /// 按（物体，实例）升序逐个有层实例，归入第一个"本实例为该组参照实例的纯 XY 平移、且层网格相同"的组，否则自成一组、自任参照实例。
     /// 参照实例因此是组内编号最小、有层的实例；每组生成一次支撑、组内平移复用。物体没有有层实例时为空表。
     /// </summary>
+    /// <remarks>
+    /// 相同的对象（D-PERF-011 2.4）：别的物体里以本物体的实例为来源的副本并入来源所在的组，平移为来源在组内的平移加副本的平移；这些副本不再自成一组。
+    /// </remarks>
     internal static List<SupportReuseGroup> ReuseGroups(SliceStageOutput p3, ObjectIndex obj)
     {
         ArgumentNullException.ThrowIfNull(p3);
         LayerPlan plan = p3.Plan.Layers;
+        IReadOnlyDictionary<(int Obj, int Inst), CopySource>? copied = p3.Plan.Copies?.Sources;
         var groups = new List<(InstanceIndex Reference, LayerSet Grid, List<SupportCopy> Copies)>();
         foreach ((ObjectIndex o, InstanceIndex i) in InstancesWithLayers(plan))
         {
-            if (o != obj)
+            if (o != obj || (copied is not null && copied.TryGetValue((o.Value, i.Value), out CopySource own) && own.Obj != obj.Value))
             {
                 continue;
             }
@@ -73,7 +120,7 @@ internal static class ModelVolumeAssembly
             {
                 if (SameGrid(plan, obj, i, refGrid) && TryShift(p3.Plan.Scene.Parts, obj, reference, i, out long dx, out long dy))
                 {
-                    copies.Add(new SupportCopy(i, dx, dy));
+                    copies.Add(new SupportCopy(obj, i, dx, dy));
                     placed = true;
                     break;
                 }
@@ -81,7 +128,25 @@ internal static class ModelVolumeAssembly
 
             if (!placed)
             {
-                groups.Add((i, grid, [new SupportCopy(i, 0, 0)]));
+                groups.Add((i, grid, [new SupportCopy(obj, i, 0, 0)]));
+            }
+        }
+
+        foreach (((int o, int i), CopySource s) in copied ?? new Dictionary<(int Obj, int Inst), CopySource>())
+        {
+            if (s.Obj != obj.Value || o == obj.Value)
+            {
+                continue;
+            }
+
+            foreach ((_, _, List<SupportCopy> copies) in groups)
+            {
+                int at = copies.FindIndex(c => c.ObjectIndex == obj && c.Instance.Value == s.Inst);
+                if (at >= 0)
+                {
+                    copies.Add(new SupportCopy(new ObjectIndex(o), new InstanceIndex(i), copies[at].ShiftXNm + s.Dx, copies[at].ShiftYNm + s.Dy));
+                    break;
+                }
             }
         }
 
@@ -92,6 +157,29 @@ internal static class ModelVolumeAssembly
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 各组的结果按物体展开：组内各物体各一项（该物体在组内的第一个实例），按（物体，实例）升序。报告与警告按物体给出，跨物体复用的组不能只报参照实例所在的物体。
+    /// </summary>
+    internal static List<(ObjectIndex Object, InstanceIndex Instance, T Result)> PerObject<T>(IEnumerable<T> results, Func<T, SupportReuseGroup> groupOf)
+    {
+        var list = new List<(ObjectIndex Object, InstanceIndex Instance, T Result)>();
+        foreach (T r in results)
+        {
+            var seen = new HashSet<ObjectIndex>();
+            foreach (SupportCopy c in groupOf(r).Copies)
+            {
+                if (seen.Add(c.ObjectIndex))
+                {
+                    list.Add((c.ObjectIndex, c.Instance, r));
+                }
+            }
+        }
+
+        Collections.StableSort.Sort(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list), Comparer<(ObjectIndex Object, InstanceIndex Instance, T Result)>.Create(static (a, b) =>
+            a.Object != b.Object ? a.Object.CompareTo(b.Object) : a.Instance.CompareTo(b.Instance)));
+        return list;
     }
 
     /// <summary>
@@ -112,7 +200,7 @@ internal static class ModelVolumeAssembly
             specs[l] = grid[l];
         }
 
-        return new ObstacleField(specs, settings.BottomGapLayers, settings.TopGapLayers, settings.XyNm, group.ObjectIndex, instances, group.Copies, fixedObstacles);
+        return new ObstacleField(specs, settings.BottomGapLayers, settings.TopGapLayers, settings.XyNm, instances, group.Copies, fixedObstacles);
     }
 
     /// <summary>同盘全部有层实例作为障碍（任务坐标，按（物体，实例）升序）：各组各层区域（补偿前、XY 补偿、最终补偿三者）与 brim 估计区。外部障碍与跨实例检查共用同一份口径。</summary>
@@ -195,16 +283,11 @@ internal static class ModelVolumeAssembly
 
         PolygonSet brim = PolygonSet.Empty;
         // 有筏的物体不出 brim〔Lix Print.hpp has_brim() 含 !has_raft()〕：不留估计区，否则邻件的筏首层被它削窄（原版不削）。
-        if (!raft && env.ToolChange.BrimOf(o).Enabled && first.Count > 0)
+        if (!raft && env.Tower.BrimNm[o.Value][i.Value] is > 0 and long bo && first.Count > 0)
         {
-            // brim 保守估计 b̂_o（每实例按会出 brim 计；实例包围盒最大边与高度取对象表）。换刀碰撞检查（E-TC-001）不再用它，这里只多避让，不变。
-            ObjectInstanceInfo info = env.Objects[o].Instances[i.Value];
-            BoundingBox2 bb = info.ConvexHull.Length > 0 ? BoundingBox2.Of(info.ConvexHull) : info.Bounds;
-            long side = bb.IsEmpty ? 0 : Math.Max(bb.Max.X - bb.Min.X, bb.Max.Y - bb.Min.Y);
-            long bo = TowerChecks.ObjectBrimNm(env.ToolChange, o, side, info.HeightNm);
             PolygonSet floor = RegionOps.Union(RingInput.FromRings(first), FillRule.NonZero, default);
             // 方接（miter 2）的外扩包含圆盘外扩，只多拦。
-            brim = bo > 0 ? RegionOps.Offset(RingInput.FromSet(floor), bo, new OffsetOptions { Join = JoinKind.Miter, MiterLimit = 2.0 }) : PolygonSet.Empty;
+            brim = RegionOps.Offset(RingInput.FromSet(floor), bo, new OffsetOptions { Join = JoinKind.Miter, MiterLimit = 2.0 });
         }
 
         return new ObstacleInstance(o, i, layers, brim, firstTop);

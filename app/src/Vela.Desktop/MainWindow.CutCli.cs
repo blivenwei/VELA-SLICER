@@ -18,7 +18,7 @@ public sealed partial class MainWindow
         // open for this very selection and model: what it shows stays (a command with --preview_only before); open for anything else: close it first
         if (CutPanelActive && (cutRevision != editor.Document.Revision || cutSelection != editor.Selection)) { CloseCutPanel(); UpdateAvailability(); }
         if (CutPanelActive) return new(ErrorCode.Success);
-        if (TransformsPending && await FlushTransformsAsync() is { IsSuccess: false } failed) return failed;
+        if (SceneSettling && await FlushTransformsAsync() is { IsSuccess: false } failed) return failed;
         if (SurgerySelectionReason(true) is { } refused) return new(ErrorCode.InvalidArgument, refused);
         OpenCutPanel();
         for (var i = 0; i < 40 && !CutPanelActive && !closing; i++) await Task.Delay(50);   // another tool may have to close first; it then opens this one

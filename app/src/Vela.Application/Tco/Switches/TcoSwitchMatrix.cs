@@ -94,19 +94,13 @@ public static class TcoSwitchMatrix
 
     public static bool IsTrial(string key) => TrialSwitches.Contains(key);
 
-    /// <summary>Debug-only trial switch (tower wall with one filament for the whole tower): off by default, the row shows only in debug
-    /// mode and is marked "(experimental)"; unlike a shelved switch not gated: the value the project carries decides the slice in either
-    /// mode.</summary>
-    public static ImmutableHashSet<string> DebugOnlySwitches { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
-        "u1tco_tower_unified_wall_filament");
-
-    public static bool IsDebugOnly(string key) => DebugOnlySwitches.Contains(key);
-
     /// <summary>Switches removed (owner 2026-12-18): wide tower lines with a fast purge start (now always on, D-TCO-038 section 8), and with
-    /// their feature shorter retraction at head change, first tower layer filled inside the wall, top surface line reorder. The engine no longer lists them and ignores old values; old projects and an old
+    /// their feature shorter retraction at head change, first tower layer filled inside the wall, top surface line reorder; and on 2026-12-28 the
+    /// quick tower exit after a head change (whiskers on the tower wall) with the one-filament tower wall that only worked inside it, and the lighter organic tree (now always on, D-SUP-005 section 11). The engine no longer lists them and ignores old values; old projects and an old
     /// tco-switches.json may still hold them: they are not read, not sent and not written back.</summary>
     public static ImmutableHashSet<string> RetiredSwitches { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
-        "u1tco_tower_wide_fast_purge", "u1tco_short_toolchange_retract", "u1tco_tower_first_layer_fill", "u1tco_top_infill_reorder");
+        "u1tco_tower_wide_fast_purge", "u1tco_short_toolchange_retract", "u1tco_tower_first_layer_fill", "u1tco_top_infill_reorder",
+        "u1tco_tower_official_241", "u1tco_tower_unified_wall_filament", "u1tco_bambu_tree_support");
 
     public static bool IsRetired(string key) => RetiredSwitches.Contains(key);
 
@@ -118,11 +112,6 @@ public static class TcoSwitchMatrix
     public static bool IsHidden(TcoSwitchState state)
         => IsNotReleased(state.Info.Key) || (!state.GateIssues.IsDefaultOrEmpty
             && (state.GateIssues.Contains(TcoGateIssue.Shelved) || state.GateIssues.Contains(TcoGateIssue.NotU1)));
-
-    /// <summary>Same as <see cref="IsHidden(TcoSwitchState)"/>, and a debug-only switch (<see cref="DebugOnlySwitches"/>) is hidden while
-    /// debug mode is off.</summary>
-    public static bool IsHidden(TcoSwitchState state, bool debugMode) => IsHidden(state) || (!debugMode && IsDebugOnly(state.Info.Key));
-
 
     public static bool IsLockedOff(string key) => IsNotImplemented(key) || IsNotReleased(key);
 

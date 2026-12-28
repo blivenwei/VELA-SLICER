@@ -71,10 +71,10 @@ public static class KeyConventions
         new("u1tco_tower_avoid_once", KeyConventionKind.Absent, string.Empty),
         new("u1tco_short_toolchange_retract", KeyConventionKind.Absent, string.Empty), // 退役开关（负责人 12-18），仍为已知键
         new(U1tcoSwitches.SkipTowerIroningKey, KeyConventionKind.Absent, string.Empty),
-        new(U1tcoSwitches.BambuTreeSupportKey, KeyConventionKind.Absent, string.Empty),
+        new(U1tcoSwitches.BambuTreeSupportKey, KeyConventionKind.Absent, string.Empty), // 退役开关（负责人 12-28，恒开），仍为已知键
         new(U1tcoSwitches.TowerWideFastPurgeKey, KeyConventionKind.Absent, string.Empty),
-        new(U1tcoSwitches.TowerOfficial241Key, KeyConventionKind.Absent, string.Empty),
-        new(U1tcoSwitches.TowerUnifiedWallFilamentKey, KeyConventionKind.Absent, string.Empty),
+        new(U1tcoSwitches.TowerOfficial241Key, KeyConventionKind.Absent, string.Empty), // 退役开关（负责人 12-28），仍为已知键
+        new(U1tcoSwitches.TowerUnifiedWallFilamentKey, KeyConventionKind.Absent, string.Empty), // 退役开关（负责人 12-28），仍为已知键
         new("u1tco_tower_first_layer_fill", KeyConventionKind.Absent, string.Empty), // 退役开关（负责人 12-18），仍为已知键
         new("impact_strength_z", KeyConventionKind.Absent, string.Empty), // 缺键按 10
     ];

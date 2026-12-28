@@ -58,18 +58,12 @@ internal static class TowerOutline
 
     /// <summary>
     /// 逐层外形：肋的对角线、d、L_rib 与 e(z) 按全塔 R 求，矩形部分取本层 R_j〔Lix：肋按全塔宽深，矩形按本层深〕。
-    /// <para><paramref name="ribDepthNm"/> &gt; 0（官方 2.4.1 生成器）：肋与锥按该深的全塔 R 求，本层矩形可高出它；缺省 0 时同 <paramref name="dONm"/>。</para>
     /// </summary>
-    public static Point2[] Build(long wONm, long dONm, in TowerOutlineSettings s, long heightNm, long zNm, long rectY0Nm, long rectDepthNm, long ribDepthNm = 0)
+    public static Point2[] Build(long wONm, long dONm, in TowerOutlineSettings s, long heightNm, long zNm, long rectY0Nm, long rectDepthNm)
     {
         if (wONm <= 0 || dONm <= 0 || heightNm <= 0 || rectDepthNm <= 0 || rectY0Nm < 0 || rectY0Nm + rectDepthNm > dONm)
         {
             throw new ArgumentOutOfRangeException(nameof(wONm), "tower body and height must be positive and the layer rectangle inside the tower");
-        }
-
-        if (ribDepthNm > 0)
-        {
-            dONm = ribDepthNm;
         }
 
         Point2[] r = [new(0, rectY0Nm), new(wONm, rectY0Nm), new(wONm, rectY0Nm + rectDepthNm), new(0, rectY0Nm + rectDepthNm)];

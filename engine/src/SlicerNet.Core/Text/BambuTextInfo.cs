@@ -93,6 +93,25 @@ public sealed record BambuTextInfo
     /// <summary>元素名。</summary>
     public const string ElementName = "text_info";
 
+    /// <summary>零件的文字信息：浮雕透传里第一个文字非空的 <c>text_info</c>；没有时 null。</summary>
+    internal static BambuTextInfo? Of(Session.EmbossPassthrough? emboss)
+    {
+        if (emboss is not { } e)
+        {
+            return null;
+        }
+
+        foreach (string element in e.Elements)
+        {
+            if (element.StartsWith("<" + ElementName, StringComparison.Ordinal) && Parse(element) is { Text.Length: > 0 } info)
+            {
+                return info;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>读一个 <c>&lt;text_info …/&gt;</c> 元素的原文〔Bambu bbs_3mf.cpp:5486–5577〕。不是该元素或解析失败时为 null。</summary>
     public static BambuTextInfo? Parse(string element)
     {

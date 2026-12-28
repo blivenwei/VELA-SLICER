@@ -34,6 +34,7 @@ internal sealed class ProjectCloseCommand : IWorkerCommand
         }
 
         ProjectAuthorities.Remove(authority);
+        SliceMemoryStore.Shared.Drop(authority.Id);
         ProjectCommandSupport.Reply(request, context, SessionOutcome.Success, null);
         return true;
     }

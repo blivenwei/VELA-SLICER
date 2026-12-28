@@ -9,6 +9,8 @@ public sealed record HeaterReading(string Name, double? Temperature, double? Tar
 {
     public bool? CanExtrude { get; init; }
     public double? NozzleDiameter { get; init; }
+    /// <summary>The pressure advance K the head uses now (heads only).</summary>
+    public double? PressureAdvance { get; init; }
     public int HeadIndex => PrinterStatusSnapshot.HeadIndexOf(Name);
     public bool IsHeating(double margin = 2) => Target is > 0 && Temperature is { } t && t < Target.Value - margin;
 }
@@ -28,6 +30,10 @@ public sealed record ToolheadReading(string? HomedAxes, ImmutableArray<double> M
     public bool IsHomed(char axis) => HomedAxes is { } h && h.Contains(char.ToLowerInvariant(axis), StringComparison.Ordinal);
     public bool HasLimits => Minimum.Length == 3 && Maximum.Length == 3 && Position.Length == 3;
 }
+
+/// <summary>One labelled part of the running file (Klipper exclude_object): the printer's name, its outline on the bed in mm (empty when
+/// the file gives none) and whether the printer skips it.</summary>
+public sealed record PrintPart(string Name, ImmutableArray<(double X, double Y)> Outline, bool Skipped);
 
 /// <summary>One read-only status poll (whitelist objects only). Every field is optional; the UI shows "—" for what is missing.</summary>
 public sealed record PrinterStatusSnapshot(
@@ -74,8 +80,9 @@ public sealed record PrinterStatusSnapshot(
             ["idle_timeout"] = ["state"],
             ["machine_state_manager"] = ["main_state", "action_code"],
             [ChamberSensor] = ["temperature"],
+            ["exclude_object"] = ["objects", "excluded_objects"],
         };
-        foreach (var heater in HeaterObjects) query[heater] = heater == "heater_bed" ? ["temperature", "target", "power"] : ["temperature", "target", "power", "can_extrude", "nozzle_diameter"];
+        foreach (var heater in HeaterObjects) query[heater] = heater == "heater_bed" ? ["temperature", "target", "power"] : ["temperature", "target", "power", "can_extrude", "nozzle_diameter", "pressure_advance"];
         foreach (var fan in FanObjects) query[fan] = ["speed"];
         foreach (var led in LedObjects) query[led] = ["color_data"];
         return query;
@@ -97,6 +104,8 @@ public sealed record PrinterStatusSnapshot(
     /// flow_calib_extruders; auto_bed_leveling). Null when the firmware does not report flow_calibrate. Only meaningful while a job
     /// is active (the U1 resets them when idle).</summary>
     public PrintStartFlags? JobStartFlags { get; init; }
+    /// <summary>The parts of the file the printer runs, in the file's order; empty for a file without part labels.</summary>
+    public ImmutableArray<PrintPart> Parts { get; init; } = [];
 
     public int ActiveHead => HeadIndexOf(ActiveTool);
     public bool IsJobActive => State is PrintJobState.Printing or PrintJobState.Paused;
@@ -126,7 +135,8 @@ public sealed record PrinterStatusSnapshot(
         var heaters = ImmutableArray.CreateBuilder<HeaterReading>();
         foreach (var name in HeaterObjects)
             if (Object(status, name) is { } heater)
-                heaters.Add(new(name, Number(heater, "temperature"), Number(heater, "target"), Number(heater, "power")) { CanExtrude = Bool(heater, "can_extrude"), NozzleDiameter = Number(heater, "nozzle_diameter") is > 0 and < 10 and var d ? d : null });
+                heaters.Add(new(name, Number(heater, "temperature"), Number(heater, "target"), Number(heater, "power")) { CanExtrude = Bool(heater, "can_extrude"), NozzleDiameter = Number(heater, "nozzle_diameter") is > 0 and < 10 and var d ? d : null,
+                    PressureAdvance = Number(heater, "pressure_advance") });
         var map = ImmutableArray<int>.Empty;
         var filaments = ImmutableArray<HeadFilament>.Empty;
         PrintStartFlags? startFlags = null;
@@ -179,7 +189,29 @@ public sealed record PrinterStatusSnapshot(
             SpeedFactor = Number(Object(status, "gcode_move"), "speed_factor"), IdleState = String(Object(status, "idle_timeout"), "state"),
             MachineMainState = (int?)Integer(machine, "main_state"), MachineAction = (int?)Integer(machine, "action_code"),
             DisplayProgress = Number(display, "progress"), JobStartFlags = startFlags,
+            Parts = ReadParts(Object(status, "exclude_object")),
         };
+    }
+
+    private static ImmutableArray<PrintPart> ReadParts(JsonElement? exclude)
+    {
+        if (exclude is not { } e || !e.TryGetProperty("objects", out var objects) || objects.ValueKind != JsonValueKind.Array) return [];
+        var skipped = new HashSet<string>(StringComparer.Ordinal);
+        if (e.TryGetProperty("excluded_objects", out var excluded) && excluded.ValueKind == JsonValueKind.Array)
+            foreach (var item in excluded.EnumerateArray())
+                if (item.ValueKind == JsonValueKind.String) skipped.Add(item.GetString()!);
+        var parts = ImmutableArray.CreateBuilder<PrintPart>();
+        foreach (var item in objects.EnumerateArray())
+        {
+            if (String(item, "name") is not { Length: > 0 } name || parts.Any(p => p.Name == name)) continue;
+            var outline = ImmutableArray.CreateBuilder<(double, double)>();
+            if (item.TryGetProperty("polygon", out var polygon) && polygon.ValueKind == JsonValueKind.Array)
+                foreach (var point in polygon.EnumerateArray())
+                    if (point.ValueKind == JsonValueKind.Array && point.GetArrayLength() >= 2 && point[0].ValueKind == JsonValueKind.Number && point[1].ValueKind == JsonValueKind.Number)
+                        outline.Add((point[0].GetDouble(), point[1].GetDouble()));
+            parts.Add(new(name, outline.Count >= 3 ? outline.ToImmutable() : [], skipped.Contains(name)));
+        }
+        return parts.ToImmutable();
     }
 
     public static PrintJobState ParseState(string? state) => state switch

@@ -181,6 +181,8 @@ public sealed class FilamentMap
 
     public int Count => toolOfFilament.Length;
 
+    internal bool SameAs(FilamentMap other) => toolOfFilament.AsSpan().SequenceEqual(other.toolOfFilament);
+
     public ToolId ToolOf(FilamentId filament)
     {
         if (filament.Value >= toolOfFilament.Length)

@@ -4,7 +4,8 @@ namespace Vela.Desktop;
 /// unsaved changes dialog lists only options its search index (built from those pages) knows, keys that no page shows
 /// (wipe_tower_x / _y set by dragging the tower, inherits, printer_model, ...) are not listed. The four plugin keys of the
 /// original's pages (slicing_pipeline_plugin, print / printer / filament_plugin_config_overrides) are left out: the settings
-/// pages hide them.</summary>
+/// pages hide them. So are the five options only the former organic tree read (see MainWindow.ParameterPages, "Tree supports")
+/// and support_interface_min_area, which the engine never reads.</summary>
 internal static class SettingsPageKeys
 {
     internal static readonly HashSet<string> All = new(StringComparer.Ordinal)
@@ -114,7 +115,7 @@ internal static class SettingsPageKeys
         "support_buildplate_only", "support_chamber_temp_control", "support_critical_angle", "support_critical_regions_only", "support_expansion",
         "support_filament", "support_flow_ratio", "support_head_front_diameter", "support_head_penetration", "support_head_width",
         "support_interface_bottom_layers", "support_interface_filament", "support_interface_flow_ratio", "support_interface_loop_pattern",
-        "support_interface_material", "support_interface_min_area", "support_interface_not_for_body", "support_interface_pattern",
+        "support_interface_material", "support_interface_not_for_body", "support_interface_pattern",
         "support_interface_spacing", "support_interface_speed", "support_interface_top_layers", "support_ironing", "support_ironing_flow",
         "support_ironing_pattern", "support_ironing_spacing", "support_layer_height_step", "support_line_width",
         "support_material_interface_fan_speed", "support_max_bridge_length", "support_max_bridges_on_pillar", "support_max_pillar_link_distance",
@@ -129,10 +130,9 @@ internal static class SettingsPageKeys
         "top_bottom_infill_wall_overlap", "top_color_penetration_layers", "top_layer_direction", "top_shell_layers", "top_shell_thickness",
         "top_solid_infill_flow_ratio", "top_surface_acceleration", "top_surface_density", "top_surface_expansion", "top_surface_expansion_direction",
         "top_surface_expansion_margin", "top_surface_filament_id", "top_surface_fill_order", "top_surface_jerk", "top_surface_line_width",
-        "top_surface_pattern", "top_surface_speed", "travel_acceleration", "travel_jerk", "travel_speed", "tree_support_angle_slow",
-        "tree_support_auto_brim", "tree_support_branch_angle", "tree_support_branch_angle_organic", "tree_support_branch_diameter",
-        "tree_support_branch_diameter_angle", "tree_support_branch_diameter_organic", "tree_support_branch_distance",
-        "tree_support_branch_distance_organic", "tree_support_brim_width", "tree_support_tip_diameter", "tree_support_top_rate",
+        "top_surface_pattern", "top_surface_speed", "travel_acceleration", "travel_jerk", "travel_speed",
+        "tree_support_auto_brim", "tree_support_branch_angle", "tree_support_branch_diameter",
+        "tree_support_branch_diameter_angle", "tree_support_branch_distance", "tree_support_brim_width", "tree_support_tip_diameter",
         "tree_support_wall_count", "unsupported_wall_last", "use_3mf", "use_firmware_retraction", "use_relative_e_distances",
         "wait_for_temp_on_wipe_tower", "wall_direction", "wall_distribution_count", "wall_generator", "wall_loops", "wall_maximum_deviation",
         "wall_maximum_resolution", "wall_sequence", "wall_transition_angle", "wall_transition_filter_deviation", "wall_transition_length",

@@ -203,6 +203,17 @@ internal sealed class CentredSliceFrame
         return new CentredSliceFrame(xs, ys, zs, (int[])origins.Clone(), sx, sy, taskShift.Z, center.SizeX, center.SizeY);
     }
 
+    /// <summary>实例放置后施加的全部整数平移：盘原点平移与任务平移。</summary>
+    internal static Point3 TaskShift(Instance inst, Point3 offset) =>
+        inst.PlateShiftNm is Point3 ps ? new Point3(offset.X + ps.X, offset.Y + ps.Y, offset.Z + ps.Z) : offset;
+
+    /// <summary>实例坐标系的整数平移去掉居中偏移（<see cref="ShiftX"/> − 居中偏移）：居中偏移相同的两个实例，两者之差即坐标系的平移差。</summary>
+    internal static (long X, long Y) InstanceShift(ModelObject obj, Instance inst, Point3 taskShift)
+    {
+        (_, double tx, double ty) = ObjectTrafo(obj, obj.Parts[0], inst);
+        return (NewScale(tx) + taskShift.X, NewScale(ty) + taskShift.Y);
+    }
+
     /// <summary>
     /// 零件的原版物体矩阵（去掉实例 XY 平移、保留 Z 平移）与实例的 XY 平移（mm）。只有一个体积的物体照原版读入时的改正：
     /// 实例平移取"实例 × 体积"的平移，体积平移清零〔照 Lix bbs_3mf.cpp〕，所以矩阵 = 整链合成去掉 XY 平移。

@@ -45,9 +45,16 @@ internal sealed class PipelineBackend : ISliceBackend
     /// <summary>成功运行（0）的结果，供 Worker 取留存作业数据；null 为不取。</summary>
     public Action<SliceRunResult>? RunFinished { get; private init; }
 
+    /// <summary>上一次切片中间结果的存取口（D-PERF-012）；null 为每次从头切、不留（CLI）。</summary>
+    internal Worker.SliceMemorySlot? Memory { get; private init; }
+
     /// <summary>同一后端、另要留存作业数据（Worker 每个作业一个实例）。</summary>
     internal PipelineBackend WithTcoJob(Action<SliceRunResult> finished) =>
-        new() { SessionOwnedInput = SessionOwnedInput, WorkerSlice = WorkerSlice, ImportSpaceIndices = ImportSpaceIndices, WantTcoJob = true, RunFinished = finished };
+        new() { SessionOwnedInput = SessionOwnedInput, WorkerSlice = WorkerSlice, ImportSpaceIndices = ImportSpaceIndices, WantTcoJob = true, RunFinished = finished, Memory = Memory };
+
+    /// <summary>同一后端、沿用并留下中间结果（Worker 每个作业一个实例）。</summary>
+    internal PipelineBackend WithMemory(Worker.SliceMemorySlot memory) =>
+        new() { SessionOwnedInput = SessionOwnedInput, WorkerSlice = WorkerSlice, ImportSpaceIndices = ImportSpaceIndices, WantTcoJob = WantTcoJob, RunFinished = RunFinished, Memory = memory };
 
     /// <summary>运行后端；内部错误包成 <see cref="BackendFailedException"/>。</summary>
     public BackendResult Run(SliceOptions options, byte[] model, byte[]? configFile, DateTime generatedUtc, IReadOnlyList<CliWarning> cliWarnings, byte[]? machineCalibration, CancellationToken cancellationToken) =>
@@ -57,7 +64,7 @@ internal sealed class PipelineBackend : ISliceBackend
     {
         try
         {
-            return RunCore(options, model, configFile, generatedUtc, cliWarnings, machineCalibration, gcodeFinalized, SessionOwnedInput, cancellationToken, WantTcoJob, RunFinished, WorkerSlice, ImportSpaceIndices);
+            return RunCore(options, model, configFile, generatedUtc, cliWarnings, machineCalibration, gcodeFinalized, SessionOwnedInput, cancellationToken, WantTcoJob, RunFinished, WorkerSlice, ImportSpaceIndices, Memory);
         }
         catch (Exception e) when (e is not (OperationCanceledException or ConfigUsageException))
         {
@@ -80,7 +87,7 @@ internal sealed class PipelineBackend : ISliceBackend
     }
 
     private static BackendResult RunCore(SliceOptions options, byte[] model, byte[]? configFile, DateTime generatedUtc, IReadOnlyList<CliWarning> cliWarnings, byte[]? machineCalibration, Action<byte[]>? gcodeFinalized, bool sessionOwnedInput, CancellationToken cancellationToken,
-        bool wantTcoJob = false, Action<SliceRunResult>? runFinished = null, bool workerSlice = false, bool importSpaceIndices = false)
+        bool wantTcoJob = false, Action<SliceRunResult>? runFinished = null, bool workerSlice = false, bool importSpaceIndices = false, Worker.SliceMemorySlot? memory = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(model);
@@ -187,6 +194,7 @@ internal sealed class PipelineBackend : ISliceBackend
         }
 
         resumePoint = null;
+        SliceMemory? previous = memory?.Take();
         var request = new SliceRequest(
             loadOutput, configOutput, objects, Preload(cliWarnings, prepared.Warnings), threads, ScheduleMode.Identity, wantEstimate: options.Estimate, wantPreview: options.Preview)
         {
@@ -198,8 +206,11 @@ internal sealed class PipelineBackend : ISliceBackend
             CheckCollision = true, // 切片内跑机头碰撞检查，碰撞出拦打印的警告并写 tco_collision.json
             KeepResumePoint = CanRelocate(relocation), // 只有还允许挪塔的运行可能以挪塔结束
             ResumeFrom = resumeFrom,
+            Previous = resumeFrom is null ? previous : null, // 续切的运行沿用续切点，不看上一次切片
+            MemoryLimit = memory?.Limit ?? 0,
         };
         SliceRunResult r = SliceRunner.Run(request, null, cancellationToken);
+        memory?.Put(r); // 取消、失败的运行也交回：已算完的步骤对本次的输入成立
         if (CanRelocate(relocation) && r.Status == RunStatus.PreconditionFailed && r.Result.TowerRelocation is { } moved)
         {
             // P2 避让后再按实际塔移进可打印区：记下前一次，原塔位、告知与报告都从用户配置的原塔位算起。
@@ -269,7 +280,7 @@ internal sealed class PipelineBackend : ISliceBackend
 
                 return new(ExitCode.Success, [], products, Support: r.Support, Validation: r.Validation, Import: import,
                     Conflict: ConflictOf(r.Result.PathConflict, projectObjects), TcoTowerJson: r.TcoTowerJson, ValidationGcode: r.ValidationGcode,
-                    TowerRelocation: relocation, Shrinkage: shrinkage, DimCal: dimCal, OutputName: r.OutputName);
+                    TowerRelocation: relocation, Shrinkage: shrinkage, DimCal: dimCal, OutputName: r.OutputName, OutputNamePattern: r.OutputNamePattern);
             case RunStatus.Cancelled:
                 throw new OperationCanceledException(cancellationToken);
             case RunStatus.Unsupported:

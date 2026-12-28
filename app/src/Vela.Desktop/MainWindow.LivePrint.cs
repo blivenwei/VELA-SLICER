@@ -57,6 +57,8 @@ public sealed partial class MainWindow
             if (closing || !ReferenceEquals(liveWindow, window)) return;
             cameraRequested = true; devicePage?.Camera.SetIdle(false, null); UpdateCamera();
         };
+        window.PartAt = LivePartAt;
+        window.SkipPartsRequested += name => PartSkipTask = OpenPartSkipAsync(name, window);
         window.Closed += (_, _) =>
         {
             if (!ReferenceEquals(liveWindow, window)) return;
@@ -66,6 +68,7 @@ public sealed partial class MainWindow
         };
         liveWindow = window;
         UpdateCamera();
+        RenderPartSkip(deviceMonitor.Current);
         window.ShowCamera(deviceCamera is not null, null);
         _ = ShowWorkspaceModelessAsync(window);
         return true;

@@ -435,6 +435,8 @@ public sealed partial class EditorSession : IAsyncDisposable
             // here; a 3MF opened as a native file keeps its own. A conversion selects the U1 presets instead, before the scene is
             // published: on failure the old Document stays and native is resynced from it.
             progress?.Report(new(ProjectOpenStage.Settings));
+            var keepsSessionSettings = !preserveUncomposedU1
+                && (request.Intent == ProjectOpenIntent.ImportGeometry || !withSettings || !Path.GetExtension(path).Equals(".3mf", StringComparison.OrdinalIgnoreCase));
             if (plan is not null)
             {
                 var request0 = WithNozzleRules(plan.Selection);
@@ -462,8 +464,7 @@ public sealed partial class EditorSession : IAsyncDisposable
                     sceneValidation = revalidated.ErrorCode == ErrorCode.Success && revalidated.Data is { ValueKind: JsonValueKind.Object } checkedScene ? checkedScene : null;
                 }
             }
-            else if ((request.Intent == ProjectOpenIntent.ImportGeometry || !withSettings || !Path.GetExtension(path).Equals(".3mf", StringComparison.OrdinalIgnoreCase))
-                && previous.ConfigurationJson != "{}")
+            else if (keepsSessionSettings && previous.ConfigurationJson != "{}")
             {
                 var restored = await ReplaySettingsAsync(previous);
                 if (restored.Value) retainedPresets = previous.Presets;
@@ -577,7 +578,8 @@ public sealed partial class EditorSession : IAsyncDisposable
             {
                 ct.ThrowIfCancellationRequested();
                 Document.LoadProject(Path.GetFullPath(path), documentInput, configurationJson,
-                    new(sceneData.Clone(), meshes.AsReadOnly()), retainedPresets, documentIdentity, retainedBaseline, importedPaint.Paint, colourSource, effectivePaint);
+                    new(sceneData.Clone(), meshes.AsReadOnly()), retainedPresets, documentIdentity, retainedBaseline, importedPaint.Paint, colourSource, effectivePaint,
+                    keepTowers: plan is not null || !keepsSessionSettings);
                 nativePaint = importedPaint.Paint; nativePaintCurrent = importedPaint.Warning is null;
                 Volatile.Write(ref modelActivePlate, 0);   // a new model starts on plate 1
                 if (mergedInput is not null && ReferenceEquals(documentInput, mergedInput)) mergedInput = null;
@@ -792,6 +794,9 @@ public sealed partial class EditorSession : IAsyncDisposable
                 tcoDiagnostic = !created.IsSuccess ? "SliceCore slice without a file validation binding: " + created.Message
                     : tcoJob.IsSuccess || tcoJob.ErrorCode == ErrorCode.Unsupported ? null : "retained tcoJob ignored: " + tcoJob.Message;
             }
+            // the job's own warnings (the materials receipt not matching the request) are engine notes: logged, not shown (D-UI-029)
+            if (tcoJob is { IsSuccess: true, Value: { } retained })
+                foreach (var note in retained.Warnings) Diagnostics.AppLog.Info("tco", "job " + id + ": " + note);
             var conflict = SliceConflictFromReply(response.Data);
             var customGcodes = response.Data is { ValueKind: JsonValueKind.Object } reply && reply.TryGetProperty("customGcodes", out var codes)
                 ? ColorPrintPalette.Parse(codes) : null;   // older Workers / bridges: none (the palette falls back)
@@ -812,7 +817,7 @@ public sealed partial class EditorSession : IAsyncDisposable
                 assets.CompleteOutput(previewPath);
                 File.Move(temporary, target, overwrite: true);
                 completed = new(snapshot.Revision, previewPath, previewInfo, id,projectBinding,tcoJob.Value,tcoDiagnostic,conflict,customGcodes,sliceWarnings,fileJob,producer.Value,collisions)
-                    { DimensionCalibration = dimCalOutcome.Requested || dimCalOutcome.AppReason is not null ? dimCalOutcome : null, OutputName = outputName };
+                    { DimensionCalibration = dimCalOutcome.Requested || dimCalOutcome.AppReason is not null ? dimCalOutcome : null, OutputName = outputName, OutputNamePattern = OutputNameFromReply(response.Data, "outputNamePattern") };
                 Interlocked.Exchange(ref sliceTcoInputVersion, tcoInput);
                 Volatile.Write(ref sliceDimCalInputs, dimCalInputs);
                 Volatile.Write(ref latestPreview, completed);
@@ -955,6 +960,7 @@ public sealed partial class EditorSession : IAsyncDisposable
         // Safety: a slice always uses the engine's model after the moves shown were synchronised; when that fails, nothing is sliced.
         var synchronised = await FlushTransformsAsync(ct);
         if (!synchronised.IsSuccess) return new(synchronised.ErrorCode, null, synchronised.ErrorCode == ErrorCode.Cancelled ? synchronised.Message : MoveNotAppliedText);
+        await PlaceTowersBeforeSliceAsync(ct);
         TaskCompletionSource completion;
         lock (disposeGate)
         {

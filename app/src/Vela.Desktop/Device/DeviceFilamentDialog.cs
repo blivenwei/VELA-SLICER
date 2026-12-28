@@ -14,10 +14,10 @@ using Vela.Application.Device.Control;
 namespace Vela.Desktop.Device;
 
 /// <summary>What the material settings dialog needs for one head: the printer's report, the nozzle, the compatible presets, the
-/// preset shown, and the command gate for a filament write.</summary>
+/// preset shown, the command gate for a filament write, and whether the printer measured the head's K (null: not known).</summary>
 internal sealed record DeviceFilamentRequest(int Head, HeadFilament? Filament, double? Nozzle,
     IReadOnlyList<DeviceFilamentChoice> User, IReadOnlyList<DeviceFilamentChoice> System, DeviceFilamentChoice? Current,
-    bool ListsUnavailable, bool Printing, Func<FilamentSetting, GateDecision> Gate);
+    bool ListsUnavailable, bool Printing, Func<FilamentSetting, GateDecision> Gate, FlowCalibrationState? Calibration = null);
 
 /// <summary>The dialog's answer: the preset picked (null: none), the printer write (null: nothing to send) and the K to store in the
 /// preset (null: none).</summary>
@@ -80,8 +80,8 @@ internal sealed class DeviceFilamentDialog
         };
         Window.Classes.Add(ShellStyles.OwnLook);
         AddButtonStyles(Window);
-        Confirm = DialogButton("DeviceFilamentConfirm", LocalText.Get("Confirm"), green: true);
-        Close = DialogButton("DeviceFilamentClose", LocalText.Get("Close"), green: false);
+        Confirm = DialogButton("DeviceFilamentConfirm", LocalText.Get("Confirm"), primary: true);
+        Close = DialogButton("DeviceFilamentClose", LocalText.Get("Close"), primary: false);
         Close.IsCancel = true;
         Close.Click += (_, _) => Window.Close();
         Window.Closed += (_, _) => result.TrySetResult(null);
@@ -159,8 +159,10 @@ internal sealed class DeviceFilamentDialog
 
         body.Children.Add(new Border { Height = 10 });
         body.Children.Add(Title(LocalText.Get("Factors of Flow Dynamics Calibration")));
+        if (CalibrationLine() is { } state) { state.Margin = new Thickness(0, 8, 0, 0); body.Children.Add(state); }
+        // "Preset K", not the original's "Factor K": the printer's own measurement (the line above) never changes this value.
         var kRow = new Grid { ColumnDefinitions = new ColumnDefinitions("80,*"), Margin = new Thickness(0, 10, 0, 0) };
-        kRow.Children.Add(new TextBlock { Text = LocalText.Get("Factor K"), FontSize = 13, Foreground = Grey800, VerticalAlignment = VerticalAlignment.Center });
+        kRow.Children.Add(new TextBlock { Text = LocalText.Get("Preset K"), FontSize = 13, Foreground = Grey800, VerticalAlignment = VerticalAlignment.Center });
         KBox.Watermark = LocalText.Get("Preset value");
         Grid.SetColumn(KBox, 1); kRow.Children.Add(KBox);
         body.Children.Add(kRow);
@@ -168,6 +170,28 @@ internal sealed class DeviceFilamentDialog
         notes.Children.Add(Small(LocalText.Get("When flow calibration is ticked for a print, the printer measures K itself and overrides this value."), "DeviceFilamentKNote"));
         notes.Children.Add(Small(LocalText.Get("K is saved in this head's filament preset, not on the printer; a system preset is saved as a user preset."), "DeviceFilamentKStore"));
         body.Children.Add(notes);
+    }
+
+    /// <summary>Whether the printer has calibrated this head's K, and the K it measured.</summary>
+    private TextBlock? CalibrationLine()
+    {
+        if (request.Calibration is not { } c) return null;
+        var line = Small((c.Kind == FlowCalibrationKind.Calibrated ? "✓ " : "") + CalibrationText(c), "DeviceFilamentKState");
+        line.FontSize = 13;
+        if (c.Kind == FlowCalibrationKind.Calibrated) { line.Foreground = Green; line.FontWeight = FontWeight.SemiBold; }
+        return line;
+    }
+
+    internal static string CalibrationText(FlowCalibrationState c)
+    {
+        object[] last = c.Last is { } r ? [r.K.ToString("0.0000", CultureInfo.InvariantCulture), Calibration.DimensionCalibrationView.LocalTime(r.RecordedAt)] : [];
+        return c.Kind switch
+        {
+            FlowCalibrationKind.Calibrating => LocalText.Get("Calibrating automatically now…"),
+            FlowCalibrationKind.Calibrated => Format("Automatically calibrated: measured K {0} ({1})", last),
+            FlowCalibrationKind.Outdated => Format("Not calibrated: the filament or K changed after the last automatic calibration (K {0}, {1})", last),
+            _ => LocalText.Get("No automatic calibration on record"),
+        };
     }
 
     private Control RfidCard()
@@ -190,6 +214,7 @@ internal sealed class DeviceFilamentDialog
         var info = new StackPanel { Spacing = 8 };
         info.Children.Add(Small(LocalText.Get("Official filament is identified by its tag and cannot be edited."), "DeviceFilamentRfidNote"));
         if (request.Nozzle is { } d) info.Children.Add(Small(Format("Nozzle: {0} mm", d.ToString("0.##", CultureInfo.InvariantCulture)), "DeviceFilamentNozzle"));
+        if (CalibrationLine() is { } state) info.Children.Add(state);
         return new StackPanel
         {
             Children =
@@ -225,7 +250,7 @@ internal sealed class DeviceFilamentDialog
             };
         }
         var flyout = new Flyout { Content = panel };
-        var ok = DialogButton("DeviceFilamentCustomOk", LocalText.Get("OK"), green: true);
+        var ok = DialogButton("DeviceFilamentCustomOk", LocalText.Get("OK"), primary: true);
         ok.HorizontalAlignment = HorizontalAlignment.Right;
         ok.Click += (_, _) => { if (Rgba(hex.Text) is { } c) { SetColour(c); flyout.Hide(); } };
         panel.Children.Add(ok);
@@ -281,7 +306,7 @@ internal sealed class DeviceFilamentDialog
         foreach (var b in paletteButtons)
         {
             bool on = b.Name == "DeviceFilamentSwatch_" + color[..6];
-            if (b.Content is Ellipse e) { e.Stroke = on ? Green : ThemePalette.Brush("#C4C8C8"); e.StrokeThickness = on ? 2 : 1; }
+            if (b.Content is Ellipse e) { e.Stroke = on ? ShellStyles.Accent : ThemePalette.Brush("#C4C8C8"); e.StrokeThickness = on ? 2 : 1; }
         }
     }
 
@@ -363,24 +388,24 @@ internal sealed class DeviceFilamentDialog
         return b;
     }
 
-    /// <summary>90 x 24, corner 12; Confirm green, others white.</summary>
-    internal static Button DialogButton(string name, string text, bool green)
+    /// <summary>90 x 24, corner 12; the main button in the app's orange (Bambu: green), others white.</summary>
+    internal static Button DialogButton(string name, string text, bool primary)
     {
         var b = new Button
         {
             Name = name, Content = text, MinWidth = 90, MinHeight = 24, Padding = new Thickness(14, 3), CornerRadius = new CornerRadius(12), FontSize = 13,
             BorderThickness = new Thickness(1), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
         };
-        b.Classes.Add(green ? "devfil-green" : "devfil-gray");
+        b.Classes.Add(primary ? "devfil-primary" : "devfil-gray");
         return b;
     }
 
     /// <summary>Normal / hover / pressed / disabled looks of the buttons. The colours are the light ones; <see cref="ThemePalette.Brush"/>
-    /// gives their dark counterparts, so the white boxes and grey buttons follow dark mode. The green button's text stays white in
+    /// gives their dark counterparts, so the white boxes and grey buttons follow dark mode. The orange button's text stays white in
     /// both modes.</summary>
     internal static void AddButtonStyles(Window window)
     {
-        static IBrush Themed(string value) => value == "Transparent" ? Brushes.Transparent : ThemePalette.Brush(value);
+        static IBrush Themed(string value) => value switch { "Transparent" => Brushes.Transparent, "#FFF0E5" => ShellStyles.AccentSoft, _ => ThemePalette.Brush(value) };
         IBrush white = ThemePalette.Brush("#FFFFFE", "#FFFFFE");
         void Look(string cls, string? pseudo, string background, string border, string foreground)
         {
@@ -393,10 +418,10 @@ internal sealed class DeviceFilamentDialog
             { Setters = { new Setter(ContentPresenter.BackgroundProperty, bg), new Setter(ContentPresenter.BorderBrushProperty, bd),
                 new Setter(ContentPresenter.ForegroundProperty, fg) } });
         }
-        Look("devfil-green", null, "#00AE42", "#00AE42", "#FFFFFE");
-        Look("devfil-green", ":pointerover", "#3DCB73", "#3DCB73", "#FFFFFE");
-        Look("devfil-green", ":pressed", "#1B8844", "#1B8844", "#FFFFFE");
-        Look("devfil-green", ":disabled", "#CECECE", "#CECECE", "#FFFFFE");
+        Look("devfil-primary", null, "#FF6B1C", "#FF6B1C", "#FFFFFE");
+        Look("devfil-primary", ":pointerover", "#FF8F38", "#FF8F38", "#FFFFFE");
+        Look("devfil-primary", ":pressed", "#E85A10", "#E85A10", "#FFFFFE");
+        Look("devfil-primary", ":disabled", "#CECECE", "#CECECE", "#FFFFFE");
         Look("devfil-gray", null, "#FFFFFF", "#262E30", "#262E30");
         Look("devfil-gray", ":pointerover", "#EEEEEE", "#262E30", "#262E30");
         Look("devfil-gray", ":pressed", "#CECECE", "#262E30", "#262E30");
@@ -405,12 +430,12 @@ internal sealed class DeviceFilamentDialog
         Look("devfil-chip", ":pointerover", "#E6E6E6", "Transparent", "#262E30");
         Look("devfil-chip", ":pressed", "#DCDCDC", "Transparent", "#262E30");
         Look("devfil-row", ":pointerover", "#F5F5F5", "Transparent", "#262E30");
-        Look("devfil-row", ":pressed", "#EEF8F2", "Transparent", "#262E30");
+        Look("devfil-row", ":pressed", "#FFF0E5", "Transparent", "#262E30");
         Look("devfil-tab", ":pointerover", "#FFFFFF", "#FFFFFF", "#262E30");
         Look("devfil-tab", ":pressed", "#FFFFFF", "#FFFFFF", "#262E30");
-        Look("devfil-chipbar", ":pointerover", "#F0F0F0", "#00AE42", "#262E30");
+        Look("devfil-chipbar", ":pointerover", "#F0F0F0", "#FF6B1C", "#262E30");
         Look("devfil-box", null, "#FFFFFF", "#DBDBDB", "#262E30");
-        Look("devfil-box", ":pointerover", "#FFFFFF", "#00AE42", "#262E30");
+        Look("devfil-box", ":pointerover", "#FFFFFF", "#FF6B1C", "#262E30");
         Look("devfil-box", ":disabled", "#F0F0F1", "#DBDBDB", "#AEAEAE");
     }
 

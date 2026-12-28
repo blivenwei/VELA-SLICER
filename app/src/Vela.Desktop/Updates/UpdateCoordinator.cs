@@ -201,7 +201,7 @@ internal static class UpdateCoordinator
         {
             Kind = NotificationKind.Custom, Key = NoticeKey + "-outcome", Text = text,
             Level = outcome.Result == UpdateOutcome.Updated ? NotificationLevel.Regular : NotificationLevel.Warning,
-            DurationSeconds = outcome.Result == UpdateOutcome.Updated ? 20 : 0,
+            DurationSeconds = 20,
         });
     }
 

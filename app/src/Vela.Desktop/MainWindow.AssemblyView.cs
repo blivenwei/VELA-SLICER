@@ -18,7 +18,7 @@ namespace Vela.Desktop;
 // object away from the centre of all parts (AssemblyExplosion). Known differences: D-UI-024.
 public sealed partial class MainWindow
 {
-    private Border? assemblyViewPanel, assemblyReturnLayer;
+    private Border? assemblyViewPanel;
     private Slider? assemblyExplosion, assemblySection;
     private TextBox? assemblyExplosionBox, assemblySectionBox;
     private TextBlock? assemblySectionCaption, assemblyInfoVolume, assemblyInfoSize;
@@ -84,28 +84,7 @@ public sealed partial class MainWindow
             IsVisible = false };
         host.Children.Add(AnchoredToolPanelLayer("AssemblyViewLayer", assemblyViewPanel, () => assemblyOverviewButton));
 
-        var back = localized.Bind(new Button { Name = "AssemblyViewReturn", Content = LocalText.Get("Return"), Padding = new Thickness(14, 4),
-            CornerRadius = new CornerRadius(14), MinHeight = 0 }, "Return", LocalizedTarget.Content);
-        localized.Bind(back, "Return to prepare view", LocalizedTarget.Tooltip);
-        back.Click += (_, _) =>
-        {
-            if (!AssemblyViewActive) return;
-            if (assemblyActive) CloseAssemblyTool();
-            else if (ActiveGizmo != GizmoKind.None) CloseGizmo();
-            else if (SurfaceToolActive) CloseSurfaceTool();
-            else if (PaintModeActive) SetPaintMode(false);
-            else CloseAssemblyView();
-            UpdateAvailability();
-        };
-        assemblyReturnLayer = new Border { Name = "AssemblyViewReturnLayer", Child = back, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(30, 14, 0, 0) };
-        host.Children.Add(assemblyReturnLayer);
-        assemblyReturnLayer.LayoutUpdated += (_, _) =>
-        {
-            if (!assemblyReturnLayer.IsVisible || prepareToolbar is null || prepareToolbar.TranslatePoint(new Point(0, prepareToolbar.Bounds.Height), host) is not { } below) return;
-            var margin = new Thickness(30, below.Y + 14, 0, 0);
-            if (assemblyReturnLayer.Margin != margin) assemblyReturnLayer.Margin = margin;
-        };
+        host.Children.Add(CreateReturnButton(host));
 
         editor.SelectionChanged += _ => { if (Dispatcher.UIThread.CheckAccess()) RefreshAssemblyViewPanel(); else Dispatcher.UIThread.Post(RefreshAssemblyViewPanel); };
     }
@@ -151,7 +130,7 @@ public sealed partial class MainWindow
         finally { refreshingAssemblyView = false; }
         assemblyModelMode = false;
         assemblyViewPanel!.IsVisible = true;
-        assemblyReturnLayer!.IsVisible = true;
+        RefreshReturnButton();
         if (editor.AssemblyModelServed || editor.AssemblyEditEngine is not null)
         {
             var previous = AssemblyViewOperation ?? Task.CompletedTask;
@@ -235,7 +214,7 @@ public sealed partial class MainWindow
         if (assemblyPrepareCamera is { } camera) viewport.RestoreCamera(camera);
         assemblyPrepareCamera = null;
         if (assemblyViewPanel is not null) assemblyViewPanel.IsVisible = false;
-        if (assemblyReturnLayer is not null) assemblyReturnLayer.IsVisible = false;
+        RefreshReturnButton();
         shownOverlayKey = null;
         RefreshPaint();
         if (leaveModel && !closing)

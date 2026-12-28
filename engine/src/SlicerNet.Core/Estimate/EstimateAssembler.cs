@@ -22,7 +22,7 @@ internal sealed record AssemblyRecord(IReadOnlyList<long> M73Lines, long TailSta
 /// </summary>
 internal sealed record EstimateAssembly(
     byte[] Bytes, LineMap LineMap, AssemblyRecord Record, EstimateConfig Config, LedgerScan Ledger, TimeResult Time, ScanTrace Trace, TimeResult? Firmware = null,
-    TimeResult? LaneTime = null)
+    TimeResult? JobTime = null)
 {
     /// <summary>文件名模板用的打印统计：与尾部统计段同一账本、同一估时文字，不取整。</summary>
     internal Pipeline.OutputStatistics? Statistics { get; init; }
@@ -73,7 +73,7 @@ internal static class EstimateAssembler
     /// 装配。<paramref name="finalized"/> 非 null 时，第二遍写成定稿字节后（出口自检之前）以交给调用方的字节与校验器读的字节调用一次；之后仍可能抛出。
     /// </summary>
     public static EstimateAssembly Assemble(
-        GcStream stream, GcStreamFacts facts, EstimateFirstPass? early = null, TcoTimeTable? timeTable = null, BacktraceTiming? backtrace = null, ToolChange.Lane.LaneReport.Scan? laneScan = null,
+        GcStream stream, GcStreamFacts facts, EstimateFirstPass? early = null, TcoTimeTable? timeTable = null, BacktraceTiming? backtrace = null, ToolChange.Report.JobScan? jobScan = null,
         Action<byte[], byte[]?>? finalized = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -97,11 +97,11 @@ internal static class EstimateAssembler
 
         CheckStats(config, facts);
 
-        // 第二次估时（S7 固件口径；作业数据另计的 laneTime）只读行视图与配置块得出的输入、不读第一遍的结果：核对配置块通过后即在后台起跑，与第一遍并行。
-        // shown 在第一遍之后的原位置汇合（第一遍先抛的照原样先抛）；laneTime 失败为 null，在返回前汇合。
+        // 第二次估时（S7 固件口径；作业数据另计的 jobTime）只读行视图与配置块得出的输入、不读第一遍的结果：核对配置块通过后即在后台起跑，与第一遍并行。
+        // shown 在第一遍之后的原位置汇合（第一遍先抛的照原样先抛）；jobTime 失败为 null，在返回前汇合。
         // S7：M73 的位置照现行口径定，数值、预计时间与尾部总时长改用固件口径〔原版：定稿后原位改写数值，不增删行〕；S8 标记行照常计时（原版 S7 在最终文件上计时）。
         // estimate.json 的总时长、首层时长与预览摘要总时长取固件口径，其余分项仍为现行口径〔源码 TimeExport.cpp 只换 modes[Normal].time 与 prepare_time〕。
-        // 分道塔作业数据按 TCO 表计时（没有表取内置 v0）；失败时不出作业数据（不影响写出）。估时输入若抛出则不起跑，到原位置再抛。
+        // 作业数据按 TCO 表计时（没有表取内置 v0）；失败时不出作业数据（不影响写出）。估时输入若抛出则不起跑，到原位置再抛。
         TimeInputs? tcoInputs = null;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? inputsError = null;
         try
@@ -115,16 +115,16 @@ internal static class EstimateAssembler
             inputsError = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
         }
 
-        bool shareLane = laneScan is not null && stream.TimeModel && timeTable is not null;
+        bool shareJob = jobScan is not null && stream.TimeModel && timeTable is not null;
         System.Threading.Tasks.Task<TimeResult>? shownTask = stream.TimeModel && tcoInputs is not null
-            ? System.Threading.Tasks.Task.Run(() => TimeEstimator.Run(text, tcoInputs, shareLane ? laneScan!.Observe : null))
+            ? System.Threading.Tasks.Task.Run(() => TimeEstimator.Run(text, tcoInputs, shareJob ? jobScan!.Observe : null))
             : null;
-        System.Threading.Tasks.Task<TimeResult?>? laneTask = laneScan is not null && !shareLane && tcoInputs is not null
+        System.Threading.Tasks.Task<TimeResult?>? jobTask = jobScan is not null && !shareJob && tcoInputs is not null
             ? System.Threading.Tasks.Task.Run(() =>
             {
                 try
                 {
-                    return (TimeResult?)TimeEstimator.Run(text, tcoInputs with { Table = timeTable ?? TcoTimeTable.V0 }, laneScan.Observe);
+                    return (TimeResult?)TimeEstimator.Run(text, tcoInputs with { Table = timeTable ?? TcoTimeTable.V0 }, jobScan.Observe);
                 }
 #pragma warning disable CA1031 // 原版 JobReport 的计时失败不出作业数据；切片结果不受影响。
                 catch (Exception)
@@ -137,7 +137,7 @@ internal static class EstimateAssembler
         bool joined = false;
         try
         {
-            EstimateAssembly result = AssembleAfterConfig(stream, facts, fp, pre, text, keys, config, backtrace, inputsError, shownTask, laneTask, shareLane, finalized);
+            EstimateAssembly result = AssembleAfterConfig(stream, facts, fp, pre, text, keys, config, backtrace, inputsError, shownTask, jobTask, shareJob, finalized);
             joined = true;
             return result;
         }
@@ -147,7 +147,7 @@ internal static class EstimateAssembler
             {
                 // 中途抛出：等后台估时结束，结果与异常一并丢弃（不留后台任务；照原顺序报的是先抛的那个错误）。
                 WaitQuietly(shownTask);
-                WaitQuietly(laneTask);
+                WaitQuietly(jobTask);
             }
         }
     }
@@ -173,7 +173,7 @@ internal static class EstimateAssembler
     private static EstimateAssembly AssembleAfterConfig(
         GcStream stream, GcStreamFacts facts, FirstPassProducts? fp, FinalLines pre, IReadOnlyList<string> text, Dictionary<string, string> keys, EstimateConfig config,
         BacktraceTiming? backtrace, System.Runtime.ExceptionServices.ExceptionDispatchInfo? inputsError, System.Threading.Tasks.Task<TimeResult>? shownTask,
-        System.Threading.Tasks.Task<TimeResult?>? laneTask, bool shareLane, Action<byte[], byte[]?>? finalized)
+        System.Threading.Tasks.Task<TimeResult?>? jobTask, bool shareJob, Action<byte[], byte[]?>? finalized)
     {
         int[] firstK = pre.FirstK;
         LedgerScan ledger;
@@ -211,12 +211,12 @@ internal static class EstimateAssembler
         Pipeline.SliceProgress.Report(Pipeline.SliceProgress.EstimatePercent + 1, Pipeline.SliceProgress.ExportingGcode); // 第一遍（账本与估时）完成，其后写定稿字节（只用于显示）
 
         // 汇合 S7 的固件口径计时（原位置：第一遍之后；其异常原样重抛）。
-        TimeResult? laneTime = null;
+        TimeResult? jobTime = null;
         TimeResult shown = time;
         if (shownTask is not null)
         {
             shown = shownTask.GetAwaiter().GetResult();
-            laneTime = shareLane ? shown : null;
+            jobTime = shareJob ? shown : null;
         }
 
         // 第二遍：写出。
@@ -380,14 +380,14 @@ internal static class EstimateAssembler
 
         AssemblyCheck.Run(bytes, record, stream, lineMap);
         ScanTrace trace = Rebase(time, finalLine, bytes, pre, shownTotal, physical); // B-1
-        if (laneTask is not null)
+        if (jobTask is not null)
         {
-            laneTime = laneTask.GetAwaiter().GetResult(); // 作业数据另计的那次（失败为 null，不抛）
+            jobTime = jobTask.GetAwaiter().GetResult(); // 作业数据另计的那次（失败为 null，不抛）
         }
 
         (double lengthMm, double volumeMm3, double weightG, double cost) = FilamentTail.Totals(ledger.Ledger, Stats(config));
         var statistics = new Pipeline.OutputStatistics(Duration(shownTotal), lengthMm, volumeMm3, weightG, cost, facts.HasWipeTower ? facts.TemplateToolchanges : 0, facts.InitialFilament.Value);
-        return new EstimateAssembly(bytes, lineMap, record, config, ledger, time, trace, stream.TimeModel ? shown : null, laneTime) { FinalLine = finalLine, Statistics = statistics }.WithDerived(output, validation);
+        return new EstimateAssembly(bytes, lineMap, record, config, ledger, time, trace, stream.TimeModel ? shown : null, jobTime) { FinalLine = finalLine, Statistics = statistics }.WithDerived(output, validation);
     }
 
     /// <summary>中间行 <c>M73</c> 的 (P, R)：P 截断且不到 100（原版同样只在末条出现 P100）；R 照原版先求剩余秒数再舍入成整分钟，⌊(T − t + 0.5)/60⌋。</summary>

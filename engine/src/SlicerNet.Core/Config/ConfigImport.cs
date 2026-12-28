@@ -104,14 +104,12 @@ public static class ConfigImport
             // S1（u1tco_heater_planner）、S14（u1tco_lane_tower）、S4（u1tco_tower_change_layers_only）、S3、卸料封顶、擦够即止；
             // S5（u1tco_hidden_prime）照 Core 只做影子统计、正文不变。
             // 宿主开关：自动生成混色渐变（u1tco_auto_generate_gradients，照原版 auto_generate）、
-            // 擦拭塔避让物体（u1tco_tower_object_avoid）、转换工程一次性挪塔（u1tco_tower_avoid_once）、换头不起擦（试验）、有机树（照 Bambu）、塔宽线快起步、普通塔官方 2.4.1 写法、塔墙全塔统一耗材。
-            // 退役开关（顶面填充线重排、换头回抽改短、塔首层填满墙内空隙，负责人 12-18 批准删除）：任何值都放行、不读（旧工程存的 1 照缺省切）。
+            // 擦拭塔避让物体（u1tco_tower_object_avoid）、转换工程一次性挪塔（u1tco_tower_avoid_once）、换头不起擦（试验）。
+            // 退役开关（U1tcoSwitches.RetiredKeys）：任何值都放行、不读（旧工程存的值不决定行为）。
             bool implemented = v.Key is GCode.ProgressMarkers.SwitchKey or GCode.GcodeWriteStage.TimeModelKey or GCode.AdaptiveMesh.SwitchKey or GCode.HeaterPlanner.SwitchKey
                     or ToolChange.ToolchangePlanStage.LaneSwitchKey or ToolChange.TowerS4.SwitchKey or ToolChange.TowerPrime.ByMaterialKey or ToolChange.TowerPrime.UnloadCapKey
                     or ToolChange.ToolchangePlanStage.PurgeExactKey or ToolChange.Report.JobReport.HiddenPrimeKey or Mixed.MixedFilamentManager.AutoGenerateKey
                     or Pipeline.Stages.TowerPreCheck.ObjectAvoidKey or Pipeline.Stages.TowerPreCheck.AvoidOnceKey or U1tcoSwitches.SkipTowerIroningKey
-                    or U1tcoSwitches.BambuTreeSupportKey or U1tcoSwitches.TowerWideFastPurgeKey or U1tcoSwitches.TowerOfficial241Key
-                    or U1tcoSwitches.TowerUnifiedWallFilamentKey
                     && !v.IsUnparsed && v.Count == 1
                 && ConfigTypes.TryParseElement(v.Definition, v.Texts[0], false, out TypedElement s8, out _)
                 && ConfigTypes.TryParseElement(v.Definition, "1", false, out TypedElement s8On, out _)

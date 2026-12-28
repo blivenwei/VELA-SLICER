@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -120,6 +121,14 @@ internal sealed class PreviewOverlay : Grid
           new Setter(ComboBox.PaddingProperty, new Thickness(5, 1)) } });
         legend.Styles.Add(new Style(x => x.OfType<ComboBoxItem>()) { Setters =
         { new Setter(ComboBoxItem.ForegroundProperty, PreviewLegendStyle.TextBrush), new Setter(ComboBoxItem.BackgroundProperty, PreviewLegendStyle.Frame) } });
+        // the chosen row and the row under the pointer: on the theme's light accent tint the legend's light text cannot be read
+        void RowState(IBrush background, IBrush border, params string[] states) => legend.Styles.Add(new Style(x =>
+            states.Aggregate(x.OfType<ComboBoxItem>(), (row, state) => row.Class(state)).Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"))
+        { Setters = { new Setter(ContentPresenter.BackgroundProperty, background), new Setter(ContentPresenter.BorderBrushProperty, border),
+            new Setter(ContentPresenter.ForegroundProperty, PreviewLegendStyle.TextBrush) } });
+        RowState(PreviewLegendStyle.RowChosen, PreviewLegendStyle.RowChosen, ":selected");
+        RowState(PreviewLegendStyle.RowChosen, PreviewLegendStyle.Rule, ":pointerover");
+        RowState(PreviewLegendStyle.RowChosen, PreviewLegendStyle.Rule, ":selected", ":pointerover");
         if (follow)
         {
             // The live print view: one row in the upper left, only the look box; no filament list, estimates, option toggles, fold or quality

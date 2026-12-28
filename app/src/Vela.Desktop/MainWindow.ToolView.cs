@@ -93,6 +93,8 @@ public sealed partial class MainWindow
         }
         if (plateIconsKept != EmptyClickKeepsTool) { plateIconsKept = EmptyClickKeepsTool; RefreshPreparePlateControls(); }
         FollowToolPlate(edited, plate);
+        RefreshReturnButton();
+        ReleaseHeldTower();
     }
 
     /// <summary>What support, seam and fuzzy skin painting draw an unpainted face in: 0.8 grey (GLGizmoPainterBase.hpp 87).</summary>
@@ -116,7 +118,7 @@ public sealed partial class MainWindow
         if (others == editedAloneNotice.HasValue) return;
         if (others)
             editedAloneNotice = Notifications.Push(new Notification { Kind = NotificationKind.Custom, Level = NotificationLevel.Warning,
-                Text = LocalText.Get(OnlyEditedObjectVisibleText), Key = "only-edited-object-visible" }).Id;
+                Text = LocalText.Get(OnlyEditedObjectVisibleText), Key = "only-edited-object-visible", DurationSeconds = 0 }).Id;   // until the tool closes
         else if (editedAloneNotice is { } id) { editedAloneNotice = null; Notifications.Close(id); }
     }
 

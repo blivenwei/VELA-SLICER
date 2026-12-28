@@ -184,7 +184,7 @@
    "stage": "P2"
   },
   {
-   "definition": "`support_active` 成立、样式为有机树，且 S-SUP-002 3.1a 所读的树参数任一读不出，或 `tree_support_top_rate` ≤ 0（S-SUP-002 3.1 的尖端间距无定义，原版以它作除数）；值写\"键=值\"。v0.8o（负责人 2026-10-25）：区间外的值照原版收回（S-SUP-002 3.1a，SupportParameters 与〔Lix：`TreeSupportCommon.hpp` 83–93〕同一做法），不判；层高 0.08～0.3、壁数 0～2 的第一期范围同撤；`.unsafe` 档（R2）撤销",
+   "definition": "`support_active` 成立、样式为有机树，且有机树要读的树参数（`tree_support_branch_angle`、`tree_support_branch_diameter_angle`、`tree_support_branch_diameter`、`tree_support_branch_distance`、`tree_support_tip_diameter`、`tree_support_wall_count`）任一读不出；值写\"键=值\"。2026-12-28（D-SUP-005 第 11 节，负责人）：有机树恒照 Bambu 版，`_organic` 后缀的分枝键、`tree_support_angle_slow`、`tree_support_top_rate` 不再读、不判（此前 `tree_support_top_rate` ≤ 0 也判）。v0.8o（负责人 2026-10-25）：区间外的值照原版收回（S-SUP-002 3.1a，SupportParameters 与〔Lix：`TreeSupportCommon.hpp` 83–93〕同一做法），不判；层高 0.08～0.3、壁数 0～2 的第一期范围同撤；`.unsafe` 档（R2）撤销",
    "name": "tree_param_out_of_range",
    "spec": "S-SLC-001",
    "stage": "P2"
@@ -17935,10 +17935,6 @@
    "readers": [
     {
      "clause": "S-WRK-001 附录K",
-     "stage": "P2"
-    },
-    {
-     "clause": "S-WRK-001 附录K",
      "stage": "P6s"
     }
    ],
@@ -17981,6 +17977,10 @@
    "readers": [
     {
      "clause": "S-WRK-001 附录K",
+     "stage": "P2"
+    },
+    {
+     "clause": "S-WRK-001 附录K",
      "stage": "P6s"
     }
    ],
@@ -18002,10 +18002,6 @@
    "readers": [
     {
      "clause": "S-WRK-001 附录K",
-     "stage": "P2"
-    },
-    {
-     "clause": "S-WRK-001 附录K",
      "stage": "P6s"
     }
    ],
@@ -18025,6 +18021,10 @@
     "2.5.2"
    ],
    "readers": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "stage": "P2"
+    },
     {
      "clause": "S-WRK-001 附录K",
      "stage": "P6s"
@@ -18073,10 +18073,6 @@
    "readers": [
     {
      "clause": "S-WRK-001 附录K",
-     "stage": "P2"
-    },
-    {
-     "clause": "S-WRK-001 附录K",
      "stage": "P6s"
     }
    ],
@@ -18096,6 +18092,10 @@
     "2.5.2"
    ],
    "readers": [
+    {
+     "clause": "S-WRK-001 附录K",
+     "stage": "P2"
+    },
     {
      "clause": "S-WRK-001 附录K",
      "stage": "P6s"
@@ -18184,10 +18184,6 @@
     "2.5.2"
    ],
    "readers": [
-    {
-     "clause": "S-WRK-001 附录K",
-     "stage": "P2"
-    },
     {
      "clause": "S-WRK-001 附录K",
      "stage": "P6s"
@@ -18305,14 +18301,15 @@
    },
    "granularity": "Scalar",
    "key": "u1tco_bambu_tree_support",
-   "no_effect": [],
-   "origin": [],
-   "readers": [
+   "no_effect": [
     {
      "clause": "S-WRK-001 附录K",
-     "stage": "P6s"
+     "condition": "官方也不用：退役的宿主开关，有机树恒照 Bambu 2.9.2.62（`BambuOrganicTree`），键只照常读入、不读取（D-SUP-005 第 11 节，负责人 12-28）",
+     "kind": "official_unused"
     }
    ],
+   "origin": [],
+   "readers": [],
    "support_rows": [],
    "type": "Bool",
    "type_checked": "true",
@@ -18687,14 +18684,15 @@
    },
    "granularity": "Scalar",
    "key": "u1tco_tower_official_241",
-   "no_effect": [],
-   "origin": [],
-   "readers": [
+   "no_effect": [
     {
      "clause": "S-WRK-001 附录K",
-     "stage": "P7t"
+     "condition": "官方也不用：退役的宿主开关，普通塔恒用 Lix 写法，键只照常读入、不读取（D-TCO-033 第 19 节，负责人 12-28）",
+     "kind": "official_unused"
     }
    ],
+   "origin": [],
+   "readers": [],
    "support_rows": [],
    "type": "Bool",
    "type_checked": "true",
@@ -18706,14 +18704,15 @@
    },
    "granularity": "Scalar",
    "key": "u1tco_tower_unified_wall_filament",
-   "no_effect": [],
-   "origin": [],
-   "readers": [
+   "no_effect": [
     {
      "clause": "S-WRK-001 附录K",
-     "stage": "P7t"
+     "condition": "官方也不用：退役的宿主开关，随 `u1tco_tower_official_241` 退役，键只照常读入、不读取（D-TCO-041 2.4，负责人 12-28）",
+     "kind": "official_unused"
     }
    ],
+   "origin": [],
+   "readers": [],
    "support_rows": [],
    "type": "Bool",
    "type_checked": "true",
@@ -24402,7 +24401,7 @@
   {
    "path": "Book/10-规格/S-CFG-001 配置系统与预设.md",
    "section": "3.6.11",
-   "sha256": "a9009bf3eb045f0cf25933e53d66efff4c476ffbc7fa5f71c1d60979fd1fae31"
+   "sha256": "5ad6879ec24f4814a38593b428759364532ea82e663ec7671496c5b21417e641"
   },
   {
    "path": "Book/10-规格/S-FIL-000 直线填充与顶底实心.md",
@@ -24422,7 +24421,7 @@
   {
    "path": "Book/10-规格/S-SLC-001 切片流水线与层.md",
    "section": "9.4",
-   "sha256": "776c3f8336e43f31da20a333a93106ccd3da97b78716d4d1bf667b0446e02d59"
+   "sha256": "1114e6afe6f62596db95ceec870d8a97f1d9dac7004fd2993b614a6428fb0698"
   },
   {
    "path": "Book/10-规格/S-TC-001 换刀序列与擦拭塔.md",
@@ -24442,7 +24441,7 @@
   {
    "path": "Book/10-规格/S-WRK-001 附录K 键目录补登表.md",
    "section": "catalog-k",
-   "sha256": "f78fd0cfd60747c90443c438f7ce8042d5cb92acdc3db18944a3c8fa719ceaaa"
+   "sha256": "2b645460e9d855e90f89a49d2283f0496c375e0a98b80ec218e91aa545f0455d"
   },
   {
    "path": "Book/10-规格/S-WRK-001 附录L 原版键集合.md",

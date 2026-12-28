@@ -31,6 +31,7 @@ internal sealed class OutputStaging
     /// <summary>运行输出文件名（对外接口）。</summary>
     public static readonly IReadOnlyList<string> RunOutputNames = [Gcode, Preview, Estimate, Validation, Warnings, Report, BuildInfo];
 
+    /// <summary>作业数据文件名。<c>tco_heater_plan.json</c>、<c>tco_purge_plan.json</c>、<c>tco_region_exposure.json</c> 不再写出（S-TCO-001 3.6.1），留在名单里让覆盖时清掉旧版本写的。</summary>
     public static readonly IReadOnlyList<string> TcoNames =
     [
         "tco_print_summary.json", "tco_toolchange_events.json", "tco_time_breakdown.json", "tco_heater_plan.json",

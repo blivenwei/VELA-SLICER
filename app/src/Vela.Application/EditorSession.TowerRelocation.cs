@@ -23,8 +23,8 @@ public sealed partial class EditorSession
     }
 
     /// <summary>The slice reply's "outputName" (the name filename_format gives): a non-empty string, else null.</summary>
-    internal static string? OutputNameFromReply(JsonElement? data) =>
-        data is { ValueKind: JsonValueKind.Object } root && root.TryGetProperty("outputName", out var n) && n.ValueKind == JsonValueKind.String
+    internal static string? OutputNameFromReply(JsonElement? data, string key = "outputName") =>
+        data is { ValueKind: JsonValueKind.Object } root && root.TryGetProperty(key, out var n) && n.ValueKind == JsonValueKind.String
             && n.GetString() is { Length: > 0 } name ? name : null;
 
     internal static TowerRelocation? TowerRelocationFromReply(JsonElement? data)

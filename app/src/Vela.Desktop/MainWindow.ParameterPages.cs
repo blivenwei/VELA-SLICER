@@ -95,28 +95,30 @@ public sealed partial class MainWindow
                 "support_filament", "support_interface_filament", "support_interface_not_for_body"]),
             new("Support ironing", "param_ironing", 3516, ["support_ironing", "support_ironing_pattern", "support_ironing_flow",
                 "support_ironing_spacing"]),
+            // No support_interface_min_area row: the engine never reads it (fixed 1 mm2, as Bambu Studio and OrcaSlicer 2.5.2; D-OVH-001).
             new("Advanced", "param_advanced", 3525, ["support_top_z_distance", "support_bottom_z_distance", "tree_support_wall_count",
                 "support_base_pattern", "support_base_pattern_spacing", "support_angle", "support_interface_top_layers",
-                "support_interface_bottom_layers", "support_interface_pattern", "support_interface_spacing", "support_interface_min_area",
+                "support_interface_bottom_layers", "support_interface_pattern", "support_interface_spacing",
                 "support_bottom_interface_spacing", "support_expansion", "support_object_xy_distance", "support_object_first_layer_gap",
                 "bridge_no_support", "max_bridge_length", "independent_support_layer_height", "support_layer_height_step"]),
-            // The U1 switch that swaps the organic tree generator heads the tree support group.
-            new("Tree supports", "param_support_tree", 3548, [SwitchRow("u1tco_bambu_tree_support"), "tree_support_tip_diameter", "tree_support_branch_distance",
-                "tree_support_branch_distance_organic", "tree_support_top_rate", "tree_support_branch_diameter",
-                "tree_support_branch_diameter_organic", "tree_support_branch_diameter_angle", "tree_support_branch_angle",
-                "tree_support_branch_angle_organic", "tree_support_angle_slow", "tree_support_auto_brim", "tree_support_brim_width"]),
+            // The organic tree uses the same branch options as the other tree styles, as on Bambu Studio's page. The five options only
+            // the former organic tree read (branch distance / diameter / angle _organic, tree_support_top_rate, tree_support_angle_slow)
+            // have no effect and no row (D-SUP-005 section 11).
+            new("Tree supports", "param_support_tree", 3548, ["tree_support_tip_diameter", "tree_support_branch_distance",
+                "tree_support_branch_diameter", "tree_support_branch_diameter_angle", "tree_support_branch_angle",
+                "tree_support_auto_brim", "tree_support_brim_width"]),
         ]),
         // Not a TabPrint page: the per-filament temperature table (TemperatureTable), under Lix TabFilament's "Print temperature" group.
         new(TemperaturePage, [
             new("Print temperature", "param_extruder_temp", 6155, ["nozzle_temperature", "nozzle_temperature_initial_layer", BedTemperatureKey, BedInitialLayerKey]),
         ]),
         new("Multimaterial", [
-            // The U1 switches sit by the original options they change (tower moves after enabling the tower, purge amount and the trial
-            // switches after prime_volume, tower-only-on-change-layers after no_sparse_layers).
-            new("Prime tower", "param_tower", 3563, ["enable_prime_tower", SwitchRow("u1tco_tower_official_241"), "prime_tower_skip_points",
+            // The U1 switches sit by the original options they change (purge amount and the trial switch
+            // after prime_volume, tower-only-on-change-layers after no_sparse_layers).
+            new("Prime tower", "param_tower", 3563, ["enable_prime_tower", "prime_tower_skip_points",
                 "enable_tower_interface_features", "enable_tower_interface_cooldown_during_tower", "prime_tower_enable_framework", "prime_tower_width",
                 "prime_volume", SwitchRow("u1tco_prime_by_material"), SwitchRow("u1tco_purge_exact"), SwitchRow("u1tco_skip_tower_ironing"),
-                SwitchRow("u1tco_tower_unified_wall_filament"), "prime_tower_brim_width", "prime_tower_brim_chamfer", "prime_tower_brim_chamfer_max_width", "prime_tower_infill_gap",
+                "prime_tower_brim_width", "prime_tower_brim_chamfer", "prime_tower_brim_chamfer_max_width", "prime_tower_infill_gap",
                 "wipe_tower_rotation_angle", "wipe_tower_bridging", "wipe_tower_extra_spacing", "wipe_tower_extra_flow",
                 "wipe_tower_max_purge_speed", "wipe_tower_wall_type", "wipe_tower_cone_angle", "wipe_tower_extra_rib_length", "wipe_tower_rib_width",
                 "wipe_tower_fillet_wall", "wipe_tower_no_sparse_layers", "wipe_tower_sparse_layers_combination",

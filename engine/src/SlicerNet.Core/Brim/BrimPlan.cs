@@ -152,6 +152,32 @@ public sealed class BrimPlan : ICanonicalWritable
         return d;
     }
 
+    /// <summary>两份计划逐项相同（规范字节加不进规范字节的裁掉面积）。</summary>
+    internal bool SameAs(BrimPlan other)
+    {
+        if (_instances.Length != other._instances.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < _instances.Length; i++)
+        {
+            if (_instances[i].ClippedArea2 != other._instances[i].ClippedArea2)
+            {
+                return false;
+            }
+        }
+
+        return Bytes(this).AsSpan().SequenceEqual(Bytes(other));
+
+        static byte[] Bytes(BrimPlan p)
+        {
+            var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+            p.WriteCanonical(new CanonicalWriter(buffer));
+            return buffer.WrittenSpan.ToArray();
+        }
+    }
+
     public void WriteCanonical(CanonicalWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);

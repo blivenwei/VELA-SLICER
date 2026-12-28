@@ -592,21 +592,16 @@ public sealed class TowerBand : ICanonicalWritable
         UnloadReqENm, WipeReqENm, UnloadRowENm, WipeRowENm, UnloadPlannedENm, WipePlannedENm, TowerItem.Rotated(_unload, r), TowerItem.Rotated(_wipe, r))
     {
         ExitWipe = r.Apply(ExitWipe),
-        UnloadWipe = r.Apply(UnloadWipe),
-        ToolContact = ToolContact,
         FromWidthNm = FromWidthNm,
         IroningFrom = IroningFrom,
         IroningCount = IroningCount,
         IroningFallback = TowerItem.Rotated(IroningFallback, r),
         PreExtrudeCount = PreExtrudeCount,
         TopStopped = TopStopped,
-        UnloadTopStopped = UnloadTopStopped,
         PostUnloadFill = TowerItem.Rotated(PostUnloadFill, r),
         PostUnloadMarkers = PostUnloadMarkers,
         PostWipeFill = TowerItem.Rotated(PostWipeFill, r),
         PostWipeMarkers = PostWipeMarkers,
-        PostUnloadPieces241 = PostUnloadPieces241,
-        PostWipePieces241 = PostWipePieces241,
     };
 
     /// <summary>逐点映射后的同一带；离塔擦嘴路径不走塔的输出串，不映射。</summary>
@@ -615,21 +610,16 @@ public sealed class TowerBand : ICanonicalWritable
         UnloadReqENm, WipeReqENm, UnloadRowENm, WipeRowENm, UnloadPlannedENm, WipePlannedENm, TowerItem.Mapped(_unload, f), TowerItem.Mapped(_wipe, f))
     {
         ExitWipe = ExitWipe,
-        UnloadWipe = UnloadWipe,
-        ToolContact = ToolContact,
         FromWidthNm = FromWidthNm,
         IroningFrom = IroningFrom,
         IroningCount = IroningCount,
         IroningFallback = TowerItem.Mapped(IroningFallback, f),
         PreExtrudeCount = PreExtrudeCount,
         TopStopped = TopStopped,
-        UnloadTopStopped = UnloadTopStopped,
         PostUnloadFill = TowerItem.Mapped(PostUnloadFill, f),
         PostUnloadMarkers = PostUnloadMarkers,
         PostWipeFill = TowerItem.Mapped(PostWipeFill, f),
         PostWipeMarkers = PostWipeMarkers,
-        PostUnloadPieces241 = PostUnloadPieces241,
-        PostWipePieces241 = PostWipePieces241,
     };
 
     /// <summary>
@@ -646,37 +636,22 @@ public sealed class TowerBand : ICanonicalWritable
     /// <summary><see cref="PostWipeFill"/> 中写在空格区标记之内的区段（成对的 [起, 止) 下标）。</summary>
     public int[] PostWipeMarkers { get; init; } = [];
 
-    /// <summary>
-    /// 官方 2.4.1 生成器：<see cref="PostUnloadFill"/> 由几段 <c>finish_block</c> 结果经 <c>merge_tcr</c> 接成，每段在原版是独立的塔段文本
-    /// （段头 + <c>; WIPE_TOWER_START</c> … <c>; WIPE_TOWER_END</c>，两段之间按需一条 F7200 空移）。null 为 Lix 一支。不进规范字节。
-    /// </summary>
-    public TowerPiece241[]? PostUnloadPieces241 { get; init; }
-
-    /// <summary>同 <see cref="PostUnloadPieces241"/>，对 <see cref="PostWipeFill"/>。</summary>
-    public TowerPiece241[]? PostWipePieces241 { get; init; }
-
     /// <summary>带上加块填充；<paramref name="exitWipe"/> 非空时替换离塔擦嘴路径（冲刷后有填充时取填充的末段）。</summary>
-    internal TowerBand WithBlockFills(TowerItem[] unloadFill, int[] unloadMarkers, TowerItem[] wipeFill, int[] wipeMarkers, Point2[]? exitWipe,
-        TowerPiece241[]? unloadPieces = null, TowerPiece241[]? wipePieces = null) => new(
+    internal TowerBand WithBlockFills(TowerItem[] unloadFill, int[] unloadMarkers, TowerItem[] wipeFill, int[] wipeMarkers, Point2[]? exitWipe) => new(
         Event, Entry, Start, ChangeAt, DepthNm, ActualDepthNm, UnloadWidthNm, UnloadPitchNm, UnloadRows, WipeWidthNm, WipeSpacingNm, WipeRows,
         UnloadReqENm, WipeReqENm, UnloadRowENm, WipeRowENm, UnloadPlannedENm, WipePlannedENm, _unload, _wipe)
     {
         ExitWipe = exitWipe ?? ExitWipe,
-        UnloadWipe = UnloadWipe,
-        ToolContact = ToolContact,
         FromWidthNm = FromWidthNm,
         IroningFrom = IroningFrom,
         IroningCount = IroningCount,
         IroningFallback = IroningFallback,
         PreExtrudeCount = PreExtrudeCount,
         TopStopped = TopStopped,
-        UnloadTopStopped = UnloadTopStopped,
         PostUnloadFill = unloadFill,
         PostUnloadMarkers = unloadMarkers,
         PostWipeFill = wipeFill,
         PostWipeMarkers = wipeMarkers,
-        PostUnloadPieces241 = unloadPieces,
-        PostWipePieces241 = wipePieces,
     };
 
     /// <summary>
@@ -689,12 +664,6 @@ public sealed class TowerBand : ICanonicalWritable
     /// 写出器对这样的带只核对写出 ≈ 计划，少于要求量出黄色 <c>E-SELFCHECK.purge_short</c>（与基准 Lix 相同）。
     /// </summary>
     public bool TopStopped { get; init; }
-
-    /// <summary>
-    /// 卸料写到卸料框顶即停、少于卸料要求量（官方 2.4.1 生成器〔2.4.1 WipeTower2.cpp〕）：写出器只核对写出 ≈ 计划，
-    /// 少于要求量时出黄色 <c>E-SELFCHECK.purge_short</c>（同 <see cref="TopStopped"/>）。Lix 一支恒为假。不进规范字节。
-    /// </summary>
-    public bool UnloadTopStopped { get; init; }
 
     /// <summary>起擦空移在 <see cref="Wipe"/> 中的起始下标；-1 为本带不起擦或已退化为方框。</summary>
     public int IroningFrom { get; init; } = -1;
@@ -717,18 +686,13 @@ public sealed class TowerBand : ICanonicalWritable
             UnloadReqENm, WipeReqENm, UnloadRowENm, WipeRowENm, UnloadPlannedENm, WipePlannedENm, _unload, wipe.ToArray())
         {
             ExitWipe = ExitWipe,
-            UnloadWipe = UnloadWipe,
-            ToolContact = ToolContact,
             FromWidthNm = FromWidthNm,
             PreExtrudeCount = PreExtrudeCount,
             TopStopped = TopStopped,
-            UnloadTopStopped = UnloadTopStopped,
             PostUnloadFill = PostUnloadFill,
             PostUnloadMarkers = PostUnloadMarkers,
             PostWipeFill = PostWipeFill,
             PostWipeMarkers = PostWipeMarkers,
-            PostUnloadPieces241 = PostUnloadPieces241,
-            PostWipePieces241 = PostWipePieces241,
         };
     }
 
@@ -753,15 +717,6 @@ public sealed class TowerBand : ICanonicalWritable
     /// 〔Lix WipeTower2.cpp，塔局部 x = 0 / 塔宽〕。本带之后接本层收尾段时不用（收尾段另给）。
     /// </summary>
     public Point2[] ExitWipe { get; init; } = [];
-
-    /// <summary>
-    /// 卸料之后换刀回抽的擦嘴路径（官方 2.4.1 生成器）：卸料末点 → 沿末行反向到塔边（塔局部 x = 0 / 塔宽）
-    /// 〔2.4.1 WipeTower2.cpp toolchange_unload_new 的 wipe_path；GCode.cpp append_tcr2 设为擦嘴路径〕。没有卸料行或 Lix 一支为空。不进规范字节。
-    /// </summary>
-    public Point2[] UnloadWipe { get; init; } = [];
-
-    /// <summary>换入块本层为 Contact（官方 2.4.1 的 <c>tcr.is_contact</c>）：开墙缺口时换头前停在换刀起点而不是塔外 3 mm〔2.4.1 GCode.cpp〕。Lix 一支恒为假。不进规范字节。</summary>
-    public bool ToolContact { get; init; }
 
     /// <summary>几何带深 d_e；下一带的起始边 = 本带起始边 + d_e。</summary>
     public long DepthNm { get; }
@@ -916,7 +871,7 @@ public sealed class TowerLayer : ICanonicalWritable
         }
 
         return new TowerLayer(Q, OutputLayer, ZNm, ThicknessNm, Kind, Direction, ClosureFilament, ClosureWidthNm, BrimLoops,
-            bands, TowerItem.Mapped(_sparse, f), TowerItem.Mapped(_walls, f), TowerItem.Mapped(_brim, f)) { Body = Body, SparseMarkerIndex = SparseMarkerIndex, SparseRegions = SparseRegions, SparsePieces241 = SparsePieces241, FillsAfterWall241 = FillsAfterWall241, MergeStart241 = MergeStart241 is Point2 ms ? f(ms) : null };
+            bands, TowerItem.Mapped(_sparse, f), TowerItem.Mapped(_walls, f), TowerItem.Mapped(_brim, f)) { Body = Body, SparseMarkerIndex = SparseMarkerIndex, SparseRegions = SparseRegions };
     }
 
     internal TowerLayer WithBands(TowerBand[] bands) =>
@@ -925,9 +880,6 @@ public sealed class TowerLayer : ICanonicalWritable
             Body = Body,
             SparseMarkerIndex = SparseMarkerIndex,
             SparseRegions = SparseRegions,
-            SparsePieces241 = SparsePieces241,
-            FillsAfterWall241 = FillsAfterWall241,
-            MergeStart241 = MergeStart241,
         };
 
     /// <summary>
@@ -947,23 +899,6 @@ public sealed class TowerLayer : ICanonicalWritable
     /// <see cref="SparseMarkerIndex"/>。不分块时为 null。
     /// </summary>
     public int[]? SparseRegions { get; init; }
-
-    /// <summary>
-    /// 官方 2.4.1 生成器：<see cref="SparseGrid"/> 中各段 <c>finish_block</c> 结果的起点（原版各为独立的塔段文本，经 <c>merge_tcr</c> 接成）。
-    /// null 为 Lix 一支或填充是收尾段自身的一部分（无换刀层的整层填充）。不进规范字节。
-    /// </summary>
-    public TowerPiece241[]? SparsePieces241 { get; init; }
-
-    /// <summary>
-    /// 官方 2.4.1 生成器：<see cref="SparseGrid"/> 的块填充并在收尾段（墙与 brim）之后〔2.4.1 <c>merge_tcr(finish_layer_tcr, 块填充)</c>〕，写出器先写墙与 brim。Lix 一支恒为假。不进规范字节。
-    /// </summary>
-    public bool FillsAfterWall241 { get; init; }
-
-    /// <summary>
-    /// 官方 2.4.1 生成器：收尾段的起点（<c>finish_layer_new</c> 的 <c>set_initial_position</c>，结果的 <c>start_pos</c>）。收尾段并在换刀段之后时，
-    /// 原版在两段之间写一条 <c>G1 X Y F7200</c> 到这里，段头之后才空移到墙的起点。null 为 Lix 一支。不进规范字节。
-    /// </summary>
-    public Point2? MergeStart241 { get; init; }
 
     /// <summary>塔层序号，从 1 起（= <c>; layer #</c>）。</summary>
     public int Q { get; }
@@ -985,8 +920,7 @@ public sealed class TowerLayer : ICanonicalWritable
         return new TowerLayer(Q, OutputLayer, ZNm, ThicknessNm, Kind, Direction, ClosureFilament, ClosureWidthNm, BrimLoops,
             bands, TowerItem.Rotated(_sparse, r), TowerItem.Rotated(_walls, r), TowerItem.Rotated(_brim, r))
         {
-            Body = Body, SparseMarkerIndex = SparseMarkerIndex, SparseRegions = SparseRegions, SparsePieces241 = SparsePieces241, FillsAfterWall241 = FillsAfterWall241,
-            MergeStart241 = MergeStart241 is Point2 ms ? r.Apply(ms) : null,
+            Body = Body, SparseMarkerIndex = SparseMarkerIndex, SparseRegions = SparseRegions,
         };
     }
 
@@ -1050,12 +984,6 @@ public sealed class TowerLayer : ICanonicalWritable
     }
 }
 
-/// <summary>
-/// 官方 2.4.1 生成器的一段塔文本：<paramref name="Start"/> 为本段在项列表中的起点；<paramref name="Travel"/> 为真时起点那一项是
-/// <c>merge_tcr</c> 插的 F7200 空移（写在本段段头之前）。
-/// </summary>
-public readonly record struct TowerPiece241(int Start, bool Travel);
-
 /// <summary>S4 的结局〔Core TowerS4.hpp S4State 的 active、off_reason、skipped_layers、first_skipped_z〕。</summary>
 internal sealed record TowerS4Report(bool Active, S4OffReason OffReason, int SkippedLayers, double FirstSkippedZ);
 
@@ -1094,16 +1022,6 @@ public sealed class TowerPlan : ICanonicalWritable
     /// <summary>普通塔按粘附类别分块：各层不做 180° 镜像（方向恒为 +1）。不进规范写出（层的方向与带已写）。</summary>
     internal bool CategoryBlocks { get; init; }
 
-    /// <summary>官方 2.4.1 生成器的塔：占地取全部塔层的实际挤出外缘。不进规范字节。</summary>
-    internal bool Official241 { get; init; }
-
-    /// <summary>官方 2.4.1 生成器且开墙缺口（<c>wipe_tower_wall_gap</c>）：换刀段写出换头前停在塔外 3 mm、换头后绕回。Lix 一支恒为假。不进规范字节。</summary>
-    internal bool WallGap241 { get; init; }
-
-    /// <summary>官方 2.4.1 生成器的 φ = <c>wipe_tower_extra_flow</c> ÷ 100（float）：冲刷段 <c>;WIDTH</c> 注释按 w·φ〔WipeTower2.cpp〕，首层也是。Lix 一支为
-    /// 1。不进规范字节。</summary>
-    internal float ExtraFlow241 { get; init; } = 1f;
-
     /// <summary>作业报告用的规划数据：S4 状态与各塔层规划深。不进规范写出。</summary>
     internal TowerReport? Report { get; init; }
 
@@ -1121,7 +1039,7 @@ public sealed class TowerPlan : ICanonicalWritable
             layers[i] = _layers[i].Rotated(r);
         }
 
-        return new TowerPlan(Id, _serves, Inner, Outer, WallPitchNm, WallLoops, HeightNm, layers) { Rotation = r, Report = Report, CategoryBlocks = CategoryBlocks, Official241 = Official241, WallGap241 = WallGap241, ExtraFlow241 = ExtraFlow241 };
+        return new TowerPlan(Id, _serves, Inner, Outer, WallPitchNm, WallLoops, HeightNm, layers) { Rotation = r, Report = Report, CategoryBlocks = CategoryBlocks };
     }
 
     public ReadOnlySpan<FilamentId> Serves => _serves;

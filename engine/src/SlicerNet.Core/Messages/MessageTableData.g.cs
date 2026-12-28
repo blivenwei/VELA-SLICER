@@ -8,7 +8,7 @@ namespace SlicerNet.Core.Messages;
 internal static class MessageTableData
 {
     /// <summary>SHA-256 of S-MSG-001 section 4 this table was generated from.</summary>
-    public const string SourceSha256 = "63b7beb8b7f45b76e0af157c369eb4ae6c355839a0f1dbfd667755d5bc56bf30";
+    public const string SourceSha256 = "b01383304c6f8387e3dcc8d04c3b90237ed4f36b2fe4e202258fffd0ae2dd3bf";
 
     public static MessageEntry[] Create() =>
     [
@@ -193,7 +193,6 @@ internal static class MessageTableData
         new("E-SELFCHECK.retract_overlap", MessageSyntax.Named, "filament {filament} advanced only {advance} mm between tool change #{k} and its previous one, less than its tool-change retraction of {retract} mm, which the slicer's plan did not foresee; the original slicer has no such check", ["filament", "k", "advance", "retract"], null, null),
         new("E-SELFCHECK.support_overlap", MessageSyntax.Named, "support of {object} (instance {instance}) at layer {layer} (z {z} mm): {area_mm2} mm2 of the support lay within the minimum clearance to the part or to another obstacle on the plate; that part of the support was removed and the slice continued", ["object", "instance", "layer", "z", "area_mm2"], null, null),
         new("E-SELFCHECK.tower_bound", MessageSyntax.Named, "the tool-change tower came out larger than its pre-slice upper bound ({detail}); the final tower checks and the collision simulation use the actual tower", ["detail"], null, null),
-        new("E-SELFCHECK.unload_short", MessageSyntax.Named, "unload of toolchange #{k} wrote {written} mm³, {pct}% less than required; the official 2.4.1 tower generator stops at the top of the unload box the same way", ["k", "written", "pct"], null, null),
         new("E-SLC-BOOLEAN-UNAVAILABLE.crossing", MessageSyntax.Named, "rings cross; exact boolean with snap rounding is not available until the GEO region pipeline is merged", [], null, null),
         new("E-SLC-CONFIG-MISSING.slicing_mode", MessageSyntax.Named, "slicing_mode: unknown value {mode}", ["mode"], null, null),
         new("E-SLC-CONFIG-MISSING.status", MessageSyntax.Named, "{key}: {status} (no value is assumed)", ["key", "status"], null, null),

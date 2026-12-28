@@ -145,7 +145,7 @@ public sealed record SupportParameterInputs
 
     public required int TreeWallCount { get; init; }
 
-    /// <summary>有机树照 Bambu（宿主开关 <c>u1tco_bambu_tree_support</c>）：尖端直径下限取支撑线宽、
+    /// <summary>有机树照 Bambu（<see cref="BambuOrganicTree"/>，恒开）：尖端直径下限取支撑线宽、
     /// 尖端外扩恒加半线宽〔Bambu TreeSupportCommon.hpp、TreeSupport3D.cpp〕。读哪套分枝键、慢角与顶部比例由调用方换好。</summary>
     public bool BambuTree { get; init; }
 

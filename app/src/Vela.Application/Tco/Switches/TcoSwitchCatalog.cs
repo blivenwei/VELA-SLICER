@@ -83,9 +83,6 @@ public sealed class TcoSwitchCatalog
         ["u1tco_progress_markers"] = "Adds progress messages to the print file so print time estimates can learn from real prints.",
         ["u1tco_time_model"] = "Estimates the print time with a model made for the U1.",
         ["u1tco_skip_tower_ironing"] = "Trial: after a head change the nozzle no longer scrubs in a small square on the prime tower before purging. The original does this to wipe off filament that oozed while the head was parked.",
-        ["u1tco_bambu_tree_support"] = "Organic tree support with fewer trunks that merge earlier: thin trunks get a single wall and thick ones a second wall only above a diameter set by the filament's impact strength, trunks get a small foot on the plate and hollow trunks get lightning infill inside. Uses noticeably less support material and time and is easier to remove. Turn off to go back to the previous tree.",
-        ["u1tco_tower_official_241"] = "After a head change the old head wipes on the tower while it retracts and then leaves quickly, instead of walking back along the tower. Saves time on prints with many head changes. Turn off to go back to the previous tower moves. Projects saved before this option keep the previous moves.",
-        ["u1tco_tower_unified_wall_filament"] = "When on, the prime tower's outer wall is printed with the same filament on every layer where possible (the most used filament of the most used material type on the tower). When different materials such as PLA and PETG share a print, this keeps the tower wall layers from parting and the tower from falling over.",
     };
 
     public const string UnknownDescription = "An option added by a newer slicing engine; this version has no description for it.";

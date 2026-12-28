@@ -116,6 +116,26 @@ public sealed class EffectiveValue
         return ConfigValueFactory.ToLineText(Key, Shape == ValueShape.Raw ? ConfigValue.RawText(texts[0]) : ConfigValue.Scalar(texts[0]));
     }
 
+    /// <summary>Same value as read: shape, texts, missing slots, unparsed reason and the separator of the text form; the layers it came from are not compared.</summary>
+    internal bool SameAs(EffectiveValue other)
+    {
+        if (Shape != other.Shape || Top.Separator != other.Top.Separator || !string.Equals(UnparsedReason, other.UnparsedReason, StringComparison.Ordinal)
+            || !texts.AsSpan().SequenceEqual(other.texts) || sources.Length != other.sources.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < sources.Length; i++)
+        {
+            if (sources[i].IsMissing != other.sources[i].IsMissing)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     internal static EffectiveValue Unparsed(string key, KeyDefinition? def, ConfigValue top, int layer, string reason)
     {
         string text = ConfigValueFactory.ToLineText(key, top);

@@ -59,9 +59,9 @@ internal static class ConicalOverhang
         var instances = new SortedDictionary<(int Obj, int Inst), List<GroupPlan>>();
         foreach (GroupPlan g in plan.Groups)
         {
-            if (g.Planned is not null)
+            if (g.Planned is not null || plan.IsCopy(g))
             {
-                continue; // 按区域合层的实例已在细层影子规划上做过
+                continue; // 按区域合层的实例已在细层影子规划上做过；副本取来源的结果
             }
 
             var key = (g.Key.ObjectIndex.Value, g.Key.Instance.Value);

@@ -99,6 +99,21 @@ internal sealed class SupportStage : StageBody
 
     internal override object? ReuseHint => _reuseHint;
 
+    /// <summary><see cref="TowerView"/>、<see cref="TowerObjectViews"/> 不记读键（<c>M4StageBodies</c>），由这里代为比较：<see cref="Generate"/> 只经 <see cref="SupportTowerReads.Read"/> 用它们。支撑不生效时不读，为 null。</summary>
+    internal override object? ValueReads(PipelineRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        if (!HeavyWhenStartedEarly || GenerationView is not { } view || TowerView is not { } tower)
+        {
+            return null;
+        }
+
+        ObjectTable objects = run.Objects ?? throw new InvalidOperationException("object table not available at the support stage");
+        long first = SupportConfigLength(view, "initial_layer_print_height");
+        long layer = Pipeline.Stages.SupportAndPreSliceStage.TowerLayerNm(objects, _inputs.ObjectLayers, SupportConfigLength(view, "layer_height"));
+        return SupportTowerReads.Read(tower, _inputs.UsedFilamentsAll, objects, first, layer, TowerObjectViews);
+    }
+
     internal static readonly System.Threading.AsyncLocal<Action<string>?> ReuseGateProbe = new();
 
     /// <summary>
@@ -446,7 +461,7 @@ internal sealed class SupportStage : StageBody
         long first = SupportConfigLength(view, "initial_layer_print_height");
         // 塔上界按各物体的最小层高估（与 P2 预查同一函数）。
         long layer = Pipeline.Stages.SupportAndPreSliceStage.TowerLayerNm(objects, _inputs.ObjectLayers, SupportConfigLength(view, "layer_height"));
-        ModelVolumeEnvironment env = ModelVolumeEnvironment.Create(tower, _inputs.UsedFilamentsAll, objects, first, layer, bed, dock, TowerObjectViews);
+        var env = new ModelVolumeEnvironment(bed, dock, SupportTowerReads.Read(tower, _inputs.UsedFilamentsAll, objects, first, layer, TowerObjectViews), objects);
         // 同盘物体分属不同生成器（如全局有机树、某些物体覆盖为普通支撑）：原版逐物体按本物体的 support_type / 样式选生成器〔Lix 3bd21e04、上游 2.5.2 PrintObject.cpp
         // generate_support_material → SupportMaterial / TreeSupport::generate〕。各生成器只管自己的物体，结果并成一张支撑计划（D-SUP-012）。
         SupportPass? PassOf(ConfigView v) =>
@@ -751,10 +766,10 @@ internal sealed class SupportStage : StageBody
             run.ReplaceOutputLayers(final);
         }
 
-        foreach (NormalSupport.GroupResult g in result.Groups)
+        foreach ((ObjectIndex o, InstanceIndex i, NormalSupport.GroupResult g) in ModelVolumeAssembly.PerObject(result.Groups, static g => g.Group))
         {
-            string name = objects[g.Group.ObjectIndex].Name;
-            string instance = g.Group.Reference.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string name = objects[o].Name;
+            string instance = i.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
             foreach ((int layer, double mm2) in g.Dropped)
             {
                 run.StageWarnings.Warn(SupportWarnings.OverhangUnsupported, default, Messages.MessageTable.Text(
@@ -926,10 +941,10 @@ internal sealed class SupportStage : StageBody
             run.ReplaceOutputLayers(final);
         }
 
-        foreach (ClassicSupport.GroupResult g in result.Groups)
+        foreach ((ObjectIndex o, InstanceIndex i, ClassicSupport.GroupResult g) in ModelVolumeAssembly.PerObject(result.Groups, static g => g.Group))
         {
-            string name = objects[g.Group.ObjectIndex].Name;
-            string instance = g.Group.Reference.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string name = objects[o].Name;
+            string instance = i.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
             foreach (KernelFallback f in g.Fallbacks)
             {
                 run.StageWarnings.Warn(SupportWarnings.KernelFallback, default, KernelFallbackMessage(name, instance, f));

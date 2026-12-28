@@ -50,6 +50,12 @@ public interface IRegionCombos
     public RegionConfigRef? UniformEntry(ObjectIndex obj) => null;
 
     /// <summary>
+    /// 两个内容相同的物体的区域表项是否也逐项相同（D-PERF-011 2.2）：逐零件另编号的表项（逐零件渐变）各物体不同，不能共用切片结果。
+    /// 缺省只认同一物体。
+    /// </summary>
+    internal bool SameEntries(ObjectIndex a, ObjectIndex b) => a == b;
+
+    /// <summary>
     /// 表项 <paramref name="entry"/> 是否为原版 <c>Layer::merged</c> 不并入的"减料体"配置（同 <see cref="ComboResult.EmptyVolume"/>）〔Lix Layer.cpp〕；
     /// 供不走组合剖分的物体（各区域读同一表项）用。
     /// </summary>
@@ -61,6 +67,11 @@ public interface IRegionCombos
     /// 涂色配置与父区域相同（别名）、根零件未涂色或组合未枚举时为 null。
     /// </summary>
     public ComboResult? Painted(ObjectIndex obj, long sliceZNm, PartIndex part, ReadOnlySpan<PartIndex> modifiers, FilamentId painted) => null;
+
+    /// <summary>
+    /// 涂色物体里自己写明了耗材的修饰体（零件号 → 耗材、是不是文字工具做的文字），至少有一个是文字时才给出，否则为 null。文字修饰体的范围内不涂色（D-TXT-002 第 8 节）。
+    /// </summary>
+    internal IReadOnlyDictionary<int, (FilamentId Filament, bool Text)>? FilamentModifiers(ObjectIndex obj) => null;
 
     /// <summary>
     /// 没有组合键来源的区域（锥体改写新增）按其解析结果 <paramref name="parent"/> 求涂色区域：取本高度范围段内解析结果与之相同（表项、区域耗材、用途耗材）、

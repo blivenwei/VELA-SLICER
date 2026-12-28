@@ -35,6 +35,9 @@ public sealed partial class MainWindow
     internal Task TransformCommits => Task.WhenAll(transformFlush ?? Task.FromResult(new KernelResult(ErrorCode.Success)), sceneFollow);
     /// <summary>Moves shown but not yet synchronised with the engine (or a synchronisation running), prime tower drops included.</summary>
     internal bool TransformsPending => editor.TransformsPending || TowerMovesPending;
+    /// <summary>As <see cref="TransformsPending"/>, or a new prime tower is on its way to its place: an operation that works on the scene
+    /// as it is now calls <see cref="FlushTransformsAsync"/> first.</summary>
+    private bool SceneSettling => TransformsPending || !editor.TowersPlaced.IsCompleted;
 
     internal JsonElement? ShownSceneJson => AssemblyViewActive && AssemblySceneJson is { } assembly ? assembly : editor.ShownSceneJson;
     private JsonElement? DisplayedSceneJson => displayedScene ?? editor.SceneJson;
@@ -121,7 +124,10 @@ public sealed partial class MainWindow
     {
         // Prime tower drops still being applied are part of what is shown: whatever needs the engine's state waits for them first.
         if (TowerMoveOperation is { IsCompleted: false } towers) await towers;
-        return await FlushModelTransformsAsync();
+        var result = await FlushModelTransformsAsync();
+        // The scene shown after it may have brought a new prime tower: its place belongs to the step before what comes next.
+        await editor.TowersPlaced;
+        return result;
     }
 
     private async Task<KernelResult> FlushModelTransformsAsync()

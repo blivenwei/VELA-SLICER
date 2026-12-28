@@ -26,6 +26,7 @@ public sealed partial class MainWindow
         var (catalog, users, failed) = await DeviceFilamentListsAsync();
         if (closing || !ReferenceEquals(deviceMonitor, monitor)) return;
         var memory = await Task.Run(() => DeviceFilamentMemory.LoadAsync(printerKey));
+        var flow = await Task.Run(Vela.Application.Device.FlowCalibrationStore.InDirectory(CalibrationRoot).Load);
         var status = monitor.Current.Status;
         var filament = status?.Filament(head);
         var nozzle = status?.Heater(PrinterStatusSnapshot.HeaterObjectOf(head))?.NozzleDiameter;
@@ -33,7 +34,8 @@ public sealed partial class MainWindow
         var (user, system) = DeviceFilamentPresets.Choices(catalog, users, printer);
         var shown = DeviceFilamentPresets.Shown([.. user, .. system], memory[head], filament, catalog, printer);
         var request = new DeviceFilamentRequest(head, filament, nozzle, user, system, shown, failed, status?.IsJobActive == true,
-            setting => CheckDeviceCommand(DeviceCommand.SetFilament(head, setting)));
+            setting => CheckDeviceCommand(DeviceCommand.SetFilament(head, setting)),
+            FlowCalibrationOf(flow.Value, monitor, head));
         var dialog = new DeviceFilamentDialog(request);
         OpenDeviceFilamentDialog = dialog;
         DeviceFilamentResult? answer;
@@ -49,6 +51,10 @@ public sealed partial class MainWindow
         }
         await ApplyDeviceFilamentAsync(head, printerKey, filament, users, answer);
     }
+
+    /// <summary>Whether the printer measured the K the head uses now; null when the records could not be read.</summary>
+    private static FlowCalibrationState? FlowCalibrationOf(FlowCalibrationFile? file, Vela.Application.Device.Agents.IPrinterMonitor monitor, int head) =>
+        file is null ? null : FlowCalibrationState.Of(file, monitor.Current.Info?.Hostname ?? monitor.Address.BaseUri.Host, monitor.Current.Status, head);
 
     /// <summary>slicer-cli `ui device_filament` (test only): the material settings window for a simulated head with this
     /// instance's real preset lists. Nothing is ever sent: Confirm only closes it. Ends when the window closes.</summary>

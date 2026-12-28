@@ -31,7 +31,7 @@ internal static class SupportConfig
         "filament_type",
         "flush_volumes_matrix",
         "raft_expansion", "raft_contact_distance", "initial_layer_print_height",
-        Config.U1tcoSwitches.BambuTreeSupportKey, "impact_strength_z",
+        "impact_strength_z",
     ];
 
     internal static IReadOnlyList<string> GenerationKeys()
@@ -145,8 +145,13 @@ internal static class SupportConfig
 
         // lightning 对有机树不适用，原版告警后按 rectilinear 出线〔Lix：Print.cpp、SupportParameters.hpp〕。
         string basePattern = Text(v, "support_base_pattern") is "lightning" ? "rectilinear" : Text(v, "support_base_pattern");
+
+        // 有机树的分枝参数：Bambu 版读经典树的分枝键、慢角固定 25°、顶部比例固定 30%〔Bambu TreeSupportCommon.hpp〕；带 organic 后缀的键、tree_support_angle_slow、
+        // tree_support_top_rate 只有 Orca 版读。
+        bool bambu = BambuOrganicTree.On;
         var inputs = new SupportParameterInputs
         {
+            BambuTree = bambu,
             SupportType = Text(v, "support_type"),
             SupportStyleText = Text(v, "support_style"),
             ObjectHasCustomLayering = customLayering,
@@ -184,13 +189,13 @@ internal static class SupportConfig
             MaxOuterWallLineWidthNm = maxOuter,
             FirstLayerExpansionNm = SignedMm(v, "raft_first_layer_expansion"),
             FirstLayerDensityPercent = Percent(v, "raft_first_layer_density"),
-            BranchAngleDeg = Num(v, "tree_support_branch_angle_organic"),
-            AngleSlowDeg = Num(v, "tree_support_angle_slow"),
+            BranchAngleDeg = Num(v, bambu ? "tree_support_branch_angle" : "tree_support_branch_angle_organic"),
+            AngleSlowDeg = bambu ? BambuAngleSlowDeg : Num(v, "tree_support_angle_slow"),
             BranchDiameterAngleDeg = Num(v, "tree_support_branch_diameter_angle"),
-            BranchDiameterNm = Mm(v, "tree_support_branch_diameter_organic", -1),
-            BranchDistanceNm = Mm(v, "tree_support_branch_distance_organic", -1),
+            BranchDiameterNm = Mm(v, bambu ? "tree_support_branch_diameter" : "tree_support_branch_diameter_organic", -1),
+            BranchDistanceNm = Mm(v, bambu ? "tree_support_branch_distance" : "tree_support_branch_distance_organic", -1),
             TipDiameterNm = Mm(v, "tree_support_tip_diameter", -1),
-            TopRatePercent = Percent(v, "tree_support_top_rate"),
+            TopRatePercent = bambu ? BambuTopRatePercent : Percent(v, "tree_support_top_rate"),
             TreeWallCount = Int(v, "tree_support_wall_count"),
             MinFeatureSizePercent = Percent(v, "min_feature_size"),
             NozzleNm = nozzleOf,
@@ -206,21 +211,7 @@ internal static class SupportConfig
     internal static OrganicSupport.ObjectSettings Build(ConfigView v, FilamentMap map, IReadOnlyList<int> used, bool customLayering, ConfigView? global = null)
     {
         (SupportParameterInputs inputs, string basePattern) = ReadInputs(v, map, used, customLayering);
-        bool bambu = BambuTreeOn(v);
-        if (bambu)
-        {
-            // Bambu 版读经典树的分枝键、慢角固定 25°、顶部比例固定 30%〔Bambu TreeSupportCommon.hpp〕。
-            inputs = inputs with
-            {
-                BambuTree = true,
-                BranchAngleDeg = Num(v, "tree_support_branch_angle"),
-                AngleSlowDeg = BambuAngleSlowDeg,
-                BranchDiameterNm = Mm(v, "tree_support_branch_diameter", -1),
-                BranchDistanceNm = Mm(v, "tree_support_branch_distance", -1),
-                TopRatePercent = BambuTopRatePercent,
-            };
-        }
-
+        bool bambu = inputs.BambuTree;
         CommonSupportParameters common = SupportParameters.DeriveCommon(inputs);
         if (bambu)
         {
@@ -937,10 +928,6 @@ internal static class SupportConfig
 
     /// <summary>耗材预设缺 <c>impact_strength_z</c> 时的取值：Bambu 全部耗材继承的 fdm_filament_common.json 的 10。</summary>
     internal const double ImpactStrengthZMissing = 10;
-
-    /// <summary>有机树照 Bambu（宿主开关）：出现且为 1 才开，缺键为关（Orca 版）。</summary>
-    internal static bool BambuTreeOn(ConfigView v) =>
-        v.GetText(Config.U1tcoSwitches.BambuTreeSupportKey) is { IsOk: true } r && SupportRuleEval.Elements(r.Value)[0].Trim() is "1" or "true";
 
     /// <summary>双圈门槛直径（mm）〔Bambu SupportParameters.hpp〕：支撑耗材（从 1 起）的 <c>impact_strength_z</c>；跟随当前（0）时取本盘所用耗材中最小者。缺键、缺元素或读不出取
     /// <see cref="ImpactStrengthZMissing"/>。</summary>

@@ -96,6 +96,7 @@ public sealed partial class MainWindow
         page.Camera.SetIdle(!cameraRequested, null);
         page.CommandRequested += command => DeviceCommandTask = RunDeviceCommandAsync(command);
         page.FilamentSlotRequested += head => { if (DeviceFilamentTask is not { IsCompleted: false }) DeviceFilamentTask = OpenDeviceFilamentAsync(head); };
+        page.SkipPartsRequested += () => PartSkipTask = OpenPartSkipAsync(null);
         page.SelectionChanged += () => page.ApplyGate(CheckDeviceCommand);
         devicePage = page;
         HookAgentViews(page);
@@ -220,7 +221,7 @@ public sealed partial class MainWindow
         UpdateDeviceStorage();
         if (sharedDevice is { } connection)
             DesktopDeviceRuntime.Shared.SetPollDemand(connection, deviceObserverId, closing ? null
-                : PrintSendTask is { IsCompleted: false } || IsPresentationActive && (IsDevicePageShown || PrintDialog is not null)
+                : PrintSendTask is { IsCompleted: false } || IsPresentationActive && (IsDevicePageShown || PrintDialog is not null || OpenPartSkipDialog is not null)
                     ? DeviceVisiblePollInterval : DeviceHiddenPollInterval);
         if (IsPresentationActive) { RenderDevice(); RenderUploadQueue(); RenderPrintPresentation(); }
     }
@@ -232,6 +233,7 @@ public sealed partial class MainWindow
         devicePage.Render(monitor?.Address ?? LoadDeviceAddress(), monitor?.Current);
         UpdateLiveViewEntry(monitor?.Address, monitor?.Current?.Status);
         devicePage.ApplyGate(CheckDeviceCommand);
+        RenderPartSkip(monitor?.Current);
         if (deviceController is { } controller) devicePage.RenderCommandLog(controller.Log);
         if (devicePage.Selector.IsOpen) RefreshDeviceSelector();
         UpdateCamera();
@@ -272,6 +274,8 @@ public sealed partial class MainWindow
         if (!IsPresentationActive) return record;
         var text = record.Outcome switch
         {
+            DeviceCommandOutcome.Sent when command.Kind == DeviceCommandKind.SkipParts => string.Format(System.Globalization.CultureInfo.CurrentCulture,
+                LocalText.Get("The printer was told to skip {0} parts."), command.Parts.Length),
             DeviceCommandOutcome.Sent => string.Format(System.Globalization.CultureInfo.CurrentCulture, LocalText.Get("Sent: {0}"), (record.Script ?? command.ToString()).Replace("\n", "; ", StringComparison.Ordinal)),
             DeviceCommandOutcome.Refused => DeviceControlPanel.RefusalText(record.Refusal),
             _ => string.Format(System.Globalization.CultureInfo.CurrentCulture, LocalText.Get("The printer did not accept the command: {0}"), record.Detail),

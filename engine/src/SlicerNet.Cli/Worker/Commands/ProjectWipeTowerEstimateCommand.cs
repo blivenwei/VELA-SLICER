@@ -7,7 +7,7 @@ namespace SlicerNet.Cli.Worker.Commands;
 
 /// <summary>
 /// <c>project-wipe-tower-estimate</c>（W-131，D-TWC-010）：工程一块盘的擦料塔占位。载荷同 <c>project-scene-validation</c>（绑定 + <c>plateEntityId</c>），另收可选
-/// <c>x</c>、<c>y</c>（数，盘内坐标）。按切片的写法派生该盘（塔位向量收窄为本盘一项，D-TWC-009）、平移到原点 0，再照 <c>wipe-tower-estimate</c> 求；
+/// <c>x</c>、<c>y</c>（数，盘内坐标）与 <c>optimalSpacing</c>（数，0–1000 mm：另求自动摆塔的位置，应答多 <c>optimal</c>；D-TWC-011）。按切片的写法派生该盘（塔位向量收窄为本盘一项，D-TWC-009）、平移到原点 0，再照 <c>wipe-tower-estimate</c> 求；
 /// 应答同 <c>wipe-tower-estimate</c>，<c>plate</c> 为该盘的文件序号（工程塔位向量的下标）。该盘没有实例时 <c>{visible:false, reason:"emptyPlate"}</c>。只读。
 /// 照官方 2.4.1 <c>GLCanvas3D::reload_scene</c> 逐盘画塔（原版不分模型与工程）。
 /// </summary>
@@ -58,6 +58,18 @@ internal sealed class ProjectWipeTowerEstimateCommand : IWorkerCommand
             }
         }
 
+        double? optimalSpacing = null;
+        if (request.Payload.TryGetProperty("optimalSpacing", out JsonElement spacing) && spacing.ValueKind != JsonValueKind.Null)
+        {
+            if (!WipeTowerEstimate.IsOptimalSpacing(spacing))
+            {
+                ProjectCommandSupport.Reply(request, context, "InvalidArgument", "optimalSpacing must be a number from 0 to 1000 (mm).");
+                return true;
+            }
+
+            optimalSpacing = spacing.GetDouble();
+        }
+
         DocumentState current = authority.Session.Current;
         foreach (DocumentPlate p in current.Plates)
         {
@@ -76,7 +88,7 @@ internal sealed class ProjectWipeTowerEstimateCommand : IWorkerCommand
         WipeTowerPlacement placement;
         try
         {
-            placement = WipeTowerEstimate.Estimate(ProjectLoad.ValidationView(derived, plan!), derived.Config, x, y, plate: 0, vectorIndex: plan!.FileIndex);
+            placement = WipeTowerEstimate.Estimate(ProjectLoad.ValidationView(derived, plan!), derived.Config, x, y, plate: 0, vectorIndex: plan!.FileIndex, optimalSpacing: optimalSpacing);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
         {

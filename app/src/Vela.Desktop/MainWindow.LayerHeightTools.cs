@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         }
         if (layerHeightPanel?.IsVisible == true && (layerHeightRevision != editor.Document.Revision || !Equals(layerHeightSelection, editor.Selection) || SurgerySelectionReason(true) is not null)) CloseLayerHeightTool();
     }
-    private void CloseLayerHeightTool() { if (!layerHeightApplying && layerHeightPanel is not null) layerHeightPanel.IsVisible = false; }
+    private void CloseLayerHeightTool() { if (!layerHeightApplying && layerHeightPanel is not null) { layerHeightPanel.IsVisible = false; ReleaseHeldTower(); } }
     private bool TryHandleLayerHeightToolKey(Key key)
     {
         if (key != Key.Escape || layerHeightPanel?.IsVisible != true) return false;

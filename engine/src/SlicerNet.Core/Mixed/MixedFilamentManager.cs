@@ -23,6 +23,12 @@ internal sealed partial class MixedFilamentManager
     /// <summary>混色行（可直接增删改，同原版 <c>mixed_filaments()</c>）。</summary>
     public List<MixedFilament> MixedFilaments { get; } = [];
 
+    /// <summary>设置与各行逐字段相同。</summary>
+    internal bool SameAs(MixedFilamentManager other) =>
+        _nextStableId == other._nextStableId && GradientMode == other.GradientMode && HeightLowerBound.Equals(other.HeightLowerBound)
+        && HeightUpperBound.Equals(other.HeightUpperBound) && AdvancedDithering == other.AdvancedDithering
+        && Pipeline.SliceBase.Each(MixedFilaments, other.MixedFilaments, static (a, b) => a.SameAs(b));
+
     // ---- 内部工具 ----
 
     private static ulong CanonicalPairKey(uint a, uint b)

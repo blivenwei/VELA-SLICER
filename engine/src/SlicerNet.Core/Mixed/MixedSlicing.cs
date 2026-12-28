@@ -236,6 +236,27 @@ internal sealed class MixedSlicing
     /// <summary>表面浮雕混色夺取的物体：物体下标 → 全部 use_surface 可打印零件（零件下标，投影深度 mm）；没有时为 null。由 <c>MixGuard.SurfaceEmbossObjects</c> 求出。</summary>
     internal IReadOnlyDictionary<int, (int Part, double DepthMm)[]>? SurfaceEmboss { get; set; }
 
+    /// <summary>两份混色设置在切片期给出相同的结果（D-PERF-012）：逐字段比；<see cref="WallLoopsOf"/> 直接读区域表项的键，按前 <paramref name="entries"/> 个表项逐个求值比较。</summary>
+    internal bool SameAs(MixedSlicing other, int entries)
+    {
+        if (Physical != other.Physical || Total != other.Total || BiasOn != other.BiasOn || LocalZ != other.LocalZ || !_offsetLimit.AsSpan().SequenceEqual(other._offsetLimit)
+            || !Pipeline.SliceBase.Lists(_components, other._components) || !Setup.SameAs(other.Setup) || (WallLoopsOf is null) != (other.WallLoopsOf is null)
+            || !Pipeline.SliceBase.SameOrNull(SurfaceEmboss, other.SurfaceEmboss, static (a, b) => Pipeline.SliceBase.Pairs(a, b, Pipeline.SliceBase.Items)))
+        {
+            return false;
+        }
+
+        for (int e = 0; e < entries && WallLoopsOf is { } loops; e++)
+        {
+            if (loops(new RegionConfigRef(e)) != other.WallLoopsOf!(new RegionConfigRef(e)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>六个用途有虚拟号。</summary>
     public bool AnyVirtual(RoleFilaments roles) =>
         IsVirtual(roles.OuterWall) || IsVirtual(roles.InnerWall) || IsVirtual(roles.Sparse) || IsVirtual(roles.Solid) || IsVirtual(roles.Top) || IsVirtual(roles.Bottom);

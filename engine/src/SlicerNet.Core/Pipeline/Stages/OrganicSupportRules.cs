@@ -35,8 +35,8 @@ internal static class OrganicSupportRules
             "support_type", "support_style", "support_top_z_distance", "support_interface_top_layers",
             "support_filament", "support_interface_filament", "nozzle_diameter", "support_line_width", "line_width", "initial_layer_line_width",
             "enable_prime_tower", "extruder_layer_height",
-            "tree_support_branch_angle_organic", "tree_support_angle_slow", "tree_support_branch_diameter_angle", "tree_support_branch_diameter_organic",
-            "tree_support_tip_diameter", "tree_support_wall_count", "tree_support_top_rate", "layer_height", "initial_layer_print_height",
+            "tree_support_branch_angle", "tree_support_branch_diameter_angle", "tree_support_branch_diameter", "tree_support_branch_distance",
+            "tree_support_tip_diameter", "tree_support_wall_count", "layer_height", "initial_layer_print_height",
             "support_base_pattern", "support_interface_pattern", "support_interface_loop_pattern", "support_nozzle_diameter", "support_base_material",
             "support_interface_material", "filament_type", "filament_soluble",
             "independent_support_layer_height", "thick_bridges",
@@ -201,45 +201,20 @@ internal static class OrganicSupportRules
         }
     }
 
-    /// <summary>SUPPORT_TREE_PARAM_RANGE：树支撑参数读不出，或 <c>tree_support_top_rate</c> ≤ 0（尖端间距无定义，原版以它作除数）。只报第一处。区间外的值照原版收回、不判。</summary>
+    /// <summary>SUPPORT_TREE_PARAM_RANGE：有机树要读的参数读不出。只报第一处。区间外的值照原版收回、不判。有机树恒照 Bambu 生成（<see cref="Support.BambuOrganicTree"/>），
+    /// 带 organic 后缀的分枝键、<c>tree_support_angle_slow</c>、<c>tree_support_top_rate</c> 不读，也不判（顶部比例固定 30%，尖端间距总有定义）。</summary>
     private static void JudgeTreeRange(ConfigView view, List<SupportReason> r)
     {
-        string? Hit()
+        // 区间外的值照原版收回（SupportParameters.Derive 与 Lix TreeSupportCommon.hpp 同一做法），不再判不支持；层高 0.08～0.3、壁数 0～2 的第一期范围同撤。读不出照旧判（原版同样加载失败）。
+        foreach (string key in (string[])["tree_support_branch_angle", "tree_support_branch_diameter_angle", "tree_support_branch_diameter",
+            "tree_support_branch_distance", "tree_support_tip_diameter", "tree_support_wall_count"])
         {
-            string? Num(string key, out double v, bool percentOk = false)
+            ConfigRead<string> t = view.GetText(key);
+            if (t.IsOk ? !SupportRuleEval.TryNumber(SupportRuleEval.Elements(t.Value)[0].Trim(), out _, out _) : t.Status != ReadStatus.Missing)
             {
-                v = 0;
-                ConfigRead<string> t = view.GetText(key);
-                if (!t.IsOk)
-                {
-                    return t.Status == ReadStatus.Missing ? null : key + "=" + Unreadable;
-                }
-
-                string e = SupportRuleEval.Elements(t.Value)[0].Trim();
-                return SupportRuleEval.TryNumber(e, out v, out bool pct) && (percentOk || !pct) ? null : key + "=" + Unreadable;
+                r.Add(SupportRuleEval.Reason("config", "tree_param_out_of_range", key + "=" + Unreadable, "SUPPORT_TREE_PARAM_RANGE.range"));
+                return;
             }
-
-            // 区间外的值照原版收回（SupportParameters.Derive 与 Lix TreeSupportCommon.hpp 同一做法），不再判不支持；层高 0.08～0.3、壁数 0～2 的第一期范围同撤。读不出照旧判（原版同样加载失败）。
-            foreach (string key in (string[])["tree_support_branch_angle_organic", "tree_support_angle_slow", "tree_support_branch_diameter_angle",
-                "tree_support_branch_diameter_organic", "tree_support_tip_diameter", "tree_support_wall_count"])
-            {
-                if (Num(key, out _, percentOk: true) is string unreadable)
-                {
-                    return unreadable;
-                }
-            }
-
-            if (Num("tree_support_top_rate", out double rate, percentOk: true) is string u8)
-            {
-                return u8;
-            }
-
-            return rate <= 0 ? "tree_support_top_rate=" + Fmt(rate) : null;
-        }
-
-        if (Hit() is string value)
-        {
-            r.Add(SupportRuleEval.Reason("config", "tree_param_out_of_range", value, "SUPPORT_TREE_PARAM_RANGE.range"));
         }
     }
 
@@ -269,7 +244,4 @@ internal static class OrganicSupportRules
 
     /// <summary>SUPPORT_RESTRICTION_REFUSED 的 <c>{reason}</c>：限定判定要读的键缺失或读不出。</summary>
     private static Messages.MessageArg Problem(string key) => ("reason", key + " has no value or cannot be read");
-
-
-    private static string Fmt(double v) => FormattableString.Invariant($"{v}");
 }

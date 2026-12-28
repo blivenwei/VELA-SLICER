@@ -97,8 +97,8 @@ public sealed partial class MainWindow
             if (outcome.Changed) ApplySceneChange(); else UpdateAvailability();
             if (!quietWhenAllRepaired || outcome.Failed.Count > 0) PushRepairNotice(RepairNotice(outcome), stays: true);
             foreach (var notice in outcome.Notices)
-                Notifications.Push(new Notification { Kind = NotificationKind.Custom, Level = NotificationLevel.Warning, Text = LocalText.Get(notice), Key = "repair-paint",
-                    DurationSeconds = NotificationCenter.StandardDuration(NotificationLevel.Warning) });
+                Notifications.Push(new Notification { Kind = NotificationKind.Custom, Level = NotificationLevel.PrintInfo, Text = LocalText.Get(notice), Key = "repair-paint",
+                    DurationSeconds = NotificationCenter.StandardDuration(NotificationLevel.PrintInfo) });
             LayoutNotificationStack();
         }
         else if (result.ErrorCode == ErrorCode.Cancelled)

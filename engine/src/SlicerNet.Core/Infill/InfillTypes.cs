@@ -431,9 +431,6 @@ public sealed class InfillUnitResult : ICanonicalWritable
     /// 供写出器回抽判定。没有时为空表。不进规范字节（由 P4 / P6 几何确定地导出）。</summary>
     public IReadOnlyList<IReadOnlyList<InternalBlock>> InternalAreas { get; internal set; } = [];
 
-    /// <summary>逐区域的稀疏填充密度（%，与 <see cref="Regions"/> 逐项对应），供作业报告的影子统计。不进规范字节。</summary>
-    public IReadOnlyList<double> SparseDensities { get; internal set; } = [];
-
     public void WriteCanonical(CanonicalWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);

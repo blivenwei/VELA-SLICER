@@ -41,8 +41,14 @@ public sealed class Notification
     public Func<bool>? Action { get; init; }
     public string? Key { get; init; }
     public string? ObjectKey { get; init; }
-    /// <summary>Seconds before fading out; 0 never fades.</summary>
-    public int DurationSeconds { get; init; }
+    /// <summary>Seconds before fading out; 0 never fades. Not given: a yellow warning takes its standard time (owner 2026-12-27; Bambu
+    /// Studio keeps it), every other level never fades. A warning about a state that ends by itself gives 0.</summary>
+    public int DurationSeconds
+    {
+        get => duration ?? (Level == NotificationLevel.Warning ? NotificationCenter.StandardDuration(Level) : 0);
+        init => duration = value;
+    }
+    private readonly int? duration;
     public bool Gray { get; internal set; }
     /// <summary>The full list behind a summarised card (raw engine text for support), shown under a collapsed "Details"
     /// toggle; empty: no toggle. Not part of the visible text while collapsed.</summary>
@@ -65,6 +71,8 @@ public sealed class NotificationCenter
     // Several at once, compared by text.
     private static readonly HashSet<NotificationKind> MultipleKinds = [NotificationKind.Custom, NotificationKind.ValidateWarning, NotificationKind.ValidateError, NotificationKind.SimplifySuggestion, NotificationKind.PlateFilament];
     private readonly List<Notification> items = [];
+    // Cards of Replace that faded out while their finding is still reported: the next check must not bring them back.
+    private readonly HashSet<(NotificationKind Kind, string Key)> faded = [];
     private readonly Func<DateTime> clock;
     private long nextId;
 
@@ -77,12 +85,16 @@ public sealed class NotificationCenter
     public Func<bool>? ShowDebugOnly { get; set; }
 
     /// <summary>Debug mode changed: the stack redraws with or without the debug-only cards.</summary>
-    public void DebugModeChanged() => Changed?.Invoke();
+    public void DebugModeChanged()
+    {
+        Restart(n => n.DebugOnly);
+        Changed?.Invoke();
+    }
 
     public static int StandardDuration(NotificationLevel level) => level switch
     {
-        NotificationLevel.Error or NotificationLevel.Warning => 0,
-        NotificationLevel.Important => 20,
+        NotificationLevel.Error or NotificationLevel.SeriousWarning => 0,
+        NotificationLevel.Important or NotificationLevel.Warning => 20,
         NotificationLevel.ProgressBar => 2,
         NotificationLevel.PrintInfoShort => 5,
         NotificationLevel.Hint => 300,
@@ -116,11 +128,14 @@ public sealed class NotificationCenter
     }
 
     /// <summary>After a re-validation the cards of <paramref name="kind"/> become exactly <paramref name="next"/>. A card whose warning
-    /// is still reported stays where it is (no flicker, no restart, its new action taken); a gone warning closes; a new one is added.</summary>
+    /// is still reported stays where it is (no flicker, no restart, its new action taken); a gone warning closes; a new one is added.
+    /// A card that has faded out comes back only after its warning was gone in between.</summary>
     public void Replace(NotificationKind kind, IEnumerable<Notification> next)
     {
         var wanted = new List<Notification>();
         foreach (var n in next) if (n.Kind == kind && !wanted.Any(w => w.DedupeKey == n.DedupeKey)) wanted.Add(n);
+        faded.RemoveWhere(f => f.Kind == kind && !wanted.Any(w => w.DedupeKey == f.Key));
+        wanted.RemoveAll(w => faded.Contains((kind, w.DedupeKey)));
         var changed = items.RemoveAll(n => n.Kind == kind && !wanted.Any(w => w.DedupeKey == n.DedupeKey)) > 0;
         foreach (var n in wanted)
         {
@@ -162,12 +177,17 @@ public sealed class NotificationCenter
     }
 
     /// <summary>A hovered notification restarts every countdown.</summary>
-    public void Hovered()
+    public void Hovered() => Restart(_ => true);
+    // No Changed: only the countdowns restart (the view updates opacities). Redrawing every card here replaced the button
+    // under the pointer between press and release, so a click on a card's link did nothing.
+
+    /// <summary>The view is about to leave this page: the cards it did not draw start their countdown now, so none fades unseen.</summary>
+    public void PageLeft(bool preview) => Restart(n => !IsDrawn(n, preview));
+
+    private void Restart(Func<Notification, bool> which)
     {
         var now = clock();
-        foreach (var n in items) n.Start = now;
-        // No Changed: only the countdowns restart (the view updates opacities). Redrawing every card here replaced the button
-        // under the pointer between press and release, so a click on a card's link did nothing.
+        foreach (var n in items) if (which(n)) n.Start = now;
     }
 
     public double Opacity(Notification notification)
@@ -177,17 +197,24 @@ public sealed class NotificationCenter
         return fading <= TimeSpan.Zero ? 1 : Math.Max(0, 1 - fading / FadingOut);
     }
 
-    public bool Tick()
+    /// <summary>Removes the drawn cards whose time is over; a card that is not drawn on this page waits. True while one counts down.</summary>
+    public bool Tick(bool preview = false)
     {
-        if (items.RemoveAll(n => n.DurationSeconds > 0 && Opacity(n) <= 0) > 0) Changed?.Invoke();
-        return items.Any(n => n.DurationSeconds > 0);
+        var gone = items.Where(n => n.DurationSeconds > 0 && IsDrawn(n, preview) && Opacity(n) <= 0).ToArray();
+        foreach (var n in gone) { items.Remove(n); faded.Add((n.Kind, n.DedupeKey)); }
+        if (gone.Length > 0) Changed?.Invoke();
+        return Counting(preview);
     }
+
+    public bool Counting(bool preview) => items.Any(n => n.DurationSeconds > 0 && IsDrawn(n, preview));
+
+    private bool IsDrawn(Notification n, bool preview) =>
+        !(preview && n.Kind is NotificationKind.ValidateWarning or NotificationKind.ObjectInfo) && (!n.DebugOnly || ShowDebugOnly?.Invoke() == true);
 
     /// <summary>Cards to draw, top to bottom: most important first, equal levels newest on top. The preview hides the validation
     /// warnings.</summary>
     public IReadOnlyList<Notification> Visible(bool preview) =>
-        items.Where(n => !(preview && n.Kind is NotificationKind.ValidateWarning or NotificationKind.ObjectInfo))
-            .Where(n => !n.DebugOnly || ShowDebugOnly?.Invoke() == true)
+        items.Where(n => IsDrawn(n, preview))
             // Within a level the grey cards sort first, i.e. lowest in the stack.
             .Select((n, i) => (n, i)).OrderByDescending(x => (int)x.n.Level).ThenBy(x => x.n.Gray).ThenByDescending(x => x.i).Select(x => x.n).ToList();
 }

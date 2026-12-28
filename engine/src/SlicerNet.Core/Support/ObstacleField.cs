@@ -11,7 +11,8 @@ public sealed record ObstacleLayer(long BottomNm, long TopNm, IReadOnlyList<Poly
 /// <summary>同盘一个可打印实例作为障碍：各区域组各层的区域（补偿前、XY 补偿、最终补偿三者之并，偏保守），及其物体 brim 估计区（第 0 层轮廓 ⊕ b_o；只在 Z ≤ 首层层顶处计入）。</summary>
 public sealed record ObstacleInstance(ObjectIndex ObjectIndex, InstanceIndex Instance, IReadOnlyList<ObstacleLayer> Layers, PolygonSet BrimZone, long BrimTopNm);
 
-public readonly record struct SupportCopy(InstanceIndex Instance, long ShiftXNm, long ShiftYNm);
+/// <summary>复用组的一个副本：哪个（物体，实例），相对参照实例的平移。</summary>
+public readonly record struct SupportCopy(ObjectIndex ObjectIndex, InstanceIndex Instance, long ShiftXNm, long ShiftYNm);
 
 /// <summary>
 /// 有机树碰撞的外部障碍（本引擎新增，原版树枝只避让本物体〔Lix TreeModelVolumes.cpp〕）。
@@ -31,7 +32,6 @@ public sealed class ObstacleField
     private readonly int _zb;
     private readonly int _zt;
     private readonly long _xy;
-    private readonly ObjectIndex _object;
     private readonly IReadOnlyList<ObstacleInstance> _instances;
     private readonly IReadOnlyList<SupportCopy> _copies;
     private readonly PolygonSet _staticBase;
@@ -42,12 +42,11 @@ public sealed class ObstacleField
     /// <param name="bottomGapLayers">z_b：层 L 的障碍取 Z 区间 [L − z_b 层底, L + z_t 层顶] 内的全部障碍层（偏保守）。</param>
     /// <param name="topGapLayers">z_t。</param>
     /// <param name="xyNm">他物体的 XY 距（xy，不用 xy_min）。</param>
-    /// <param name="obj">本物体。</param>
-    /// <param name="instances">同盘全部可打印实例（含本物体各实例）。</param>
-    /// <param name="copies">本物体各副本（含参照实例）。</param>
+    /// <param name="instances">同盘全部可打印实例（含各副本自己）。</param>
+    /// <param name="copies">复用组各副本（含参照实例；可属不同物体）。</param>
     /// <param name="staticBase">静态障碍（任务坐标，未平移）：床外、停靠区、塔上界占地 ⊕ 2 mm。</param>
     public ObstacleField(
-        IReadOnlyList<LayerSpec> grid, int bottomGapLayers, int topGapLayers, long xyNm, ObjectIndex obj,
+        IReadOnlyList<LayerSpec> grid, int bottomGapLayers, int topGapLayers, long xyNm,
         IReadOnlyList<ObstacleInstance> instances, IReadOnlyList<SupportCopy> copies, PolygonSet staticBase)
     {
         ArgumentNullException.ThrowIfNull(grid);
@@ -63,7 +62,6 @@ public sealed class ObstacleField
         _zb = Math.Max(0, bottomGapLayers);
         _zt = Math.Max(0, topGapLayers);
         _xy = Math.Max(0, xyNm);
-        _object = obj;
         _instances = instances;
         _copies = copies;
         _staticBase = staticBase;
@@ -82,21 +80,24 @@ public sealed class ObstacleField
     public bool BrimZones { get; init; } = true;
 
     /// <summary>同一障碍、结果改在原点为 <paramref name="frame"/> 的物体坐标里。</summary>
-    internal ObstacleField InFrame(Point2 frame) => new(_grid, _zb, _zt, _xy, _object, _instances, _copies, _staticBase) { Frame = frame, BrimZones = BrimZones };
+    internal ObstacleField InFrame(Point2 frame) => new(_grid, _zb, _zt, _xy, _instances, _copies, _staticBase) { Frame = frame, BrimZones = BrimZones };
 
-    internal ObstacleField WithoutBrimZones() => new(_grid, _zb, _zt, _xy, _object, _instances, _copies, _staticBase) { Frame = Frame, BrimZones = false };
+    internal ObstacleField WithoutBrimZones() => new(_grid, _zb, _zt, _xy, _instances, _copies, _staticBase) { Frame = Frame, BrimZones = false };
 
     /// <summary>层 L 的外部障碍（参照实例坐标系；碰撞再 ⊕ 树枝半径）：Z 区间 [L − z_b 层底, L + z_t 层顶] 内各副本 k 的"其余实例"层区域与 brim 估计区，平移 −t_k 后求并、⊕ (xy + 容差)，再并上静态障碍。</summary>
     internal PolygonSet At(int layer, SupportGeo g)
     {
         long lo = _grid[Math.Max(0, layer - _zb)].BottomNm;
         long hi = _grid[Math.Min(_grid.Count - 1, layer + _zt)].TopNm;
+        // 等距排列的相同物体，"其余实例相对副本 k"的平移大多重复：完全相同的多边形（外环连同全部孔）只留一个，非零求并的区域不变。
+        // 不能逐环去重：外环与孔环的个数对不上，孔会变成实心或实心变成孔。
+        HashSet<List<Point2[]>>? seen = _copies.Count > 1 ? new(PolygonEquality.Instance) : null;
         var rings = new List<Point2[]>();
         foreach (SupportCopy c in _copies)
         {
             foreach (ObstacleInstance m in _instances)
             {
-                if (m.ObjectIndex == _object && m.Instance == c.Instance)
+                if (m.ObjectIndex == c.ObjectIndex && m.Instance == c.Instance)
                 {
                     continue; // 副本 k 自身的物体由本物体碰撞处理
                 }
@@ -107,14 +108,14 @@ public sealed class ObstacleField
                     {
                         foreach (PolygonSet a in l.Areas)
                         {
-                            AddShifted(rings, a, -c.ShiftXNm - Frame.X, -c.ShiftYNm - Frame.Y);
+                            AddShifted(rings, a, -c.ShiftXNm - Frame.X, -c.ShiftYNm - Frame.Y, seen);
                         }
                     }
                 }
 
                 if (BrimZones && m.BrimZone.Count > 0 && m.BrimTopNm > lo)
                 {
-                    AddShifted(rings, m.BrimZone, -c.ShiftXNm - Frame.X, -c.ShiftYNm - Frame.Y);
+                    AddShifted(rings, m.BrimZone, -c.ShiftXNm - Frame.X, -c.ShiftYNm - Frame.Y, seen);
                 }
             }
         }
@@ -206,20 +207,65 @@ public sealed class ObstacleField
 
     private static Point2[] Rect(long x0, long y0, long x1, long y1) => [new(x0, y0), new(x1, y0), new(x1, y1), new(x0, y1)];
 
-    private static void AddShifted(List<Point2[]> rings, PolygonSet s, long dx, long dy)
+    /// <summary>加入平移后的多边形；<paramref name="seen"/> 非空时已有的（外环与全部孔逐点相同）不再加。</summary>
+    private static void AddShifted(List<Point2[]> rings, PolygonSet s, long dx, long dy, HashSet<List<Point2[]>>? seen = null)
     {
         for (int i = 0; i < s.Count; i++)
         {
-            foreach (Point2[] ring in s[i].Rings())
+            List<Point2[]> polygon = s[i].Rings();
+            for (int r = 0; r < polygon.Count; r++)
             {
+                Point2[] ring = polygon[r];
                 var moved = new Point2[ring.Length];
                 for (int p = 0; p < ring.Length; p++)
                 {
                     moved[p] = new Point2(ring[p].X + dx, ring[p].Y + dy);
                 }
 
-                rings.Add(moved);
+                polygon[r] = moved;
             }
+
+            if (seen?.Add(polygon) != false)
+            {
+                rings.AddRange(polygon);
+            }
+        }
+    }
+
+    private sealed class PolygonEquality : IEqualityComparer<List<Point2[]>>
+    {
+        public static PolygonEquality Instance { get; } = new();
+
+        public bool Equals(List<Point2[]>? x, List<Point2[]>? y)
+        {
+            if (x is null || y is null || x.Count != y.Count)
+            {
+                return ReferenceEquals(x, y);
+            }
+
+            for (int i = 0; i < x.Count; i++)
+            {
+                if (!x[i].AsSpan().SequenceEqual(y[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public int GetHashCode(List<Point2[]> polygon)
+        {
+            long hash = polygon.Count;
+            foreach (Point2[] ring in polygon)
+            {
+                foreach (Point2 p in ring)
+                {
+                    hash = unchecked((((hash * 31) + p.X) * 31) + p.Y);
+                }
+            }
+
+            return hash.GetHashCode();
         }
     }
 

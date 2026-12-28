@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SlicerNet.Core.Pipeline;
 
@@ -51,4 +52,6 @@ public sealed class UnitRecords
 
     public IReadOnlyList<SafetyCheckNotDone> NotDone { get; }
 
+    /// <summary>同样的记录，单元键换为 <paramref name="key"/>（副本单元，D-PERF-011）。单元记的 R1 不带位置。</summary>
+    internal UnitRecords WithKey(long key) => new([.. R1.Select(r => r with { UnitKey = key })], [.. NotDone.Select(n => n with { UnitKey = key })]);
 }

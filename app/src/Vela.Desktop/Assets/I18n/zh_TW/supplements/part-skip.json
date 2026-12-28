@@ -1,0 +1,23 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "part-skip",
+  "messages": {
+    "Skip parts": "跳過零件",
+    "Skip this part…": "跳過這個零件…",
+    "This file has no part information, so parts cannot be skipped.": "這個檔案沒有零件資訊，不能跳過零件。",
+    "Only one part is left. Use Stop to end the print.": "只剩一個零件，不能跳過；不想列印了請按停止。",
+    "The printer is printing something else now.": "印表機現在列印的是別的檔案。",
+    "The printer was told to skip {0} parts.": "已讓印表機跳過 {0} 個零件。",
+    "Back to the choice": "返回選擇",
+    "Earlier skipped parts are not confirmed yet; with these, no part might be left. Wait, or use Stop to end the print.": "前面跳過的零件還沒確認，再跳過這些可能一個都不剩。請等確認；不想列印了請按停止。",
+    "The printer has not confirmed the stop yet and may still do it. ({0})": "印表機還沒確認停止，稍後仍可能生效。（{0}）",
+    "This print has ended.": "這次列印已經結束。",
+    "The printer has not confirmed yet and may still do it: a skipped part turns grey here. ({0})": "印表機還沒確認，稍後仍可能生效；跳過的零件會在這裡變灰。（{0}）",
+    "{0} of {1} selected": "已選 {0} / {1}",
+    "Sending…": "正在傳送…",
+    "These are all the parts that are left: the print will be stopped.": "剩下的零件全選了，這樣會停止列印。",
+    "{0} parts will not be printed any further, the others go on. This cannot be undone.": "{0} 個零件不再列印，其他零件繼續。這一步不能復原。",
+    "Sent. Waiting for the printer to confirm…": "已傳送，等印表機確認…",
+    "Choose the parts that went wrong, in the picture or in the list. The others keep printing.": "在圖上或清單裡選出列印失敗的零件，其他零件會繼續列印。"
+  }
+}

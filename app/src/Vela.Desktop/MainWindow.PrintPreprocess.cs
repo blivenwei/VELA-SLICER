@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         }
         var summary = PrintJobSummary.ReadGcode(slice.GcodePath, slice.Preview.Info.NormalTimeSeconds);
         if (!summary.IsSuccess) { await ShowError(summary.ErrorCode, summary.Message); return new(summary.ErrorCode, summary.Message); }
-        var source = new NamedUploadSource(captured.Value!, PrintFileName.Base(captured.Value!.ProjectName, summary.Value!, slice.Preview.OutputName));
+        var source = new NamedUploadSource(captured.Value!, PrintFileName.Base(captured.Value!.ProjectName, summary.Value!, editor.GcodeFileName(slice.Preview)));
         // The file's per-slot presets and pressure advance K, kept with a send that calibrates flow.
         var gcodePath = slice.GcodePath;
         var filaments = await Task.Run(() => GcodeFilamentSettings.ReadGcode(gcodePath));
@@ -64,10 +64,15 @@ public sealed partial class MainWindow
         var historyDraft = CapturePrintHistoryDraft(summary.Value!, source.RemoteFileName, thumbnail);
         // The bed mesh time and the machine values come from the calibration the slice really used.
         var calibration = slice.TcoJob?.CopyCalibrationUtf8();
+        var flowRecords = (await Task.Run(FlowCalibrationStore.InDirectory(CalibrationRoot).Load)).Value;
+        if (closing) return new(ErrorCode.Cancelled);
         var input = new PrintPreprocessInput(summary.Value!, source.RemoteFileName, thumbnail, PrinterThumbnail(CurrentPrinterName(editor.Document.Snapshot())),
             address, PrintPreferences.Default, PrintHeadMapper,   // all off on every open, nothing remembered
             StartMeshTime.FromCalibration(calibration), Vela.Application.Tco.Switches.TcoEstimateSource.Of(calibration))
-        { Warnings = PrintDialogWarnings(slice.Preview.Warnings) };
+        {
+            Warnings = PrintDialogWarnings(slice.Preview.Warnings),
+            Calibration = head => deviceMonitor is { } m && m.Address == address ? FlowCalibrationOf(flowRecords, m, head) : null,
+        };
         var printer = address;
         var window = new PrintPreprocessWindow(input, () => deviceMonitor is { } m && m.Address == printer ? m.Current : null,
             () => (source.CheckCurrent().IsSuccess, editor.LastUploadVerdict is { Allowed: false, Binding: { } b } && b.JobId == source.SliceJobId), PrintClock);
@@ -177,10 +182,12 @@ public sealed partial class MainWindow
     private static PrintJobSummary PrintDialogSummary(PrintPreprocessWindow window) => window.Summary;
 
     /// <summary>The slice's non-blocking warnings for the print dialog, in the summarised card form of the notification stack. Red
-    /// (blocking) ones are left out: they already refuse Send.</summary>
+    /// (blocking) ones are left out: they already refuse Send. So are the notes on what the slice already put right (the tower moved
+    /// away from a model): nothing is left to decide before printing.</summary>
     internal IReadOnlyList<string> PrintDialogWarnings(IReadOnlyList<SliceWarning>? warnings)
     {
-        var (slicing, validation) = Vela.Desktop.Notifications.NotificationSources.SliceWarnings(warnings,
+        var (slicing, validation) = Vela.Desktop.Notifications.NotificationSources.SliceWarnings(
+            warnings?.Where(w => !Vela.Desktop.Notifications.NotificationSources.IsSettled(w)).ToArray(),
             Vela.Desktop.Notifications.NotificationSources.Objects(editor.Document.Snapshot().Geometry?.Json), _ => false,
             Vela.Desktop.Notifications.NotificationSources.LayerLookup(viewport.PreviewSummary));
         // Debug-only warnings (D-UI-029) are listed only while debug mode is on.

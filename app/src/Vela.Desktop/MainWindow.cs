@@ -105,7 +105,7 @@ public sealed partial class MainWindow : Window
         InitializeTcoSafety();
         InitializeNozzleRules();
         InitializeAutoGradients();
-        // Debug mode shows the debug-only switch rows (TcoSwitchMatrix.DebugOnlySwitches); the stored values alone decide the slice.
+        // Debug mode shows and applies the switches put away (TcoSwitchMatrix.ShelvedSwitches).
         editor.TcoSwitches.DebugMode = DebugSettings.Enabled;
         DebugSettings.EnabledChanged += OnDebugModeChanged;
         InitializeViewPreferences();
@@ -154,7 +154,6 @@ public sealed partial class MainWindow : Window
         AddAt(root, page, row: 1);
         root.Children.Add(workspaceTopbar = CreateTopbar());
         AddAt(root, workspaceProjectStrip = CreateProjectStrip(), row: 1);
-        InitializeTcoPanel();
         AddAt(root, CreatePrepare(), row: 2);
         AddAt(root, CreateDevicePage(), row: 2);
         AddAt(root, CreateHomePage(), row: 2);
@@ -416,10 +415,7 @@ public sealed partial class MainWindow : Window
         scene.Children.Add(previewOverlay);
         scene.Children.Add(CreateModelToolbar(scene));
         scene.Children.Add(CreatePlateToolbar());
-        scene.Children.Add(CreateTcoResultsCard());
         CreateAllPlatesStatsPanel();
-        scene.SizeChanged += (_, _) => LayoutTcoResultsCard();
-        previewOverlay.LegendBoundsChanged += LayoutTcoResultsCard;
         // Lix's 3D navigator in the lower left corner, the fit camera button 8 px to its right, 20 px above the bottom.
         var navigator = viewNavigator = new ViewNavigator(viewport) { Name = "ViewNavigator", Localize = label => LocalText.Get(label, "Camera View"),
             Margin = new Thickness(-17, 0, 0, -7) };
@@ -585,6 +581,8 @@ public sealed partial class MainWindow : Window
         if (AssemblyViewActive) { await RunAssemblyViewHistoryAsync(command); AssembleHistoryDone(assemble); return; }
         // A prime tower drop still being applied is the newest step: it is in the history before undo looks at it.
         if (TowerMoveOperation is { IsCompleted: false } towers) { await towers; if (busy || closing) return; }
+        // The place of a new prime tower joins the step that brought the tower.
+        if (editor.TowersPlaced is { IsCompleted: false } placing) { await placing; if (busy || closing) return; }
         // A step that differs only in moves not synchronised yet: in the application, no engine command.
         if (editor.ApplyTransformHistory(command)) { status.Text = ""; AssembleHistoryDone(assemble); UpdateAvailability(); ShowObjectInfo(); return; }
         // Across an engine step: the moves shown go to the engine first, then history runs as before.
@@ -975,7 +973,6 @@ public sealed partial class MainWindow : Window
         RefreshAdditionalModelTools();
         viewport.ShowToolpaths = preview;
         if (prepareToolbar is not null) prepareToolbar.IsVisible = !preview;
-        UpdateTcoResultsCard();
         UpdateSliceConflictBanner();
         UpdateDimensionCalibrationBanner();
         UpdateNozzleFollowBanner();
@@ -1099,10 +1096,10 @@ public sealed partial class MainWindow : Window
     private Task ExportGcode() => ExportGcodeFromUserAsync(async () =>
     {
         var project = editor.Document.Snapshot().ProjectPath;
-        // Official export_gcode suggests the name filename_format gives (SliceCore reply "outputName"). Without it, as Lix
+        // Official export_gcode suggests the name filename_format gives (SliceCore reply "outputName", with the project's name). Without it, as Lix
         // get_export_gcode_filename: the project name with the active plate's name or number.
         var slice = editor.CurrentSlice;
-        var engineBase = Vela.Application.Upload.PrintFileName.EngineBase(slice?.Preview.OutputName, slice?.Preview.Info.NormalTimeSeconds ?? 0);
+        var engineBase = Vela.Application.Upload.PrintFileName.EngineBase(editor.GcodeFileName(slice?.Preview), slice?.Preview.Info.NormalTimeSeconds ?? 0);
         var target = await PresentationStorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = LocalText.Get("Export G-code file"), DefaultExtension = "gcode",
@@ -1214,6 +1211,7 @@ public sealed partial class MainWindow : Window
         RefreshActionContext();
         if (sidebarBuiltBusy && !busy && !closing) RebuildSidebar(editor.Document.Snapshot());
         UpdatePreviewOutdatedPrompt();
+        ReleaseHeldTower();
     }
 
     /// <summary>A failed slice on the status line: what did not finish and the plain reason, no error code.</summary>
@@ -1339,7 +1337,6 @@ public sealed partial class MainWindow : Window
         RefreshGizmoPanel();
         RefreshPaintPanelLanguage();
         RefreshPreparePlateControls();
-        RefreshTcoLanguage();
         RefreshReadonlyPlateScopeLanguage();
         previewOverlay?.RefreshLanguage();
         NotificationStack?.RefreshProgress();

@@ -275,12 +275,6 @@ internal static class LayerTimeModel
 
                     TowerLayer tl = plan.TowerLayerFor(layer.Index) ?? throw new InvalidOperationException("tower toolchange without its tower layer");
                     TowerBand band = tl.Bands[evt.Band ?? throw new InvalidOperationException("tower toolchange without its band")];
-                    if (plan is { Type1Tower: null, Towers: [{ Official241: true } tower241, ..] })
-                    {
-                        sim.Toolchange241(evt, band, plan.TowerWaitParks?[evt.K - 1], tl.ZNm, plan.S4Requested, tower241);
-                        break;
-                    }
-
                     sim.Toolchange(evt, band, plan.TowerWaitParks?[evt.K - 1], tl.ZNm, plan.S4Requested);
                     break;
                 }
@@ -292,8 +286,7 @@ internal static class LayerTimeModel
                         break; // 分道塔底座不进层时间模型（已知差异）
                     }
 
-                    sim.TowerClosure(plan!.TowerLayerFor(layer.Index) ?? throw new InvalidOperationException("tower closure step without a tower layer"),
-                        plan is { Type1Tower: null, Towers: [{ Official241: true }, ..] });
+                    sim.TowerClosure(plan!.TowerLayerFor(layer.Index) ?? throw new InvalidOperationException("tower closure step without a tower layer"));
                     break;
                 default:
                     throw new InvalidOperationException("unknown layer step");
@@ -1090,205 +1083,6 @@ internal static class LayerTimeModel
             LeaveTowerBlock();
         }
 
-        /// <summary>写出器 <c>_forceArcSpiral</c>：241 进塔的螺旋抬升一律按圆弧计。</summary>
-        private bool _forceArcSpiral;
-
-        /// <summary>
-        /// <c>WriteToolchange241</c>（官方 2.4.1 次序）：卸料前块填充 → 出口 → 螺旋抬升直达卸料起点 → 恢复回抽 → 卸料 → 换刀回抽 → 塔外停靠 → filament_end → 补抬 / 安全 Y →
-        /// 换刀模板 → filament_start → 塔旁停靠等温 → 绕回 → 换入头回抽 → 塔层 Z → 恢复回抽 → 换刀起点 → 冲刷。模板与等温不计时间。
-        /// </summary>
-        public void Toolchange241(ToolchangeEvent evt, TowerBand band, Point2? park, long towerZ, bool s4Requested, TowerPlan tower)
-        {
-            if (evt.From != _tool)
-            {
-                throw new InvalidOperationException("toolchange event does not start from the current tool");
-            }
-
-            FilamentSettings from = s.Filament(evt.From);
-            FilamentSettings to = s.Filament(evt.To);
-            double travelF = SpeedPlanner.FeedMmPerMin(s.TravelSpeed);
-            if (band.PostUnloadFill.Length > 0)
-            {
-                // 卸料之前的块填充（写出器 WritePreFill241）：紧接对象片段普通抬升、换层之后螺旋，不绕塔。
-                bool afterObject = _segOpen;
-                Exit(ExitKind.Forced, layer.ZNm, null, null);
-                Point2 first = FirstPoint(band.PostUnloadFill) ?? band.Entry;
-                _forceArcSpiral = !afterObject;
-                bool enteredFill;
-                try
-                {
-                    enteredFill = EnterTower(first, afterObject ? GcodeWriter.NormalFor241(from) : GcodeWriter.SpiralFor241(from), towerZ: towerZ, official241: true);
-                }
-                finally
-                {
-                    _forceArcSpiral = false;
-                }
-
-                if (enteredFill)
-                {
-                    DeretractCurrent(from);
-                }
-
-                TowerItems(band.PostUnloadFill, evt.From);
-                LeaveTowerBlock();
-            }
-
-            Exit(ExitKind.Forced, layer.ZNm, null, null);
-            RetractInPlace(from);                                            // 写出器同一处：没有打开的片段时原地普通回抽
-            _forceArcSpiral = true;
-            try
-            {
-                EnterTower(band.Entry, GcodeWriter.SpiralFor241(from), towerZ: towerZ, official241: true);
-            }
-            finally
-            {
-                _forceArcSpiral = false;
-            }
-
-            DeretractCurrent(from);
-            MoveXy(t.ToBed(band.Entry), _f);                                 // 卸料首行定位（零长）
-            TowerItems(band.Unload, evt.From);
-
-            long retractOut = evt.RetractOutNm;
-            if (s4Requested && _z is long zs4 && zs4 < layer.ZNm)
-            {
-                long firstR = Math.Clamp(from.RetractLengthNm - _retracted[_tool.Value], 0, retractOut);
-                if (firstR > 0)
-                {
-                    AddE(firstR, SpeedPlanner.FeedMmPerMin(from.RetractSpeed));
-                    _retracted[_tool.Value] += firstR;
-                    retractOut -= firstR;
-                }
-
-                MoveZ(layer.ZNm, SpeedPlanner.FeedMmPerMin(s.TravelSpeed));
-                if (retractOut > 0)
-                {
-                    AddE(retractOut, SpeedPlanner.FeedMmPerMin(from.RetractSpeed));
-                    _retracted[_tool.Value] += retractOut;
-                }
-            }
-            else if (retractOut > 0 && _retracted[_tool.Value] == 0)
-            {
-                _requests.Clear();
-                double vw = GcodeWriter.TowerExitSpeed(s, _wipeSpeedSource, GcodeWriter.WriterDefaultFeed241);
-                if (band.UnloadWipe is { Length: >= 2 } uw && TowerExitWipe.TryRequests(uw, from, vw, k.TowerFootprintEdge, _requests, retractOut))
-                {
-                    Replay(LayerTimeKind.Fixed);
-                }
-                else
-                {
-                    _requests.Clear();
-                    AddE(retractOut, SpeedPlanner.FeedMmPerMin(from.RetractSpeed));
-                }
-
-                _retracted[_tool.Value] = retractOut;
-            }
-
-            (Point2 Min, Point2 Max, RectNm Box) bbx = GcodeWriter.Tower241Bbx(tower);
-            Point2? safe = tower.WallGap241 ? GcodeWriter.SafePark241(band, bbx, t, s.PrintableAreaBed) : null;
-            if (safe is Point2 sp)
-            {
-                MoveXy(t.ToBed(sp), travelF);
-            }
-
-            Template(WriterInsertionPoint.FilamentEnd, evt.From);
-
-            // 同 Lix 一支（WriteSafeZAndY）。
-            long need = _hMax + 1_000_000;
-            long needUnknown = _hMax + k.DeltaSafeNm;
-            ToolchangeZPrediction pr = k.ToolchangeZ;
-            long? z7 = pr.AbsoluteZNm is null ? need - (pr.Determinable ? pr.RelativeNm : 0) : null;
-            if (_z is not long zNow)
-            {
-                MoveZ(Math.Max(needUnknown, z7 ?? needUnknown), 0);
-            }
-            else if (z7 is long zz && zz > zNow)
-            {
-                MoveZ(zz, 0);
-            }
-
-            if (_y is not long yb || yb > k.YLimitNm)
-            {
-                if (_x is long xb && _y is not null)
-                {
-                    MoveXy(new Point2(xb, k.YSafeNm), travelF);
-                }
-                else
-                {
-                    _y = k.YSafeNm;
-                }
-            }
-
-            Template(WriterInsertionPoint.ChangeFilament, evt.To);
-            _z = pr.AbsoluteZNm is long abs ? abs + pr.RelativeAfterAbsoluteNm
-                : pr.Determinable && _z is long zt ? zt + pr.RelativeNm
-                : null;
-            _tool = evt.To;
-            ReselectForTool();
-            Template(WriterInsertionPoint.FilamentStart, evt.To);
-            if (_z is null)
-            {
-                MoveZ(Math.Max(_hMax + k.DeltaSafeNm, layer.ZNm + Math.Max(to.ZHopNm, 0)), travelF);
-            }
-
-                bool xyUnknown = _x is null || _y is null;
-            if (xyUnknown)
-            {
-                long floor = _hMax + 1_000_000;
-                if (_z is not long zc || zc < floor)
-                {
-                    MoveZ(floor, travelF);
-                }
-            }
-
-            Point2? routeFrom = _x is long hx && _y is long hy ? t.ToInternal(new Point2(hx, hy)) : safe;
-            bool positioned = !xyUnknown;
-            if (park is Point2 pk)
-            {
-                MoveXy(t.ToBed(pk), travelF);                                // 塔旁停靠等温（MC-11）：空移计入，M109 不计
-                routeFrom = pk;
-                positioned = true;
-            }
-
-            if (tower.WallGap241 && routeFrom is Point2 rf)
-            {
-                Point2[] route = GcodeWriter.Detour241(rf, band.Start, bbx.Box, t, s.PrintableAreaBed);
-                foreach (Point2 p in route)
-                {
-                    MoveXy(t.ToBed(p), travelF);
-                }
-
-                positioned |= route.Length > 0;
-            }
-
-            if (!positioned)
-            {
-                MoveXy(t.ToBed(band.Start), travelF);                        // 写出器同一处（K20）
-            }
-
-            long restore = evt.RestoreInNm;
-            if (_retracted[_tool.Value] == 0 && to.RetractLengthNm > 0)
-            {
-                AddE(to.RetractLengthNm, SpeedPlanner.FeedMmPerMin(to.RetractSpeed));
-                restore = to.RetractLengthNm + to.RetractRestartExtraNm;
-            }
-
-            MoveZ(towerZ, travelF);
-            if (restore > 0)
-            {
-                AddE(restore, SpeedPlanner.FeedMmPerMin(to.DeretractSpeed));
-            }
-
-            MoveXy(t.ToBed(band.Start), travelF);
-            _retracted[_tool.Value] = 0;
-            TowerItems(band.Wipe, evt.To);
-            _f = travelF;                                                    // 塔段末 G1 F{travel}
-            TowerItems(band.PostWipeFill, evt.To);
-            _towerExit = band.ExitWipe;
-            _towerExitFeed = GcodeWriter.WriterDefaultFeed241;
-            LeaveTowerBlock();
-        }
-
         /// <summary>
         /// <c>WriteTowerlessToolchange</c>：出口（擦嘴只走 XY、回抽到 r_tc、G1 F、纯 Z 抬升）→ filament_end → 补抬 / 安全 Y → 换刀模板 → filament_start →
         /// 首条定位到下一块起点 → 落层顶 → 恢复回抽。
@@ -1438,14 +1232,13 @@ internal static class LayerTimeModel
             _inTower = false;
         }
 
-        public void TowerClosure(TowerLayer tl, bool official241 = false)
+        public void TowerClosure(TowerLayer tl)
         {
             if (tl.ClosureFilament != _tool)
             {
                 throw new InvalidOperationException("tower closure filament differs from the current tool");
             }
 
-            bool afterObject = _segOpen;
             Exit(ExitKind.Forced, layer.ZNm, null, null);
             FilamentSettings fil = s.Filament(_tool);
             Point2? first = FirstPoint(tl.SparseGrid) ?? FirstPoint(tl.Walls) ?? FirstPoint(tl.Brim);
@@ -1454,48 +1247,18 @@ internal static class LayerTimeModel
                 return;
             }
 
-            Point2? mergeStart = official241 ? tl.MergeStart241 : null;
-            if (mergeStart is Point2 ms)
-            {
-                first = ms;
-            }
-
-            double? mergeFeed = mergeStart is not null ? 7200
-                : tl.SparseGrid.Length > 0 && tl.SparseGrid[0].Kind == TowerItemKind.Travel && !tl.SparseGrid[0].InheritFeed
+            double? mergeFeed = tl.SparseGrid.Length > 0 && tl.SparseGrid[0].Kind == TowerItemKind.Travel && !tl.SparseGrid[0].InheritFeed
                 ? tl.SparseGrid[0].FeedMmPerMin : null;
-            _forceArcSpiral = official241 && !afterObject;
-            bool entered;
-            try
-            {
-                entered = EnterTower(first.Value, official241 ? (afterObject ? GcodeWriter.NormalFor241(fil) : GcodeWriter.SpiralFor241(fil)) : fil, mergeFeed, tl.ZNm,
-                    official241: official241 && !(_inTower && _x is not null && _y is not null && _z == tl.ZNm));   // 写出器：收尾段不绕塔，塔内接续照旧一行；换层之后螺旋
-            }
-            finally
-            {
-                _forceArcSpiral = false;
-            }
-
-            if (entered)
+            if (EnterTower(first.Value, fil, mergeFeed, tl.ZNm))
             {
                 DeretractCurrent(fil);
-            }
-
-            if (official241 && tl.FillsAfterWall241)
-            {
-                TowerItems(tl.Walls, _tool);
-                TowerItems(tl.Brim, _tool);
-                TowerItems(tl.SparseGrid, _tool);
-                _towerExit = ToolchangePlanner.FillExitWipe(tl.SparseGrid);
-                _towerExitFeed = GcodeWriter.WriterDefaultFeed241;
-                LeaveTowerBlock();
-                return;
             }
 
             TowerItems(tl.SparseGrid, _tool);
             TowerItems(tl.Walls, _tool);
             TowerItems(tl.Brim, _tool);
             _towerExit = TowerExitWipe.ForClosure(tl);
-            _towerExitFeed = official241 ? GcodeWriter.WriterDefaultFeed241 : GcodeWriter.LastExtrudeFeed(tl.Brim.Length > 0 ? tl.Brim : tl.Walls);
+            _towerExitFeed = GcodeWriter.LastExtrudeFeed(tl.Brim.Length > 0 ? tl.Brim : tl.Walls);
             LeaveTowerBlock();
         }
 
@@ -1515,14 +1278,13 @@ internal static class LayerTimeModel
             CrossingAfterTower();
         }
 
-        /// <param name="official241">写出器同一处：不绕塔，已在塔内也回抽 → 抬升空驶。</param>
-        private bool EnterTower(Point2 target, FilamentSettings fil, double? inTowerFeed = null, long? towerZ = null, bool official241 = false)
+        private bool EnterTower(Point2 target, FilamentSettings fil, double? inTowerFeed = null, long? towerZ = null)
         {
             fil = LiftFil(fil); // 写出器同一处（进塔抬升经 retract_lift_enforce 判定）
             double travelF = SpeedPlanner.FeedMmPerMin(SpeedPlanner.TravelSpeed(First, s));
             long tz = towerZ ?? layer.ZNm;
-            Point2[] Route(Point2 from) => official241 ? [] : TowerApproach.For(from, target, k.TowerApproach, s.SharedAreaBed, t);
-            if (!official241 && _inTower && _x is not null && _y is not null && _z == tz)
+            Point2[] Route(Point2 from) => TowerApproach.For(from, target, k.TowerApproach, s.SharedAreaBed, t);
+            if (_inTower && _x is not null && _y is not null && _z == tz)
             {
                 MoveXy(t.ToBed(target), inTowerFeed is double mf ? Math.Min(mf, travelF) : travelF);
                 return false;
@@ -2057,7 +1819,7 @@ internal static class LayerTimeModel
 
         private void Replay(LayerTimeKind kind)
         {
-            if (s.EnableArcFitting || _forceArcSpiral)
+            if (s.EnableArcFitting)
             {
                 TravelPlanner.ArcSpirals(_requests);
             }

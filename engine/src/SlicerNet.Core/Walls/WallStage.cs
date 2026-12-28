@@ -104,7 +104,7 @@ public sealed class WallStage : StageBody
                     pool.Return(ws);
                 }
             }
-        }, progressWeight: slot => SliceProgress.UnitWeight(regions[slot].Value)); // 进度按单元的轮廓复杂度
+        }, sliced?.Plan.Copies?.Slots<WallUnitResult>(static (shift, r) => shift.Move(r)), progressWeight: slot => SliceProgress.UnitWeight(regions[slot].Value)); // 进度按单元的轮廓复杂度
 
         // 接缝放置只读 P0、P4、P5：在后台先算，与 P6 重叠；P7 按同一输入取用（结果与当场计算相同）。
         Seams.SeamPlacer.StartEarly(regions, slots, scene, run.TryUpstream(StageIds.Slice, out Slicing.SliceStageOutput? p3) ? p3.Plan : null, run.Options.MaxDegreeOfParallelism, run.Options.Cancellation);

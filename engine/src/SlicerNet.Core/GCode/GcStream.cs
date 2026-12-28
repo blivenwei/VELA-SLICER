@@ -390,12 +390,12 @@ internal sealed class GcStream
     internal string? TcoTowerJson { get; set; }
 
     /// <summary>
-    /// 有开关行或调用方要作业数据时分道塔作业数据的配置侧输入；P9 对最终文件扫描后写成 <c>tco.lane_input/1</c>、<c>tco.lane_plan/1</c>。
-    /// 都没有时为 null；文件条件见 <see cref="JobReportFiles"/>。
+    /// 分道塔开关打开时分道塔作业数据的配置侧输入；P9 对最终文件扫描后写成 <c>tco.lane_input/1</c>、<c>tco.lane_plan/1</c>。
+    /// 开关关着时为 null（不求分道计划）；文件条件见 <see cref="JobReportFiles"/>。
     /// </summary>
     internal ToolChange.Lane.LaneReportContext? LaneReport { get; set; }
 
-    /// <summary>有开关行或调用方要作业数据时 U1-TCO 作业报告的配置侧输入；P9 对最终文件扫描后写成六份 JSON。都没有时为 null。</summary>
+    /// <summary>有开关行或调用方要作业数据时 U1-TCO 作业报告的配置侧输入；P9 对最终文件扫描后写成三份 JSON。都没有时为 null。</summary>
     internal ToolChange.Report.JobReportContext? JobReport { get; set; }
 
     /// <summary>作业报告与分道塔作业数据写成 <c>tco_*.json</c> 文件交 CLI（有开关行）；只因调用方要而产出时为 false。</summary>

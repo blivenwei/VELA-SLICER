@@ -19,11 +19,13 @@ internal sealed record PrintPreprocessInput(PrintJobSummary Summary, string File
     /// <summary>The slice's warnings that do not block printing, as their summarised cards read. Shown above Send; they never
     /// disable it.</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
+    /// <summary>Whether the printer has measured the K a head (0-based) uses now, shown with the heads to calibrate; null: not known.</summary>
+    public Func<int, FlowCalibrationState?>? Calibration { get; init; }
 }
 
 /// <summary>"Print Preprocessing" as Snapmaker Orca's Lix page: model information, the printer (LAN mode), "Edit Filament" (each
-/// used file filament to a head, red "!" on a mismatch or an empty head), the three preference switches, the progress bar and
-/// Send. Send is enabled only when <see cref="PrintSendGate"/> allows it; the window itself sends nothing —
+/// used file filament to a head, red "!" on a mismatch or an empty head), the three preference switches (flow calibration with the
+/// heads to calibrate), the progress bar and Send. Send is enabled only when <see cref="PrintSendGate"/> allows it; the window itself sends nothing —
 /// <see cref="SendRequested"/> hands the choice to the owner, which re-checks the gate.</summary>
 internal sealed class PrintPreprocessWindow : Window
 {
@@ -49,6 +51,11 @@ internal sealed class PrintPreprocessWindow : Window
     private readonly ProgressBar progress = new() { Name = "PrintProgress", Minimum = 0, Maximum = 100, Height = 6, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock progressText = new() { Name = "PrintProgressText", Text = "0%", Width = 120, VerticalAlignment = VerticalAlignment.Center, Foreground = Muted };
     private readonly ToggleSwitch flow, timeLapse, bedLevel;
+    private readonly StackPanel flowHeads = new() { Name = "PrintFlowHeads", Orientation = Orientation.Horizontal, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Right,
+        Margin = new Thickness(12, 0, 16, 0), IsVisible = false };
+    private readonly (CheckBox Box, Border Colour, TextBlock State)[] flowHeadParts;
+    private int skippedHeads;
+    private bool showingFlowHeads;
     private readonly Avalonia.Threading.DispatcherTimer timer;
     private string headsKey = "";
     private bool sending, finished;
@@ -65,7 +72,7 @@ internal sealed class PrintPreprocessWindow : Window
     public PrintSendCheck LastCheck { get; private set; } = PrintSendCheck.Ok;
     public IReadOnlyDictionary<int, int?> Mapping => map;
     public PrintJobSummary Summary => input.Summary;
-    public PrintPreferences Preferences => new(bedLevel.IsChecked == true, flow.IsChecked == true, timeLapse.IsChecked == true);
+    public PrintPreferences Preferences => new(bedLevel.IsChecked == true, flow.IsChecked == true, timeLapse.IsChecked == true) { SkippedCalibrationHeads = skippedHeads };
 
     public PrintPreprocessWindow(PrintPreprocessInput input, Func<DeviceSnapshot?> snapshot, Func<(bool Current, bool Blocked)> slice, Func<DateTimeOffset>? clock = null)
     {
@@ -77,6 +84,9 @@ internal sealed class PrintPreprocessWindow : Window
         flow = Switch("PrintFlowCalibrate", input.Preferences.FlowCalibrate);
         timeLapse = Switch("PrintTimeLapse", input.Preferences.TimeLapse);
         bedLevel = Switch("PrintBedLevel", input.Preferences.BedLevel);
+        // Turned off, the choice of heads goes: on again calibrates every head the print uses.
+        flow.IsCheckedChanged += (_, _) => { if (flow.IsChecked != true) skippedHeads = 0; ShowFlowHeads(snapshot()); };
+        flowHeadParts = [.. Enumerable.Range(0, PrinterStatusSnapshot.MaximumHeads).Select(FlowHead)];
         SendButton.Content = LocalText.Get("Send");
         CancelButton.Content = LocalText.Get("Cancel");
         AddressButton.Content = LocalText.Get("Printer address…");
@@ -98,6 +108,64 @@ internal sealed class PrintPreprocessWindow : Window
         var toggle = new ToggleSwitch { Name = name, IsChecked = on, OnContent = null, OffContent = null, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         toggle.IsCheckedChanged += (_, _) => { ShowEstimate(snapshot()); PreferencesChanged?.Invoke(Preferences); };
         return toggle;
+    }
+
+    /// <summary>One head of the flow calibration row: tick, filament colour, name, and whether it is calibrated already.</summary>
+    private (CheckBox, Border, TextBlock) FlowHead(int head)
+    {
+        var colour = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center };
+        var state = new TextBlock { Name = "PrintFlowHeadState_" + head, FontSize = 11, Foreground = Muted };
+        var box = new CheckBox { Name = "PrintFlowHead_" + head, MinWidth = 0, Content = new StackPanel { Spacing = 1, Children =
+        {
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { colour, new TextBlock { Text = Device.DeviceVisuals.HeadLabel(head), VerticalAlignment = VerticalAlignment.Center } } },
+            state,
+        } } };
+        ToolTip.SetShowOnDisabled(box, true);
+        box.IsCheckedChanged += (_, _) =>
+        {
+            if (showingFlowHeads) return;
+            skippedHeads = box.IsChecked == true ? skippedHeads & ~(1 << head) : skippedHeads | 1 << head;
+            // No head left to calibrate is the switch turned off.
+            if (Preferences.CalibratedHeads(UsedHeads()).Length == 0) { flow.IsChecked = false; return; }
+            ShowEstimate(snapshot());
+            PreferencesChanged?.Invoke(Preferences);
+        };
+        flowHeads.Children.Add(box);
+        return (box, colour, state);
+    }
+
+    private int[] UsedHeads() => [.. map.Values.OfType<int>().Distinct()];
+
+    /// <summary>The heads to calibrate follow the mapping: a head the print does not use cannot be chosen (the printer would skip it), a
+    /// used one is chosen until the user leaves it out.</summary>
+    private void ShowFlowHeads(DeviceSnapshot? snap)
+    {
+        flowHeads.IsVisible = flow.IsChecked == true;
+        if (!flowHeads.IsVisible) return;
+        var used = UsedHeads();
+        // The mapping moved every filament to heads left out before: back to all of them.
+        if (used.Length > 0 && used.All(h => (skippedHeads >> h & 1) == 1)) skippedHeads = 0;
+        showingFlowHeads = true;
+        for (int head = 0; head < flowHeadParts.Length; head++)
+        {
+            var (box, colour, state) = flowHeadParts[head];
+            bool isUsed = used.Contains(head);
+            box.IsChecked = isUsed && (skippedHeads >> head & 1) == 0;
+            box.IsEnabled = isUsed && !sending && !finished;
+            colour.Background = snap?.Status?.Filament(head) is { } f && f.Present != false && Device.DeviceVisuals.Rgba(f.ColorRgba) is { } c ? new SolidColorBrush(c) : Brushes.Transparent;
+            var calibration = input.Calibration?.Invoke(head);
+            var done = calibration?.Kind == FlowCalibrationKind.Calibrated;
+            state.Text = calibration is null ? "" : LocalText.Get(calibration.Kind switch
+            {
+                FlowCalibrationKind.Calibrated => "Calibrated", FlowCalibrationKind.Outdated => "Not calibrated",
+                FlowCalibrationKind.Calibrating => "Calibrating…", _ => "No calibration on record",
+            }, Context);
+            state.IsVisible = calibration is not null;
+            state.Foreground = done ? ShellStyles.SuccessText : Muted;
+            ToolTip.SetTip(box, (isUsed ? "" : LocalText.Get("This print does not use this head.", Context) + "\n") + (calibration is null ? "" : Device.DeviceFilamentDialog.CalibrationText(calibration)) is { Length: > 0 } tip
+                ? tip.TrimEnd('\n') : null);
+        }
+        showingFlowHeads = false;
     }
 
     private static TextBlock Title2(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold, FontSize = 14, Foreground = Ink };
@@ -136,13 +204,14 @@ internal sealed class PrintPreprocessWindow : Window
 
         var help = new TextBlock { Text = "?", Name = "PrintFlowHelp", Foreground = Muted, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(help, LocalText.Get("When enabled, the printer will automatically calibrate flow compensation before printing. Recommended after each filament change.", Context));
-        Control Row(string text, Control extra, ToggleSwitch toggle)
+        Control Row(string text, Control extra, ToggleSwitch toggle, Control? middle = null)
         {
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), MinHeight = 32 };
             var name = Text(text);
             Grid.SetColumn(name, 0); Grid.SetColumn(extra, 1); Grid.SetColumn(toggle, 3);
             extra.Margin = new Thickness(6, 0, 0, 0);
             grid.Children.Add(name); grid.Children.Add(extra); grid.Children.Add(toggle);
+            if (middle is not null) grid.Children.Add(Placed(middle, 2));
             return grid;
         }
         root.Children.Add(Title2(LocalText.Get("Preferences")));
@@ -151,7 +220,7 @@ internal sealed class PrintPreprocessWindow : Window
             Spacing = 2,
             Children =
             {
-                Row(LocalText.Get("Extrusion Flow Calibration", Context), help, flow),
+                Row(LocalText.Get("Extrusion Flow Calibration", Context), help, flow, flowHeads),
                 Row(LocalText.Get("Time-lapse Camera", Context), new Panel(), timeLapse),
                 Row(LocalText.Get("Auto Leveling", Context), new Panel(), bedLevel),
             }
@@ -231,6 +300,7 @@ internal sealed class PrintPreprocessWindow : Window
             }
         }
         printerState.Text = StateText(snap);
+        ShowFlowHeads(snap);
         ShowEstimate(snap);
         var (current, blocked) = slice();
         LastCheck = PrintSendGate.Evaluate(input.Summary, map, snap, input.Printer, clock(), current, blocked, sending);

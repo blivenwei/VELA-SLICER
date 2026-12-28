@@ -49,7 +49,7 @@ public sealed partial class MainWindow
         {
             var snapshot = model.Snapshot;
             var state = snapshot?.Matrix?.Find(key);
-            row.IsVisible = state is not null && snapshot is not null && !TcoSwitchMatrix.IsHidden(state, snapshot.DebugMode);
+            row.IsVisible = state is not null && snapshot is not null && !TcoSwitchMatrix.IsHidden(state);
             if (state is null || snapshot is null) return;
             label.Text = TcoSwitchNames.DisplayName(key);
             updating = true;

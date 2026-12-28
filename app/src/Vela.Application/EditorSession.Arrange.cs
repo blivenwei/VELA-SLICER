@@ -31,6 +31,14 @@ public sealed partial class EditorSession
     public async Task<KernelResult<ArrangeOutcome>> ArrangeAsync(ArrangeOptions options, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        var before = Document.MarkHistory();
+        var arranged = await ArrangeCoreAsync(options, ct);
+        if (arranged is { IsSuccess: true, Value: { } outcome }) await PlaceArrangedTowersAsync(outcome.TargetPlate, options.Spacing, Document.HasStepsSince(before));
+        return arranged;
+    }
+
+    private async Task<KernelResult<ArrangeOutcome>> ArrangeCoreAsync(ArrangeOptions options, CancellationToken ct)
+    {
         if (ct.IsCancellationRequested) return new(ErrorCode.Cancelled, null);
         if (!Enum.IsDefined(options.Scope) || !ArrangeProtocol.ValidSpacing(options.Spacing))
             return new(ErrorCode.InvalidArgument, null, "Spacing must be 0 to " + ArrangeProtocol.MaximumSpacing + " mm.");

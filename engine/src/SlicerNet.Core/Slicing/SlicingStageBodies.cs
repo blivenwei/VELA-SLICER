@@ -181,8 +181,9 @@ public sealed class SliceStageBody : StageBody
         }
 
         SlicePlan plan = SlicingStages.Plan(scene, settings, run.Options.MaxDegreeOfParallelism, run.Options.Progress, run.Options.Cancellation);
+        plan.Copies = SliceCopies.Of(plan);
         run.Plan = plan.Layers;
-        UnitSlot<SliceRawResult>[] slots = run.RunUnits(SlicingStages.SliceBody(plan));
+        UnitSlot<SliceRawResult>[] slots = run.RunUnits(SlicingStages.SliceBody(plan), plan.Copies?.Slots<SliceRawResult>(static (shift, r) => shift.Move(r)));
         run.Publish(new SliceStageOutput(plan, slots) { Rafts = rafts });
     }
 
@@ -278,7 +279,8 @@ public sealed class RegionStageBody : StageBody
             p3[t] = slots[t].Value ?? throw new InvalidOperationException("P3 slot without value");
         }
 
-        UnitSlot<SliceUnitResult>[] p4 = run.RunUnits(Body(plan, p3, upstream.Rafts, viewFor, ObjectViews, EntryViews, null, run.Options.MaxDegreeOfParallelism, run.Options.Cancellation), byMergeOrder: true);
+        UnitSlot<SliceUnitResult>[] p4 = run.RunUnits(Body(plan, p3, upstream.Rafts, viewFor, ObjectViews, EntryViews, null, run.Options.MaxDegreeOfParallelism, run.Options.Cancellation),
+            plan.Copies?.Slots<SliceUnitResult>(static (shift, r) => shift.Move(r), regions: true), byMergeOrder: true);
 
         // 孔转多边形孔：全部单元求出之后、下游读取之前就地改写已发布的槽位〔照 Lix PrintObjectSlice.cpp：fix_slicing_errors 之后、groupingVolumesForBrim /
         // apply_extruder_layer_heights 之前〕。区域键按区域所在表项的视图读。

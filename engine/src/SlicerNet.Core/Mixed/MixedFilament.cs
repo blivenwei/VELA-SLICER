@@ -102,6 +102,15 @@ internal sealed class MixedFilament
     /// <summary>逐字段值拷贝。</summary>
     public MixedFilament Clone() => (MixedFilament)MemberwiseClone();
 
+    /// <summary>全部字段相同，不带容差。</summary>
+    internal bool SameAs(MixedFilament o) =>
+        ComponentA == o.ComponentA && ComponentB == o.ComponentB && StableId == o.StableId && RatioA == o.RatioA && RatioB == o.RatioB && MixBPercent == o.MixBPercent
+        && ManualPattern == o.ManualPattern && GradientComponentIds == o.GradientComponentIds && GradientComponentWeights == o.GradientComponentWeights
+        && PointillismAllFilaments == o.PointillismAllFilaments && DistributionMode == o.DistributionMode && LocalZMaxSublayers == o.LocalZMaxSublayers
+        && GradientEnabled == o.GradientEnabled && GradientStart.Equals(o.GradientStart) && GradientEnd.Equals(o.GradientEnd)
+        && ComponentASurfaceOffset.Equals(o.ComponentASurfaceOffset) && ComponentBSurfaceOffset.Equals(o.ComponentBSurfaceOffset)
+        && Enabled == o.Enabled && Deleted == o.Deleted && Custom == o.Custom && OriginAuto == o.OriginAuto && UiMode == o.UiMode && DisplayColor == o.DisplayColor;
+
     /// <summary>
     /// 原版 operator==〔Lix MixedFilament.hpp〕：渐变起止容差 1e-4、表面偏移容差 1e-6，不比较显示色。
     /// </summary>

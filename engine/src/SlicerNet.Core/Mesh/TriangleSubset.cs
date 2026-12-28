@@ -48,6 +48,10 @@ public sealed class TriangleSubset
         return new TriangleSubset(0, 0, (int[])ascending.Clone());
     }
 
+    /// <summary>同一子集：同一写法、同一区间与下标。</summary>
+    internal bool SameAs(TriangleSubset other) =>
+        First == other.First && End == other.End && (indices is null) == (other.indices is null) && indices.AsSpan().SequenceEqual(other.indices);
+
     /// <summary>展开为场景网格三角形下标（升序）。</summary>
     public int[] Resolve(int triangleCount)
     {

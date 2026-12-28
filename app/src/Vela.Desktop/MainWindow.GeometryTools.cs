@@ -93,6 +93,6 @@ public sealed partial class MainWindow
         if(geometryFlyout is not null&&(geometryToolRevision!=editor.Document.Revision||geometryToolSelection!=editor.Selection||IsPreviewMode||PaintModeActive))CloseGeometryTool();
         foreach(var(button,operation,title)in geometryButtons){var why=GeometryToolReason(operation);button.IsEnabled=why is null;ToolTip.SetTip(button,LocalText.Get(title)+(why is null?"":"\n"+why));ToolTip.SetShowOnDisabled(button,true);}
     }
-    private void CloseGeometryTool(){geometryFlyout?.Hide();geometryFlyout=null;geometryToolSelection=null;CloseSimplify();}
+    private void CloseGeometryTool(){geometryFlyout?.Hide();geometryFlyout=null;geometryToolSelection=null;CloseSimplify();ReleaseHeldTower();}
     private bool TryHandleGeometryToolKey(KeyEventArgs e){if(TryHandleSimplifyKey(e))return true;if(e.Key!=Key.Escape||geometryFlyout is null)return false;CloseGeometryTool();e.Handled=true;return true;}
 }

@@ -80,6 +80,9 @@ internal static class SeamPlacer
         Early.AddOrUpdate(walls, new EarlyRun(regions, scene, plan, task));
     }
 
+    /// <summary>放掉按 <paramref name="walls"/> 登记的预算：墙留给下一次切片时（D-PERF-012）场景对象已不同，不会再取用。</summary>
+    internal static void Forget(UnitSlot<WallUnitResult>[] walls) => Early.Remove(walls);
+
     /// <param name="plan">P3 切片计划：精确接缝辅助体在物体层上切片用；null 时不处理辅助体（测试图）。</param>
     internal static UnitSlot<WallUnitResult>[] Apply(UnitSlot<SliceUnitResult>[] regions, UnitSlot<WallUnitResult>[] walls, PreparedScene? scene, SlicePlan? plan, int maxParallel, CancellationToken ct)
     {

@@ -4,14 +4,14 @@ using Silk.NET.WebGPU;
 
 namespace Vela.Rendering.WebGpu;
 
-// Depth with the layer steps filtered out (Shaders.DepthSmooth): two fullscreen passes after the main pass, read by the surface
-// styles' normals and the ambient occlusion. RG32F: the smoothed depth and the pixel's surface id.
+// Depth with the layer steps filtered out (Shaders.DepthSmooth): three fullscreen passes after the main pass (the samples resolved
+// to one depth, then along x and along y), read by the surface styles' normals and the ambient occlusion. RG32F: the smoothed depth and the pixel's surface id.
 public sealed unsafe partial class WebGpuPreviewRenderer
 {
     private readonly ShaderModule* smoothShader;
     private readonly BindGroupLayout* smoothLayout;
     private readonly PipelineLayout* smoothPipelineLayout;
-    private RenderPipeline* smoothHPipeline, smoothVPipeline;
+    private RenderPipeline* smoothResolvePipeline, smoothHPipeline, smoothVPipeline;
     private Texture* smoothPartial, smoothDepth;
     private TextureView* smoothPartialView, smoothDepthView;
     private BindGroup* smoothHGroup, smoothVGroup;
@@ -75,9 +75,12 @@ public sealed unsafe partial class WebGpuPreviewRenderer
 
     private void EncodeDepthSmooth(CommandEncoder* encoder)
     {
-        if (smoothHPipeline == null) { smoothHPipeline = CreateSmoothPipeline("fs_h"); smoothVPipeline = CreateSmoothPipeline("fs_v"); }
+        if (smoothHPipeline == null)
+        {
+            smoothResolvePipeline = CreateSmoothPipeline("fs_resolve"); smoothHPipeline = CreateSmoothPipeline("fs_h"); smoothVPipeline = CreateSmoothPipeline("fs_v");
+        }
         if (smoothHGroup == null) { smoothHGroup = CreateSmoothGroup(smoothDepthView); smoothVGroup = CreateSmoothGroup(smoothPartialView); }
-        foreach (var (target, pipeline, group) in new[] { ((nint)smoothPartialView, (nint)smoothHPipeline, (nint)smoothHGroup),
+        foreach (var (target, pipeline, group) in new[] { ((nint)smoothDepthView, (nint)smoothResolvePipeline, (nint)smoothVGroup), ((nint)smoothPartialView, (nint)smoothHPipeline, (nint)smoothHGroup),
                      ((nint)smoothDepthView, (nint)smoothVPipeline, (nint)smoothVGroup) })
         {
             var color = new RenderPassColorAttachment { View = (TextureView*)target, LoadOp = LoadOp.Clear, StoreOp = StoreOp.Store, ClearValue = new Color(1, 0, 0, 1) };
@@ -104,6 +107,7 @@ public sealed unsafe partial class WebGpuPreviewRenderer
 
     private void DisposeSmooth()
     {
+        if (smoothResolvePipeline != null) Api.RenderPipelineRelease(smoothResolvePipeline);
         if (smoothHPipeline != null) Api.RenderPipelineRelease(smoothHPipeline);
         if (smoothVPipeline != null) Api.RenderPipelineRelease(smoothVPipeline);
         if (smoothPipelineLayout != null) Api.PipelineLayoutRelease(smoothPipelineLayout); if (smoothLayout != null) Api.BindGroupLayoutRelease(smoothLayout); if (smoothShader != null) Api.ShaderModuleRelease(smoothShader);

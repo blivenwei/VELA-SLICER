@@ -128,8 +128,6 @@ public sealed partial class ToolchangePlanStage : StageBody
         TowerPrime.ByMaterialKey, TowerPrime.FlowKey, TowerPrime.FirstSpeedKey, TowerPrime.UnloadCapKey, "filament_colour",
         PurgeExactKey,
         U1tcoSwitches.SkipTowerIroningKey,
-        U1tcoSwitches.TowerOfficial241Key,
-        U1tcoSwitches.TowerUnifiedWallFilamentKey,
         // 料架起挤开关：只在闸门打开时声明，闸门关闭时读集与此前相同（P2 判 TC_OPTIMIZER_SWITCH）。
         .. (TowerlessGate.DockPrimeOpen ? (string[])[ToolChangeSupportRules.DockPrimeKey] : []),
         // 开打调平范围：打开时本阶段留下首层凸包点。
@@ -302,7 +300,7 @@ public sealed partial class ToolchangePlanStage : StageBody
         {
             TowerThin = TowerThinning(run.Upstream<Slicing.SliceStageOutput>(StageIds.Slice).Plan, objects, usedHeads),
         };
-        settings = settings with { Lane = LaneSettingsOf(settings, usedHeads) };
+        settings = settings with { Lane = LaneSettingsOf(settings, usedHeads), Cancellation = run.Options.Cancellation };
         bool type1 = IsType1(_view);
         if (type1)
         {
@@ -461,7 +459,7 @@ public sealed partial class ToolchangePlanStage : StageBody
                         planned.Events) is { } excess)
                 {
                     // 内部一致检查在测试 / CI 中照旧抛异常；生产出黄色 E-SELFCHECK.tower_bound 后继续——
-                    // 塔由官方 2.4.1 生成器照原版生成，P7t 终检与撞头仿真照常按实际塔判，上界只是 P2 预查的估计。
+                    // 塔照原版生成，P7t 终检与撞头仿真照常按实际塔判，上界只是 P2 预查的估计。
                     if (StrictSelfChecks)
                     {
                         throw new InvalidOperationException(excess);
@@ -868,8 +866,6 @@ public sealed partial class ToolchangePlanStage : StageBody
             PurgeExact = PrimeSwitchOn(view, PurgeExactKey),
             SkipTowerIroning = PrimeSwitchOn(view, U1tcoSwitches.SkipTowerIroningKey),
             WideFastPurge = TowerWideFastPurge.On,
-            UnifiedWallFilament = PrimeSwitchOn(view, U1tcoSwitches.TowerUnifiedWallFilamentKey),
-            TowerGenerator = GeneratorOf(view),
             MachineMaxSpeedMmS = TowerWideFastPurge.On ? MachineXyMaxSpeed(view) : 500,
             TowerFramework = TowerFrameworkOf(view),
             ObjectBrimEnabled = brim.Enabled,
@@ -1133,10 +1129,6 @@ public sealed partial class ToolchangePlanStage : StageBody
     private static bool WrappingOn(ConfigView view) => view.GetText("enable_wrapping_detection") is { IsOk: true } r && r.Value.Trim() is "1" or "true";
 
     private static bool PrimeSwitchOn(ConfigView view, string key) => view.GetText(key) is { IsOk: true } r && r.Value.Trim() is "1" or "true";
-
-    /// <summary>普通塔生成器：开关 <c>u1tco_tower_official_241</c> 有值时照它，缺键照进程内部开关（<see cref="TowerGeneratorSwitch"/>）。</summary>
-    internal static TowerGenerator GeneratorOf(ConfigView view) =>
-        TowerGeneratorSwitch.FromText(view.GetText(U1tcoSwitches.TowerOfficial241Key) is { IsOk: true } r ? r.Value : null);
 
     /// <summary>机器 XY 最高速 min(<c>machine_max_speed_x</c>[0], <c>machine_max_speed_y</c>[0])（mm/s）；读不出或不为正的一项按 500〔Bambu Studio
     /// <c>WipeTower.cpp</c>〕。</summary>
@@ -1865,7 +1857,6 @@ public sealed partial class ToolchangePlanStage : StageBody
             Categories = differ ? categories : null,
             TowerFramework = TowerFrameworkOf(view),
             WideTowerLine = TowerWideFastPurge.On,
-            Generator = GeneratorOf(view),
         };
     }
 

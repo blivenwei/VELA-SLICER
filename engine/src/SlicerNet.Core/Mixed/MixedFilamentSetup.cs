@@ -44,6 +44,9 @@ internal sealed class MixedFilamentSetup
     /// </summary>
     public bool RegionCollapse { get; }
 
+    internal bool SameAs(MixedFilamentSetup other) =>
+        NumPhysical == other.NumPhysical && SurfaceIndentation.Equals(other.SurfaceIndentation) && RegionCollapse == other.RegionCollapse && Manager.SameAs(other.Manager);
+
     /// <summary>总耗材数 = N + 启用的混色行数（虚拟号上限）。</summary>
     public int TotalFilaments => Manager.TotalFilaments(NumPhysical);
 

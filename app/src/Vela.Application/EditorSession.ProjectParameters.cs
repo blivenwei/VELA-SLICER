@@ -10,7 +10,7 @@ namespace Vela.Application;
 public sealed partial class EditorSession
 {
     private async Task<KernelResult> SetProjectParametersAsync(SceneSnapshot previous, ProjectReadAuthority authority,
-        IReadOnlyDictionary<string, string> edits)
+        IReadOnlyDictionary<string, string> edits, TowerWrite? tower = null)
     {
         if (previous.Revision != authority.PublishedSceneRevision || previous.InputIdentity != authority.Identity)
             return new(ErrorCode.Cancelled, "Scene changed before the project parameter edit.");
@@ -22,7 +22,12 @@ public sealed partial class EditorSession
             if (global.TryGetPropertyValue(key, out var value)) config[key] = value?.DeepClone();
         var layer = ProjectLayerWithEdits(config, previous.PresetBaselineJson, authority, edits);
         if (!layer.IsSuccess || layer.Value is null) return new(layer.ErrorCode, layer.Message);
-        return await SendProjectLayerAsync(previous, authority, layer.Value, next => Document.EditReadAuthority(next, ProjectGeometry(next, previous.Geometry)));
+        return await SendProjectLayerAsync(previous, authority, layer.Value, next =>
+        {
+            if (tower is { Amend: true }) Document.AmendReadAuthority(next, ProjectGeometry(next, previous.Geometry));
+            else Document.EditReadAuthority(next, ProjectGeometry(next, previous.Geometry));
+            if (tower is not null) Document.MarkTowersPlaced(tower.Placed);
+        });
     }
 
     /// <summary>The edited global layer after <paramref name="edits"/>: a value equal to the opened (preset) value removes the

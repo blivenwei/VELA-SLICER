@@ -221,8 +221,9 @@ internal static class Shaders
           bedMin: vec4<f32>,
           bedMax: vec4<f32>,
           topLayer: u32,
-          flags: u32,   // bit 1 grooves, 2 flattened tops, 3 tube mode (far lines: wall normal), 4 shadows, 5 ambient occlusion,
-                        // 6 materials (filament sheen, silk, translucency, filmic tone), 7 shadow caster pass
+          flags: u32,   // bit 1 grooves, 2 flattened tops, 3 tube mode, 4 shadows, 5 ambient occlusion,
+                        // 6 materials (filament sheen, silk, translucency, filmic tone), 7 shadow caster pass, 8 the layers
+                        // pass lights the lines too small to show their section
           silkMask: u32,   // bit t: tool t is a silk filament
           style: u32,      // 0 layers, 1 smooth plastic, 2 clay (lines give their colour, the surface pass lights)
           lightViewProj: mat4x4<f32>,
@@ -304,6 +305,48 @@ internal static class Shaders
           }
           return mix(1.0, lit / 9.0, fr.shadowParams.x * facing);
         }
+        // The same for the surface styles, with the soft edge of a studio light: the mean distance to what blocks the light
+        // sets the width of the penumbra (sharp at the contact, wide far from the caster). The hard outline of one part's
+        // shadow on the next one read as a stain on it (owner 12-28). The taps follow the receiver's plane, so a wide
+        // filter does not shadow the surface with itself; discs in the golden-angle order.
+        const LIGHT_SPREAD = 0.16;     // penumbra per mm of distance to the caster
+        const PENUMBRA_MAX = 7.0;      // mm
+        fn soft_key_light(world: vec3<f32>, n: vec3<f32>) -> f32 {
+          if ((fr.flags & 16u) == 0u) { return 1.0; }
+          let toLight = normalize((vec4<f32>(LTOP, 0.0) * fr.view).xyz);
+          let ndl = dot(n, toLight);
+          let facing = smoothstep(0.0, 0.3, ndl);
+          if (facing <= 0.0) { return 1.0; }
+          let m = fr.lightViewProj;
+          let ax = vec3<f32>(m[0].x, m[1].x, m[2].x); let ay = vec3<f32>(m[0].y, m[1].y, m[2].y);
+          let depthPerMm = 0.5 * length(vec3<f32>(m[0].z, m[1].z, m[2].z));
+          let uvPerMm = 0.5 * vec2<f32>(length(ax), length(ay));
+          let texel = fr.shadowParams.z / 1.5;
+          let lp = m * vec4<f32>(world + n * (0.25 + 2.0 * texel), 1.0);
+          let uv = vec2<f32>(0.5 + 0.5 * lp.x, 0.5 - 0.5 * lp.y);
+          let depth = 0.5 + 0.5 * lp.z;
+          if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || depth > 1.0) { return 1.0; }
+          let slope = -vec2<f32>(dot(n, normalize(ax)), dot(n, normalize(ay))) / max(ndl, 0.2);   // mm toward the light per mm across
+          let size = vec2<f32>(textureDimensions(shadowMap));
+          var distance = 0.0; var blockers = 0.0;
+          for (var k = 0; k < 20; k = k + 1) {
+            let a = f32(k) * 2.3999632;
+            let q = vec2<f32>(cos(a), sin(a)) * (PENUMBRA_MAX * 0.8 * sqrt((f32(k) + 0.5) / 20.0));
+            let at = uv + vec2<f32>(q.x, -q.y) * uvPerMm;
+            if (any(at < vec2<f32>(0.0)) || any(at >= vec2<f32>(1.0))) { continue; }
+            let gap = (depth - dot(slope, q) * depthPerMm - textureLoad(shadowMap, vec2<i32>(at * size), 0)) / depthPerMm;
+            if (gap > 0.3) { distance += gap; blockers += 1.0; }
+          }
+          if (blockers < 1.0) { return 1.0; }
+          let radius = clamp(distance / blockers * LIGHT_SPREAD, max(1.5 * texel, 0.3), PENUMBRA_MAX);
+          var lit = 0.0;
+          for (var k = 0; k < 32; k = k + 1) {
+            let a = f32(k) * 2.3999632;
+            let q = vec2<f32>(cos(a), sin(a)) * (radius * sqrt((f32(k) + 0.5) / 32.0));
+            lit += textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2<f32>(q.x, -q.y) * uvPerMm, depth - (dot(slope, q) + 0.1) * depthPerMm);
+          }
+          return mix(1.0, lit / 32.0, fr.shadowParams.x * facing);
+        }
         // Segment colour: base * ambient + direct light, here per pixel. Shadows take away direct light only (as Orca's
         // realistic view), grooves (occlusion) both; ambient occlusion is a pass of its own.
         fn shade_lit(world: vec3<f32>, n: vec3<f32>, base: vec3<f32>, occlusion: f32, tangent: vec3<f32>, tool: u32) -> vec3<f32> {
@@ -355,13 +398,14 @@ internal static class Shaders
         // Styles: smooth plastic and clay draw the unlit colour, which the surface pass lights with normals smoothed over
         // a few layers.
         fn styled(base: vec3<f32>) -> vec4<f32> { return vec4<f32>(base, 1.0); }
-        // Surface class id, the main pass's second target (R8Uint, multisampled like the depth; never resolved): which
+        // Surface class id, the main pass's second target (RG8Uint, multisampled like the depth; never resolved): r which
         // surface a pixel belongs to, so the surface styles' smoothing never mixes two surfaces that touch in depth - a
         // support tip 0.1-0.3 mm under the part (the Z gap), its interface, a part of another filament. 0 background and
         // bed; the model 1 + its filament (1-32); support 33; support interface 65; prime tower, skirt, brim, custom
         // and non-extrusion moves 97. Support and tower take no filament: they print with whichever tool is active, so
         // their layers alternate filaments on one surface. Mirrored by SurfaceClass (a test keeps the two in step).
-        struct FOut { @location(0) color: vec4<f32>, @location(1) id: u32 };
+        // g: the share of its own light the colour already carries (255: all; layers style, line_colour).
+        struct FOut { @location(0) color: vec4<f32>, @location(1) id: vec2<u32> };
         fn surface_id(flags: u32, tool: u32) -> u32 {
           if (((flags >> 1u) & 15u) != 10u) { return 97u; }   // move type: only extrusions are surfaces of their own
           let role = (flags >> 5u) & 31u;
@@ -370,7 +414,17 @@ internal static class Shaders
           if (role == 10u || role == 13u || role == 14u || role == 17u) { return 97u; }   // skirt, tower, custom, brim
           return 1u + (tool & 31u);
         }
-        fn out_with(color: vec4<f32>, id: u32) -> FOut { var o: FOut; o.color = color; o.id = id; return o; }
+        fn out_with(color: vec4<f32>, id: u32) -> FOut { var o: FOut; o.color = color; o.id = vec2<u32>(id, 255u); return o; }
+        // Layers style: a line lit by its own round section where its pitch on screen is large enough to see (detail 1), its
+        // plain colour where it is not (0), which the layers pass (Surface, fs_layers) then lights as one surface; a geometric
+        // blend in between. Without that pass (flag 256 off) the line is always lit here.
+        fn line_colour(base: vec3<f32>, lit: vec3<f32>, detail: f32, id: u32) -> FOut {
+          if ((fr.flags & 256u) == 0u) { return out_with(vec4<f32>(lit, 1.0), id); }
+          let least = vec3<f32>(1.0 / 512.0);
+          var o = out_with(vec4<f32>(pow(max(base, least), vec3<f32>(1.0 - detail)) * pow(max(lit, least), vec3<f32>(detail)), 1.0), id);
+          o.id.y = u32(round(detail * 255.0));
+          return o;
+        }
         fn own_scene() -> bool { return fr.style != 0u && fr.look[3].z > 0.5; }
         fn shade(world: vec3<f32>, n: vec3<f32>, base: vec3<f32>, occlusion: f32) -> vec3<f32> {
           let eyeN = normalize((fr.view * vec4<f32>(n, 0.0)).xyz);
@@ -394,7 +448,6 @@ internal static class Shaders
           @location(2) color: vec3<f32>,
           @location(3) section: f32,
           @location(4) @interpolate(flat) flatTop: u32,
-          @location(5) farNormal: vec3<f32>,
           @location(6) tangent: vec3<f32>,
           @location(7) @interpolate(flat) tool: u32,
           @location(8) @interpolate(flat) layer: vec2<f32>,   // x: the line's height on screen in pixels (layer pitch), y: in mm
@@ -472,16 +525,6 @@ internal static class Shaders
           out.world = centre + offs;
           out.pos = to_clip(out.world);
           out.normal = n;
-          // Seen from afar a stack of tubes is one wall: one normal for the whole section (tops stay as they are), so
-          // sub-pixel layers do not alternate light and dark - sideways on the side facing the camera, turning up where
-          // the line runs toward the camera (there its tops show, e.g. the far side of a dome seen from above). (The
-          // section normal minus its up component pointed inward on the inner half of each tube: dark stripes on every
-          // visible tread, moire rings on stepped slopes.)
-          // The side is taken across the mitre plane, so neighbouring lines share it at the joint (no facets on small loops).
-          var side = right;
-          if (abs(plane.z) < 0.9) { side = normalize(cross(plane, vec3<f32>(0.0, 0.0, 1.0))); }
-          let facing = clamp(2.5 * dot(side, normalize(fr.cameraPos.xyz - joint)), -1.0, 1.0);
-          out.farNormal = select(n, normalize(side * facing + up * (1.0 - abs(facing))), !flatTop);
           out.color = unpack4x8unorm(colors[select(a, b, atEnd)]).xyz;
           out.section = section;
           out.flatTop = select(0u, 1u, flatTop);
@@ -503,24 +546,19 @@ internal static class Shaders
         @fragment
         fn fs(in: VOut) -> FOut {
           if (fr.style != 0u) { return out_with(styled(in.color), in.sid); }
-          // Groove between stacked lines: darken toward the top/bottom of the section. Per-line detail (groove and round
-          // section) fades with the layer pitch on screen, full from 3 px, gone at 1.5 px: below that the pixel grid
-          // samples the lines at a drifting phase and draws concentric moire rings. (The old fade measured fwidth of the
-          // section, which itself changes along the round profile and so aliased too.)
-          let detail = smoothstep(1.5, 3.0, in.layer.x);
+          // Per-line detail (groove and round section) fades with the layer pitch on screen, full from 3.5 px, gone at 2 px:
+          // below that the pixel grid cannot carry the lines (Nyquist) and draws concentric moire rings instead. (The old fade
+          // measured fwidth of the section, which itself changes along the round profile and so aliased too.)
+          let detail = smoothstep(2.0, 3.5, in.layer.x);
+          // groove between stacked lines: darken toward the top/bottom of the section
           var occlusion = 1.0;
-          if ((fr.flags & 2u) != 0u && in.flatTop == 0u) {
-            let groove = 1.0 - smoothstep(0.55, 1.0, abs(in.section));
-            occlusion = mix(1.0, mix(0.6, 1.0, groove), detail);
-          }
-          var far = in.farNormal;
-          if (length(far) < 1e-3) { far = in.normal; }
-          let n = normalize(mix(normalize(far), normalize(in.normal), detail));
+          if ((fr.flags & 2u) != 0u && in.flatTop == 0u) { occlusion = mix(0.6, 1.0, 1.0 - smoothstep(0.55, 1.0, abs(in.section))); }
+          let n = normalize(in.normal);
           // the shadow is looked up clear of the lines' bumps (three quarters of a line height out): from the bumps
           // themselves the lines shadow each other at a phase that drifts against the shadow map texels and the pixels -
           // rings and wavy bands (the grooves keep their own darkening above)
           let shadowAt = in.world + n * (0.75 * in.layer.y);
-          return out_with(vec4<f32>(shade_lit_at(in.world, shadowAt, n, in.color, occlusion, in.tangent, in.tool), 1.0), in.sid);
+          return line_colour(in.color, shade_lit_at(in.world, shadowAt, n, in.color, occlusion, in.tangent, in.tool), detail, in.sid);
         }
         """;
 
@@ -547,7 +585,6 @@ internal static class Shaders
           @location(4) tangent: vec3<f32>,
           @location(5) @interpolate(flat) tool: u32,
           @location(6) @interpolate(flat) sid: u32,
-          @location(7) shadowAt: vec3<f32>,   // where the key light's shadow is looked up
         };
         fn hwa(id: u32) -> vec3<f32> {
           let hw = unpack2x16float(bitcast<u32>(geo[id].w));
@@ -603,25 +640,7 @@ internal static class Shaders
             if (vertexId == 2u || vertexId == 7u) { pos += select(1.0, -1.0, vertexId == 2u) * lineDir * (0.5 * h.y); }
           }
           let eyeP = (fr.view * vec4<f32>(pos, 1.0)).xyz;
-          var worldN = normalize(pos - endpoint);
-          // Level of detail for the tube mode (flag 8): one normal per line, so sub-pixel layers do not alternate light and
-          // dark (moire) the way the diamond's corner normals do. It is the tube's visible side and top weighted by the
-          // area each shows the camera (side: layer height, top: line width), not one of the two: picking one flipped
-          // between neighbouring lines where the view crosses the diagonal, a staircase of light and dark blocks along
-          // the line ends and layers of thin walls (owner 12-01, speed calibration part).
-          // The shadow is looked up as on the tube: on its visible surface (the faces' centres, weighted the same way),
-          // three quarters of a layer out. From the corner faces the segment draws, neighbouring lines of a wall lit at
-          // a slant came out lit and shadowed by turns, in stripes one line wide.
-          var shadowAt = pos;
-          if ((fr.flags & 8u) != 0u) {
-            let sideN = lineRight * select(1.0, -1.0, rightSign < 0.0);
-            let topN = lineUp * select(1.0, -1.0, topSign < 0.0);
-            let sideArea = abs(dot(viewDir, lineRight)) * closer.x;
-            let topArea = abs(dot(viewDir, lineUp)) * closer.y;
-            worldN = normalize(sideN * sideArea + topN * topArea + lineUp * 1e-6);
-            let surface = (sideN * (0.5 * h.y) * sideArea + topN * (0.5 * h.x) * topArea) / max(sideArea + topArea, 1e-6);
-            shadowAt = endpoint + surface + worldN * (0.75 * h.x);
-          }
+          let worldN = normalize(pos - endpoint);
           let eyeN = (fr.view * vec4<f32>(worldN, 0.0)).xyz;
           let base = unpack4x8unorm(colors[id]).xyz;
           var out: SOut;
@@ -629,7 +648,6 @@ internal static class Shaders
           out.color = base * AMBIENT;
           out.direct = direct_light(base, eyeP, eyeN);
           out.world = pos;
-          out.shadowAt = shadowAt;
           out.normal = worldN;
           out.tangent = lineDir;
           out.tool = attrs[id].x;
@@ -640,9 +658,9 @@ internal static class Shaders
         fn fs(in: SOut) -> FOut {
           if (fr.style != 0u) { return out_with(styled(in.color / AMBIENT), in.sid); }
           let n = normalize(in.normal);
-          let lit = key_light(in.shadowAt, n);
+          let lit = key_light(in.world, n);
           let c = in.color + in.direct * lit;
-          return out_with(vec4<f32>(finish(c, in.world, n, in.tangent, in.color / AMBIENT, in.tool, lit), 1.0), in.sid);
+          return line_colour(in.color / AMBIENT, finish(c, in.world, n, in.tangent, in.color / AMBIENT, in.tool, lit), 0.0, in.sid);
         }
         """;
 
@@ -756,110 +774,16 @@ internal static class Shaders
         }
         """;
 
-    /// <summary>Layers style, after the main pass: lines of alternating filaments beat against the pixel grid as zebra stripes and
-    /// moire once two layers span less than ~4 pixels. There the colour is replaced by its box average over one layer either side
-    /// along the screen direction of the layer stack (full below 1.2 px per layer, faded out by 2.2 px). Edge-aware: a partly covered
-    /// pixel is left alone, and each tap only uses fully covered texels on the same surface (eye depth within four layers).</summary>
-    public const string LayerColour = FrameStruct + """
-        @group(0) @binding(1) var depthMap: texture_depth_multisampled_2d;
-        @group(0) @binding(2) var colorMap: texture_2d<f32>;
-        struct QOut { @builtin(position) pos: vec4<f32> };
-        @vertex
-        fn vs(@builtin(vertex_index) vi: u32) -> QOut {
-          var corners = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
-          var out: QOut;
-          out.pos = vec4<f32>(corners[vi], 0.0, 1.0);
-          return out;
-        }
-        fn eye_at(q: vec2<i32>, size: vec2<f32>) -> vec4<f32> {
-          let d = textureLoad(depthMap, q, 0);
-          let ndc = vec3<f32>((f32(q.x) + 0.5) / size.x * 2.0 - 1.0, 1.0 - (f32(q.y) + 0.5) / size.y * 2.0, d * 2.0 - 1.0);
-          let e = fr.inverseProjection * vec4<f32>(ndc, 1.0);
-          return vec4<f32>(e.xyz / e.w, d);
-        }
-        // bilinear sample at `at` (pixel coordinates) from the texels that are fully covered and on the centre's surface;
-        // w = 0 when none qualifies
-        fn same_surface(at: vec2<f32>, size: vec2<f32>, z: f32, limit: f32) -> vec4<f32> {
-          let base = floor(at - 0.5);
-          let f = at - 0.5 - base;
-          var sum = vec4<f32>(0.0);
-          var weight = 0.0;
-          for (var i = 0; i < 4; i = i + 1) {
-            let o = vec2<i32>(i & 1, i >> 1);
-            let q = vec2<i32>(base) + o;
-            if (any(q < vec2<i32>(0)) || any(q >= vec2<i32>(size))) { continue; }
-            let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-            let colour = textureLoad(colorMap, q, 0);
-            if (w <= 0.0 || colour.a < 0.99) { continue; }
-            let p = eye_at(q, size);
-            if (p.w >= 1.0 || abs(p.z - z) > limit) { continue; }
-            sum += vec4<f32>(colour.rgb * w, 0.0);
-            weight += w;
-          }
-          return vec4<f32>(sum.rgb, weight);
-        }
-        @fragment
-        fn fs(in: QOut) -> @location(0) vec4<f32> {
-          let size = vec2<f32>(textureDimensions(colorMap));
-          let pixel = vec2<i32>(in.pos.xy);
-          let centre = textureLoad(colorMap, pixel, 0);
-          if (centre.a < 0.99 || fr.bedMin.w <= 0.0) { return centre; }
-          let c = eye_at(pixel, size);
-          if (c.w >= 1.0) { return centre; }
-          let rotation = mat3x3<f32>(fr.view[0].xyz, fr.view[1].xyz, fr.view[2].xyz);
-          let world = transpose(rotation) * (c.xyz - fr.view[3].xyz);
-          // The next layer lies up the surface, not straight up: on a slanted wall (a flared tower) it is also offset
-          // sideways, and the plain z step misjudges pitch and direction there - a box that no longer spans exactly two
-          // layers leaves herringbone moire. Surface normal from the depth 3 px around (planar at this scale), the line
-          // runs level across it, the stack climbs the surface across the line by one layer height in z.
-          var step = layer_step(world, size);
-          let top = vec2<i32>(size) - vec2<i32>(1);
-          let px = eye_at(clamp(pixel + vec2<i32>(3, 0), vec2<i32>(0), top), size);
-          let nx = eye_at(clamp(pixel - vec2<i32>(3, 0), vec2<i32>(0), top), size);
-          let py = eye_at(clamp(pixel - vec2<i32>(0, 3), vec2<i32>(0), top), size);
-          let ny = eye_at(clamp(pixel + vec2<i32>(0, 3), vec2<i32>(0), top), size);
-          let flat = 4.0 * fr.bedMin.w + 3.0;
-          if (max(max(px.w, nx.w), max(py.w, ny.w)) < 1.0 && abs(px.z - nx.z) < flat && abs(py.z - ny.z) < flat) {
-            let n = transpose(rotation) * normalize(cross(px.xyz - nx.xyz, py.xyz - ny.xyz));
-            let level = cross(vec3<f32>(0.0, 0.0, 1.0), n);
-            if (dot(level, level) > 1e-4) {
-              var climb = normalize(cross(n, normalize(level)));
-              if (climb.z < 0.0) { climb = -climb; }
-              if (climb.z > 0.15) {
-                let a = to_clip(world);
-                let b = to_clip(world + climb * (fr.bedMin.w / climb.z));
-                let d = (vec2<f32>(b.x / b.w, -b.y / b.w) - vec2<f32>(a.x / a.w, -a.y / a.w)) * 0.5 * size;
-                step = vec3<f32>(d, length(d));
-              }
-            }
-          }
-          let amount = 1.0 - smoothstep(0.8, 1.3, step.z);
-          if (amount < 0.01) { return centre; }
-          let reach = max(step.z, 1.5);
-          let dir = select(vec2<f32>(0.0, -1.0), step.xy / step.z, step.z > 1e-4);
-          let limit = 4.0 * fr.bedMin.w;
-          var sum = centre.rgb;
-          var weights = 1.0;
-          for (var k = 1; k <= 4; k = k + 1) {
-            for (var s = -1.0; s <= 1.0; s = s + 2.0) {
-              let tap = same_surface(in.pos.xy + dir * (reach * f32(k) / 4.0) * s, size, c.z, limit);
-              if (tap.w > 0.5) { sum += tap.rgb / tap.w; weights += 1.0; }
-            }
-          }
-          return vec4<f32>(mix(centre.rgb, sum / weights, amount), centre.a);
-        }
-        """;
-
     /// <summary>The depth with the layer steps filtered out, for the normals of the surface styles and the ambient occlusion: a
-    /// separable tent filter (fs_h: multisampled depth and surface id, sample 0 -> RG32F, fs_v: RG32F -> RG32F; r the depth, g the
-    /// surface id) over half the smoothing distance on each side, so layer bumps average away instead of forming moire rings. NDC
+    /// resolve of the multisampled depth and surface id (fs_resolve), then a separable tent filter (fs_h, fs_v; RG32F: r the depth, g
+    /// the surface id) over half the smoothing distance on each side, so layer bumps average away instead of forming moire rings. NDC
     /// depth is affine in screen space on a plane, so planes come out exact. Edge-aware: each side stops at a depth jump
     /// (SurfaceEdges) or at a tap of another surface_id (a support tip 0.1-0.3 mm under the part cannot be told from layer bumps by
     /// depth); the bed and background are left out; fs_h closes one- or two-pixel cracks between stacked lines.</summary>
     public const string DepthSmooth = FrameStruct + SurfaceEdges + """
         @group(0) @binding(1) var depthMap: texture_depth_multisampled_2d;
-        @group(0) @binding(2) var partial: texture_2d<f32>;   // r: depth, g: surface id (fs_h's output)
-        @group(0) @binding(3) var idMap: texture_multisampled_2d<u32>;   // surface_id per sample: sample 0, as the depth
+        @group(0) @binding(2) var partial: texture_2d<f32>;   // r: depth, g: surface id (the pass before's output)
+        @group(0) @binding(3) var idMap: texture_multisampled_2d<u32>;   // surface_id per sample
         struct QOut { @builtin(position) pos: vec4<f32> };
         @vertex
         fn vs(@builtin(vertex_index) vi: u32) -> QOut {
@@ -873,48 +797,129 @@ internal static class Shaders
           let ip = fr.inverseProjection;
           return (ip[2].z * z + ip[3].z) / (ip[2].w * z + ip[3].w);
         }
-        // depth (x) and surface id (y) of a pixel: sample 0 of the multisampled targets in fs_h, the partial result in fs_v
-        fn read(q: vec2<i32>, first: bool) -> vec2<f32> {
-          if (first) { return vec2<f32>(textureLoad(depthMap, q, 0), f32(textureLoad(idMap, q, 0).r)); }
-          return textureLoad(partial, q, 0).rg;
+        // depth (x) and surface id (y) of a pixel
+        fn read(q: vec2<i32>) -> vec2<f32> { return textureLoad(partial, q, 0).rg; }
+        // Pixel size in mm at NDC depth d.
+        fn px_per_mm(d: f32, height: f32) -> f32 {
+          let probe = fr.inverseProjection * vec4<f32>(0.0, 1.0, d * 2.0 - 1.0, 1.0);
+          let origin = fr.inverseProjection * vec4<f32>(0.0, 0.0, d * 2.0 - 1.0, 1.0);
+          return height * 0.5 / max(length(probe.xyz / probe.w - origin.xyz / origin.w), 1e-4);
+        }
+        // The model's filaments change three times or more within five layers either way of a pixel (at a letter or an inlay it is
+        // once or twice), read at two samples per pixel along the stack.
+        fn alternates(pixel: vec2<i32>, stride: vec2<f32>, size: vec2<i32>) -> bool {
+          var changes = 0;
+          var last = 0u;
+          for (var k = -5; k <= 5; k = k + 1) {
+            let q = pixel + vec2<i32>(round(stride * f32(k)));
+            if (any(q < vec2<i32>(0)) || any(q >= size)) { continue; }
+            // samples 0 and 2 lie half a pixel apart in height: in the order of the walk
+            for (var half = 0; half < 2; half = half + 1) {
+              let id = textureLoad(idMap, q, select(0, 2, (half == 1) == (stride.y >= 0.0))).r;
+              if (id == 0u || id > 32u) { continue; }
+              if (last != 0u && id != last) { changes = changes + 1; }
+              last = id;
+            }
+          }
+          return changes >= 3;
+        }
+        // LAYERED where they do so here and beside, on one side at least: along the upright edge of a letter they do as well, its
+        // steps from layer to layer, but in that one column. THIN where a layer is under three quarters of a pixel; else 0.
+        fn layering(pixel: vec2<i32>, d: f32) -> u32 {
+          let size = vec2<f32>(textureDimensions(depthMap));
+          let ndc = vec3<f32>((f32(pixel.x) + 0.5) / size.x * 2.0 - 1.0, 1.0 - (f32(pixel.y) + 0.5) / size.y * 2.0, d * 2.0 - 1.0);
+          let e = fr.inverseProjection * vec4<f32>(ndc, 1.0);
+          let world = (vec4<f32>(e.xyz / e.w - fr.view[3].xyz, 0.0) * fr.view).xyz;
+          let step = layer_step(world, size);
+          if (fr.bedMin.w <= 0.0) { return 0u; }
+          let up = select(vec2<f32>(0.0, -1.0), step.xy / step.z, step.z > 1e-4);
+          let stride = up * max(step.z, 1.0);
+          let aside = vec2<f32>(-up.y, up.x);
+          var columns = 0;
+          for (var k = 0; k < 5; k = k + 1) {
+            var offsets = array<f32, 5>(0.0, 3.0, 6.0, -3.0, -6.0);
+            if (k == 3) { if (columns == 3) { break; } columns = 1; }
+            if (alternates(pixel + vec2<i32>(round(aside * offsets[k])), stride, vec2<i32>(size))) { columns = columns + 1; }
+            else if (k == 0) { break; }
+          }
+          return select(select(0u, THIN, step.z < 0.75), LAYERED, columns == 3);
+        }
+        // The pixel's depth from all its samples, not one: they sit a quarter of a pixel apart in height, so the bumps of the
+        // stacked lines alias at a quarter of the pitch only (one sample per pixel beat against a layer pitch near one or two
+        // pixels: waves over the walls that came and went with the zoom, owner 12-28). The samples of the surface most of
+        // them show (the nearest at a tie) count; background and bed only when there is nothing else, so a partly covered
+        // edge pixel is lit as its surface.
+        @fragment
+        fn fs_resolve(in: QOut) -> @location(0) vec4<f32> {
+          let pixel = vec2<i32>(in.pos.xy);
+          var depths: array<f32, 4>; var eyes: array<f32, 4>; var ids: array<u32, 4>;
+          let count = min(i32(textureNumSamples(depthMap)), 4);
+          for (var i = 0; i < count; i = i + 1) {
+            depths[i] = textureLoad(depthMap, pixel, i);
+            eyes[i] = eye_depth(depths[i]);
+            ids[i] = textureLoad(idMap, pixel, i).r;
+          }
+          var best = -1; var votes = 0;
+          let nearest = min(min(depths[0], depths[1]), min(depths[2], depths[3]));
+          let reach = 1.0 / px_per_mm(nearest, f32(textureDimensions(depthMap).y));
+          if (of_model(ids[0]) || of_model(ids[1]) || of_model(ids[2]) || of_model(ids[3])) {
+            let id = layering(pixel, nearest);
+            for (var i = 0; i < count; i = i + 1) { if (id != 0u && of_model(ids[i])) { ids[i] = id; } }
+          }
+          for (var i = 0; i < count; i = i + 1) {
+            if (ids[i] == 0u) { continue; }
+            var n = 0;
+            for (var j = 0; j < count; j = j + 1) {
+              if (ids[j] == ids[i] && same_surface(abs(eyes[j] - eyes[i]), reach, fr.look[0].x)) { n = n + 1; }
+            }
+            if (n > votes || (n == votes && eyes[i] > eyes[best])) { best = i; votes = n; }
+          }
+          if (best < 0) { return vec4<f32>(depths[0], 0.0, 0.0, 1.0); }
+          var sum = 0.0;
+          for (var j = 0; j < count; j = j + 1) {
+            if (ids[j] == ids[best] && same_surface(abs(eyes[j] - eyes[best]), reach, fr.look[0].x)) { sum += depths[j]; }
+          }
+          return vec4<f32>(sum / f32(votes), f32(ids[best]), 0.0, 1.0);
         }
         // A crack: one or two pixels (along y or x) farther than both sides, which agree with each other in depth and
-        // surface -> their mean depth and their surface (sample 0 saw past them to whatever lies behind). Farther by a
+        // surface -> their mean depth and their surface (the pixel saw past them to whatever lies behind). Farther by a
         // quarter of the smoothing distance, or by anything when the pixel shows another surface: between the lines of a
-        // support interface sample 0 sees the part 0.2 mm behind it, which would leave specks of the part in the interface.
+        // support interface it sees the part 0.2 mm behind it, which would leave specks of the part in the interface.
         fn closed(pixel: vec2<i32>, s: vec2<f32>, top: vec2<i32>, limit: f32) -> vec2<f32> {
           let z = eye_depth(s.x);
           for (var axis = 0; axis < 2; axis = axis + 1) {
             let dir = select(vec2<i32>(0, 1), vec2<i32>(1, 0), axis == 1);
             for (var w = 0; w < 3; w = w + 1) {   // sides at -1 / +1, -1 / +2, -2 / +1
-              let a = read(clamp(pixel - dir * select(1, 2, w == 2), vec2<i32>(0), top), true);
-              let b = read(clamp(pixel + dir * select(1, 2, w == 1), vec2<i32>(0), top), true);
+              let a = read(clamp(pixel - dir * select(1, 2, w == 2), vec2<i32>(0), top));
+              let b = read(clamp(pixel + dir * select(1, 2, w == 1), vec2<i32>(0), top));
               let za = eye_depth(a.x); let zb = eye_depth(b.x);
               // eye z is negative in front of the camera: nearer is larger
               let behind = min(za, zb) - z;
-              if (a.x < 1.0 && b.x < 1.0 && a.y == b.y && abs(za - zb) < 0.25 * limit
-                  && (behind > 0.25 * limit || (s.y != a.y && behind > 0.0))) {
+              if (a.x < 1.0 && b.x < 1.0 && joined(u32(a.y), u32(b.y)) && abs(za - zb) < 0.25 * limit
+                  && (behind > 0.25 * limit || (!joined(u32(s.y), u32(a.y)) && behind > 0.0))) {
                 return vec2<f32>(0.5 * (a.x + b.x), a.y);
               }
             }
           }
           return s;
         }
+        const TAPS = 16;
         fn smooth_along(pixel: vec2<i32>, dir: vec2<i32>, first: bool) -> vec2<f32> {
           let size = vec2<f32>(textureDimensions(depthMap));
           let top = vec2<i32>(size) - vec2<i32>(1);
           let limit = fr.look[0].x;
-          var centre = read(pixel, first);
+          var centre = read(pixel);
           if (first) { centre = closed(pixel, centre, top, limit); }
           let d = centre.x;
           let id = centre.y;
           if (d >= 1.0) { return vec2<f32>(1.0, 0.0); }
           if (on_bed(pixel, d, size)) { return centre; }   // the bed keeps its own depth: it is not lit as the surface
-          let probe = fr.inverseProjection * vec4<f32>(0.0, 1.0, d * 2.0 - 1.0, 1.0);
-          let origin = fr.inverseProjection * vec4<f32>(0.0, 0.0, d * 2.0 - 1.0, 1.0);
-          let pxPerMm = size.y * 0.5 / max(length(probe.xyz / probe.w - origin.xyz / origin.w), 1e-4);
+          let pxPerMm = px_per_mm(d, size.y);
           // at least 4 px: zoomed out the lines are a pixel apart and the depth samples alias at pixel scale themselves
           let radius = clamp(0.5 * limit * pxPerMm, 4.0, 48.0);
+          // every pixel up to TAPS px, evenly spread beyond: taps rounded onto the same pixel twice would unbalance the tent
+          let taps = min(i32(ceil(radius)), TAPS);
+          let stride = radius / f32(taps);
           let zc = eye_depth(d);
           var sum = d;
           var weights = 1.0;
@@ -922,22 +927,22 @@ internal static class Shaders
             var previous = zc;
             var lastOffset = 0;
             var misses = 0;
-            for (var k = 1; k <= 12; k = k + 1) {
-              let offset = i32(round(f32(k) * radius / 12.0));
+            for (var k = 1; k <= taps; k = k + 1) {
+              let offset = i32(round(f32(k) * stride));
               let q = pixel + dir * (offset * s);
               if (any(q < vec2<i32>(0)) || any(q > top)) { break; }
-              let sq = read(q, first);
+              let sq = read(q);
               let dq = sq.x;
               if (dq >= 1.0 || on_bed(q, dq, size)) { break; }
               let zq = eye_depth(dq);
-              let w = 1.0 - f32(k) / 13.0;
+              let w = 1.0 - f32(k) / f32(taps + 1);
               // up to two taps past a step (a groove between layers seen at a grazing angle) may still land on the
               // same surface; a third in a row is a silhouette. The slope allowance counts one tap's sideways distance
               // only, so skipping does not widen it onto a surface just behind. A tap of another surface (surface_id:
               // the support under the part, however close in depth) is a step as well.
               let sideways = f32(offset - lastOffset) / pxPerMm;
               lastOffset = offset;
-              if (sq.y != id || !same_surface(abs(zq - previous), sideways, limit)) {
+              if (!joined(u32(sq.y), u32(id)) || !same_surface(abs(zq - previous), sideways, limit)) {
                 misses = misses + 1;
                 if (misses > 2) { break; }
                 continue;
@@ -969,6 +974,14 @@ internal static class Shaders
         fn same_surface(jumpMm: f32, sidewaysMm: f32, smoothingMm: f32) -> bool {
           return jumpMm <= EDGE_FLOOR * smoothingMm + EDGE_SLOPE * sidewaysMm;
         }
+        // Surface ids (surface_id) a pixel can take: the model's filaments 1-32, LAYERED where they alternate from layer to layer
+        // (a mixed colour), THIN where the layers are too thin on screen to tell. One wall of many ids: with each filament a
+        // surface of its own the normal fit saw one line at a time, and a mixed part changed its brightness with every zoom
+        // step (owner 12-28). Both join every filament of the model; two plain ones stay apart (a raised letter, an inlay).
+        const LAYERED = 40u;
+        const THIN = 41u;
+        fn of_model(id: u32) -> bool { return (id >= 1u && id <= 32u) || id == LAYERED || id == THIN; }
+        fn joined(a: u32, b: u32) -> bool { return a == b || (of_model(a) && of_model(b) && max(a, b) >= LAYERED); }
         // the same on the smoothed depth, which has no layer bumps left: a tighter floor and slope
         fn same_smoothed_surface(jumpMm: f32, sidewaysMm: f32, smoothingMm: f32) -> bool {
           return jumpMm <= SMOOTH_EDGE_FLOOR * smoothingMm + SMOOTH_EDGE_SLOPE * sidewaysMm;
@@ -992,7 +1005,7 @@ internal static class Shaders
         @group(0) @binding(4) var envSpecular: texture_cube<f32>;
         @group(0) @binding(5) var envDiffuse: texture_cube<f32>;
         @group(0) @binding(6) var envSampler: sampler;
-        @group(0) @binding(7) var idMap: texture_multisampled_2d<u32>;   // surface_id per sample (sample 0, as the depth)
+        @group(0) @binding(7) var idMap: texture_multisampled_2d<u32>;   // surface_id per sample
         fn highlight_shoulder(c: vec3<f32>) -> vec3<f32> {
           let m = max(max(c.r, c.g), c.b);
           if (m <= 0.85) { return c; }
@@ -1030,14 +1043,16 @@ internal static class Shaders
         fn id_at(pixel: vec2<i32>, size: vec2<f32>) -> u32 {
           return u32(textureLoad(smoothDepth, clamp(pixel, vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1)), 0).g + 0.5);
         }
-        // The colour filter's surfaces: the surface ids with the model's filaments as one. Two filaments of the model meet
-        // only where they are printed fused, layer on layer (a Z gap is the support's alone): there the filter is the
-        // antialiasing of the colour border's layer steps it is for. The support, its interface, the tower stay apart.
-        fn colour_class(id: u32) -> u32 { return select(id, 1u, id >= 1u && id <= 32u); }
-        // bilinear colour at `at` (pixel coordinates) from the texels of colour class `key` within the smoothing distance
+        // The colour filter's surfaces: the model's filaments as one. Two filaments of the model meet only where they are printed
+        // fused, layer on layer (a Z gap is the support's alone): there the filter is the antialiasing of the colour border's
+        // layer steps it is for. The support, its interface, the tower stay apart, and so does a mixed colour (LAYERED), which
+        // is averaged over more pixels than a border may lose.
+        fn evened(id: u32) -> bool { return id == LAYERED || !of_model(id); }
+        fn shares_colour(id: u32, other: u32) -> bool { return other == id || (!evened(id) && of_model(other)); }
+        // bilinear colour at `at` (pixel coordinates) from the texels that share colour with `id` within the smoothing distance
         // of eye depth z: rgb premultiplied plus coverage, w the weight found (0: none qualifies)
         struct Tap { colour: vec4<f32>, weight: f32 };
-        fn colour_of_surface(at: vec2<f32>, size: vec2<f32>, key: u32, z: f32) -> Tap {
+        fn colour_of_surface(at: vec2<f32>, size: vec2<f32>, id: u32, z: f32) -> Tap {
           let base = floor(at - 0.5);
           let f = at - 0.5 - base;
           var t: Tap;
@@ -1047,38 +1062,75 @@ internal static class Shaders
             let q = vec2<i32>(base) + o;
             if (any(q < vec2<i32>(0)) || any(q >= vec2<i32>(size))) { continue; }
             let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-            if (w <= 0.0 || colour_class(id_at(q, size)) != key) { continue; }
+            if (w <= 0.0 || !shares_colour(id, id_at(q, size))) { continue; }
             let p = smooth_at(q, size);
             if (!on_surface(q, p, size) || abs(p.z - z) >= fr.look[0].x) { continue; }
             t.colour += textureLoad(colorMap, q, 0) * w; t.weight += w;
           }
           return t;
         }
+        // The next layer on screen from a surface point (eye space) with eye-space normal n: up the surface, not straight up
+        // (layer_step): on a slanted wall it lies sideways too. xy the pixel offset, z its length.
+        fn stack_step(p: vec3<f32>, n: vec3<f32>, size: vec2<f32>) -> vec3<f32> {
+          let rotation = mat3x3<f32>(fr.view[0].xyz, fr.view[1].xyz, fr.view[2].xyz);
+          let world = transpose(rotation) * (p - fr.view[3].xyz);
+          let worldN = transpose(rotation) * n;
+          let level = cross(vec3<f32>(0.0, 0.0, 1.0), worldN);
+          if (dot(level, level) > 1e-4) {
+            var climb = normalize(cross(worldN, normalize(level)));
+            if (climb.z < 0.0) { climb = -climb; }
+            if (climb.z > 0.15) {
+              let a = to_clip(world);
+              let b = to_clip(world + climb * (fr.bedMin.w / climb.z));
+              let d = (vec2<f32>(b.x / b.w, -b.y / b.w) - vec2<f32>(a.x / a.w, -a.y / a.w)) * 0.5 * size;
+              return vec3<f32>(d, length(d));
+            }
+          }
+          return layer_step(world, size);
+        }
         // Colour borders between filaments jump from layer to layer, while the surface styles smooth the layer steps
         // away: the jumps read as saw teeth. The unlit colour is averaged along the screen direction of the layer stack
         // over about half a layer either side (1 to 2 pixels: a pixel-scale antialiasing of the steps, no
-        // wider than the layers themselves when zoomed in), over the same surface only (colour_class, and smoothed depth
+        // wider than the layers themselves when zoomed in), and over two layers either side where a layer is under two pixels:
+        // layers of alternating filaments (a mixed colour, the tower) then show their mean, not a pattern of dots that
+        // changes with the zoom (owner 12-28). Over the same surface only (shares_colour, and smoothed depth
         // within the smoothing distance): never from the support, its interface or the tower into the part or back.
-        // It mixes neighbouring colours only, so no colour region appears that is not there. A crack pixel (sample 0
-        // saw past the surface to another one behind: its resolved colour is partly or wholly that one's) does not count
-        // its own colour; it takes its surface's around it.
+        // It mixes neighbouring colours only, so no colour region appears that is not there. A pixel counts its own colour
+        // by the share of its samples on its surface: a crack pixel, which saw past the surface to another one behind,
+        // takes its surface's colour around it.
         fn layer_filtered_albedo(pixel: vec2<i32>, size: vec2<f32>) -> vec4<f32> {
           let centre = textureLoad(colorMap, pixel, 0);
           let c = smooth_at(pixel, size);
           if (c.w >= 1.0 || !on_surface(pixel, c, size)) { return centre; }
           let id = id_at(pixel, size);
-          let own = textureLoad(idMap, pixel, 0).r == id;
-          var sum = select(vec4<f32>(0.0), centre, own);
-          var weights = select(0.0, 1.0, own);
+          var own = 0.0;
+          let count = i32(textureNumSamples(idMap));
+          for (var i = 0; i < count; i = i + 1) { if (joined(textureLoad(idMap, pixel, i).r, id)) { own += 1.0 / f32(count); } }
+          var sum = centre * own;
+          var weights = own;
           if (fr.bedMin.w > 0.0) {
-            let rotation = mat3x3<f32>(fr.view[0].xyz, fr.view[1].xyz, fr.view[2].xyz);
-            let step = layer_step(transpose(rotation) * (c.xyz - fr.view[3].xyz), size);
-            let reach = clamp(0.6 * step.z, 1.0, 2.0);
+            let right = smooth_at(pixel + vec2<i32>(2, 0), size).xyz - smooth_at(pixel - vec2<i32>(2, 0), size).xyz;
+            let up = smooth_at(pixel - vec2<i32>(0, 2), size).xyz - smooth_at(pixel + vec2<i32>(0, 2), size).xyz;
+            let n = normalize(cross(right, up));
+            let step = stack_step(c.xyz, n, size);
+            // The support and the tower have no colour borders to keep, only layers of whichever filament was in use, a mixed
+            // colour only the layers it is mixed of: averaged
+            // over 12 pixels up the stack and 7 across it, which also takes out the slow beat of their layers against the
+            // pixel grid (rings where it runs along the stack, columns where it runs across).
+            let even = evened(id);
+            // On a level face (the top of the tower, infill and walls below the layer slider) the colours lie side by side in one
+            // layer, each where it is printed: kept.
+            let level = smoothstep(0.75, 0.92, abs(dot(n, fr.view[2].xyz)));
+            let near = max(level, smoothstep(select(1.6, 2.4, even), select(2.8, 3.6, even), step.z));
+            let reach = mix(max(2.0 * step.z, select(2.0, 6.0, even)), clamp(0.6 * step.z, 1.0, 2.0), near);
             let dir = select(vec2<f32>(0.0, -1.0), step.xy / step.z, step.z > 1e-4);
-            for (var k = 1; k <= 3; k = k + 1) {
-              let w = 1.0 - f32(k) / 4.0;
-              for (var s = -1.0; s <= 1.0; s = s + 2.0) {
-                let tap = colour_of_surface(vec2<f32>(pixel) + 0.5 + dir * (reach * f32(k) / 3.0) * s, size, colour_class(id), c.z);
+            let columns = select(0, 1, even && near < 1.0);
+            for (var j = -columns; j <= columns; j = j + 1) {
+              let column = vec2<f32>(pixel) + 0.5 + vec2<f32>(-dir.y, dir.x) * (f32(j) * 3.0 * (1.0 - near));
+              for (var k = -5; k <= 5; k = k + 1) {
+                if (j == 0 && k == 0) { continue; }
+                let tap = colour_of_surface(column + dir * (reach * f32(k) / 6.0), size, id, c.z);
+                let w = 1.0 - f32(abs(k)) / 6.0;
                 if (tap.weight > 0.0) { sum += tap.colour / tap.weight * w; weights += w; }
               }
             }
@@ -1087,12 +1139,14 @@ internal static class Shaders
             // a crack with no tap on its surface: its 8 neighbours of that surface
             for (var k = 0; k < 9; k = k + 1) {
               let q = pixel + vec2<i32>(k % 3 - 1, k / 3 - 1);
-              let tap = colour_of_surface(vec2<f32>(q) + 0.5, size, colour_class(id), c.z);
+              let tap = colour_of_surface(vec2<f32>(q) + 0.5, size, id, c.z);
               if (k != 4 && tap.weight > 0.0) { sum += tap.colour / tap.weight; weights += 1.0; }
             }
           }
-          if (weights <= 0.0) { return centre; }
-          return sum / weights;
+          if (weights <= 0.0 || sum.a <= 0.0) { return centre; }
+          // the mean colour at the pixel's own coverage: averaged too, the coverage of the outline's pixels let the background
+          // through beside the outline
+          return vec4<f32>(sum.rgb / sum.a, 1.0) * centre.a;
         }
         // a sample of the surface: not background, not the bed
         fn on_surface(pixel: vec2<i32>, p: vec4<f32>, size: vec2<f32>) -> bool {
@@ -1125,7 +1179,7 @@ internal static class Shaders
             for (var j = 1; j <= 4; j = j + 1) {
               let q = pixel + vec2<i32>(round(direction * (r * f32(j) * 0.25)));
               let p = smooth_at(q, size);
-              if (!on_surface(q, p, size) || id_at(q, size) != id || !continues(last, p.xyz, smoothingMm)) { break; }
+              if (!on_surface(q, p, size) || !joined(id_at(q, size), id) || !continues(last, p.xyz, smoothingMm)) { break; }
               last = p.xyz;
               reachedOuter = p.xyz - c.xyz; okOuter = true;
               if (j <= 2) { reachedInner = reachedOuter; okInner = true; }
@@ -1136,6 +1190,73 @@ internal static class Shaders
             haveInner = okInner; previousInner = reachedInner;
           }
           return outer + inner * 4.0;
+        }
+        // The surface's normal (eye space, toward the camera) at a pixel: the plane fit, or its fallbacks where it has none.
+        fn surface_normal(pixel: vec2<i32>, size: vec2<f32>, c: vec4<f32>, r: f32, smoothingMm: f32, id: u32) -> vec3<f32> {
+          var sum = fan_normal(pixel, size, c, r, smoothingMm, id);
+          if (dot(sum, sum) < 1e-12) {
+            // cut off from its surface by a step on every side (the rim of an engraving): the normal of the neighbour nearest in
+            // depth that has one, else the pixel becomes a black or white speck
+            var nearest = smoothingMm;
+            for (var k = 0; k < 9; k = k + 1) {
+              let q = pixel + vec2<i32>(k % 3 - 1, k / 3 - 1);
+              let p = smooth_at(q, size);
+              if (k == 4 || !on_surface(q, p, size) || abs(p.z - c.z) >= nearest) { continue; }
+              let fan = fan_normal(q, size, p, r, smoothingMm, id_at(q, size));
+              if (dot(fan, fan) >= 1e-12) { nearest = abs(p.z - c.z); sum = fan; }
+            }
+          }
+          if (dot(sum, sum) < 1e-12) {
+            // no fan (a feature a pixel or two wide): per axis the one-sided neighbour on the same surface (surface_id),
+            // the nearer in depth when both or neither are
+            let right = smooth_at(pixel + vec2<i32>(1, 0), size).xyz - c.xyz; let left = c.xyz - smooth_at(pixel - vec2<i32>(1, 0), size).xyz;
+            let up = smooth_at(pixel - vec2<i32>(0, 1), size).xyz - c.xyz; let down = c.xyz - smooth_at(pixel + vec2<i32>(0, 1), size).xyz;
+            let ray = normalize(c.xyz);
+            let rightOwn = joined(id_at(pixel + vec2<i32>(1, 0), size), id); let leftOwn = joined(id_at(pixel - vec2<i32>(1, 0), size), id);
+            let upOwn = joined(id_at(pixel - vec2<i32>(0, 1), size), id); let downOwn = joined(id_at(pixel + vec2<i32>(0, 1), size), id);
+            let useRight = select(rightOwn, abs(dot(right, ray)) <= abs(dot(left, ray)), rightOwn == leftOwn);
+            let useUp = select(upOwn, abs(dot(up, ray)) <= abs(dot(down, ray)), upOwn == downOwn);
+            sum = cross(select(left, right, useRight), select(down, up, useUp));
+          }
+          var n = normalize(sum);
+          if (dot(n, -c.xyz) < 0.0) { n = -n; }
+          return n;
+        }
+        fn px_per_mm(d: f32, height: f32) -> f32 {
+          let probe = fr.inverseProjection * vec4<f32>(0.0, 1.0, d * 2.0 - 1.0, 1.0);
+          let origin = fr.inverseProjection * vec4<f32>(0.0, 0.0, d * 2.0 - 1.0, 1.0);
+          return height * 0.5 / max(length(probe.xyz / probe.w - origin.xyz / origin.w), 1e-4);
+        }
+        // Layers style: lights what the main pass left unlit (line_colour), the lines too thin on screen to show their round
+        // section, with the surface's fitted normal, as one wall whatever geometry drew them. A normal per line cannot know how
+        // much of its top the next layer hides, so near and far lines came out in two shades with a stepped border across
+        // the part (owner 12-28). Their colours are averaged over the layers (layer_filtered_albedo).
+        @fragment
+        fn fs_layers(in: QOut) -> @location(0) vec4<f32> {
+          let size = vec2<f32>(textureDimensions(colorMap));
+          let pixel = vec2<i32>(in.pos.xy);
+          let centre = textureLoad(colorMap, pixel, 0);
+          let c = smooth_at(pixel, size);
+          if (centre.a <= 0.0 || c.w >= 1.0 || !on_surface(pixel, c, size)) { return centre; }
+          var detail = 0.0;
+          let count = i32(textureNumSamples(idMap));
+          for (var i = 0; i < count; i = i + 1) { detail += f32(textureLoad(idMap, pixel, i).g) / (255.0 * f32(count)); }
+          if (detail >= 0.999) { return centre; }
+          let colour = mix(layer_filtered_albedo(pixel, size), centre, detail);
+          let base = colour.rgb / max(colour.a, 1e-3);
+          let id = id_at(pixel, size);
+          let smoothing = fr.look[0].x;
+          let n = surface_normal(pixel, size, c, clamp(smoothing * px_per_mm(c.w, size.y), 2.0, 40.0), smoothing, id);
+          let rotation = mat3x3<f32>(fr.view[0].xyz, fr.view[1].xyz, fr.view[2].xyz);
+          let world = transpose(rotation) * (c.xyz - fr.view[3].xyz);
+          let worldN = transpose(rotation) * n;
+          let lit = key_light(world + worldN * 0.2, worldN);
+          // the strands of a wall run level around it; on a flat top they run every way and show no common highlight
+          let level = cross(vec3<f32>(0.0, 0.0, 1.0), worldN);
+          let strand = length(level);
+          let tangent = select(vec3<f32>(1.0, 0.0, 0.0), level / max(strand, 1e-3), strand > 1e-3);
+          let far = finish(base * AMBIENT + direct_light(base, c.xyz, n) * lit, world, worldN, tangent, base, select(31u, id - 1u, id >= 1u && id <= 32u), lit * strand);
+          return vec4<f32>(pow(far, vec3<f32>(1.0 - detail)) * pow(max(base, vec3<f32>(1.0 / 512.0)), vec3<f32>(detail)) * colour.a, colour.a);
         }
         @fragment
         fn fs(in: QOut) -> @location(0) vec4<f32> {
@@ -1231,28 +1352,12 @@ internal static class Shaders
           let p0 = fr.look[0]; let p1 = fr.look[1]; let p2 = fr.look[2]; let p3 = fr.look[3]; let p4 = fr.look[4];
           // fans of half and the full smoothing distance (default 1.2 mm, six 0.2 mm layers) in pixels at this depth: wide
           // enough for the terraces of shallow slopes, where a layer steps far sideways
-          let probe = fr.inverseProjection * vec4<f32>(0.0, 1.0, c.w * 2.0 - 1.0, 1.0);
-          let origin = fr.inverseProjection * vec4<f32>(0.0, 0.0, c.w * 2.0 - 1.0, 1.0);
-          let pxPerMm = size.y * 0.5 / max(length(probe.xyz / probe.w - origin.xyz / origin.w), 1e-4);
+          let pxPerMm = px_per_mm(c.w, size.y);
           let r = clamp(p0.x * pxPerMm, 2.0, 40.0);
           // fans over the smoothed depth (DepthSmooth): the stacked lines' bumps are filtered out before the plane fit
           let cs = c;
           let id = id_at(pixel, size);
-          var sum = fan_normal(pixel, size, cs, r, p0.x, id);
-          if (dot(sum, sum) < 1e-12) {
-            // no fan (a feature a pixel or two wide): per axis the one-sided neighbour on the same surface (surface_id),
-            // the nearer in depth when both or neither are
-            let right = smooth_at(pixel + vec2<i32>(1, 0), size).xyz - cs.xyz; let left = cs.xyz - smooth_at(pixel - vec2<i32>(1, 0), size).xyz;
-            let up = smooth_at(pixel - vec2<i32>(0, 1), size).xyz - cs.xyz; let down = cs.xyz - smooth_at(pixel + vec2<i32>(0, 1), size).xyz;
-            let ray = normalize(cs.xyz);
-            let rightOwn = id_at(pixel + vec2<i32>(1, 0), size) == id; let leftOwn = id_at(pixel - vec2<i32>(1, 0), size) == id;
-            let upOwn = id_at(pixel - vec2<i32>(0, 1), size) == id; let downOwn = id_at(pixel + vec2<i32>(0, 1), size) == id;
-            let useRight = select(rightOwn, abs(dot(right, ray)) <= abs(dot(left, ray)), rightOwn == leftOwn);
-            let useUp = select(upOwn, abs(dot(up, ray)) <= abs(dot(down, ray)), upOwn == downOwn);
-            sum = cross(select(left, right, useRight), select(down, up, useUp));
-          }
-          var n = normalize(sum);
-          if (dot(n, -c.xyz) < 0.0) { n = -n; }
+          var n = surface_normal(pixel, size, cs, r, p0.x, id);
           let worldN = transpose(rotation) * n;   // the smooth normal: shadow lookup (grain only shades)
           // shadow lookup on the smoothed surface, lifted clear of the stacked lines' bumps: from the line surface itself
           // the steps shadow each other (dark rings at every layer under a grazing key light)
@@ -1262,7 +1367,7 @@ internal static class Shaders
           var nd = n;
           if (dot(tilt, tilt) > 0.0) { nd = normalize(n - 0.4 * tilt); n = normalize(n - tilt); }
           let v = -normalize(c.xyz);
-          let lit = mix(1.0, key_light(shadowAt, worldN), p3.x);   // shadow depth
+          let lit = mix(1.0, soft_key_light(shadowAt, worldN), p3.x);   // shadow depth
           let a = albedo.a;
           // colour: the line colour or a material colour, saturation, lightening toward white
           var base = mix(albedo.rgb, p4.rgb * a, p4.w);
@@ -1296,7 +1401,10 @@ internal static class Shaders
             if (p3.y > 0.5) { color = tone(color); }
             if (pow(nh, max(p1.z, 1.0)) * lit > 0.5) { color += tint * min(1.0, 2.0 * p1.y); }
           } else {
-            color = base * ((ambient + p0.z * key * lit + p0.w * max(dot(nd, LFRONT), 0.0)) * (1.0 - 0.75 * metallic));
+            // the fill is a large soft source: it reaches round to the side turned away from it (seen from above, the walls
+            // facing down the screen got next to no light and dark filaments went black)
+            let fill = 0.5 + 0.5 * dot(nd, LFRONT);
+            color = base * ((ambient + p0.z * key * lit + p0.w * fill) * (1.0 - 0.75 * metallic));
             if (p3.y > 0.5) { color = tone(color); }
             let spec = (p1.y * pow(nh, max(p1.z, 1.0)) + p1.w * pow(nh, max(p2.x, 1.0))) * lit;
             let fresnel = p2.y * pow(1.0 - max(dot(n, v), 0.0), 5.0);
@@ -1324,6 +1432,72 @@ internal static class Shaders
           let emission = fr.look[11].w;
           if (emission > 0.0) { color += select(fr.look[12].rgb * a, base, fr.look[12].x < 0.0) * emission; }
           return vec4<f32>(min(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(a)), a);
+        }
+        """;
+
+    /// <summary>Antialiasing of the surface styles, after the lighting and the ambient occlusion. The surface pass lights one surface
+    /// per pixel (sample 0's), so an edge inside the model - an engraved letter, a part before another - is a hard step, whatever
+    /// the multisampling. FXAA 3.11 (Timothy Lottes, NVIDIA; quality variant) on the finished picture: where the contrast to the
+    /// neighbours is high the edge is followed to both ends and the pixel mixed with the one across it by its place on the edge.</summary>
+    public const string SurfaceResolve = """
+        @group(0) @binding(0) var litMap: texture_2d<f32>;   // premultiplied
+        struct QOut { @builtin(position) pos: vec4<f32> };
+        @vertex
+        fn vs(@builtin(vertex_index) vi: u32) -> QOut {
+          var corners = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+          var out: QOut;
+          out.pos = vec4<f32>(corners[vi], 0.0, 1.0);
+          return out;
+        }
+        fn at(p: vec2<i32>) -> vec4<f32> {
+          return textureLoad(litMap, clamp(p, vec2<i32>(0), vec2<i32>(textureDimensions(litMap)) - vec2<i32>(1)), 0);
+        }
+        fn luma(p: vec2<i32>) -> f32 { return dot(at(p).rgb, vec3<f32>(0.299, 0.587, 0.114)); }
+        const EDGE_STEPS = 16;
+        @fragment
+        fn fs(in: QOut) -> @location(0) vec4<f32> {
+          let p = vec2<i32>(in.pos.xy);
+          let own = at(p);
+          let m = luma(p);
+          let n = luma(p + vec2<i32>(0, -1)); let s = luma(p + vec2<i32>(0, 1));
+          let e = luma(p + vec2<i32>(1, 0)); let w = luma(p + vec2<i32>(-1, 0));
+          let high = max(m, max(max(n, s), max(e, w)));
+          let range = high - min(m, min(min(n, s), min(e, w)));
+          if (range < max(0.03, high * 0.125)) { return own; }
+          let ne = luma(p + vec2<i32>(1, -1)); let nw = luma(p + vec2<i32>(-1, -1));
+          let se = luma(p + vec2<i32>(1, 1)); let sw = luma(p + vec2<i32>(-1, 1));
+          let across = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * m) + abs(ne + se - 2.0 * e);
+          let along = abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * m) + abs(sw + se - 2.0 * s);
+          let horizontal = across >= along;
+          // the pixel across the edge: the side with the larger step
+          let first = select(w, n, horizontal); let second = select(e, s, horizontal);
+          let toFirst = abs(first - m) >= abs(second - m);
+          let normal = select(vec2<i32>(1, 0), vec2<i32>(0, 1), horizontal) * select(1, -1, toFirst);
+          let step = max(abs(first - m), abs(second - m));
+          let middle = 0.5 * (m + select(second, first, toFirst));
+          // both ways along the edge until the mean of its two rows leaves the edge's own mean by a quarter of the step
+          let tangent = select(vec2<i32>(0, 1), vec2<i32>(1, 0), horizontal);
+          var length = vec2<f32>(f32(EDGE_STEPS)); var ending = vec2<f32>(0.0);
+          for (var side = 0; side < 2; side = side + 1) {
+            let direction = tangent * select(-1, 1, side == 1);
+            for (var k = 1; k <= EDGE_STEPS; k = k + 1) {
+              let q = p + direction * k;
+              let off = 0.5 * (luma(q) + luma(q + normal)) - middle;
+              if (abs(off) >= 0.25 * step) { length[side] = f32(k); ending[side] = off; break; }
+            }
+          }
+          // the nearer end decides: an edge that turns toward the pixel's own side needs no blend
+          let near = select(1, 0, length.x < length.y);
+          var blend = 0.0;
+          if (ending[near] != 0.0 && (ending[near] < 0.0) != (m < middle)) {
+            blend = 0.5 - (length[near] - 0.5) / (length.x + length.y - 1.0);
+          }
+          // a lone pixel or a thin line: toward the mean of its neighbours
+          let mean = (2.0 * (n + s + e + w) + ne + nw + se + sw) / 12.0;
+          let t = clamp(abs(mean - m) / range, 0.0, 1.0);
+          let soft = t * t * (3.0 - 2.0 * t);
+          blend = clamp(max(blend, soft * soft * 0.75), 0.0, 1.0);
+          return mix(own, at(p + normal), blend);
         }
         """;
 
@@ -1379,7 +1553,7 @@ internal static class Shaders
             let base = mix(fr.look[7].rgb, fr.look[8].rgb, grid);
             let up = vec3<f32>(0.0, 0.0, 1.0);
             let facing = max(dot(normalize((fr.view * vec4<f32>(up, 0.0)).xyz), LTOP), 0.0);
-            let lit = mix(1.0, key_light(in.world, up), 0.8 * facing);
+            let lit = mix(1.0, soft_key_light(in.world, up), 0.8 * facing);
             return vec4<f32>(base * (0.8 + 0.2 * facing) * lit, 1.0);
           }
           // 10 mm grid, anti-aliased by its screen footprint.

@@ -13,7 +13,7 @@ internal static class PreviewLegendStyle
 {
     internal const double FontSize = 40d / 3;
     internal static readonly IBrush TextBrush = Brush.Parse("#F0F0F0"), MutedBrush = Brush.Parse("#ACACAC"),
-        Background = Brush.Parse("#CC222222"), Frame = Brush.Parse("#353535"), Rule = Brush.Parse("#888888");
+        Background = Brush.Parse("#CC222222"), Frame = Brush.Parse("#353535"), Rule = Brush.Parse("#888888"), RowChosen = Brush.Parse("#585858");
 
     internal static TextBlock Text(string value, bool bold = false) => new()
     {

@@ -147,7 +147,8 @@ public sealed partial class EditorSession
         await EstimateWipeTowersCoreAsync(null, null, null, ct);
 
     // plate null: every plate, the visible ones; otherwise that plate alone, hidden or not.
-    private async Task<KernelResult<IReadOnlyList<WipeTowerEstimate>>> EstimateWipeTowersCoreAsync(int? only, double? x, double? y, CancellationToken ct)
+    // optimalSpacing: also ask for the place beside the models (part spacing in mm; ModelEditProtocol.WipeTowerOptimalFeature).
+    private async Task<KernelResult<IReadOnlyList<WipeTowerEstimate>>> EstimateWipeTowersCoreAsync(int? only, double? x, double? y, CancellationToken ct, double? optimalSpacing = null)
     {
         if (ct.IsCancellationRequested) return new(ErrorCode.Cancelled, null);
         TaskCompletionSource operation;
@@ -184,6 +185,7 @@ public sealed partial class EditorSession
                     };
                     if (x is { } ax) payload["x"] = ax - plate.OriginX;
                     if (y is { } ay) payload["y"] = ay - plate.OriginY;
+                    if (optimalSpacing is { } apart) payload["optimalSpacing"] = apart;
                     var response = await worker.RequestAsync(ModelEditProtocol.ProjectWipeTowerCommand, payload, linked.Token);
                     if (response.ErrorCode != ErrorCode.Success) return new(response.ErrorCode, null, response.Message);
                     var tower = ReadWipeTower(response.Data, plate);
@@ -207,8 +209,9 @@ public sealed partial class EditorSession
                 // plate 0 leaves the field out (engines before D-TWC-010 refuse it).
                 if (plate.Index > 0) payload["plate"] = plate.Index;
                 if (config.RootElement.ValueKind == JsonValueKind.Object && config.RootElement.EnumerateObject().Any()) payload["configuration"] = config.RootElement;
+                if (optimalSpacing is { } apart) payload["optimalSpacing"] = apart;
                 // The real tower shows while the slice of this scene is current.
-                if (x is null && y is null && CurrentSlice is not null) payload["sliced"] = true;
+                else if (x is null && y is null && CurrentSlice is not null) payload["sliced"] = true;
                 var response = await worker.RequestAsync(ModelEditProtocol.WipeTowerCommand, payload, linked.Token);
                 if (response.ErrorCode != ErrorCode.Success) return new(response.ErrorCode, null, response.Message);
                 var tower = ReadWipeTower(response.Data, plate);
@@ -249,19 +252,31 @@ public sealed partial class EditorSession
         if (!estimate.IsSuccess || estimate.Value is not { } tower) return new(estimate.ErrorCode, null, estimate.Message);
         if (!tower.Visible) return new(ErrorCode.Unsupported, null, "No prime tower on this plate.");
         double localX = Math.Round(tower.X - tower.OriginX, 3), localY = Math.Round(tower.Y - tower.OriginY, 3);
-        var set = await SetParametersAsync(snapshot =>
-        {
-            using var config = JsonDocument.Parse(snapshot.ConfigurationJson);
-            string Item(string key, double value)
-            {
-                var text = value.ToString("0.###", CultureInfo.InvariantCulture);
-                // ConfigOptionFloats per plate; the other plates' entries stay.
-                return config.RootElement.TryGetProperty(key, out var current) && current.ValueKind == JsonValueKind.String && current.GetString() is { Length: > 0 } serialized
-                    ? WithPlateItem(serialized, tower.ConfigIndex, text) : WithPlateItem(text, tower.ConfigIndex, text);
-            }
-            return new Dictionary<string, string> { ["wipe_tower_x"] = Item("wipe_tower_x", localX), ["wipe_tower_y"] = Item("wipe_tower_y", localY) };
-        }, ct);
+        var shown = Document.Snapshot();
+        var set = await SetParametersCoreAsync(null, snapshot => TowerItems(snapshot.ConfigurationJson, [(tower.ConfigIndex, localX, localY)]), ct,
+            tower: new(ReadPlates(shown) is var plates && plate >= 0 && plate < plates.Count ? [TowerKey(shown, plates[plate])] : [], Amend: false));
         return set.IsSuccess ? new(ErrorCode.Success, tower with { ConfigX = localX, ConfigY = localY }) : new(set.ErrorCode, null, set.Message);
+    }
+
+    /// <summary>wipe_tower_x / wipe_tower_y with the corners of <paramref name="moves"/> (plate coordinates, by item index); the other
+    /// plates' items stay (ConfigOptionFloats per plate). <paramref name="plateCount"/>: a vector that is shorter is filled first, so a
+    /// plate past its end does not follow item 0.</summary>
+    internal static Dictionary<string, string> TowerItems(string configurationJson, IReadOnlyList<(int Index, double X, double Y)> moves, int plateCount = 0)
+    {
+        using var config = JsonDocument.Parse(configurationJson);
+        string Items(string key, Func<(int Index, double X, double Y), double> value)
+        {
+            var serialized = config.RootElement.TryGetProperty(key, out var current) && current.ValueKind == JsonValueKind.String ? current.GetString() : null;
+            foreach (var move in moves)
+            {
+                var text = value(move).ToString("0.###", CultureInfo.InvariantCulture);
+                if (string.IsNullOrEmpty(serialized)) serialized = text;
+                if (serialized.Split(',') is var items && items.Length < plateCount) serialized += string.Concat(Enumerable.Repeat("," + items[0].Trim(), plateCount - items.Length));
+                serialized = WithPlateItem(serialized, move.Index, text);
+            }
+            return serialized ?? "";
+        }
+        return new() { ["wipe_tower_x"] = Items("wipe_tower_x", m => m.X), ["wipe_tower_y"] = Items("wipe_tower_y", m => m.Y) };
     }
 
     /// <summary>Item <paramref name="index"/> of a per-plate vector set to <paramref name="value"/>; a shorter vector is first filled with
@@ -302,6 +317,10 @@ public sealed partial class EditorSession
         }
         return new(true, null, D("x"), D("y"), D("configX"), D("configY"), D("width"), D("depth"), D("height"), D("brimWidth"), D("margin"), D("rotation"),
             root.GetProperty("filaments").EnumerateArray().Select(x => x.GetInt32()).ToArray(), D("plateWidth"), D("plateDepth"), vertices, indices)
-        { RealVertices = realVertices, RealIndices = realIndices };
+        {
+            RealVertices = realVertices, RealIndices = realIndices,
+            Optimal = root.TryGetProperty("optimal", out var optimal) && optimal.ValueKind == JsonValueKind.Object
+                ? new(optimal.GetProperty("x").GetDouble(), optimal.GetProperty("y").GetDouble(), optimal.GetProperty("usable").GetBoolean()) : null
+        };
     }
 }

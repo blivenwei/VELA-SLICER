@@ -46,7 +46,35 @@ public sealed class DeviceController : Agents.IDeviceCommandController
         rpc = this.options.RpcFactory?.Invoke(address) ?? new Camera.MoonrakerRpcClient(address, this.options.RequestTimeout);
     }
 
-    public GateDecision Check(DeviceCommand command) => DeviceCommandGate.Evaluate(command, snapshot(), options.Clock(), Address);
+    /// <summary>Parts sent to be skipped in the print of <see cref="skipFile"/> and not refused by the printer: a command without an
+    /// answer can wait in its queue. <see cref="skipTime"/>: the print's time then; less than that is a new print of the file.</summary>
+    private readonly HashSet<string> skipsSent = new(StringComparer.Ordinal);
+    private string? skipFile;
+    private double skipTime;
+
+    public GateDecision Check(DeviceCommand command)
+    {
+        var current = snapshot();
+        var decision = DeviceCommandGate.Evaluate(command, current, options.Clock(), Address);
+        if (command.Kind != DeviceCommandKind.SkipParts || !decision.Allowed || current?.Status is not { } status) return decision;
+        // together with the parts on the way one part must stay too
+        lock (sync)
+            return skipFile == command.Target && status.TotalDuration.GetValueOrDefault() >= skipTime
+                && status.Parts.All(p => p.Skipped || skipsSent.Contains(p.Name) || command.Parts.Contains(p.Name))
+                ? GateDecision.Refuse(GateRefusal.SkipUnconfirmed, "with the unconfirmed parts no part would be left") : decision;
+    }
+
+    private void NoteSkips(DeviceCommand command, bool refused)
+    {
+        if (command.Kind != DeviceCommandKind.SkipParts) return;
+        var time = snapshot()?.Status?.TotalDuration ?? 0;
+        lock (sync)
+        {
+            if (skipFile != command.Target || time < skipTime) skipsSent.Clear();
+            skipFile = command.Target; skipTime = time;
+            if (refused) skipsSent.ExceptWith(command.Parts); else skipsSent.UnionWith(command.Parts);
+        }
+    }
 
     public async Task<DeviceCommandRecord> ExecuteAsync(DeviceCommand command, CancellationToken ct = default)
     {
@@ -81,11 +109,13 @@ public sealed class DeviceController : Agents.IDeviceCommandController
                         return Record(command, DeviceCommandOutcome.Sent, GateRefusal.None, "sent as G-code (" + ex.Message + ")", fallback);
                     }
                 }
+                NoteSkips(command, refused: false);
                 await client.PostAsync(request, ct).ConfigureAwait(false);
                 return Record(command, DeviceCommandOutcome.Sent, GateRefusal.None, "sent", request.Script ?? request.Path);
             }
             catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or TaskCanceledException)
             {
+                if (ex is HttpRequestException { StatusCode: not null }) NoteSkips(command, refused: true);
                 return Record(command, DeviceCommandOutcome.Failed, GateRefusal.None, ex.Message, request.FallbackScript ?? request.Script ?? request.Path);
             }
         }

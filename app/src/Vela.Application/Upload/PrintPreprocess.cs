@@ -141,9 +141,13 @@ public static class PrintFileName
         return seconds > 0 ? "<1s" : "0s";
     }
 
+    /// <summary>Not usable in a file name on the printer: what file systems refuse, and # and ;, where the firmware cuts the start
+    /// command that carries the name.</summary>
+    internal static bool IsUnsafe(char c) => char.IsControl(c) || c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' or '#' or ';';
+
     public static string Sanitize(string name)
     {
-        var cleaned = new string(name.Select(c => char.IsControl(c) || c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' ? '_' : c).ToArray()).Trim().TrimEnd('.').Trim();
+        var cleaned = new string(name.Select(c => IsUnsafe(c) ? '_' : c).ToArray()).Trim().TrimEnd('.').Trim();
         if (cleaned.Length > 100) cleaned = cleaned[..100].Trim();
         return cleaned.Length == 0 || cleaned is "." or ".." ? "plate" : cleaned;
     }
@@ -272,6 +276,14 @@ public static class PrintHeadMatch
 public sealed record PrintPreferences(bool BedLevel, bool FlowCalibrate, bool TimeLapse)
 {
     public static PrintPreferences Default { get; } = new(false, false, false);
+
+    /// <summary>Heads the user left out of the flow calibration of this print, bit h = head h. 0: every head the print uses, so a
+    /// head the mapping starts to use later is calibrated too.</summary>
+    public int SkippedCalibrationHeads { get; init; }
+
+    /// <summary>The heads to calibrate, of those the print uses (0-based).</summary>
+    public int[] CalibratedHeads(IEnumerable<int> usedHeads) =>
+        FlowCalibrate ? [.. usedHeads.Distinct().Where(h => (SkippedCalibrationHeads >> h & 1) == 0).Order()] : [];
 }
 
 /// <summary>The start G-code's bed mesh as the U1 time model counts it (the first <c>BED_MESH_CALIBRATE … PROBE_COUNT=x,y</c>
@@ -350,8 +362,8 @@ public sealed record StartMeshTime(double SecondsPerProbePoint, int OfficialProb
 
 public readonly record struct FilamentHead(int Filament, int Head);
 
-/// <summary>The print dialog's time: the slice estimate plus the firmware's flow calibration when the switch is on, one per head
-/// the mapping uses (only heads in extruders_used), and the bed mesh as auto leveling decides (<see cref="StartMeshTime"/>). The
+/// <summary>The print dialog's time: the slice estimate plus the firmware's flow calibration when the switch is on, one per chosen
+/// head the mapping uses (only heads in extruders_used), and the bed mesh as auto leveling decides (<see cref="StartMeshTime"/>). The
 /// per-head time is the printer's learned value (<see cref="StartSequenceModel"/>). Changing the switches recomputes it without
 /// slicing again.</summary>
 public static class PrintDialogTime
@@ -363,7 +375,7 @@ public static class PrintDialogTime
         StartSequenceModel? model, StartMeshTime? mesh)
     {
         ArgumentNullException.ThrowIfNull(preferences);
-        var (_, calibration, heads) = Estimate(summary, map, preferences.FlowCalibrate, model);
+        var (_, calibration, heads) = Estimate(summary, map, preferences.FlowCalibrate, model, preferences.SkippedCalibrationHeads);
         var time = mesh ?? StartMeshTime.Default;
         double leveling = time.Adjustment(summary.StartMesh, preferences.BedLevel);
         int points = preferences.BedLevel ? time.Points(summary.StartMesh) : 0;
@@ -372,10 +384,10 @@ public static class PrintDialogTime
 
     /// <returns>Total (0 when the slice has no estimate), the calibration part and the number of heads it covers.</returns>
     public static (double TotalSeconds, double CalibrationSeconds, int Heads) Estimate(PrintJobSummary summary, IReadOnlyDictionary<int, int?> map,
-        bool flowCalibrate, StartSequenceModel? model)
+        bool flowCalibrate, StartSequenceModel? model, int skippedHeads = 0)
     {
         ArgumentNullException.ThrowIfNull(summary); ArgumentNullException.ThrowIfNull(map);
-        int heads = summary.UsedFilaments.Select(f => map.TryGetValue(f.Index, out var h) ? h : null).Where(h => h is not null).Distinct().Count();
+        int heads = summary.UsedFilaments.Select(f => map.TryGetValue(f.Index, out var h) ? h : null).OfType<int>().Distinct().Count(h => (skippedHeads >> h & 1) == 0);
         double calibration = (model ?? StartSequenceModel.Default).CalibrationSeconds(flowCalibrate, heads);
         return (summary.EstimatedSeconds > 0 ? summary.EstimatedSeconds + calibration : 0, calibration, heads);
     }
@@ -403,7 +415,9 @@ public static class PrintStartCommands
         [new("bed_level", p.BedLevel ? 1 : 0), new("flow_calibrate", p.FlowCalibrate ? 1 : 0), new("time_lapse_camera", p.TimeLapse ? 1 : 0)];
 
     /// <summary>Params of <c>server.files.start_local_print</c>. The U1 Moonraker turns them into <c>SDCARD_PRINT_FILE_WITH_PARAMETERS
-    /// FILENAME="path" BED_LEVEL="0" FLOW_CALIBRATE="0" TIME_LAPSE_CAMERA="0" MAP_TABLE="[[0, 1]]"</c> plus the file metadata.</summary>
+    /// FILENAME="path" BED_LEVEL="0" FLOW_CALIBRATE="0" TIME_LAPSE_CAMERA="0" MAP_TABLE="[[0, 1]]"</c> plus the file metadata. With flow
+    /// calibration on, <c>FLOW_CALIBRATE_EXTRUDERS="[0, 2]"</c> names the heads to calibrate (0-based; the firmware takes every used head
+    /// without it).</summary>
     public static JsonObject StartLocalPrintParams(string path, PrintPreferences preferences, IReadOnlyList<FilamentHead> map)
     {
         var options = new JsonObject();
@@ -411,6 +425,7 @@ public static class PrintStartCommands
         var table = new JsonArray();
         foreach (var m in map) table.Add(new JsonArray(m.Filament, m.Head));
         options["map_table"] = table;
+        if (preferences.FlowCalibrate) options["flow_calibrate_extruders"] = new JsonArray([.. preferences.CalibratedHeads(map.Select(m => m.Head)).Select(h => (JsonNode)h)]);
         var extension = Path.GetExtension(path).TrimStart('.');
         return new JsonObject
         {

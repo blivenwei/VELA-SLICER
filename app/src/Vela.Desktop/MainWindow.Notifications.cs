@@ -155,6 +155,12 @@ public sealed partial class MainWindow
         string.Format(System.Globalization.CultureInfo.InvariantCulture,
             LocalText.Get(moved.ForToolhead ? TowerMovedForToolheadTemplate : moved.OutOfBed ? TowerMovedIntoBedTemplate : TowerRelocatedTemplate, "slicecore"),
             Mm(moved.FromX), Mm(moved.FromY), Mm(moved.X), Mm(moved.Y));
+    internal static Notification TowerRelocationNote(TowerRelocation moved) => new()
+    {
+        Kind = NotificationKind.SlicingWarning, Level = NotificationLevel.PrintInfo, Key = "tower-relocation", ToolTip = "tower-relocation", DebugOnly = true,
+        Text = LocalText.Get(NotificationSources.DebugInfoHeading, "slicecore") + "\n" + TowerRelocationText(moved),
+        DurationSeconds = NotificationCenter.StandardDuration(NotificationLevel.PrintInfo)
+    };
     private static string ObjectDisplayName(System.Text.Json.JsonElement? scene, int index) =>
         scene is { ValueKind: System.Text.Json.JsonValueKind.Object } json && json.TryGetProperty("objects", out var objects) && index >= 0 && index < objects.GetArrayLength()
             && objects[index].TryGetProperty("name", out var name) && name.ValueKind == System.Text.Json.JsonValueKind.String ? name.GetString()! : "#" + (index + 1);
@@ -176,13 +182,13 @@ public sealed partial class MainWindow
             Notifications.Push(card);
         UpdateDimensionCalibrationBanner();
         // SliceCore moved the wipe tower off the objects or back inside the printable area; written back to the project for a
-        // model-mode slice.
+        // model-mode slice. Already put right, nothing for the user to do: a debug-only note (owner 2026-12-28).
         if (preview is not null && editor.TowerRelocationOf(preview.JobId) is { } moved)
-            Notifications.Push(new Notification
-            {
-                Kind = NotificationKind.SlicingWarning, Level = NotificationLevel.Warning, Key = "tower-relocation",
-                Text = TowerRelocationText(moved)
-            });
+        {
+            var note = TowerRelocationNote(moved);
+            Notifications.Push(note);
+            LogDebugOnly([note]);
+        }
         // "Tower only on filament-change layers" fell back because a part is near the tower.
         if (PrintSummaryView.NearTowerFallback(preview?.TcoJob?.PrintSummary))
             Notifications.Push(new Notification

@@ -23,6 +23,8 @@ public sealed record SceneSnapshot(long Revision, string? ProjectPath, string Co
     private readonly long? sliceRevision;
     /// <summary><see cref="SceneDocument.HistoryMoves"/> at the moment of this snapshot.</summary>
     internal long HistoryMoves { get; init; }
+    /// <summary>The plates whose prime tower already has its place.</summary>
+    internal TowerMarks Towers { get; init; } = TowerMarks.None;
 }
 public sealed record ProjectSaveState(string? CurrentLocation,long LocationGeneration,Guid ContentKey,Guid SavedContentKey,
     string? SavedInputSha256,string? SavedInputPath,bool PendingTransforms=false,bool AssemblyUnsaved=false)
@@ -40,6 +42,13 @@ public sealed partial class SceneDocument
     private sealed record Contents(string? ProjectPath, string ConfigurationJson, string? KernelInputPath = null, SceneGeometry? Geometry = null, PresetState? Presets = null, ProjectPipelineIdentity? InputIdentity = null, ProjectReadAuthority? ProjectAuthority = null,Guid ContentKey=default,string? PresetBaselineJson=null,ObjectFilamentMap? ObjectFilaments=null,PaintMap? Paint=null,Guid NativeRestorePoint=default,ProjectColourSource? ColourSource=null,PaintMap? EffectivePaint=null,Guid Lineage=default)
     {
         public System.Collections.Immutable.ImmutableDictionary<TransformKey, TransformTarget> Transforms { get; init; } = TransformOverlay.Empty;
+        public TowerMarks Towers { get; init; } = TowerMarks.None;
+        /// <summary>The content key this state had when its step was made, once the prime tower's place was added to it
+        /// (<see cref="Amended"/>); empty otherwise.</summary>
+        public Guid AmendedFrom { get; init; }
+        /// <summary>The native restore point was captured before the state was amended: the engine it brings back lacks the state's own
+        /// parameter layer. A history step sends that layer after it; an edit that may have to roll back needs a new point.</summary>
+        public bool RestorePointBehind { get; init; }
     }
     private readonly object sync = new();
     private Contents current = new(null, "{}",ContentKey:Guid.NewGuid());
@@ -59,7 +68,7 @@ public sealed partial class SceneDocument
     public bool CanUndo { get { lock (sync) return undo.Count != 0; } }
     public bool CanRedo { get { lock (sync) return redo.Count != 0; } }
     public SceneSnapshot Snapshot()
-    { lock (sync) return new(revision, savedLocation??current.ProjectPath, current.ConfigurationJson, current.KernelInputPath, current.Geometry, current.Presets, current.InputIdentity, current.ProjectAuthority,current.ContentKey,current.PresetBaselineJson,current.ObjectFilaments,current.Paint,current.ColourSource,current.EffectivePaint){Transforms=current.Transforms,SliceRevision=revision-assembleOnlyPublishes,HistoryMoves=historyMoves}; }
+    { lock (sync) return new(revision, savedLocation??current.ProjectPath, current.ConfigurationJson, current.KernelInputPath, current.Geometry, current.Presets, current.InputIdentity, current.ProjectAuthority,current.ContentKey,current.PresetBaselineJson,current.ObjectFilaments,current.Paint,current.ColourSource,current.EffectivePaint){Transforms=current.Transforms,SliceRevision=revision-assembleOnlyPublishes,HistoryMoves=historyMoves,Towers=current.Towers}; }
     public bool IsCurrent(long expectedRevision) { lock (sync) return expectedRevision == revision; }
     /// <summary>The revision is <paramref name="expectedRevision"/> and nothing is pending: a slice result of that revision
     /// describes what is shown.</summary>
@@ -85,7 +94,9 @@ public sealed partial class SceneDocument
             assemblyUnsaved=false;assemblyEdited=false;
         }
     }
-    internal void LoadProject(string path, string kernelInputPath, string configurationJson, SceneGeometry geometry, PresetState? presets = null, ProjectPipelineIdentity? inputIdentity = null, string? presetBaselineJson = null, PaintMap? paint = null, ProjectColourSource? colourSource = null, PaintMap? effectivePaint = null)
+    /// <param name="keepTowers">The configuration is the file's own: its prime towers stay where they are.</param>
+    internal void LoadProject(string path, string kernelInputPath, string configurationJson, SceneGeometry geometry, PresetState? presets = null, ProjectPipelineIdentity? inputIdentity = null, string? presetBaselineJson = null, PaintMap? paint = null, ProjectColourSource? colourSource = null, PaintMap? effectivePaint = null,
+        bool keepTowers = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentException.ThrowIfNullOrWhiteSpace(kernelInputPath);
@@ -96,7 +107,8 @@ public sealed partial class SceneDocument
         {
             var nextLocation=checked(locationGeneration+1);
             if(current.ProjectAuthority is not null) { undo.Clear(); redo.Clear(); }
-            Commit(new(path, configurationJson, kernelInputPath, owned, presets, inputIdentity, PresetBaselineJson: presetBaselineJson ?? configurationJson, Paint: paint, ColourSource: colourSource, EffectivePaint: effectivePaint, Lineage: Guid.NewGuid()));
+            Commit(new(path, configurationJson, kernelInputPath, owned, presets, inputIdentity, PresetBaselineJson: presetBaselineJson ?? configurationJson, Paint: paint, ColourSource: colourSource, EffectivePaint: effectivePaint, Lineage: Guid.NewGuid())
+                { Towers = keepTowers ? TowerMarks.Loaded : TowerMarks.None });
             loadGeneration++;
             savedLocation=null;savedContentKey=Guid.Empty;savedInputSha256=null;savedInputPath=null;locationGeneration=nextLocation;
             assemblyUnsaved=false;assemblyEdited=false;
@@ -129,7 +141,7 @@ public sealed partial class SceneDocument
             var nextRevision=checked(revision+1);
             if(nextRevision!=authority.PublishedSceneRevision) throw new InvalidOperationException("Project commit revision mismatch.");
             var savedBefore=savedContentKey;
-            current=new(sourcePath,selected.ConfigurationJson,inputPath,owned,null,authority.Identity,authority,Guid.NewGuid(),selected.ConfigurationJson){Paint=paint,ColourSource=colourSource,EffectivePaint=effectivePaint,Lineage=Guid.NewGuid()};
+            current=new(sourcePath,selected.ConfigurationJson,inputPath,owned,null,authority.Identity,authority,Guid.NewGuid(),selected.ConfigurationJson){Paint=paint,ColourSource=colourSource,EffectivePaint=effectivePaint,Lineage=Guid.NewGuid(),Towers=TowerMarks.Loaded};
             if(restoredContentKey is { } restored&&savedLocation is not null)
                 savedContentKey=restored==savedBefore?current.ContentKey:savedBefore;
             else
@@ -220,12 +232,15 @@ public sealed partial class SceneDocument
         {
             if(revision!=expectedRevision||current.ProjectAuthority is null)return false;
             var previous=current.NativeRestorePoint;
-            current=current with{NativeRestorePoint=snapshotId};
+            current=current with{NativeRestorePoint=snapshotId,RestorePointBehind=false};
             if(previous!=snapshotId)ShareRestorePoint(previous,snapshotId);
             return true;
         }
     }
-    internal Guid CurrentRestorePoint(long expectedRevision){lock(sync)return revision==expectedRevision?current.NativeRestorePoint:Guid.Empty;}
+    /// <summary>The restore point that holds exactly the current state; Guid.Empty when it has none, or one from before it was amended
+    /// (<see cref="OlderRestorePoint"/>).</summary>
+    internal Guid CurrentRestorePoint(long expectedRevision){lock(sync)return revision==expectedRevision&&!current.RestorePointBehind?current.NativeRestorePoint:Guid.Empty;}
+    internal Guid OlderRestorePoint(long expectedRevision){lock(sync)return revision==expectedRevision&&current.RestorePointBehind?current.NativeRestorePoint:Guid.Empty;}
     /// <summary>Whether the current state or a history state still comes back through the native restore point <paramref name="id"/>.</summary>
     internal bool RestorePointAttached(Guid id)
     {lock(sync)return id!=Guid.Empty&&(current.NativeRestorePoint==id||undo.Any(x=>x.NativeRestorePoint==id)||redo.Any(x=>x.NativeRestorePoint==id));}
@@ -288,7 +303,7 @@ public sealed partial class SceneDocument
         if (current == next) return;
         var nextRevision = checked(revision + 1);
         // A new state has no native snapshot of its own until one is attached.
-        next=next with{ContentKey=Guid.NewGuid(),NativeRestorePoint=Guid.Empty};
+        next=next with{ContentKey=Guid.NewGuid(),NativeRestorePoint=Guid.Empty,AmendedFrom=Guid.Empty};
         undo.Push(current); redo.Clear(); current = next; revision = nextRevision;
     }
     private bool NeedsNativeHistory(Contents target) => (current.ProjectAuthority ?? target.ProjectAuthority) is not null

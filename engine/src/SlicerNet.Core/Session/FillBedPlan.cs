@@ -283,7 +283,7 @@ public static class FillBedPlan
         {
             ArrangePolygon ap = template.Clone();
             ap.Priority = 0;
-            ap.BedIdx = 0;
+            ap.BedIdx = Arrangement.MaxNumPlates; // 同 Bambu：排样提前停下时没轮到的件保持这个床号，不算放下
             ap.ItemId = -1;
             copies.Add(ap);
         }
@@ -398,6 +398,11 @@ public static class FillBedPlan
         }
 
         progress?.Invoke(100);
+        if (placedCopies.Count == 0)
+        {
+            moved.Clear(); // FillBedJob::finalize：一份都没放下时不动模板
+        }
+
         return new FillBedResult("nest", needed, placedCopies, moved);
     }
 

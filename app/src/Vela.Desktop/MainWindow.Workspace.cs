@@ -192,9 +192,7 @@ public sealed partial class MainWindow
         if (workspaceForeground.Task.IsCompleted) workspaceForeground = new(TaskCreationOptions.RunContinuationsAsynchronously);
         presentationLoads.Cancel();
         sceneValidationTimer?.Stop(); sceneValidationCancel?.Cancel(); StopReadonlyPlateScopeObservation();
-        if (tcoResultsView is not null) tcoResultsView.PresentationActive = false;
         workspaceTcoRefreshNeeded |= TcoRefreshOperation is { IsCompleted: false };
-        tcoPresentationLifetime?.Cancel();
         StopSidebarEdgeScroll(); SideMenu?.Close(); arrangePopup?.Close();
         CloseOtherModelTools(); SuspendHomePage();
         if (NotificationStack is not null) NotificationStack.PresentationActive = false;
@@ -215,10 +213,8 @@ public sealed partial class MainWindow
         editor.SetWorkerBackground(false);
         RefreshSidebarWidthPreference();
         if (NotificationStack is not null) NotificationStack.PresentationActive = true;
-        if (tcoResultsView is not null) tcoResultsView.PresentationActive = true;
         workspaceForeground.TrySetResult();
         RefreshSharedDevicePresentation(); sceneValidationTimer?.Start();
-        tcoPresentationLifetime?.Dispose(); tcoPresentationLifetime = new();
         // Another tab may have taken this tab's file over while it was in the background.
         RefreshProjectTitle();
         ResumeHomePage();
@@ -249,7 +245,6 @@ public sealed partial class MainWindow
         }
         else if (workspaceTcoRefreshNeeded) { workspaceTcoRefreshNeeded = false; QueueTcoContextRefresh(); }
         if (pendingTowerPresentation is { } tower) { pendingTowerPresentation = null; tower(); }
-        UpdateTcoResultsCard();
         if (workspaceLanguageDirty) { workspaceLanguageDirty = false; OnLanguageChanged(); }
         if (workspaceSelectionDirty) { workspaceSelectionDirty = false; ApplySelection(); }
         UpdateAvailability(); RefreshSharedDevicePresentation();

@@ -654,11 +654,12 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         if (PlateControlReleased(e)) { base.OnPointerReleased(e); return; }
         if (PaintReleased(e)) { base.OnPointerReleased(e); return; }
         if (e.InitialPressMouseButton == MouseButton.Left) { MoveReleased(); SelectionReleased(); }
-        var context = RightGestureReleased(e);
+        var context = RightGestureReleased(e, out var toolpaths);
         rotating = panning = false; EndOrbit();
         e.Pointer.Capture(null);
         base.OnPointerReleased(e);
         if (context is { } request) ModelContextRequested?.Invoke(request);
+        if (toolpaths is { } at) ToolpathContextRequested?.Invoke(at);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)

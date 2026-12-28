@@ -59,6 +59,7 @@ public sealed class InfillStage : StageBody
 
         FineShellIndex? fine = run.TryUpstream(StageIds.Slice, out Slicing.SliceStageOutput? slicedPlan) ? FineShellIndex.Build(plan, slicedPlan.Plan.Settings.RegionRuns) : null;
         Slicing.LayerSlices lslices = Slicing.LayerSlices.For(regions, slicedPlan?.Plan); // 原版 lslices 共用表
+        SliceCopies? copies = slicedPlan?.Plan.Copies;
         IReadOnlyDictionary<(int Obj, int Inst), long[]>? fineTops = slicedPlan?.Plan.FineTopsByInstance;
         IReadOnlyDictionary<int, long>? zaaOffsets = slicedPlan?.Plan.Settings.ZaaSliceOffsets;
         // 分离填充 / each_model 的连通体：只在有区域开 separated_infills 或 each_model 时按实例惰性求；快路径判据取自场景（没有场景时按可能多于一块计）。
@@ -68,13 +69,18 @@ public sealed class InfillStage : StageBody
         long progressTotal = 0;
         for (int slot = 0; progressWeights is not null && slot < count; slot++)
         {
-            progressTotal += progressWeights[slot] = SliceProgress.UnitWeight(regions[slot].Value);
+            progressTotal += progressWeights[slot] = copies?.SourceOf(slot) >= 0 ? 0 : SliceProgress.UnitWeight(regions[slot].Value);
         }
 
         SliceProgress.Band? regionsBand = progressWeights is null ? null
             : SliceProgress.Begin(SliceProgress.InfillRegionsFrom, SliceProgress.InfillRegionsTo - 1, SliceProgress.GeneratingInfillRegions, 2 * progressTotal);
         Parallel.For(0, count, parallel, slot =>
         {
+            if (copies?.SourceOf(slot) >= 0)
+            {
+                return; // 副本单元取来源的结果
+            }
+
             GeoWorkspace? ws = PoolWorkspaces ? pool.Rent() : null;
             try
             {
@@ -153,6 +159,11 @@ public sealed class InfillStage : StageBody
         var prepFailed = new bool[count];
         Parallel.For(0, count, parallel, slot =>
         {
+            if (copies?.SourceOf(slot) >= 0)
+            {
+                return; // 副本单元取来源的结果
+            }
+
             GeoWorkspace? ws = PoolWorkspaces ? pool.Rent() : null;
             try
             {
@@ -234,14 +245,6 @@ public sealed class InfillStage : StageBody
                     result.InternalAreas = shell.Internal;
                 }
 
-                // 逐区域稀疏填充密度：作业报告的影子统计用〔Core HiddenPrime.cpp sparse_infill_density〕。
-                var densities = new double[result.Regions.Length];
-                for (int r = 0; r < densities.Length && r < prep.Input.Parameters.Count; r++)
-                {
-                    densities[r] = prep.Input.Parameters[r].DensityPercent;
-                }
-
-                result.SparseDensities = densities;
                 return result;
             }
             finally
@@ -251,7 +254,7 @@ public sealed class InfillStage : StageBody
                     pool.Return(ws);
                 }
             }
-        }, progressWeight: progressWeights is null ? null : slot => progressWeights[slot]);
+        }, copies?.Slots<InfillUnitResult>(static (shift, r) => shift.Move(r)), progressWeight: progressWeights is null ? null : slot => progressWeights[slot]);
     }
 
     /// <summary>单元输入（参数、窗口、岛）；本单元没有区域时为 null。</summary>

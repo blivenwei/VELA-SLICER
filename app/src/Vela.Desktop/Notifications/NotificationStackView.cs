@@ -38,7 +38,7 @@ public sealed class NotificationStackView : StackPanel
             if (presentationActive == value) return;
             presentationActive = value;
             if (!value) timer.Stop();
-            else { Refresh(); RefreshProgress(); }
+            else { center.Hovered(); Refresh(); RefreshProgress(); }   // nothing was drawn meanwhile: every countdown starts now
         }
     }
 
@@ -67,7 +67,7 @@ public sealed class NotificationStackView : StackPanel
     public bool PreviewMode
     {
         get => preview;
-        set { if (preview == value) return; preview = value; Refresh(); }
+        set { if (preview == value) return; center.PageLeft(preview); preview = value; Refresh(); }
     }
 
     public void Refresh()
@@ -83,13 +83,15 @@ public sealed class NotificationStackView : StackPanel
     private void StartTimer()
     {
         if (!presentationActive) return;
-        if (center.All.Any(n => n.DurationSeconds > 0) || progress.State is SlicingProgressState.Cancelled or SlicingProgressState.Completed) timer.Start();
+        if (center.Counting(preview) || progress.State is SlicingProgressState.Cancelled or SlicingProgressState.Completed) timer.Start();
     }
 
     private void Tick()
     {
         if (!presentationActive) { timer.Stop(); return; }
-        var counting = center.Tick() | progress.Tick();
+        if (IsPointerOver) { center.Hovered(); progress.Hovered(); }   // a card is not taken away while it is read
+        else if (TopLevel.GetTopLevel(this) is Window { IsActive: false }) center.Hovered();   // nor while the user is elsewhere: a slice takes minutes
+        var counting = center.Tick(preview) | progress.Tick();
         UpdateOpacities();
         if (!counting) timer.Stop();
     }

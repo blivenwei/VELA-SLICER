@@ -13,8 +13,9 @@ public static class PreviewEnvironment
     [
         Box(new(-0.4574957f, 0.4574957f, 0.7624929f), 0.42f, 0.26f, 0.05f, 7f),   // key (Shaders LTOP)
         Box(new(0.6985074f, 0.1397015f, 0.6985074f), 0.6f, 0.42f, 0.12f, 1.8f),   // fill (Shaders LFRONT)
-        Box(new(0.75f, 0.35f, -0.55f), 0.07f, 0.6f, 0.03f, 4f),                 // kicker strip behind: rim reflections
-        Box(new(-0.8f, 0.25f, -0.4f), 0.05f, 0.5f, 0.03f, 2f),
+        // kickers behind, broad and soft: a glow toward the outline (narrow strips drew a white line down every round part, owner 12-28)
+        Box(new(0.68f, 0.3f, -0.67f), 0.24f, 0.6f, 0.22f, 1.5f),
+        Box(new(-0.74f, 0.22f, -0.63f), 0.2f, 0.5f, 0.2f, 0.8f),
     ];
     private static (Vector3, Vector3, Vector3, float, float, float, float) Box(Vector3 centre, float width, float height, float soft, float light)
     {
@@ -34,7 +35,7 @@ public static class PreviewEnvironment
     public static Vector3 Radiance(Vector3 d)
     {
         var up = Math.Clamp(d.Y, -1f, 1f);
-        var light = Lerp(0.05f, 0.5f, Smooth(-0.25f, 0.1f, up)) + 0.25f * Smooth(0.2f, 0.9f, up);
+        var light = Lerp(0.2f, 0.5f, Smooth(-0.25f, 0.1f, up)) + 0.25f * Smooth(0.2f, 0.9f, up);
         var room = new Vector3(light, light, light * 1.03f);
         foreach (var (centre, across, along, width, height, soft, brightness) in boxes)
         {

@@ -25,12 +25,13 @@ public sealed partial class EditorSession
         return paint is null ? Task.FromResult(new KernelResult(ErrorCode.Cancelled, "No active paint stroke."))
             : CommitProjectAnnotationsAsync(revision, paint, ct);
     }
-    private Task<KernelResult> ClearProjectPaintAsync(int? objectIndex, PaintTarget target, CancellationToken ct)
+    private async Task<KernelResult> ClearProjectPaintAsync(int? objectIndex, PaintTarget target, CancellationToken ct)
     {
+        await TowersPlaced;
         var scene = Document.Snapshot(); var paint = scene.Paint ?? PaintMap.Empty;
         if (paint.Volumes.Any(v => v.Target == target && (objectIndex is null || v.ObjectIndex == objectIndex) && IsPlateObjectLocked(scene, v.ObjectIndex)))
-            return Task.FromResult(new KernelResult(ErrorCode.InvalidArgument, PlateObjectsLocked));
-        return CommitProjectAnnotationsAsync(scene.Revision, paint.Clear(target, objectIndex), ct);
+            return new(ErrorCode.InvalidArgument, PlateObjectsLocked);
+        return await CommitProjectAnnotationsAsync(scene.Revision, paint.Clear(target, objectIndex), ct);
     }
     private async Task<KernelResult> CommitProjectAnnotationsAsync(long revision, PaintMap paint, CancellationToken ct)
     {

@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         panel.Measure(new Size(scene.Bounds.Width, scene.Bounds.Height));
         var size = panel.DesiredSize;
         if (ToolPanelAnchor(scene, button, size.Width) is not { } anchor) return;
-        var y = Math.Max(0, Math.Min(anchor.Top, scene.Bounds.Height - size.Height));
+        var y = Math.Max(0, Math.Min(ClearOfReturnButton(anchor.X, anchor.Top), scene.Bounds.Height - size.Height));
         if (Canvas.GetLeft(panel) != anchor.X) Canvas.SetLeft(panel, anchor.X);
         if (Canvas.GetTop(panel) != y) Canvas.SetTop(panel, y);
     }

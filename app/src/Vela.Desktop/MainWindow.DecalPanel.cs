@@ -579,12 +579,13 @@ public sealed partial class MainWindow
         if (ToolPanelAnchor(scene, decalButton, width) is not { } anchor) return;
         var x = anchor.X;
         // The preview mode bar right under the toolbar at the panel's left edge, the panel below it.
-        var top = anchor.Top;
+        var under = ClearOfReturnButton(x, anchor.Top);
+        var top = under;
         if (decalModeBar is { IsVisible: true } bar)
         {
-            var barMargin = new Thickness(x, anchor.Top, 0, 0);
+            var barMargin = new Thickness(x, under, 0, 0);
             if (bar.Margin != barMargin) bar.Margin = barMargin;
-            top = anchor.Top + bar.Bounds.Height + 6;
+            top = under + bar.Bounds.Height + 6;
         }
         var normalTop = top;
         // Below the bar while there is room for a usable panel; otherwise it moves up over the bar and the toolbar, at most to the

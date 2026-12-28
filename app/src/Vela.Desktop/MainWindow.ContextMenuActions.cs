@@ -180,7 +180,11 @@ public sealed partial class MainWindow
         finally { editor.FillBedProgress -= Progress; busy = false; }
         if (closing) return;
         ApplySceneChange();   // after a failure too: the scene is back where it was
-        if (result.IsSuccess) { status.Text = LocalText.Get("Bed filling done."); return; }
+        if (result.IsSuccess)
+        {
+            status.Text = LocalText.Get(result.Value is { Copies: 0 } ? "No room for another copy on this plate." : "Bed filling done.");
+            return;
+        }
         if (result.ErrorCode == ErrorCode.Cancelled) { status.Text = LocalText.Get("Bed filling canceled."); return; }
         Vela.Application.Diagnostics.AppLog.Warning("model-edit", "fill bed failed: " + result.ErrorCode + (string.IsNullOrWhiteSpace(result.Message) ? "" : ": " + result.Message));
         status.Text = OperationFailureText.Line(SceneOperation.Paste, result.ErrorCode, result.Message);

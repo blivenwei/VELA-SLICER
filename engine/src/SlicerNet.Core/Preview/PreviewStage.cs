@@ -52,7 +52,7 @@ public sealed class PreviewStage : StageBody
             run.StageWarnings.Warn(PrvWarnings.UnknownRole, default, Messages.MessageTable.Text("W-PRV-001", ("role", role)));
         }
 
-        run.SetProducts(new RunProducts(a.Output, EstimateJson.Build(a), r.Bytes, a.LineMap) { TcoTowerJson = upstream.TcoTowerJson, TcoLane = upstream.TcoLane, TcoJob = upstream.TcoJob, TcoJobData = upstream.TcoJobData, ValidationGcode = a.ValidationBytes, OutputName = upstream.OutputName });
+        run.SetProducts(new RunProducts(a.Output, EstimateJson.Build(a), r.Bytes, a.LineMap) { TcoTowerJson = upstream.TcoTowerJson, TcoLane = upstream.TcoLane, TcoJob = upstream.TcoJob, TcoJobData = upstream.TcoJobData, ValidationGcode = a.ValidationBytes, OutputName = upstream.OutputName, OutputNamePattern = upstream.OutputNamePattern });
     }
 
     /// <summary>同 <see cref="Lines"/> 的只读视图：只存各行起点，按下标取行时才切出（同样的字节）；不先把全部行拷成数组。</summary>

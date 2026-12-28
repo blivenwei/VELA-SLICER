@@ -171,9 +171,12 @@ internal sealed class FrontWorker
 
     internal const string CutGrooveFeature = "cut-groove";
 
+    internal const string WipeTowerOptimalFeature = "wipe-tower-optimal";
+
     internal static readonly HashSet<string> FeatureDeclarations = new(StringComparer.Ordinal)
     {
         DimensionCalibrationFeature, ProjectUserFilamentFeature, UserPresetPatchFeature, CutOptionsFeature, CutGrooveFeature,
+        WipeTowerOptimalFeature,
     };
 
     internal const string FeatureDeclarationMessage = "This is a capability declaration, not a command.";
@@ -1232,7 +1235,7 @@ internal sealed class FrontWorker
                 if (committed)
                 {
                     EndJob(job, JobState.Finished);
-                    _log.Job(request.RequestId, request.Command, "R0", verdict.ExitCode, verdict.Reasons, verdict.Fingerprint);
+                    _log.Job(request.RequestId, request.Command, "R0", verdict.ExitCode, verdict.Reasons, verdict.Fingerprint, verdict.Reuse);
                     // 出 tcoJob 时提交成功即留存作业（上限 1，取代此前的）；会话号取工程权威（project-slice）或请求 tco.sessionId。
                     Action<Utf8JsonWriter>? tcoJob = null;
                     if (Standalone && TcoJobStore.Emitting && verdict.TcoJob is { } captured)

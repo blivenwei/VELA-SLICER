@@ -897,7 +897,7 @@ internal sealed class SlotMixOutput
 
         return mapped is null
             ? fill
-            : new InfillUnitResult(mapped) { Fallbacks = fill.Fallbacks, InternalAreas = fill.InternalAreas, SparseDensities = fill.SparseDensities };
+            : new InfillUnitResult(mapped) { Fallbacks = fill.Fallbacks, InternalAreas = fill.InternalAreas };
     }
 
     /// <summary>首层 brim 的物体耗材按首层解析〔Lix Print.cpp；逐件按各物体层表的首层，<c>seq_mixed_resolution</c>〕；没有要换的返回原计划。</summary>

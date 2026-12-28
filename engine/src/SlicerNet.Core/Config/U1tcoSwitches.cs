@@ -43,23 +43,18 @@ public static class U1tcoSwitches
         // 我方宿主开关（试验，缺省关；应用在工艺页高级模式显示，名字后标"实验性"，值本身决定行为）。
         new(SkipTowerIroningKey, 'C', Tower, "bool") { Host = true },
 
-        // 有机树照 Bambu：新工程默认开，缺键 = 关（Orca 版）。
-        new(BambuTreeSupportKey, 'C', Export, "bool") { Host = true, NewProjectDefault = "1" },
+        // 有机树照 Bambu：负责人 2026-12-28 定为恒开、不做开关，已移出清单，见 Retired 与 Support.BambuOrganicTree。
 
         // 塔宽线快起步：负责人 2026-12-18 定为恒开、不做开关（照 Bambu 固定行为），已移出清单，见 IsRetired 与 ToolChange.TowerWideFastPurge。
 
-        // 普通塔照官方 Snapmaker Orca 2.4.1 写法：新工程默认开；缺键照进程内部开关（缺省 Lix 写法）。
-        new(TowerOfficial241Key, 'C', Tower, "bool") { Host = true, NewProjectDefault = "1" },
-
-        // 塔墙全塔统一耗材（试验，缺省关；照 Bambu 2.9.2.62；应用只在调试模式显示，值本身决定行为；D-TCO-041 B）。
-        new(TowerUnifiedWallFilamentKey, 'C', Tower, "bool") { Host = true },
+        // 换头后快速离塔（普通塔照官方 2.4.1 写法）与塔墙全塔统一耗材：负责人 2026-12-28 退役，已移出清单，见 Retired。
     ];
 
-    /// <summary>塔墙全塔统一耗材（照 Bambu 2.9.2.62 <c>get_wall_filament_for_all_layer</c> / <c>get_wall_filament_for_layer</c>，D-TCO-041 B）。</summary>
+    /// <summary>退役的宿主开关"塔墙全塔用同一种耗材"（D-TCO-041 B）：只在官方 2.4.1 塔写法里起作用，随 <see cref="TowerOfficial241Key"/> 一起退役。</summary>
     public const string TowerUnifiedWallFilamentKey = "u1tco_tower_unified_wall_filament";
 
-    /// <summary>普通塔生成器：1 = 官方 Snapmaker Orca 2.4.1 写法，0 = Lix 写法；缺键照环境变量 <c>SLICERNET_TOWER_GENERATOR</c>（<see
-    /// cref="ToolChange.TowerGeneratorSwitch"/>，未设为 Lix）。</summary>
+    /// <summary>退役的宿主开关"换头后快速离塔"（普通塔照官方 Snapmaker Orca 2.4.1 写法，D-TCO-033 第 19 节）：开着时塔外墙出毛边、总时长也不省，
+    /// 普通塔恒用 Lix 写法。</summary>
     public const string TowerOfficial241Key = "u1tco_tower_official_241";
 
     /// <summary>退役的宿主开关"塔宽线快起步"（D-TCO-038 第 8 节）：行为已恒开（<see cref="ToolChange.TowerWideFastPurge"/>），键不在 <see cref="All"/> 里、不再写进工程；
@@ -68,12 +63,13 @@ public static class U1tcoSwitches
 
     /// <summary>
     /// 退役的宿主开关。塔宽线快起步见上（恒开）；以下负责人 2026-12-18 批准删除，连同功能代码：塔首层填满墙内空隙（D-TCO-041 第 4 节）、换头回抽改短（D-TCO-037 第 3 节）、
-    /// 顶面填充线重排（D-FIL-002）。键不在 <see cref="All"/> 里，仍登记为已知键（读入不报未认键）；旧工程、旧本机默认、旧应用发来的值接受并丢弃，
-    /// 0 或 1 都不决定行为（存的是 1 的旧工程现在按缺省切），不写回。
+    /// 顶面填充线重排（D-FIL-002）；负责人 2026-12-28：换头后快速离塔、塔墙全塔用同一种耗材；同日有机树照 Bambu 恒开（D-SUP-005 第 11 节）。键不在 <see cref="All"/> 里，仍登记为已知键（读入不报未认键）；旧工程、旧本机默认、旧应用发来的值接受并丢弃，
+    /// 0 或 1 都不决定行为（恒开的两项之外，存的是 1 的旧工程现在按缺省切），不写回。
     /// </summary>
     private static readonly HashSet<string> Retired = new(StringComparer.Ordinal)
     {
         TowerWideFastPurgeKey, "u1tco_tower_first_layer_fill", "u1tco_short_toolchange_retract", "u1tco_top_infill_reorder",
+        TowerOfficial241Key, TowerUnifiedWallFilamentKey, BambuTreeSupportKey,
     };
 
     /// <summary><paramref name="key"/> 是退役的开关：读到时接受并丢弃，不报错、不决定行为、不写回。</summary>
@@ -85,7 +81,8 @@ public static class U1tcoSwitches
     /// <summary>换上头后冲刷首行不做起擦（照 Bambu H3C <c>prime_tower_line_ironing = 0</c>）。</summary>
     public const string SkipTowerIroningKey = "u1tco_skip_tower_ironing";
 
-    /// <summary>有机树照 Bambu Studio 生成；缺键或 0 为现行 Orca 版。</summary>
+    /// <summary>退役的宿主开关"省料易拆的有机树支撑"（D-SUP-005 第 11 节）：有机树恒照 Bambu Studio 生成（<see cref="Support.BambuOrganicTree"/>）；
+    /// 旧工程存的 0 或 1 都照常读入并丢弃。校验器照旧认开关行里的它（旧出件）。</summary>
     public const string BambuTreeSupportKey = "u1tco_bambu_tree_support";
 
     /// <summary><paramref name="key"/> 是开关清单之一（13 个 Core 开关与我方宿主开关；随工程存的工程级参数）。</summary>

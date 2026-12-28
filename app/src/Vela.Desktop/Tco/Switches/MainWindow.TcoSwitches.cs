@@ -37,7 +37,7 @@ public sealed partial class MainWindow
     });
 
     // Debug mode shows the debug-only switch rows (and the lane tower comparison card); turning it on or off re-evaluates the switches at once.
-    private void OnDebugModeChanged(bool enabled) => Dispatcher.UIThread.Post(() => { if (closing) return; editor.TcoSwitches.DebugMode = enabled; tcoResultsView?.RefreshLaneComparisonVisibility(); Notifications.DebugModeChanged(); });
+    private void OnDebugModeChanged(bool enabled) => Dispatcher.UIThread.Post(() => { if (closing) return; editor.TcoSwitches.DebugMode = enabled; Notifications.DebugModeChanged(); });
 
     private void DisposeTcoSwitchesPanel()
     {

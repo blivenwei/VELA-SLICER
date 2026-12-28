@@ -9,8 +9,7 @@ namespace Vela.Application;
 public sealed partial class SceneDocument
 {
     private static bool SameBase(Contents a, Contents b) =>
-        (a with { Transforms = TransformOverlay.Empty, ContentKey = default, NativeRestorePoint = default })
-        == (b with { Transforms = TransformOverlay.Empty, ContentKey = default, NativeRestorePoint = default });
+        (Bare(a) with { Transforms = TransformOverlay.Empty, ContentKey = default }) == (Bare(b) with { Transforms = TransformOverlay.Empty, ContentKey = default });
 
     /// <summary>A gesture: one history step with <paramref name="transforms"/> as the pending targets over the same confirmed scene.
     /// False when the confirmed scene is no longer <paramref name="expectedBase"/> or the pending targets are no longer
@@ -149,7 +148,7 @@ public sealed partial class SceneDocument
     // States of the same confirmed scene share its native restore point: attaching (or withdrawing) one on the current state does
     // the same for the history states over the same scene that had the current one's previous point.
     private void ShareRestorePoint(Guid previous, Guid next) =>
-        RewriteHistory(item => item.NativeRestorePoint == previous && SameBase(item, current) ? item with { NativeRestorePoint = next } : null);
+        RewriteHistory(item => item.NativeRestorePoint == previous && SameBase(item, current) ? item with { NativeRestorePoint = next, RestorePointBehind = false } : null);
 
     // A history step that put native back on a state (or a rollback that rebound it) binds that state to a new authority object.
     // The history states over the same native state (gestures made on it, pending targets aside) take the same binding, so undo /
@@ -160,7 +159,8 @@ public sealed partial class SceneDocument
         RewriteHistory(item => ReferenceEquals(item.ProjectAuthority, old.ProjectAuthority) && ReferenceEquals(item.Geometry, old.Geometry)
             && item.ConfigurationJson == old.ConfigurationJson
             ? item with { ProjectAuthority = now.ProjectAuthority, ConfigurationJson = now.ConfigurationJson, Geometry = now.Geometry,
-                NativeRestorePoint = item.NativeRestorePoint == Guid.Empty ? now.NativeRestorePoint : item.NativeRestorePoint }
+                NativeRestorePoint = item.NativeRestorePoint == Guid.Empty ? now.NativeRestorePoint : item.NativeRestorePoint,
+                RestorePointBehind = item.NativeRestorePoint == Guid.Empty ? now.RestorePointBehind : item.RestorePointBehind }
             : null);
     }
 

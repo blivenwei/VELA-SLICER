@@ -544,10 +544,10 @@ public sealed class GcodeWriteStage : StageBody
                     texts[e.Key] = e.Text;
                 }
 
-                // 分道塔作业数据（文件任一开关打开时写出）的配置侧输入；调用方要作业数据时同样产出。
-                stream.LaneReport = ToolChange.Lane.LaneReport.ContextOf(k => texts.GetValueOrDefault(k), tcPlan);
+                // 分道塔作业数据的配置侧输入：只在分道塔开关打开时；关着时没有读取方，不求分道计划（D-TCO-013 0.3）。
+                stream.LaneReport = HasSwitch(frame, ToolchangePlanStage.LaneSwitchKey) ? ToolChange.Lane.LaneReport.ContextOf(k => texts.GetValueOrDefault(k), tcPlan) : null;
                 // 作业报告：文件同样任一开关打开时写出；调用方要作业数据时不论开关都产出（原版导出后任一作业可查）。
-                stream.JobReport = ToolChange.Report.JobReportContext.Of(k => texts.GetValueOrDefault(k), tcPlan, frame.Switches, objects) with
+                stream.JobReport = ToolChange.Report.JobReportContext.Of(k => texts.GetValueOrDefault(k), tcPlan, frame.Switches) with
                 {
                     MaterialsReceipt = Machine.CalibrationMaterials.ReceiptJson(run.Materials, Machine.CalibrationMaterials.PrintElements(config), FilamentMaps(config)),
                 };

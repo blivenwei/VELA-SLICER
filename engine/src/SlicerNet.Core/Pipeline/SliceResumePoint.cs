@@ -212,6 +212,9 @@ public sealed class SliceResumePoint
         bool SceneValidated)
     {
         public SupportCapture? Support { get; init; }
+
+        /// <summary>P3–P6 的阶段记录（D-PERF-012 3.6）：随第二次运行的记录一起留给下一次切片。</summary>
+        public StageRecord[] Records { get; init; } = [];
     }
 
     internal sealed record SupportCapture(object Output, WarningRecord[] Warnings, object Hint);

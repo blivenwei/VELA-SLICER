@@ -17,10 +17,12 @@ public static class ModelEditProtocol
     public const string Command = "set-instance-transforms";
     public const string WipeTowerCommand = "wipe-tower-estimate";
     public const string ProjectWipeTowerCommand = "project-wipe-tower-estimate";
+    /// <summary>Declared by an engine whose tower estimates take "optimalSpacing" and answer with "optimal" (engine D-TWC-011).</summary>
+    public const string WipeTowerOptimalFeature = "wipe-tower-optimal";
     public static readonly string[] Fields = ["instances", "volumes", "drop", "ownedPath"];
     public static readonly string[] WipeTowerFields = ["x", "y", "configuration", "sliced"];
-    /// <summary>The fields SliceCore's document session takes (D-TWC-010 adds the plate).</summary>
-    public static readonly string[] PlateWipeTowerFields = ["x", "y", "plate", "configuration", "sliced"];
+    /// <summary>The fields SliceCore's document session takes (D-TWC-010 adds the plate, D-TWC-011 the part spacing).</summary>
+    public static readonly string[] PlateWipeTowerFields = ["x", "y", "plate", "configuration", "sliced", "optimalSpacing"];
     public static string DropName(TransformDrop drop) => drop switch { TransformDrop.Rotate => "rotate", TransformDrop.None => "none", _ => "move" };
 }
 
@@ -47,4 +49,10 @@ public sealed record WipeTowerEstimate(bool Visible, string? Reason, double X, d
     /// <summary>The plate's origin (world mm).</summary>
     public double OriginX { get; init; }
     public double OriginY { get; init; }
+    /// <summary>The place beside the models, when it was asked for and there is one.</summary>
+    public WipeTowerSpot? Optimal { get; init; }
 }
+
+/// <summary>A tower corner in plate coordinates, clamped to the bed; <paramref name="Usable"/>: it needed no clamping and is clear of
+/// the bed's excluded areas.</summary>
+public sealed record WipeTowerSpot(double X, double Y, bool Usable);

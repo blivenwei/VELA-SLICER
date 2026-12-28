@@ -14,7 +14,7 @@ namespace Vela.Desktop.Device;
 /// </summary>
 internal sealed class DeviceFilamentPicker
 {
-    private static readonly IBrush RowSelected = ThemePalette.Brush("#EEF8F2"), BrandSelected = ThemePalette.Brush("#F0F0F0"), ChipSelected = ThemePalette.Brush("#DBFDE7"),
+    private static readonly IBrush BrandSelected = ThemePalette.Brush("#F0F0F0"),
         ChipBorder = ThemePalette.Brush("#DCDCDC"), Separator = ThemePalette.Brush("#E6E6E6"), Divider = ThemePalette.Brush("#DCDCDC");
     private readonly TaskCompletionSource<DeviceFilamentChoice?> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly IReadOnlyList<DeviceFilamentChoice> user, system;
@@ -71,8 +71,8 @@ internal sealed class DeviceFilamentPicker
         userPage = BuildUserPage();
         systemPage = BuildSystemPage();
         var pages = new Panel { Margin = new Thickness(20, 0), Children = { userPage, systemPage } };
-        Confirm = DialogButton("DeviceFilamentPickerConfirm", LocalText.Get("Confirm"), green: true);
-        Close = DialogButton("DeviceFilamentPickerClose", LocalText.Get("Close"), green: false);
+        Confirm = DialogButton("DeviceFilamentPickerConfirm", LocalText.Get("Confirm"), primary: true);
+        Close = DialogButton("DeviceFilamentPickerClose", LocalText.Get("Close"), primary: false);
         Close.IsCancel = true;
         Confirm.Click += (_, _) => Accept();
         Close.Click += (_, _) => Window.Close();
@@ -92,7 +92,7 @@ internal sealed class DeviceFilamentPicker
         userPage.IsVisible = tab == 0; systemPage.IsVisible = tab == 1;
         foreach (var (button, line, on) in new[] { (userTab, userLine, tab == 0), (systemTab, systemLine, tab == 1) })
         {
-            line.Background = on ? Green : ShellStyles.Surface;
+            line.Background = on ? ShellStyles.Accent : ShellStyles.Surface;
             button.Foreground = on ? Grey900 : Grey700;
         }
     }
@@ -147,8 +147,8 @@ internal sealed class DeviceFilamentPicker
         foreach (var b in chips.Children.OfType<Button>())
         {
             bool on = (string)b.Tag! == chip;
-            b.Background = on ? ChipSelected : ShellStyles.Surface;
-            b.BorderBrush = on ? Green : ChipBorder;
+            b.Background = on ? ShellStyles.AccentSoft : ShellStyles.Surface;
+            b.BorderBrush = on ? ShellStyles.Accent : ChipBorder;
             b.Foreground = on ? Grey900 : Grey800;
         }
         userList.Children.Clear();
@@ -223,7 +223,7 @@ internal sealed class DeviceFilamentPicker
         {
             Name = name, MinHeight = height, Padding = new Thickness(0), CornerRadius = new CornerRadius(0), BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
-            Background = c.Name == Checked?.Name ? RowSelected : ShellStyles.Surface,
+            Background = c.Name == Checked?.Name ? ShellStyles.AccentSoft : ShellStyles.Surface,
         };
         row.Classes.Add("devfil-row");
         row.Click += (_, _) => Check(c.Name);

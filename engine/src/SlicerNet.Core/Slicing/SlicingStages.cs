@@ -268,6 +268,16 @@ public sealed class SlicePlan
 
     internal List<GroupPlan> Groups { get; }
 
+    /// <summary>副本单元与其来源（D-PERF-011）；没有可共用的副本时为 null。由 P3 阶段体在规划之后设。</summary>
+    internal SliceCopies? Copies { get; set; }
+
+    /// <summary>该区域组不求，取来源的平移：单元运行之前按实例的各趟跳过它。</summary>
+    internal bool IsCopy(GroupPlan group) => Copies is not null && Copies.IsCopy(group);
+
+    /// <summary>P4 中发"涂色物体不做 XY 补偿"告警的组（每物体一个）；没有涂色时为 null。由 <see cref="SlicingStages.RegionBody(SlicePlan, IReadOnlyList{SliceRawResult},
+    /// Func{RegionGroupKey, RegionParameters})"/> 设。</summary>
+    internal HashSet<int>? PaintedXyWarnings { get; set; }
+
     internal PlaneSlicer?[] Slicers { get; }
 
     internal List<UncutComponent>?[] UncutByPart { get; }
@@ -363,6 +373,7 @@ public static partial class SlicingStages
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(p3);
         ArgumentNullException.ThrowIfNull(parametersOf);
+        plan.PaintedXyWarnings = paint is null ? null : SlicingFailures.Guard(() => PaintedXyGroups(plan, paint, parametersOf));
         return ctx => SlicingFailures.Guard(() => WithLocalZ(plan, RegionUnit(plan, p3, parametersOf, ctx, cones, paint, beams, embossParametersOf: embossParametersOf), ctx.Index, paint, wholeObjectLocalZ));
     }
 
@@ -984,10 +995,10 @@ public static partial class SlicingStages
         if (painted is not null && (rp.XyContourNm != 0 || rp.XyHoleNm != 0))
         {
             // 耗材数 > 1 且物体带涂色时 XY 轮廓与孔补偿取 0，象脚照做；每物体一条告警（物体第一个涂色实例的第一个组的第 0 层发）〔照 PrintObjectSlice.cpp〕。
-            if (i == 0 && comboSink is null && paintSink is null && g.Id == FirstPaintedGroupOfObject(plan, paint!, g.Key.ObjectIndex))
+            if (comboSink is null && paintSink is null && EmitsPaintedXyWarning(plan, g, i))
             {
-                Warn(plan, ctx, SlicingWarnings.XyCompensationPainted, new WarningLocation(g.Key.ObjectIndex, null, g.Key.Instance),
-                    Messages.MessageTable.Text("W-SLC-XY-COMP-PAINTED"));
+                (WarningCode code, WarningLocation location, Messages.MessageText message) = PaintedXyWarning(g);
+                Warn(plan, ctx, code, location, message);
             }
 
             rp = rp with { XyContourNm = 0, XyHoleNm = 0 };

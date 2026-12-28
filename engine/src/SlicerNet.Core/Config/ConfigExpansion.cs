@@ -44,6 +44,27 @@ public sealed class PerHeadTable
     public HeadEntry? Get(int head, int set = 0) => entries[(head * PerHead) + set];
 
     public IReadOnlyList<HeadEntry?> Entries => entries;
+
+    /// <summary>Same entries (text, element, missing or not); the layer a text came from is not compared.</summary>
+    internal bool SameAs(PerHeadTable other)
+    {
+        if (Expansion != other.Expansion || PerHead != other.PerHead || entries.Length != other.entries.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < entries.Length; i++)
+        {
+            HeadEntry? a = entries[i], b = other.entries[i];
+            if (a.HasValue != b.HasValue
+                || (a is { } x && b is { } y && (!string.Equals(x.Text, y.Text, StringComparison.Ordinal) || x.Element != y.Element || x.Source.IsMissing != y.Source.IsMissing)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
 
 /// <summary>Effective configuration expanded to heads and filaments.</summary>
@@ -99,6 +120,80 @@ public sealed class ExpandedConfig
 
     /// <summary>Element count of filament_map; 0 when filament_map is missing or unparsed (N unknown).</summary>
     public int FilamentCount { get; }
+
+    /// <summary>
+    /// Both configurations pick the same element for every (key, head, filament): head and filament counts, layouts, flow types, selected variants,
+    /// filament heads, slot tables and the flow columns (<see cref="GetFilamentEntry"/> reads them besides the key itself). With the same layout,
+    /// a read through <see cref="ConfigView"/> depends only on the value of the key read (<see cref="SameValue"/>).
+    /// </summary>
+    internal bool SameLayout(ExpandedConfig other) =>
+        HeadCount == other.HeadCount && FilamentCount == other.FilamentCount && PrinterLayout == other.PrinterLayout && ProcessLayout == other.ProcessLayout
+        && FilamentLayout == other.FilamentLayout && flowTypes.AsSpan().SequenceEqual(other.flowTypes) && selectedVariants.AsSpan().SequenceEqual(other.selectedVariants)
+        && filamentHeads.AsSpan().SequenceEqual(other.filamentHeads) && printerSlots.SameAs(other.printerSlots) && processSlots.SameAs(other.processSlots)
+        && filamentSlots.SameAs(other.filamentSlots) && SameValue(ConfigTables.FilamentFlowSupport, other);
+
+    /// <summary>The key reads the same in both configurations of the same layout: effective texts, missing slots, unparsed reason, the per-head table
+    /// and the unrecognized text.</summary>
+    internal bool SameValue(string key, ExpandedConfig other)
+    {
+        EffectiveValue? a = Effective.Get(key), b = other.Effective.Get(key);
+        if ((a is null) != (b is null) || (a is not null && !a.SameAs(b!)) || !string.Equals(Effective.GetUnrecognizedText(key), other.Effective.GetUnrecognizedText(key), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        PerHeadTable? s = GetHeadTable(key), t = other.GetHeadTable(key);
+        return (s is null) == (t is null) && (s is null || s.SameAs(t!));
+    }
+
+    /// <summary>The key reads the same in both configurations, or every element is a number of at least 1 in both: the same answer for a reader that
+    /// only asks whether it is zero, below one or at least one (<see cref="ConfigView.OnlySize"/>).</summary>
+    internal bool SameSize(string key, ExpandedConfig other)
+    {
+        return SameValue(key, other) || (AtLeastOne(Effective.Get(key)) && AtLeastOne(other.Effective.Get(key)));
+
+        static bool AtLeastOne(EffectiveValue? v)
+        {
+            if (v is null || v.IsUnparsed || v.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < v.Count; i++)
+            {
+                if (v.Sources[i].IsMissing || !Pipeline.Stages.SupportRuleEval.TryNumber(v.Texts[i].Trim(), out double x, out _) || !(x >= 1))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Every key reads the same in both configurations of the same layout.</summary>
+    internal bool SameValues(ExpandedConfig other)
+    {
+        foreach (string key in KeysOf(this))
+        {
+            if (!SameValue(key, other))
+            {
+                return false;
+            }
+        }
+
+        foreach (string key in KeysOf(other))
+        {
+            if (!SameValue(key, other))
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        static IEnumerable<string> KeysOf(ExpandedConfig x) => x.Effective.Values.Select(static v => v.Key).Concat(x.Effective.UnrecognizedTexts.Select(static kv => kv.Key));
+    }
 
     public VectorLayout PrinterLayout { get; }
 
@@ -369,6 +464,8 @@ internal sealed class Slots
     }
 
     public static Slots Empty { get; } = new([], []);
+
+    internal bool SameAs(Slots other) => ids.AsSpan().SequenceEqual(other.ids) && variants.AsSpan().SequenceEqual(other.variants);
 
     public int Count => ids.Length;
 

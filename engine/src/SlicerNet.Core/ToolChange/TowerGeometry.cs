@@ -22,8 +22,6 @@ internal readonly record struct TowerSizing(long SideNm, long DepthNm, long Heig
 
     public TowerBlockLayout? Blocks { get; init; }
 
-    public Tower241Plan? Plan241 { get; init; }
-
     public long PlanDepth(int j) => Blocks is { } b ? b.PlanDepthNm[j] : LayerDepth(j);
 }
 
@@ -307,11 +305,6 @@ internal static partial class TowerSizer
         TowerWidths[] widths, long wMax, List<TcIssue> issues)
     {
         ArgumentNullException.ThrowIfNull(s);
-        if (s.Generator == TowerGenerator.Official241)
-        {
-            return Compute241(s, thicknessNm, eventsByLayer, heightNm, widths, wMax, issues);
-        }
-
         ExactRational fx = ExactRational.FromDouble(s.ExtraFlow);
         long w0 = s.PrimeTowerWidthNm;
         if (TowerCategoryBlocks.Active(s, eventsByLayer))
@@ -436,11 +429,6 @@ internal static partial class TowerSizer
         if (used.Count < 2 || layerCount < 1 || firstLayerNm <= 0 || (layerCount > 1 && layerNm <= 0))
         {
             throw new ArgumentException("upper bound needs at least two filaments and positive layer thicknesses");
-        }
-
-        if (s.Generator == TowerGenerator.Official241)
-        {
-            return UpperBound241(used, firstLayerNm, layerNm, layerCount, heightNm, s, issues, raftTower);
         }
 
         ExactRational p = Spacing(s);

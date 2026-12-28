@@ -24,14 +24,8 @@ public static class TcoSwitchNames
         ["u1tco_adaptive_mesh"] = ("Bed leveling only where you print", true, "S9", "Shortens the start of the print."),
         ["u1tco_progress_markers"] = ("Progress markers", true, "S8", "Does not change how the part is printed."),
         ["u1tco_time_model"] = ("U1 time estimate", true, "S7", "Only changes the estimate, not how the printer moves."),
-        // On for new projects, shown in every mode.
-        ["u1tco_bambu_tree_support"] = ("Lighter, easier-to-remove organic tree support", true, "D-SUP-005", "Thin tall trunks have a single wall. Check a tall, thin support on a first print."),
         // Trial switch (advanced mode, marked experimental).
         ["u1tco_skip_tower_ironing"] = ("Skip nozzle scrub after head change", true, "D-TCO-037", "May bring back strings on the part. Try a small print first."),
-        // On for new projects, shown in every mode.
-        ["u1tco_tower_official_241"] = ("Quick tower exit after head change", true, "D-TCO-033", "Turn off to go back to the previous tower moves."),
-        // Debug-only trial switch.
-        ["u1tco_tower_unified_wall_filament"] = ("One filament for the whole tower wall", true, "", null),
     };
 
     public static string NameSource(string key) => Known.TryGetValue(key, out var entry) ? entry.Name : key;
@@ -39,8 +33,8 @@ public static class TcoSwitchNames
 
     internal const string ExperimentalSource = "%1% (experimental)";
 
-    /// <summary>The name a parameter page row shows: a trial or debug-only switch is marked "(experimental)".</summary>
-    public static string DisplayName(string key) => TcoSwitchMatrix.IsTrial(key) || TcoSwitchMatrix.IsDebugOnly(key) ? TcoText.Format(ExperimentalSource, Name(key)) : Name(key);
+    /// <summary>The name a parameter page row shows: a trial switch is marked "(experimental)".</summary>
+    public static string DisplayName(string key) => TcoSwitchMatrix.IsTrial(key) ? TcoText.Format(ExperimentalSource, Name(key)) : Name(key);
     public static string? Caution(string key) => Known.TryGetValue(key, out var entry) && entry.Caution is { } c ? TcoText.Get(c) : null;
     public static string Description(string key) => TcoText.Get(TcoSwitchCatalog.DescriptionOf(key));
 

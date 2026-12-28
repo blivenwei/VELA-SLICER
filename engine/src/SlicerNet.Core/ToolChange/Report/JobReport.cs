@@ -2,29 +2,26 @@ using System;
 using System.Collections.Generic;
 using SlicerNet.Core.Collections;
 using SlicerNet.Core.Estimate;
-using SlicerNet.Core.ToolChange.Lane;
 
 namespace SlicerNet.Core.ToolChange.Report;
 
-/// <summary>U1-TCO 作业报告的六份数据〔Core U1TCO/JobReport.cpp〕：原版 Worker 查询 <c>PRINT_SUMMARY</c> 等六个的回答，本库写成 CLI 输出目录的
-/// <c>tco_*.json</c>（任一开关打开时）。换刀、加热指令、层与时间表从最终 G-code 计时扫描得到（与分道塔作业数据同一次扫描），颜色区域与 S5 影子统计取切片数据。</summary>
+/// <summary>U1-TCO 作业报告的三份数据〔Core U1TCO/JobReport.cpp〕：Worker 查询 <c>PRINT_SUMMARY</c>、<c>TOOLCHANGE_EVENTS</c>、<c>TIME_BREAKDOWN</c> 的回答，也写成 CLI 输出目录的
+/// <c>tco_*.json</c>（任一开关打开时）。全部从最终 G-code 的计时扫描（<see cref="JobScan"/>）得到。原版另有加热计划、擦料计划与颜色区域三份，没有读者，本库不出（S-TCO-001 3.6.1）。</summary>
 internal static class JobReport
 {
     internal static readonly (string File, string Query)[] Files =
     [
         ("tco_print_summary.json", "PRINT_SUMMARY"), ("tco_toolchange_events.json", "TOOLCHANGE_EVENTS"), ("tco_time_breakdown.json", "TIME_BREAKDOWN"),
-        ("tco_heater_plan.json", "HEATER_PLAN"), ("tco_purge_plan.json", "PURGE_PLAN"), ("tco_region_exposure.json", "REGION_EXPOSURE"),
     ];
 
-    /// <summary>S5 隐藏起挤开关：原版只做影子统计（<c>HIDDEN_PRIME_PRINTS = false</c>），打开时 G-code 正文与关闭时相同，只有开关行不同；统计写在 <c>tco_purge_plan.json</c> 的
-    /// <c>s5_shadow</c>。</summary>
+    /// <summary>S5 隐藏起挤开关：原版只做影子统计（<c>HIDDEN_PRIME_PRINTS = false</c>），打开时 G-code 正文与关闭时相同，只有开关行不同。
+    /// 影子统计随擦料计划一起不出。</summary>
     internal const string HiddenPrimeKey = "u1tco_hidden_prime";
 
     private const int Heads = 4;
     private const double HeaterStepS = 0.25;
     private const double SampleStep = 5;
     private const double SampleInterval = 60;
-    private const double HideFactor = 1.5;
     private const double Ambient = 25;
 
     private enum Dest
@@ -37,22 +34,19 @@ internal static class JobReport
     private sealed class Event
     {
         public int Index;
-        public LaneReport.ToolLine At = null!;
+        public JobScan.ToolLine At = null!;
         public Dest Dest;
         public double VolumeMm3, TowerMm3, DockMm3, RammingMm3, DockRefillMm3;
-        public double RequiredMm3, AvailableMm3;
-        public bool Hideable;
-        public string Reason = string.Empty;
         public double IdleS = -1;
         public string HeaterState = "first";
     }
 
     private readonly record struct Segment(double T0, double T1, string State, double TargetC);
 
-    /// <summary>六份数据（各为一行、不带行尾），次序同 <see cref="Files"/>，连同时间表的原值行与分道塔作业数据 <paramref name="lane"/>。<paramref name="finalLine"/> 为计时行下标
+    /// <summary>三份数据（各为一行、不带行尾），次序同 <see cref="Files"/>，连同时间表的原值行与分道塔作业数据 <paramref name="lane"/>。<paramref name="finalLine"/> 为计时行下标
     /// → 最终文件物理行号（从 1 起），<paramref name="bytes"/> 为最终文件（行号与字节偏移以它为准）。</summary>
     internal static TcoJobData Build(
-        JobReportContext ctx, LaneReport.Scan scan, TimeResult time, TcoTimeTable table, long[] finalLine, byte[] bytes, JobPrint? print,
+        JobReportContext ctx, JobScan scan, TimeResult time, TcoTimeTable table, long[] finalLine, byte[] bytes,
         (string Input, string Plan)? lane = null)
     {
         ArgumentNullException.ThrowIfNull(ctx);
@@ -73,7 +67,7 @@ internal static class JobReport
         double TimeBefore(int k) => k > 0 ? time.ElapsedAfter[k - 1] : 0; // 该行排空时的报告时刻（同 S1 的 HeaterPlanner.ForText）
 
         var events = new List<Event>();
-        foreach (LaneReport.ToolLine t in scan.ToolLines)
+        foreach (JobScan.ToolLine t in scan.ToolLines)
         {
             if (t.Tool == t.From)
             {
@@ -92,11 +86,9 @@ internal static class JobReport
             events.Add(ev);
         }
 
-        Shadow(events, ctx, print);
-
         int heads = Math.Clamp(ctx.NozzleDiameterMm.Count, 1, Heads);
         var heaterEvents = new List<(double T, int Head, double Target)>(scan.Heaters.Count);
-        foreach (LaneReport.HeaterLine h in scan.Heaters)
+        foreach (JobScan.HeaterLine h in scan.Heaters)
         {
             heaterEvents.Add((TimeBefore(h.K), h.Head, h.Target));
         }
@@ -140,9 +132,6 @@ internal static class JobReport
             Summary(ctx, scan, time, table, events, purgeS, wallS, towerZS),
             ToolchangeEvents(events, LineOf, OffsetOf),
             TimeBreakdown(scan, time, table, purgeS, wallS, towerZS, TimeBefore, OffsetOf, bytes.LongLength, timeTable),
-            HeaterPlan(heaters, table),
-            PurgePlan(events, ctx),
-            RegionExposure(print),
         ];
         var queries = new TcoJobQuery[Files.Length];
         for (int i = 0; i < Files.Length; i++)
@@ -165,59 +154,6 @@ internal static class JobReport
     {
         double s = v * 1e6;
         return double.IsFinite(s) ? (s < 0 ? -Math.Floor(-s + 0.5) : Math.Floor(s + 0.5)) / 1e6 : v;
-    }
-
-    /// <summary>〔std::llround〕：中点远离零。</summary>
-    private static long LRound(double v) => (long)(v < 0 ? -Math.Floor(-v + 0.5) : Math.Floor(v + 0.5));
-
-    /// <summary>S5 影子统计〔Core HiddenPrime.cpp shadow_hidden_prime〕：只统计、不改 G-code。塔上起挤 = 塔用料减旧头卸料；需求 = 1.5 × 起挤；同层同喷嘴直径的换刀按文件次序共用一层可用填充。</summary>
-    private static void Shadow(List<Event> events, JobReportContext ctx, JobPrint? print)
-    {
-        var pools = new Dictionary<(long Z, long Nozzle), JobPrint.Pool>();
-        foreach (Event ev in events)
-        {
-            double prime = ev.Dest == Dest.Tower ? ev.TowerMm3 - ev.RammingMm3 : 0;
-            int to = ev.At.Tool;
-            ev.RequiredMm3 = HideFactor * prime;
-            if (prime <= 0)
-            {
-                ev.Reason = "not_tower";
-                continue;
-            }
-
-            if (ev.At.Layer <= 1)
-            {
-                ev.Reason = "first_layer";
-                continue;
-            }
-
-            int si = Math.Max(to, 0);
-            if (ctx.FilamentSoluble.Count > 0 && ctx.FilamentSoluble[si < ctx.FilamentSoluble.Count ? si : 0])
-            {
-                ev.Reason = "soluble";
-                continue;
-            }
-
-            (long, long) key = (LRound(ev.At.LayerZ * 1000), LRound(JobReportContext.GetAt(ctx.NozzleDiameterMm, si, 0.4) * 1000));
-            if (!pools.TryGetValue(key, out JobPrint.Pool pool))
-            {
-                pool = print?.LayerPool(ev.At.LayerZ, to, ctx.NozzleDiameterMm) ?? default;
-            }
-
-            ev.AvailableMm3 = pool.Eligible;
-            if (pool.Eligible >= ev.RequiredMm3)
-            {
-                ev.Hideable = true;
-                pool.Eligible -= ev.RequiredMm3;
-                pool.All -= ev.RequiredMm3;
-            }
-            else
-            {
-                ev.Reason = pool.All >= ev.RequiredMm3 ? "near_top" : "insufficient_infill";
-            }
-
-            pools[key] = pool;
-        }
     }
 
     private static double HeatStep(TcoTimeTable cfg, int head, double temp, double target, double dt)
@@ -254,7 +190,7 @@ internal static class JobReport
     }
 
     private static List<Segment>[] PlanHeaters(
-        double total, List<(double T, int Head, double Target)> events, List<LaneReport.ToolLine> tools, TcoTimeTable m, IReadOnlyList<double> printTemp, int heads)
+        double total, List<(double T, int Head, double Target)> events, List<JobScan.ToolLine> tools, TcoTimeTable m, IReadOnlyList<double> printTemp, int heads)
     {
         var h = new Head[heads];
         var out_ = new List<Segment>[heads];
@@ -390,7 +326,7 @@ internal static class JobReport
 
     private static string DestName(Dest d) => d == Dest.Tower ? "tower" : d == Dest.Dock ? "dock" : "none";
 
-    private static JobJson BoxJson(LaneReport.Scan scan) => !scan.BoxValid ? JobJson.Null
+    private static JobJson BoxJson(JobScan scan) => !scan.BoxValid ? JobJson.Null
         : new JobJson.Obj().Add("min_x", R3(scan.MinX)).Add("min_y", R3(scan.MinY)).Add("max_x", R3(scan.MaxX)).Add("max_y", R3(scan.MaxY)).Add("max_z", R3(scan.MaxZ));
 
     private static string S4Code(S4OffReason? r) => r is null ? "not_requested" : r == S4OffReason.None ? string.Empty : TowerS4.Code(r.Value);
@@ -407,10 +343,10 @@ internal static class JobReport
         _ => string.Empty,
     };
 
-    private static string Summary(JobReportContext ctx, LaneReport.Scan scan, TimeResult time, TcoTimeTable table, List<Event> events, double purgeS, double wallS, double towerZS)
+    private static string Summary(JobReportContext ctx, JobScan scan, TimeResult time, TcoTimeTable table, List<Event> events, double purgeS, double wallS, double towerZS)
     {
         var tools = new SortedSet<int>();
-        foreach (LaneReport.ToolLine t in scan.ToolLines)
+        foreach (JobScan.ToolLine t in scan.ToolLines)
         {
             tools.Add(t.From);
             tools.Add(t.Tool);
@@ -532,7 +468,7 @@ internal static class JobReport
         var arr = new JobJson.Arr();
         foreach (Event ev in events)
         {
-            LaneReport.ToolLine t = ev.At;
+            JobScan.ToolLine t = ev.At;
             arr.Add(new JobJson.Obj()
                 .Add("i", (long)ev.Index).Add("from", (long)t.From).Add("to", (long)t.Tool).Add("layer", (long)t.Layer).Add("in_start", t.Layer == 0)
                 .Add("z", R3(t.LayerZ)).Add("nozzle_z", R3(t.Z)).Add("x", R3(t.X)).Add("y", R3(t.Y)).Add("t_model_s", R3(t.ModelTimeS))
@@ -549,7 +485,7 @@ internal static class JobReport
     /// <summary><c>tco.time_breakdown/1</c>：分项取本库 S7 计时；塔内三项为扫描到的塔段移动耗时乘 <c>bias.motion</c>，<c>motion_s</c> 为其余。时间表：每个层变化、<c>T</c> 行与
     /// <c>M118 TCO</c> 一行，开打之后报告时间每过 60 s 取一行移动起点，末行为总时长与文件长度；按字节偏移排序。排好的行原值（不取 r3）另放进 <paramref name="tableOut"/>。</summary>
     private static string TimeBreakdown(
-        LaneReport.Scan scan, TimeResult time, TcoTimeTable table, double purgeS, double wallS, double towerZS, Func<int, double> timeBefore, Func<int, long> offsetOf, long fileBytes,
+        JobScan scan, TimeResult time, TcoTimeTable table, double purgeS, double wallS, double towerZS, Func<int, double> timeBefore, Func<int, long> offsetOf, long fileBytes,
         List<TcoTimeRow> tableOut)
     {
         double total = time.Total;
@@ -569,7 +505,7 @@ internal static class JobReport
         double dwell = (bias != 0 ? time.Dwell / bias : time.Dwell) + time.StartDwell;
 
         var rows = new List<Row>(scan.Rows.Count + 64);
-        foreach (LaneReport.RowLine r in scan.Rows)
+        foreach (JobScan.RowLine r in scan.Rows)
         {
             rows.Add(new Row(timeBefore(r.K), offsetOf(r.K), r.Layer, r.Toolchanges));
         }
@@ -590,7 +526,7 @@ internal static class JobReport
         }
 
         double nextSample = 0, nextMark = (Math.Floor(start / SampleInterval) + 1) * SampleInterval;
-        foreach (LaneReport.RowLine m in scan.Moves)
+        foreach (JobScan.RowLine m in scan.Moves)
         {
             if (!durations.TryGetValue(m.K, out double dur))
             {
@@ -642,86 +578,5 @@ internal static class JobReport
                 .Add("restart_s", R6Finite(restarts * table.BufferTimeStart)).Add("dwell_s", R6Finite(dwell)))
             .Add("time_table", table_)
             .ToString();
-    }
-
-    private static string HeaterPlan(List<Segment>[] heaters, TcoTimeTable table)
-    {
-        var heads = new JobJson.Arr();
-        for (int i = 0; i < heaters.Length; i++)
-        {
-            var segments = new JobJson.Arr();
-            foreach (Segment s in heaters[i])
-            {
-                segments.Add(new JobJson.Obj().Add("t0", s.T0).Add("t1", s.T1).Add("state", s.State).Add("target_c", R3(s.TargetC)));
-            }
-
-            heads.Add(new JobJson.Obj().Add("head", (long)i).Add("segments", segments));
-        }
-
-        return new JobJson.Obj().Add("schema", "tco.heater_plan/1").Add("max_concurrent_heating", (long)table.MaxConcurrentHeating).Add("heads", heads).ToString();
-    }
-
-    private static string PurgePlan(List<Event> events, JobReportContext ctx)
-    {
-        // 去向合计；原版 std::map 按键的字节序遍历求和：dock、infill、none、tower。
-        string[] order = ["dock", "infill", "none", "tower"];
-        var count = new int[4];
-        var volume = new double[4];
-        var grams = new double[4];
-        var changes = new JobJson.Arr();
-        int towerPrimes = 0, hideable = 0;
-        double hideableVolume = 0;
-        foreach (Event ev in events)
-        {
-            double g = ev.VolumeMm3 / 1000 * JobReportContext.At(ctx.FilamentDensity, ev.At.Tool, 1.24);
-            int d = Array.IndexOf(order, DestName(ev.Dest));
-            count[d]++;
-            volume[d] += ev.VolumeMm3;
-            grams[d] += g;
-            changes.Add(new JobJson.Obj()
-                .Add("i", (long)ev.Index).Add("from", (long)ev.At.From).Add("to", (long)ev.At.Tool).Add("dest", DestName(ev.Dest)).Add("volume_mm3", ev.VolumeMm3)
-                .Add("grams", R3(g)).Add("hideable", ev.Hideable).Add("not_hideable_reason", ev.Reason).Add("required_mm3", R3(ev.RequiredMm3))
-                .Add("available_mm3", R3(ev.AvailableMm3)));
-            if (ev.Dest == Dest.Tower)
-            {
-                ++towerPrimes;
-                if (ev.Hideable)
-                {
-                    ++hideable;
-                    hideableVolume += ev.VolumeMm3;
-                }
-            }
-        }
-
-        var byDest = new JobJson.Obj();
-        double totalVolume = 0, totalGrams = 0;
-        for (int d = 0; d < order.Length; d++)
-        {
-            byDest.Add(order[d], new JobJson.Obj().Add("count", (long)count[d]).Add("volume_mm3", R3(volume[d])).Add("grams", R3(grams[d])));
-            totalVolume += volume[d];
-            totalGrams += grams[d];
-        }
-
-        return new JobJson.Obj()
-            .Add("schema", "tco.purge_plan/1")
-            .Add("total_volume_mm3", R3(totalVolume))
-            .Add("total_grams", R3(totalGrams))
-            .Add("by_dest", byDest)
-            .Add("s5_shadow", new JobJson.Obj().Add("tower_primes", (long)towerPrimes).Add("hideable", (long)hideable)
-                .Add("ratio", towerPrimes > 0 ? R3((double)hideable / towerPrimes) : 0.0).Add("hideable_volume_mm3", R3(hideableVolume)))
-            .Add("toolchanges", changes)
-            .ToString();
-    }
-
-    private static string RegionExposure(JobPrint? print)
-    {
-        var regions = new JobJson.Arr();
-        foreach (ColorRegion r in print?.ColorRegions() ?? [])
-        {
-            regions.Add(new JobJson.Obj().Add("region_id", (long)r.RegionId).Add("tool", (long)r.Tool).Add("object", r.Object).Add("instances", (long)r.Instances)
-                .Add("z_min", r.ZMin).Add("z_max", r.ZMax).Add("volume_mm3", r.VolumeMm3).Add("exposed_side_mm2", r.ExposedSideMm2));
-        }
-
-        return new JobJson.Obj().Add("schema", "tco.region_exposure/1").Add("regions", regions).ToString();
     }
 }

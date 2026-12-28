@@ -46,6 +46,10 @@ internal static class BuiltinCommands
         WorkerCommandRegistry.Declare(new(FrontWorker.CutGrooveFeature, CommandHandling.Self,
             "cut-model / project-cut take groove (dovetail cut) and are accepted, cancellable commands with progress (D-CUT-002 section 7)",
             (CommandHandling.Self, "cut-model / project-cut take groove (dovetail cut) and are accepted, cancellable commands with progress (D-CUT-002 section 7)")));
+        // 功能声明：应用见到这一行才在塔占位请求里带 optimalSpacing，自动摆塔。
+        WorkerCommandRegistry.Declare(new(FrontWorker.WipeTowerOptimalFeature, CommandHandling.Self,
+            "wipe-tower-estimate / project-wipe-tower-estimate take optimalSpacing: the prime tower corner beside the models (D-TWC-011)",
+            (CommandHandling.Self, "wipe-tower-estimate / project-wipe-tower-estimate take optimalSpacing: the prime tower corner beside the models (D-TWC-011)")));
         WorkerCommandRegistry.Declare(new("tco-job-release", CommandHandling.Forwarded, "forwarded (the reference worker owns TCO jobs; Busy while a SliceCore job runs)",
             (CommandHandling.Self, "answered by SliceCore: releases its retained job; an unknown job is Success")));
     }

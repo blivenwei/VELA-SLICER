@@ -56,6 +56,12 @@ internal sealed class MixedSlotSetup
     /// <summary>逐件打印（<c>print_sequence</c> 读得出且为 by object，同 P1 切片口径）：混色槽按各物体各自的层表解析。只有一个物体时与逐层解析相同。</summary>
     public bool Sequential { get; private init; }
 
+    internal bool SameAs(MixedSlotSetup other) =>
+        SublayerEnabled == other.SublayerEnabled && Sequential == other.Sequential
+        && Pipeline.SliceBase.Items(IsMixed, other.IsMixed) && Pipeline.SliceBase.Items(Components, other.Components) && Pipeline.SliceBase.Items(Ratios, other.Ratios)
+        && Pipeline.SliceBase.Items(Gradient, other.Gradient) && Pipeline.SliceBase.Items(GradientRange, other.GradientRange)
+        && Pipeline.SliceBase.Items(GradientCurve, other.GradientCurve) && Pipeline.SliceBase.Items(GradientPerPart, other.GradientPerPart);
+
     /// <summary>任一槽位为混色〔FilamentMixer.cpp 425–431〕。</summary>
     public bool AnyMixed => FilamentMixer.HasAnyMixedFilament(IsMixed);
 

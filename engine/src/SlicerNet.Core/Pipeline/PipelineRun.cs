@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
+using SlicerNet.Core.Config;
 using SlicerNet.Core.Geo;
 using SlicerNet.Core.Model;
 using SlicerNet.Core.Paths;
+using SlicerNet.Core.Pipeline.Stages;
 using SlicerNet.Core.Pipeline.Warnings;
 using SlicerNet.Core.Slicing;
 
@@ -44,6 +47,15 @@ public abstract class StageBody
 
     /// <summary>续切时是否值得先用上一次运行本阶段的输出 <paramref name="previous"/>：只决定先不先用，结果由核对保证。前台调用。默认为否。</summary>
     internal virtual bool MayReuseOutput(PipelineRun run, object previous, object hint) => false;
+
+    /// <summary>
+    /// 本阶段经不记读键的视图取用的全部值；没有这样的读取时为 null。改参数后，与上一次的相等（<see cref="object.Equals(object)"/>）才可能沿用本阶段（D-PERF-012 3.1）。
+    /// 只由 P0–P2 的输出决定，前台调用；可以抛出（按不能沿用处理）。
+    /// </summary>
+    internal virtual object? ValueReads(PipelineRun run) => null;
+
+    /// <summary>重算后与上一次的输出比较：相同时，只因本阶段重算而不能沿用的下游照样沿用。null 为不比较。</summary>
+    internal virtual Func<object, object, bool>? SameOutput => null;
 }
 
 /// <summary>一次运行：按阶段 ID 升序逐个执行屏障阶段；收尾先看取消，再按最小单元键报告失败；成功时聚合警告。取消即整体丢弃。</summary>
@@ -61,6 +73,7 @@ public sealed class PipelineRun
     private readonly List<SceneIssue> _sceneErrors = [];
     private readonly List<SceneIssue> _sceneWarnings = [];
     private bool _sceneValidated;
+    private int _sceneValidatedIn = -1; // 最后一个登记场景校验的阶段
     private readonly List<SupportReason> _supportReasons = [];
     private bool _supportJudged;
     private int _supportReasonsBeforeStage;
@@ -166,6 +179,7 @@ public sealed class PipelineRun
         get
         {
             RequireEdge(StageIds.Slice);
+            Reads?.AddUpstream(CurrentStage, StageIds.Slice);
             return _plan;
         }
 
@@ -190,6 +204,7 @@ public sealed class PipelineRun
         get
         {
             RequireEdge(StageIds.PostSliceChecks);
+            ReadsLayers();
             return _layers;
         }
 
@@ -269,6 +284,20 @@ public sealed class PipelineRun
         return k == 1 ? null : ranks;
     }
 
+    /// <summary>记下当前阶段读了输出层表：表由 P5a 写，P6s 可能替换过，P6s 之后读到的是两者的结果。</summary>
+    private void ReadsLayers()
+    {
+        if (Reads is { } reads)
+        {
+            int current = CurrentStage;
+            reads.AddUpstream(current, StageIds.PostSliceChecks);
+            if (current > StageIds.Support)
+            {
+                reads.AddUpstream(current, StageIds.Support);
+            }
+        }
+    }
+
     private int OutputLayerRank(LayerPlan plan, OutputLayerPlan layers, int j)
     {
         if (_layerRanks is int[] r)
@@ -323,6 +352,7 @@ public sealed class PipelineRun
         }
 
         ThrowIfReleased(current, upstreamStageId);
+        Reads?.AddUpstream(current, upstreamStageId);
         IReadOnlyDictionary<int, object> outputs = _early.Value is { } early ? early.Upstream(upstreamStageId) : _outputs;
 
         return outputs.TryGetValue(upstreamStageId, out object? o) && o is T t
@@ -347,6 +377,7 @@ public sealed class PipelineRun
         }
 
         ThrowIfReleased(current, upstreamStageId);
+        Reads?.AddUpstream(current, upstreamStageId); // 没有时也记：没有同样是读到的结果
         IReadOnlyDictionary<int, object> outputs = _early.Value is { } early ? early.Upstream(upstreamStageId) : _outputs;
 
         value = outputs.TryGetValue(upstreamStageId, out object? o) ? o as T : null;
@@ -361,16 +392,21 @@ public sealed class PipelineRun
     /// <param name="byMergeOrder">按合并序逐项动态取（<see cref="StageExecutor.RunParallel{T}"/> 的 <c>slotAt</c>）；只改开工次序。</param>
     /// <param name="progressWeight">各槽位的进度权重（只用于显示）；null 时按单元数。</param>
     public UnitSlot<T>[] RunUnits<T>(Func<UnitContext, T> body, bool byMergeOrder = false, Func<int, long>? progressWeight = null)
+        where T : class => RunUnits(body, null, byMergeOrder, progressWeight);
+
+    /// <summary>同上；<paramref name="copies"/> 给出的单元不执行，取来源单元结果的平移（D-PERF-011）。</summary>
+    internal UnitSlot<T>[] RunUnits<T>(Func<UnitContext, T> body, CopiedSlots<T>? copies, bool byMergeOrder = false, Func<int, long>? progressWeight = null)
         where T : class
     {
         ThrowIfEarly(nameof(RunUnits));
         LayerPlan plan = _plan ?? throw new InvalidOperationException("layer plan not available");
+        Reads?.AddUpstream(_currentStage, StageIds.Slice);
         UnitPlanProbe.Value?.Invoke(_currentStage, plan);
         UnitSlot<T>[] slots;
         _inParallel = true;
         try
         {
-            slots = StageExecutor.RunParallel(_currentStage, _graph[_currentStage].Name, plan.UnitCount, plan.RankOfSlot, body, Options, byMergeOrder ? plan.SlotAtRank : null, progressWeight);
+            slots = StageExecutor.RunParallel(_currentStage, _graph[_currentStage].Name, plan.UnitCount, plan.RankOfSlot, body, Options, copies, byMergeOrder ? plan.SlotAtRank : null, progressWeight);
         }
         finally
         {
@@ -389,6 +425,8 @@ public sealed class PipelineRun
         ThrowIfEarly(nameof(RunOutputLayers));
         LayerPlan plan = _plan ?? throw new InvalidOperationException("layer plan not available");
         OutputLayerPlan layers = _layers ?? throw new InvalidOperationException("output layer plan not available");
+        Reads?.AddUpstream(_currentStage, StageIds.Slice);
+        ReadsLayers();
         UnitSlot<T>[] slots;
         _inParallel = true;
         try
@@ -420,6 +458,7 @@ public sealed class PipelineRun
         ThrowIfEarly(nameof(AddSceneIssues));
         _sceneWarnings.AddRange(warnings);
         _sceneValidated = true;
+        _sceneValidatedIn = _currentStage;
         _reusedSceneValidated |= _currentStage is >= SliceResumePoint.FirstReusedStage and < SliceResumePoint.ResumeStage;
     }
 
@@ -507,11 +546,20 @@ public sealed class PipelineRun
             _recordedR1.GetRange(m.R1, _recordedR1.Count - m.R1).ToArray(),
             _notDone.GetRange(m.NotDone, _notDone.Count - m.NotDone).ToArray(),
             _sceneWarnings.GetRange(m.SceneWarnings, _sceneWarnings.Count - m.SceneWarnings).ToArray(),
-            _reusedSceneValidated);
+            _reusedSceneValidated)
+        {
+            // 只带 P3–P6：沿用上一次切片时表里已有 P6s 起的记录，它们对应的是本次的塔位，不能随挪塔后的运行留下。
+            Records = [.. _records.Where(static r => r.Key < SliceResumePoint.ResumeStage).Select(static r => r.Value)],
+        };
     }
 
     private void RestoreResume(SliceResumePoint.State state)
     {
+        foreach (StageRecord r in state.Records)
+        {
+            _records[r.Stage] = r;
+        }
+
         foreach (KeyValuePair<int, object> kv in state.Outputs)
         {
             SetOutput(kv.Key, kv.Value);
@@ -633,6 +681,12 @@ public sealed class PipelineRun
             && verify.Output is { } output && Support.SupportPlanEquality.Same(output, capture.Output)
             && Warnings.WarningRecordEquality.Same(verify.Sink.Take(), capture.Warnings);
         _rejected = !same;
+        if (same && TryValueReads(StageIds.Support, out object? values))
+        {
+            // 先用的结果经核对证明与按本次配置算出的相同：读过的键与上游取核对那次执行的（D-PERF-012 3.6）。
+            Keep(new StageRecord(StageIds.Support, capture.Output, capture.Warnings, [], [], false, null, null, null, Log(StageIds.Support), values, Reads?.UpstreamsOf(StageIds.Support) ?? [], StageBytes.Of(capture.Output)));
+        }
+
         SpeculationFallback = same ? null : _fallback;
         _fallback = null;
         return same;
@@ -648,6 +702,314 @@ public sealed class PipelineRun
             _fallback = null;
             verify.Discard();
         }
+    }
+
+    // ------------------------------------------------------------------ 沿用上一次切片的阶段输出（D-PERF-012）
+
+    /// <summary>读取记录；null 为本次运行既不记也不留。</summary>
+    internal StageReads? Reads { get; init; }
+
+    /// <summary>上一次切片留下的内容；进入 P3 之前用掉。</summary>
+    internal SliceMemory.Content? Previous
+    {
+        get => _previous;
+        init => _previous = value;
+    }
+
+    /// <summary>留给下一次的上限（字节，<see cref="StageBytes"/> 口径）：超出即不再留，已记下的放掉，免得本次运行的峰值随之升高。</summary>
+    internal long MemoryLimit { get; init; } = long.MaxValue;
+
+    /// <summary>仅测试与诊断：本次沿用的阶段号，升序。</summary>
+    internal IReadOnlyCollection<int> ReusedStages => _reusedStages;
+
+    /// <summary>仅测试与诊断：留有记录而没有沿用的阶段号与原因（变了的一个键，或 "P" 加要重算的上游阶段号）。</summary>
+    internal IReadOnlyDictionary<int, string> ReuseMisses => _reuseMisses;
+
+    /// <summary>仅测试与诊断：没有沿用任何阶段的原因（底子第一处不同的名字）。</summary>
+    internal string? ReuseRefused { get; private set; }
+
+    private SliceMemory.Content? _previous;
+    private readonly SortedSet<int> _reusedStages = [];
+    private readonly SortedDictionary<int, string> _reuseMisses = [];
+
+    // 判定可以沿用、尚未轮到的阶段。
+    private readonly SortedDictionary<int, StageRecord> _reuse = [];
+
+    // 键与其余上游都没变，只等一个要重算、会比较输出的上游（键）的阶段；与该上游上一次的输出。
+    private readonly Dictionary<int, (object Before, List<StageRecord> Waiting)> _pending = [];
+    private IReadOnlyDictionary<int, StageBody>? _bodies;
+
+    // 本次运行各阶段的记录（含沿用的与续切写回的）；全部对本次的底子成立。
+    private readonly SortedDictionary<int, StageRecord> _records = [];
+    private SupportCheckResult? _checks;
+    private bool _overLimit;
+
+    /// <summary>一个阶段开始前各运行记录表的长度与标志。</summary>
+    private readonly record struct RunMarks(int Warnings, int R1, int NotDone, int SceneWarnings, int SceneErrors, int SupportReasons, int Deferred, bool SupportJudged, bool LayersReplaced);
+
+    private RunMarks Marks() =>
+        new(_warnings.Count, _recordedR1.Count, _notDone.Count, _sceneWarnings.Count, _sceneErrors.Count, _supportReasons.Count, _deferred.Count, _supportJudged, _layersReplaced);
+
+    private ConfigReadLog Log(int stage) => Reads?.Config(stage) ?? new ConfigReadLog();
+
+    /// <summary>
+    /// 进入 P3 之前一次判完哪些阶段沿用（3.3）：两次的底子相同；该阶段读过的键没变；它读过的 P3–P7 上游都沿用。其余旧记录随 <see cref="_previous"/> 放掉。
+    /// 判定出错按不能沿用处理。
+    /// </summary>
+    private void DecideReuse()
+    {
+        if (_previous is not { } previous)
+        {
+            return;
+        }
+
+        _previous = null;
+        try
+        {
+            if (Base() is not { } now)
+            {
+                return;
+            }
+
+            ReuseRefused = SliceBase.Difference(previous.Base, now);
+            if (ReuseRefused is not null)
+            {
+                return;
+            }
+
+            foreach (StageRecord r in previous.Stages.Values)
+            {
+                string? changed = r.ChangedRead(previous.Base.Config, now.Config) ?? (ChangedValues(r) ? "values" : null);
+                List<int> upstreams = ChangedUpstreams(r);
+                if (changed is null && upstreams.Count == 0)
+                {
+                    _reuse.Add(r.Stage, r);
+                    continue;
+                }
+
+                _reuseMisses.Add(r.Stage, changed ?? "P" + upstreams[0].ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (changed is null && upstreams.Count == 1 && previous.Stages.TryGetValue(upstreams[0], out StageRecord? upstream) && BodyOf(upstreams[0])?.SameOutput is not null)
+                {
+                    if (!_pending.TryGetValue(upstreams[0], out (object Before, List<StageRecord> Waiting) p))
+                    {
+                        _pending.Add(upstreams[0], p = (upstream.Output, []));
+                    }
+
+                    p.Waiting.Add(r);
+                }
+            }
+
+            // 都对本次的底子成立：本次在轮到它们之前结束（取消、失败）时照样留给下一次。
+            foreach (StageRecord r in _reuse.Values)
+            {
+                Keep(r);
+            }
+        }
+#pragma warning disable CA1031 // 判定只决定沿不沿用：出错即从头切（D-PERF-012 第 5 节）。
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            _reuse.Clear();
+            _pending.Clear();
+            _records.Clear();
+            ReuseRefused = ex.GetType().Name;
+        }
+    }
+
+    private StageBody? BodyOf(int stage) => _bodies is { } b && b.TryGetValue(stage, out StageBody? body) ? body : null;
+
+    /// <summary>阶段经不记读键的视图取用的值与上一次的不同。</summary>
+    private bool ChangedValues(StageRecord r) => !Equals(r.Values, BodyOf(r.Stage)?.ValueReads(this));
+
+    /// <summary>本阶段读过、本次要重算的上游阶段。</summary>
+    private List<int> ChangedUpstreams(StageRecord r)
+    {
+        var changed = new List<int>();
+        foreach (int u in r.Upstreams)
+        {
+            if (u >= StageReads.First && !_reuse.ContainsKey(u))
+            {
+                changed.Add(u);
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// 阶段 <paramref name="stage"/> 重算完：输出与上一次的相同时，只等它的下游改为沿用（3.3）。例：改外墙速度后，自动 brim 宽度照公式要重算，算出的 brim 通常不变，
+    /// 路径规划不必跟着重算。比较出错按不同处理。
+    /// </summary>
+    private void SettlePending(int stage)
+    {
+        if (!_pending.Remove(stage, out (object Before, List<StageRecord> Waiting) p) || _minFailure is not null || !_records.ContainsKey(stage) || BodyOf(stage)?.SameOutput is not { } same)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!same(p.Before, _outputs[stage]))
+            {
+                return;
+            }
+        }
+#pragma warning disable CA1031 // 只决定沿不沿用
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return;
+        }
+
+        foreach (StageRecord r in p.Waiting)
+        {
+            _reuse.Add(r.Stage, r);
+            _reuseMisses.Remove(r.Stage);
+            Keep(r);
+        }
+    }
+
+    /// <summary>本次的底子（P0–P2 的输出）；还没有跑完 P2 时为 null。</summary>
+    internal SliceBase? Base() =>
+        _checks is { } checks && _outputs.TryGetValue(StageIds.Load, out object? load) && load is PreparedScene scene
+        && _outputs.TryGetValue(StageIds.ConfigCompose, out object? config) && config is M4ConfigOutput c ? new SliceBase(scene, c, checks) : null;
+
+    /// <summary>沿用：不执行，把它上次写下的东西写回同一位置；进度照常按阶段报。</summary>
+    private void Restore(StageDescriptor stage, StageRecord kept)
+    {
+        _started = true;
+        _lastExecutedStage = stage.Id;
+        _currentStage = stage.Id;
+        SetOutput(stage.Id, kept.Output);
+        if (kept.Plan is { } plan)
+        {
+            _plan = plan;
+        }
+
+        if (kept.Layers is { } layers)
+        {
+            _layers = layers;
+            _layerRanks = kept.LayerRanks;
+            _layersReplaced |= stage.Id == StageIds.Support;
+        }
+
+        _warnings.AddRange(kept.Warnings);
+        _notDone.AddRange(kept.NotDone);
+        _sceneWarnings.AddRange(kept.SceneWarnings);
+        _sceneValidated |= kept.SceneValidated;
+        _reusedSceneValidated |= kept.SceneValidated && stage.Id < SliceResumePoint.ResumeStage;
+        _reusedStages.Add(stage.Id);
+        AnnounceStage(stage.Id);
+        if (stage.Id == StageIds.Infill)
+        {
+            AnnouncePhase(NativeStatus.InfillToolpathPhase);
+        }
+    }
+
+    /// <summary>阶段正常结束后形成它的记录。失败、写过"不支持"原因 / 已记录 R1 / 场景错误、登记过延后校验的不记：它们不只由输出表达。</summary>
+    private void RecordStage(int stage, RunMarks m)
+    {
+        if (Reads is not { KeysRecorded: true } || !StageReads.Covers(stage) || _overLimit || _minFailure is not null || _recordedR1.Count != m.R1 || _sceneErrors.Count != m.SceneErrors
+            || _supportReasons.Count != m.SupportReasons || _deferred.Count != m.Deferred || _supportJudged != m.SupportJudged
+            || !_outputs.TryGetValue(stage, out object? output))
+        {
+            return;
+        }
+
+        if (!TryValueReads(stage, out object? values))
+        {
+            return;
+        }
+
+        bool layers = stage == StageIds.PostSliceChecks || _layersReplaced != m.LayersReplaced;
+        Keep(new StageRecord(
+            stage,
+            output,
+            [.. _warnings.GetRange(m.Warnings, _warnings.Count - m.Warnings)],
+            [.. _notDone.GetRange(m.NotDone, _notDone.Count - m.NotDone)],
+            [.. _sceneWarnings.GetRange(m.SceneWarnings, _sceneWarnings.Count - m.SceneWarnings)],
+            _sceneValidatedIn == stage,
+            stage == StageIds.Slice ? _plan : null,
+            layers ? _layers : null,
+            layers ? _layerRanks : null,
+            Log(stage),
+            values,
+            Reads.UpstreamsOf(stage),
+            StageBytes.Of(output)));
+    }
+
+    // 留不留记录不影响本次切片：读不出就不留。
+    private bool TryValueReads(int stage, out object? values)
+    {
+        try
+        {
+            values = BodyOf(stage)?.ValueReads(this);
+            return true;
+        }
+#pragma warning disable CA1031
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            values = null;
+            return false;
+        }
+    }
+
+    private void Keep(StageRecord record)
+    {
+        if (Reads is not { KeysRecorded: true } || _overLimit)
+        {
+            return;
+        }
+
+        _records[record.Stage] = record;
+        long bytes = 0;
+        foreach (StageRecord r in _records.Values)
+        {
+            bytes += r.Bytes;
+        }
+
+        if (bytes > MemoryLimit)
+        {
+            _overLimit = true;
+            _records.Clear();
+        }
+    }
+
+    /// <summary>
+    /// 运行结束后交给下一次的内容；没有可留的为 null。没走到 <see cref="DecideReuse"/>（P2 之前结束）时原样交回上一次的：
+    /// 本次的 P0–P2 输出不得与上一次的阶段记录配在一起。先用旧支撑被否决的运行作废，不交。
+    /// </summary>
+    internal SliceMemory? TakeMemory()
+    {
+        if (_previous is { } untouched)
+        {
+            _previous = null;
+            return new SliceMemory(untouched);
+        }
+
+        if (_rejected || _records.Count == 0 || Base() is not { } @base)
+        {
+            return null;
+        }
+
+        // 挂在输出上、下一次用不到的东西不留：逐空驶的记忆表、P5 登记的接缝预算。
+        foreach (StageRecord r in _records.Values)
+        {
+            if (r.Output is UnitSlot<LayerToolpaths>[] paths)
+            {
+                foreach (UnitSlot<LayerToolpaths> s in paths)
+                {
+                    s.Value?.RetractZones?.ForgetTravels();
+                }
+            }
+            else if (r.Output is UnitSlot<Walls.WallUnitResult>[] walls)
+            {
+                Walls.Seams.SeamPlacer.Forget(walls);
+            }
+        }
+
+        return new SliceMemory(new SliceMemory.Content(@base, _records));
     }
 
     public void InjectWarnings(IEnumerable<WarningRecord> records)
@@ -720,6 +1082,7 @@ public sealed class PipelineRun
             throw new InvalidOperationException("a pipeline run can be executed only once (R-0031 L-2)");
         }
 
+        _bodies = bodies;
         try
         {
             return ExecuteCore(bodies, lastStage);
@@ -822,6 +1185,18 @@ public sealed class PipelineRun
                     CaptureSupport(bodies);
                 }
 
+                if (stage.Id == StageReads.First && !_resuming)
+                {
+                    DecideReuse();
+                }
+
+                if (_reuse.Remove(stage.Id, out StageRecord? kept))
+                {
+                    Restore(stage, kept);
+                    ReleaseAfter(stage.Id);
+                    continue;
+                }
+
                 // 续切的第二次运行在 P6s 处先用第一次的结果，后台核对。
                 if (stage.Id == StageIds.Support && _resumeSupport is { } capture && _pendingEarly is null && bodies.TryGetValue(stage.Id, out StageBody? speculated)
                     && TrySpeculateSupport(stage, speculated, capture))
@@ -846,6 +1221,7 @@ public sealed class PipelineRun
                 _supportReasonsBeforeStage = _supportReasons.Count;
                 _currentStage = stage.Id;
                 _stageSink = new StageWarningSink(stage.Id, _layers);
+                RunMarks marks = Marks();
                 EarlyStage? committing = null;
                 if (_pendingEarly is { } pending && pending.Stage == stage.Id)
                 {
@@ -917,6 +1293,13 @@ public sealed class PipelineRun
                     }
                 }
 
+                if (stage.Id == StageIds.SupportAndPreSliceChecks)
+                {
+                    _checks = _outputs.TryGetValue(stage.Id, out object? checks) ? checks as SupportCheckResult : null; // 释放之前取：阶段记录的底子
+                }
+
+                RecordStage(stage.Id, marks);
+                SettlePending(stage.Id);
                 ReleaseAfter(stage.Id);
             }
         }
@@ -1178,6 +1561,8 @@ public sealed class PipelineRun
         StageWarningSink sink = _early.Value?.Sink ?? _stageSink ?? throw new InvalidOperationException("no stage is running");
         LayerPlan plan = _plan ?? throw new InvalidOperationException("layer plan not available");
         OutputLayerPlan layers = _layers ?? throw new InvalidOperationException("output layer plan not available");
+        Reads?.AddUpstream(CurrentStage, StageIds.Slice);
+        ReadsLayers();
         return sink.ForKey(UnitKey.Of(CurrentStage, OutputLayerRank(plan, layers, outputLayer)), outputLayer);
     }
 
@@ -1278,7 +1663,7 @@ public sealed class PipelineRun
             after = s.Id == origin.Id;
         }
 
-        if (next is null || !next.MayStartEarly || next.Id > lastStage || !bodies.TryGetValue(next.Id, out StageBody? body))
+        if (next is null || !next.MayStartEarly || next.Id > lastStage || _reuse.ContainsKey(next.Id) || !bodies.TryGetValue(next.Id, out StageBody? body))
         {
             return;
         }
@@ -1721,8 +2106,10 @@ public sealed class RunProducts
 
     public IReadOnlyList<KeyValuePair<string, string>>? TcoJob { get; init; }
 
-    /// <summary>U1-TCO 作业数据（六份报告、分道塔作业数据与时间表）：有开关行或调用方要（<see cref="SliceRequest.WantTcoJob"/>）时产出；计时失败时为 null。</summary>
+    /// <summary>U1-TCO 作业数据（三份报告、分道塔作业数据与时间表）：有开关行或调用方要（<see cref="SliceRequest.WantTcoJob"/>）时产出；计时失败时为 null。</summary>
     public ToolChange.Report.TcoJobData? TcoJobData { get; init; }
 
     public string? OutputName { get; init; }
+
+    public string? OutputNamePattern { get; init; }
 }

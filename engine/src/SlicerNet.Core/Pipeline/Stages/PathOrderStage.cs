@@ -53,6 +53,14 @@ public sealed class PathOrderStage : StageBody
         LayerPlan plan = run.Plan ?? throw new InvalidOperationException("layer plan not available");
         OutputLayerPlan layers = run.Layers ?? throw new InvalidOperationException("output layer plan not available");
         ObjectTable objects = run.Objects ?? throw new InvalidOperationException("object table not available");
+
+        // 悬垂区到写出时才求，线宽在本阶段读定：输出里的闭包不得再读配置（D-PERF-012 3.1）。
+        long[]? liftWidths = LiftLineWidth is null ? null : new long[objects.Objects.Length];
+        for (int k = 0; liftWidths is not null && k < liftWidths.Length; k++)
+        {
+            liftWidths[k] = LiftLineWidth!(objects.Objects[k].Index.Value);
+        }
+
         UnitSlot<SliceUnitResult>[] regions = run.Upstream<UnitSlot<SliceUnitResult>[]>(StageIds.Regions);
         UnitSlot<WallUnitResult>[] walls = run.Upstream<UnitSlot<WallUnitResult>[]>(StageIds.Walls);
 
@@ -185,7 +193,8 @@ public sealed class PathOrderStage : StageBody
                 });
             }
 
-            LayerToolpaths tp = LayerPathPlanner.Plan(layer.Index, layer.ZNm, units, objects, layer.Index == 0 && brim.Instances.Length > 0 ? brim : null, flush, support?[ctx.Index], tourStart, ctx.Cancellation, _fillSignature, flushSettings?.InstanceLevel ?? false, flushSettings?.IslandOrder ?? IslandOrder.Default, zContour is null ? null : b => zContour.ApplyBlock(b, System.Threading.CancellationToken.None));
+            // 层结果里的重排闭包（Replan、WithBrimAt）留住传入的令牌，而输出可能被下一次切片沿用（D-PERF-012 3.1）：不给本次运行的令牌，取消在层与层之间查。
+            LayerToolpaths tp = LayerPathPlanner.Plan(layer.Index, layer.ZNm, units, objects, layer.Index == 0 && brim.Instances.Length > 0 ? brim : null, flush, support?[ctx.Index], tourStart, System.Threading.CancellationToken.None, _fillSignature, flushSettings?.InstanceLevel ?? false, flushSettings?.IslandOrder ?? IslandOrder.Default, AfterEmit(zContour));
             // 无上级墙环照原版丢弃，不出用户警告；数目只在 tp.OrphanWallLoops 作内部诊断。
             Dictionary<ObjectRef, Geo.PolygonSet>? islandSets = null;
             if (islands?[ctx.Index] is { } byOwner)
@@ -198,12 +207,11 @@ public sealed class PathOrderStage : StageBody
             }
 
             tp.RetractZones = RetractZones.Build(units, islandSets);
-            if (LiftLineWidth is { } liftWidth)
+            if (liftWidths is not null)
             {
-                long liftZ = layer.ZNm;
-                IReadOnlyDictionary<int, Slicing.RaftPlan>? rafts = p3?.Rafts;
-                tp.RetractZones = tp.RetractZones.WithLiftOverhangs(() => LiftOverhangsOf(lslices, objects, liftZ, liftWidth, rafts));
+                tp.RetractZones = WithLiftOverhangs(tp.RetractZones, lslices, objects, layer.ZNm, liftWidths, p3?.Rafts);
             }
+
             if (crossing is not null)
             {
                 tp.Crossing = CrossingOf(crossing, plan, regions, lslices, sliceOfUnit!, support?[ctx.Index], layer.ZNm);
@@ -212,7 +220,7 @@ public sealed class PathOrderStage : StageBody
             if (localZContexts is not null && flushSettings is not null)
             {
                 // 墙（与填充）按子层掩膜裁出子层路径，余下留在名义层〔Lix：GCode.cpp〕。
-                tp = LocalZSplit.Apply(tp, localZContexts, f => flushSettings.Map.ToolOf(f), ctx.Cancellation);
+                tp = LocalZSplit.Apply(tp, localZContexts, f => flushSettings.Map.ToolOf(f), System.Threading.CancellationToken.None);
             }
 
             if (slotMix is not null)
@@ -274,21 +282,31 @@ public sealed class PathOrderStage : StageBody
         });
     }
 
+    // 下面两个闭包随路径产物留到下一次切片（D-PERF-012）：单独成方法，只挂住用到的几项，不挂住本阶段的配置视图与别的阶段输出。
+
+    /// <summary>出一块之后的 Z 轮廓；没有时为 null。</summary>
+    private static Action<ToolBlock>? AfterEmit(ZContour? contour) => contour is null ? null : b => contour.ApplyBlock(b, System.Threading.CancellationToken.None);
+
+    /// <summary>用到时才求悬垂区。</summary>
+    private static RetractZones WithLiftOverhangs(RetractZones zones, Slicing.LayerSlices lslices, ObjectTable objects, long zNm, long[] lineWidths, IReadOnlyDictionary<int, Slicing.RaftPlan>? rafts) =>
+        zones.WithLiftOverhangs(() => LiftOverhangsOf(lslices, objects, zNm, lineWidths, rafts));
+
     /// <summary>
     /// 本层自动抬升的悬垂区〔Lix：GCode.cpp is_through_overhang〕：各物体各实例层顶落在原版 z 范围内的层的 loverhangs。
     /// z 范围照原版单精度：上端 z_f = (float) print_z，下端 max(0, z_f − 0.4f)；层取 print_z ≥ 下端且 ≤ z_f + EPSILON。
     /// </summary>
-    private static List<Geo.PolygonSet> LiftOverhangsOf(Slicing.LayerSlices lslices, ObjectTable objects, long zNm, Func<int, long> lineWidth, IReadOnlyDictionary<int, Slicing.RaftPlan>? rafts)
+    private static List<Geo.PolygonSet> LiftOverhangsOf(Slicing.LayerSlices lslices, ObjectTable objects, long zNm, long[] lineWidths, IReadOnlyDictionary<int, Slicing.RaftPlan>? rafts)
     {
         float zf = (float)(objects.Translation.ZToBed(zNm) * 1e-6);
         float start = Math.Max(0f, zf - 0.4f);
         long fromNm = objects.Translation.ZToInternal((long)Math.Ceiling(start * 1e6 - 1e-6));
         long toNm = objects.Translation.ZToInternal((long)Math.Floor((zf + 1e-4) * 1e6 + 1e-6));
         var result = new List<Geo.PolygonSet>();
-        foreach (ObjectInfo obj in objects.Objects)
+        for (int k = 0; k < lineWidths.Length; k++)
         {
+            ObjectInfo obj = objects.Objects[k];
             int raft = rafts is not null && rafts.TryGetValue(obj.Index.Value, out Slicing.RaftPlan? rp) ? rp.Layers : 0;
-            long w = lineWidth(obj.Index.Value);
+            long w = lineWidths[k];
             foreach (ObjectInstanceInfo inst in obj.Instances)
             {
                 result.AddRange(lslices.LiftOverhangs(new ObjectRef(obj.Index, inst.Instance), fromNm, toNm, w, raft));

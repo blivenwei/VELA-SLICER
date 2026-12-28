@@ -91,6 +91,9 @@ public sealed class PreparedScene
 
     /// <summary>手绘 brim 耳朵：（物体、实例）→ 耳朵圆心（任务坐标）与半径，只列有耳朵点的物体；没有时为 null。</summary>
     internal IReadOnlyDictionary<(int Obj, int Inst), List<Brim.PaintedEar>>? PaintedEars { get; set; }
+
+    /// <summary>相同的对象（D-PERF-011）：各副本的来源与平移；副本的网格是来源网格的精确平移。没有副本、场景路径以外为 null。</summary>
+    internal ObjectCopies? Copies { get; init; }
 }
 
 /// <summary>
@@ -199,7 +202,8 @@ public static class SlicePreparation
             parts.Add((new ObjectIndex(o), new InstanceIndex(i), new PartIndex(p), obj.Name, part.Name, KindOf(part), inst.Printable, null, m.Vertices, m.Triangles, m.TriangleOrdinals, m.VertexOrigins));
         }
 
-        PreparedScene prepared = Finish(parts, offset, scene.Objects.Count, run);
+        ObjectCopies? copies = ObjectCopies.Find(jobs, meshes, offset);
+        PreparedScene prepared = Finish(parts, offset, scene.Objects.Count, run, copies);
         prepared.SunkFromBed = !scene.Features.MeshFileInput;
         AttachCentredFrames(prepared, jobs, offset);
 
@@ -441,19 +445,37 @@ public static class SlicePreparation
 
             if (c is (long, long, long, long) center)
             {
-                Point3 shift = inst.PlateShiftNm is Point3 ps ? new Point3(offset.X + ps.X, offset.Y + ps.Y, offset.Z + ps.Z) : offset;
-                pp.Mesh.Frame = CentredSliceFrame.Build(obj, part, inst, center, pp.Mesh.VertexOrigins, shift);
+                pp.Mesh.Frame = CentredSliceFrame.Build(obj, part, inst, center, pp.Mesh.VertexOrigins, CentredSliceFrame.TaskShift(inst, offset));
             }
         }
     }
 
-    private static PreparedScene Finish(List<(ObjectIndex Obj, InstanceIndex Inst, PartIndex Part, string ObjName, string PartName, ScenePartKind Kind, bool Printable, FilamentId? Filament, Point3[] V, int[] T, int[] Ord, int[] Org)> parts, Point3 offset, int objectCount, RunOptions run)
+    private static PreparedScene Finish(List<(ObjectIndex Obj, InstanceIndex Inst, PartIndex Part, string ObjName, string PartName, ScenePartKind Kind, bool Printable, FilamentId? Filament, Point3[] V, int[] T, int[] Ord, int[] Org)> parts, Point3 offset, int objectCount, RunOptions run, ObjectCopies? copies = null)
     {
+        // 副本的网格取来源规范化结果的平移：副本从此是来源的精确整数平移（与自己放置的顶点差不超过 2 nm）。
+        CopiedSlots<NormalizedMesh>? copied = null;
+        if (copies is not null)
+        {
+            var indexOf = new Dictionary<(int, int, int), int>(parts.Count);
+            for (int k = 0; k < parts.Count; k++)
+            {
+                indexOf.Add((parts[k].Obj.Value, parts[k].Inst.Value, parts[k].Part.Value), k);
+            }
+
+            copied = new CopiedSlots<NormalizedMesh>(
+                k => copies.SourceOf(parts[k].Obj.Value, parts[k].Inst.Value) is { } s ? indexOf[(s.Obj, s.Inst, parts[k].Part.Value)] : -1,
+                (k, mesh) =>
+                {
+                    CopySource s = copies.SourceOf(parts[k].Obj.Value, parts[k].Inst.Value)!.Value;
+                    return mesh.Translated(s.Dx, s.Dy);
+                });
+        }
+
         UnitSlot<NormalizedMesh>[] norm = StageExecutor.RunParallel(SlicingStages.LoadStageId, "P0 normalize", parts.Count, static k => k, ctx =>
         {
             var p = parts[ctx.Index];
             return MeshNormalizer.Normalize(p.V, p.T, p.Ord, p.Org, ctx.Cancellation);
-        }, run);
+        }, run, copied);
         ThrowMinFailure(norm);
 
         var prepared = new PreparedPart[parts.Count];
@@ -474,7 +496,7 @@ public static class SlicePreparation
             c = a.InstanceIndex.CompareTo(b.InstanceIndex);
             return c != 0 ? c : a.PartIndex.CompareTo(b.PartIndex);
         }));
-        return new PreparedScene(prepared, BuildObjectTable(prepared, objectCount, offset), offset);
+        return new PreparedScene(prepared, BuildObjectTable(prepared, objectCount, offset), offset) { Copies = copies };
     }
 
     // 对象表：每实例可打印零件的 XY 凸包与包围盒（任务坐标）；物体、实例须从 0 连续编号。

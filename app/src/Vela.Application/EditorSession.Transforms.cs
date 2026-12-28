@@ -226,8 +226,14 @@ public sealed partial class EditorSession
     }
 
     /// <summary>Synchronises every pending target with the engine in one command and publishes the result in place; waits for a running
-    /// one. A refusal puts the sent targets back and returns the failure.</summary>
-    public Task<KernelResult> FlushTransformsAsync(CancellationToken ct = default) => FlushTransformsCoreAsync(ct, null);
+    /// one, and for prime towers on their way to their place (<see cref="TowersPlaced"/>). A refusal puts the sent targets back and
+    /// returns the failure.</summary>
+    public async Task<KernelResult> FlushTransformsAsync(CancellationToken ct = default)
+    {
+        var result = await FlushTransformsCoreAsync(ct, null);
+        await TowersPlaced;
+        return result;
+    }
 
     /// <summary>As <see cref="FlushTransformsAsync"/>, with the revisions this call itself published (a waited-for synchronisation
     /// of another caller is not ours).</summary>

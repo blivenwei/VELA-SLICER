@@ -249,7 +249,8 @@ internal sealed class ProjectSliceCommand : IWorkerCommand
             staged.Add((o.Id, at));
         }
 
-        return WorkerSliceJob.Judge(slice, stage, cancel, bytes, sessionOwnedInput: true, project: ProjectObjectMap.ForProject(staged, dimensionCalibration));
+        return WorkerSliceJob.Judge(slice, stage, cancel, bytes, sessionOwnedInput: true, project: ProjectObjectMap.ForProject(staged, dimensionCalibration),
+            memory: new SliceMemorySlot(new SliceMemoryStore.Key(authority.Id, plate)));
     }
 
     /// <summary>

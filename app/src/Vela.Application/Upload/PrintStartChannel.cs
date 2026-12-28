@@ -136,8 +136,9 @@ public sealed class PrintSendRunner(PrinterUploadService uploads, Func<PrinterAd
         Report(PrintSendStage.Starting, 1);
         if (StartRecords is { } records)
         {
+            int[] heads = [.. map.Select(m => m.Head).Distinct().Order()];
             var saved = records.SaveStart(new(Device.PrintTimeTableStore.JobKeyOf(source.SliceJobId), preferences.FlowCalibrate, preferences.BedLevel,
-                [.. map.Select(m => m.Head).Distinct().Order()], Clock()));
+                [.. preferences.FlowCalibrate ? preferences.CalibratedHeads(heads) : heads], Clock()));
             if (!saved.IsSuccess) Trace.WriteLine(saved.ErrorCode + ": print start record " + view.RemoteFileName + " -> " + saved.Message);
         }
         var flowStartKey = (string?)null;

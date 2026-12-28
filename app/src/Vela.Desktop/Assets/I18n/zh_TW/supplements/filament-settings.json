@@ -9,6 +9,8 @@
     "Saved as {0}. The project keeps its previous preset: it cannot take this preset here.": "已存為 {0}。專案仍用原來的預設：這裡不能為專案換上此預設。",
     "Cool Steel Plate": "低溫冷打鋼板",
     "Smooth PEI Plate": "光面PEI熱床",
-    "Graphic Effect Plate": "特效紋理熱床"
+    "Graphic Effect Plate": "特效紋理熱床",
+    "Bed temperature for layers except the initial one. A value of 0 means the filament does not support printing on this plate.": "除首層以外各層的熱床溫度。0 表示該線材不支援在此列印板上列印。",
+    "Bed temperature of the initial layer. A value of 0 means the filament does not support printing on this plate.": "首層的熱床溫度。0 表示該線材不支援在此列印板上列印。"
   }
 }

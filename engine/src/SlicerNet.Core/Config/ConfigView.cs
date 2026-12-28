@@ -16,11 +16,20 @@ public sealed class ConfigView
     private readonly ConfigReadDeclaration declaration;
     private readonly TaskInputs inputs;
     private readonly long zTranslationNm;
+    private readonly ConfigReadLog.EntryReads? reads;
+    private readonly bool sizeOnly;
+    private ConfigView? sizeView;
 
     /// <param name="plate">
     /// 盘上下文：必填，没有缺省值、没有不带它的重载；漏传即 <see cref="ArgumentNullException"/>（内部错误 70），不会静默按盘 1 取盘向量键。
     /// </param>
     public ConfigView(ExpandedConfig config, ConfigReadDeclaration declaration, TaskInputs inputs, long zTranslationNm, PlateContext plate)
+        : this(config, declaration, inputs, zTranslationNm, plate, null)
+    {
+    }
+
+    /// <summary>同上；<paramref name="reads"/> 非 null 时记下经本视图读过的键（D-PERF-012 3.1），读到的值不变。</summary>
+    internal ConfigView(ExpandedConfig config, ConfigReadDeclaration declaration, TaskInputs inputs, long zTranslationNm, PlateContext plate, ConfigReadLog.EntryReads? reads)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(declaration);
@@ -30,8 +39,18 @@ public sealed class ConfigView
         this.declaration = declaration;
         this.inputs = inputs;
         this.zTranslationNm = zTranslationNm;
+        this.reads = reads;
         Plate = plate;
     }
+
+    private ConfigView(ConfigView full)
+        : this(full.config, full.declaration, full.inputs, full.zTranslationNm, full.Plate, full.reads) => sizeOnly = true;
+
+    /// <summary>
+    /// 同一份配置的视图，供只看一个数是 0、不到 1 还是至少 1 的读取用（例：填充率是否为 0、间隙填充速度是否为 0）：读到的值不变，
+    /// 读取记录里记成"只看大小"，两次都至少为 1 时视为没变（<see cref="ExpandedConfig.SameSize"/>）。
+    /// </summary>
+    internal ConfigView OnlySize => reads is null || sizeOnly ? this : sizeView ??= new ConfigView(this);
 
     /// <summary>所选盘：盘向量键只经 <see cref="GetPlateElement"/> 按它取元素。</summary>
     public PlateContext Plate { get; }
@@ -88,6 +107,8 @@ public sealed class ConfigView
             throw new UndeclaredConfigReadException(declaration.Owner + ": AllTexts needs the whole-text declaration");
         }
 
+        reads?.AddAll();
+
         var list = new List<ConfigTextEntry>();
         foreach (EffectiveValue v in config.Effective.Values)
         {
@@ -112,7 +133,11 @@ public sealed class ConfigView
 
     /// <summary>工艺类按头表在头 <paramref name="a"/> 与头 <paramref name="b"/> 上全部同值（<see
     /// cref="ExpandedConfig.SameProcessValues"/>）。只给出是否同值，不给出任何键值，所以不受读取声明限制。</summary>
-    internal bool SameProcessValues(int a, int b) => config.SameProcessValues(a, b);
+    internal bool SameProcessValues(int a, int b)
+    {
+        reads?.AddAll();
+        return config.SameProcessValues(a, b);
+    }
 
     /// <summary>
     /// The expanded configuration behind this view, for G-code template evaluation and the CONFIG_BLOCK exclusion rule only
@@ -125,6 +150,7 @@ public sealed class ConfigView
             throw new UndeclaredConfigReadException(declaration.Owner + ": template evaluation needs the whole-text declaration");
         }
 
+        reads?.AddAll();
         return config;
     }
 
@@ -902,6 +928,15 @@ public sealed class ConfigView
         {
             throw new UndeclaredConfigReadException(declaration.Owner + ": undeclared configuration key " + key);
         }
+
+        if (sizeOnly)
+        {
+            reads?.AddSize(key);
+        }
+        else
+        {
+            reads?.Add(key);
+        }
     }
 
     private KeyDefinition TypedDeclared(string key, KeyDimension expected)
@@ -1070,6 +1105,7 @@ public sealed class ConfigView
         {
             if (string.Equals(d.Name, declaration.Owner, StringComparison.Ordinal) && d.Scope == Pipeline.KeyReadScope.AllKeys)
             {
+                reads?.AddAll();
                 return config;
             }
         }

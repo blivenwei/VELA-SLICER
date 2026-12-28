@@ -31,7 +31,6 @@
     { "id": "mode.m83", "template": "M83 ; use relative distances for extrusion", "clause": "3.2.3-3" },
     { "id": "mode.g92e0", "template": "G92 E0", "clause": "3.2.1、3.3.7" },
     { "id": "wait.m400", "template": "M400", "clause": "3.2.1" },
-    { "id": "wait.g4s0", "template": "G4 S0", "clause": "D-TCO-033 第 3 期 3b：官方 2.4.1 塔段的 flush_planner_queue〔WipeTower2.cpp 1028–1033〕，只在官方 2.4.1 生成器一支写（U1 固件 G4 只读 P，空操作；校验器 X-STRUCTURE.13 只放 S0，S-VAL-001 0.5e）" },
     { "id": "tool.select", "template": "T{n}", "clause": "3.2.1、3.6.1", "params": { "n": "int" } },
     { "id": "tc.dock_prime", "template": "SM_PRINT_PREEXTRUDE_FILAMENT INDEX={n} FORCE=1 LENGTH={l} ; U1-TCO S6", "clause": "3.6.3、3.4 LENGTH s2（S-TC-001 3.4.4b 第 2 条：无塔、S6 打开、换入耗材已用过时在 T{n} 之后写）", "params": { "n": "int", "l": "nm/s2" } },
 

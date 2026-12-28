@@ -208,7 +208,7 @@ public sealed partial class MainWindow
     {
         if (!ArrangeAvailable()) return;
         // Arrange starts from the positions shown.
-        if (TransformsPending && (!(await FlushTransformsAsync()).IsSuccess || !ArrangeAvailable())) return;
+        if (SceneSettling && (!(await FlushTransformsAsync()).IsSuccess || !ArrangeAvailable())) return;
         var options = CurrentArrangeOptions(scope) with { Plate = plate };
         busy = true; UpdateAvailability();
         var plateNumber = (plate >= 0 ? plate : editor.ActivePlateIndex) + 1;

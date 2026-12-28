@@ -41,41 +41,6 @@ public sealed record TimeBreakdownView(double TotalSeconds, ImmutableArray<TimeS
     }
 }
 
-public sealed record HeaterSegmentView(string State, double StartSeconds, double EndSeconds, double TargetCelsius, double StartFraction, double WidthFraction);
-public sealed record HeaterHeadView(long Head, ImmutableArray<HeaterSegmentView> Segments);
-public sealed record HeaterPlanView(long MaxConcurrentHeating, double SpanSeconds, ImmutableArray<HeaterHeadView> Heads)
-{
-    public static readonly ImmutableArray<string> States = ["print", "hold", "idle", "standby", "heating"];
-    public static HeaterPlanView From(TcoHeaterPlan plan, double? totalSeconds = null)
-    {
-        double span = totalSeconds ?? 0;
-        foreach (var head in plan.Heads) foreach (var s in head.Segments) span = Math.Max(span, s.EndSeconds);
-        var heads = plan.Heads.Select(h => new HeaterHeadView(h.Head, h.Segments.Select(s => new HeaterSegmentView(s.State, s.StartSeconds, s.EndSeconds,
-            s.TargetCelsius, span > 0 ? s.StartSeconds / span : 0, span > 0 ? Math.Max(0, s.EndSeconds - s.StartSeconds) / span : 0)).ToImmutableArray())).ToImmutableArray();
-        return new(plan.MaxConcurrentHeating, span, heads);
-    }
-}
-
-public sealed record PurgeDestinationView(string Destination, string Label, long Count, double VolumeMm3, double Grams);
-public sealed record PurgePlanView(double TotalVolumeMm3, double TotalGrams, ImmutableArray<PurgeDestinationView> ByDestination,
-    long ShadowTowerPrimes, long ShadowHideable, double ShadowRatio, double ShadowHideableVolumeMm3, int ToolchangeCount)
-{
-    public static PurgePlanView From(TcoPurgePlan p)
-    {
-        var d = p.ByDestination;
-        // The dock row only appears when the file really purged there (CLI experiment path); the app never does.
-        ImmutableArray<PurgeDestinationView> rows =
-        [
-            new("tower", "Prime tower", d.Tower.Count, d.Tower.VolumeMm3, d.Tower.Grams),
-            .. (d.Dock.Count != 0 ? [new PurgeDestinationView("dock", "Dock waste chute", d.Dock.Count, d.Dock.VolumeMm3, d.Dock.Grams)] : ImmutableArray<PurgeDestinationView>.Empty),
-            new("infill", "Inside infill", d.Infill.Count, d.Infill.VolumeMm3, d.Infill.Grams),
-            new("none", "Not purged", d.None.Count, d.None.VolumeMm3, d.None.Grams),
-        ];
-        return new(p.TotalVolumeMm3, p.TotalGrams, rows, p.S5Shadow.TowerPrimes, p.S5Shadow.Hideable, p.S5Shadow.Ratio,
-            p.S5Shadow.HideableVolumeMm3, p.Toolchanges.Length);
-    }
-}
-
 public sealed record TowerView(string Mode, string ModeLabel, double? X, double? Y, double? Width, double? Depth, double? BrimWidth,
     bool S4Active, string S4OffReason, string S4Text, long SkippedLayers);
 public sealed record BedMeshView(bool Requested, bool Limited, long? ProbePoints, string S9OffReason, string S9Text);
@@ -289,12 +254,9 @@ public sealed class TcoJobResultsCache(ITcoJobQueries queries)
     public int CachedAnswers(TcoJobKey job) { lock (gate) return answers.Keys.Count(k => k.Item1 == job); }
 
     public Task<KernelResult<TcoTimeBreakdown>> TimeBreakdownAsync(TcoJobKey job, CancellationToken ct) => GetAsync(job, TcoQueryNames.TimeBreakdown, b => TcoQueryDecoder.DecodeTimeBreakdown(b.Span), ct);
-    public Task<KernelResult<TcoHeaterPlan>> HeaterPlanAsync(TcoJobKey job, CancellationToken ct) => GetAsync(job, TcoQueryNames.HeaterPlan, b => TcoQueryDecoder.DecodeHeaterPlan(b.Span), ct);
-    public Task<KernelResult<TcoPurgePlan>> PurgePlanAsync(TcoJobKey job, CancellationToken ct) => GetAsync(job, TcoQueryNames.PurgePlan, b => TcoQueryDecoder.DecodePurgePlan(b.Span), ct);
     public Task<KernelResult<TcoToolchangeEvents>> ToolchangeEventsAsync(TcoJobKey job, CancellationToken ct) => GetAsync(job, TcoQueryNames.ToolchangeEvents, b => TcoQueryDecoder.DecodeToolchangeEvents(b.Span), ct);
     public Task<KernelResult<TcoLaneInput>> LaneInputAsync(TcoJobKey job, CancellationToken ct) => GetAsync(job, TcoQueryNames.LaneInput, b => TcoQueryDecoder.DecodeLaneInput(b.Span), ct);
     public Task<KernelResult<TcoLanePlan>> LanePlanAsync(TcoJobKey job, CancellationToken ct) => GetAsync(job, TcoQueryNames.LanePlan, b => TcoQueryDecoder.DecodeLanePlan(b.Span), ct);
-    public Task<KernelResult<TcoRegionExposure>> RegionExposureAsync(TcoJobKey job, CancellationToken ct) => GetAsync(job, TcoQueryNames.RegionExposure, b => TcoQueryDecoder.DecodeRegionExposure(b.Span), ct);
 
     public async Task<KernelResult<ImmutableArray<TcoTimeRow>>> TimeTableAsync(TcoJobKey job, CancellationToken ct)
     {

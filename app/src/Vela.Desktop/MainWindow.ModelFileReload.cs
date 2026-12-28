@@ -103,8 +103,8 @@ public sealed partial class MainWindow
         {
             if (outcome.Changed) ApplySceneChange(); else UpdateAvailability();
             foreach (var notice in outcome.Notices)
-                Notifications.Push(new Notification { Kind = NotificationKind.Custom, Level = NotificationLevel.Warning, Text = LocalText.Get(notice), Key = "reload-paint",
-                    DurationSeconds = NotificationCenter.StandardDuration(NotificationLevel.Warning) });
+                Notifications.Push(new Notification { Kind = NotificationKind.Custom, Level = NotificationLevel.PrintInfo, Text = LocalText.Get(notice), Key = "reload-paint",
+                    DurationSeconds = NotificationCenter.StandardDuration(NotificationLevel.PrintInfo) });
             LayoutNotificationStack();
             if (outcome.MultiVolume.Count > 0)
                 await ShowMessageAsync(LocalText.Get("Error during replace"), LocalText.Get("Unable to replace with more than one volume"));

@@ -119,8 +119,9 @@ public sealed partial class EditorSession
     internal Task<KernelResult> SetParametersAsync(Func<SceneSnapshot, IReadOnlyDictionary<string, string>?> build, CancellationToken ct = default) =>
         SetParametersCoreAsync(null, build, ct);
 
+    /// <param name="tower">Set when the edit is a prime tower's place (<see cref="TowerWrite"/>).</param>
     private async Task<KernelResult> SetParametersCoreAsync(IReadOnlyDictionary<string, string>? edits, Func<SceneSnapshot, IReadOnlyDictionary<string, string>?>? build,
-        CancellationToken ct, bool tcoSwitches = false)
+        CancellationToken ct, bool tcoSwitches = false, TowerWrite? tower = null)
     {
         var admission = RegisterPresetOperation(ct, out var operation); if (!admission.IsSuccess) return admission;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
@@ -152,7 +153,7 @@ public sealed partial class EditorSession
             // Complete project: the edit becomes the project's global layer (every plate); per-plate keys stay read-only.
             if (previous.ProjectAuthority is { } authority)
             {
-                var result = await SetProjectParametersAsync(previous, authority, edits);
+                var result = await SetProjectParametersAsync(previous, authority, edits, tower);
                 refreshMixed = result.IsSuccess && edits.ContainsKey("filament_colour");
                 return result;
             }
@@ -203,7 +204,9 @@ public sealed partial class EditorSession
             if (!Document.TryPublish(previous.Revision, () =>
             {
                 if (Document.Snapshot().ContentKey != previous.ContentKey) throw new OperationCanceledException("Scene identity changed before publication.");
-                Document.SetConfiguration(published, geometry);
+                if (tower is { Amend: true }) Document.AmendConfiguration(published);
+                else Document.SetConfiguration(published, geometry);
+                if (tower is not null) Document.MarkTowersPlaced(tower.Placed);
             })) return new(ErrorCode.Cancelled, "Scene changed while applying parameters.");
             publishedConfiguration = true;
             refreshMixed = edits.ContainsKey("filament_colour");

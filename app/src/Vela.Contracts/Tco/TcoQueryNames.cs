@@ -1,7 +1,8 @@
 namespace Vela.Contracts.Tco;
 
 /// <summary>Query names accepted by tco_get_json. The native side owns the list; the host passes names through and lets native
-/// reject unknown ones with TCO_E_ARG.</summary>
+/// reject unknown ones with TCO_E_ARG. HEATER_PLAN, PURGE_PLAN and REGION_EXPOSURE stay known names, but SlicerNet no longer produces
+/// them (nothing in the app reads them) and answers TCO_E_INTERNAL.</summary>
 public static class TcoQueryNames
 {
     public const string PrintSummary = "PRINT_SUMMARY";

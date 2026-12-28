@@ -138,7 +138,7 @@ public sealed partial class MainWindow
             }
             if (editor.Selection.Items is not [{ VolumeIndex: < 0 } item]) { status.Text = LocalText.Get("Please select single object."); return; }
             var instance = Math.Max(0, item.InstanceIndex);
-            var place = hit is { } h && h.ObjectIndex == item.ObjectIndex && IsTextHost(h.ObjectIndex, h.VolumeIndex) ? h : CentrePick(item.ObjectIndex, instance);
+            var place = hit is { } h && h.ObjectIndex == item.ObjectIndex && IsTextHost(h.ObjectIndex, h.VolumeIndex) ? h : PartPick(item.ObjectIndex, instance);
             var created = await CreateTextOn(item.ObjectIndex, instance, values, place);
             if (created is not { } index) return;
             var list = await editor.ReadTextsAsync();
@@ -168,12 +168,11 @@ public sealed partial class MainWindow
     private bool IsTextHost(int objectIndex, int volumeIndex) =>
         VolumeType(objectIndex, volumeIndex) == 0 && editor.TextScene.Find(objectIndex, volumeIndex) is null;
 
-    /// <summary>Bambu find_glvoloume_render_screen_cs + update_raycast_cache: the object's surface under the view's centre.</summary>
-    private PaintHit? CentrePick(int objectIndex, int instance)
+    /// <summary>Bambu find_glvoloume_render_screen_cs + update_raycast_cache: the object's surface where it is seen, wherever the view's
+    /// centre is.</summary>
+    private PaintHit? PartPick(int objectIndex, int instance)
     {
-        var size = viewport.Bounds.Size;
-        if (size.Width <= 0 || size.Height <= 0) return null;
-        try { return viewport.Pick(new(size.Width / 2, size.Height / 2), (o, i, v) => o == objectIndex && i == instance && IsTextHost(o, v)); }
+        try { return viewport.PickPart((o, i, v) => o == objectIndex && i == instance && IsTextHost(o, v)); }
         catch (Exception ex) when (ex is InvalidOperationException or AggregateException) { return null; }
     }
 

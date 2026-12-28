@@ -104,7 +104,7 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
     private readonly ShaderModule* surfaceShader;
     private readonly BindGroupLayout* surfaceLayout;
     private readonly PipelineLayout* surfacePipelineLayout;
-    private RenderPipeline* surfacePipeline, overPipeline;
+    private RenderPipeline* surfacePipeline, overPipeline, layersPipeline;
     private BindGroup* surfaceGroup;
     private Texture* surfaceColor;
     private TextureView* surfaceView;
@@ -196,9 +196,9 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
             smoothShader = gpu.CreateShader(Shaders.DepthSmooth, "depth smooth");
             smoothLayout = CreateSmoothLayout();
             smoothPipelineLayout = CreatePipelineLayout(smoothLayout, lightLayout);
-            layerColourShader = gpu.CreateShader(Shaders.LayerColour, "layer colour");
-            layerColourLayout = CreateLayerColourLayout();
-            layerColourPipelineLayout = CreatePipelineLayout(layerColourLayout, lightLayout);
+            edgeShader = gpu.CreateShader(Shaders.SurfaceResolve, "surface resolve");
+            edgeLayout = CreateEdgeLayout();
+            edgePipelineLayout = CreatePipelineLayout(edgeLayout);
             Phase("effect shaders and layouts");
             _ = Task.Run(() => PreviewEnvironment.Maps);   // the studio maps (a few hundred ms of CPU, once per process) ahead of their first use
             var pipelines = CreateCullPipelines(out var computeTimes);
@@ -391,6 +391,8 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
         // a style with its own scene draws the bed itself and lights over its own background, so it clears transparent and ends opaque,
         // also over the desktop's bed
         if (surface && look.OwnScene) settings = settings with { Bed = bedMax.X > bedMin.X && bedMax.Y > bedMin.Y, BedDepthOnly = false, Transparent = true };
+        // layers style (tubes, multisampled): the lines too thin on screen to show their section are lit after the main pass (fs_layers)
+        var layers = !surface && tubes && settings.SampleCount > 1 && LayerHeight > 0;
         var viewProjection = view * projection;
         var cp = stackalloc uint[44];
         // tubes only: libvgcode mode keeps the GLES single pass (vertex order on Less, the first line wins equal depth)
@@ -425,7 +427,7 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
         var tail = (uint*)(frame + 176);
         tail[0] = visibleTop;
         tail[1] = (settings.Grooves ? 2u : 0) | (settings.FlatTops ? 4u : 0) | (tubes ? 8u : 0) | (settings.Shadows ? 16u : 0)
-            | (settings.AmbientOcclusion ? 32u : 0) | (settings.Materials ? 64u : 0);
+            | (settings.AmbientOcclusion ? 32u : 0) | (settings.Materials ? 64u : 0) | (layers ? 256u : 0);
         tail[2] = settings.SilkMask; tail[3] = (uint)style;
         // Key light: libvgcode's top light is fixed in eye space; its world direction this frame casts the shadows, so shading and
         // shadows always agree. Orthographic light frustum around the uploaded scene.
@@ -517,20 +519,18 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
         // Main pass: bed, lines, option markers. With occlusion culling A (clear) draws the bed and the depth of the lines seen last
         // frame, the Hi-Z is built from it, B (load) shades every line phase B's cull found unoccluded, then the option markers; resolves.
         var clearColor = settings.Transparent ? new Color(0, 0, 0, 0) : new Color(0.93, 0.93, 0.93, 1);
-        // layers style (tubes, multisampled): resolved into the surface colour texture, the layer colour pass writes the output
-        var layerColour = !surface && tubes && settings.SampleCount > 1 && LayerHeight > 0;
         void MainPass(bool first, bool last)
         {
             var multisampled = settings.SampleCount > 1;
             var color = new RenderPassColorAttachment
             {
-                View = multisampled ? msaaView : resolveView, ResolveTarget = multisampled && last ? surface || layerColour ? surfaceView : resolveView : null,
+                View = multisampled ? msaaView : resolveView, ResolveTarget = multisampled && last ? surface || layers ? surfaceView : resolveView : null,
                 LoadOp = first ? LoadOp.Clear : LoadOp.Load, StoreOp = multisampled && last ? StoreOp.Discard : StoreOp.Store, ClearValue = clearColor
             };
             var depthAttachment = new RenderPassDepthStencilAttachment
             {
                 View = depthView, DepthLoadOp = first ? LoadOp.Clear : LoadOp.Load,
-                DepthStoreOp = settings.AmbientOcclusion || surface || layerColour || !last || OverlayVisible ? StoreOp.Store : StoreOp.Discard, DepthClearValue = 1,
+                DepthStoreOp = settings.AmbientOcclusion || surface || layers || !last || OverlayVisible ? StoreOp.Store : StoreOp.Discard, DepthClearValue = 1,
                 StencilLoadOp = LoadOp.Undefined, StencilStoreOp = StoreOp.Undefined
             };
             var attachments = stackalloc RenderPassColorAttachment[2];
@@ -606,11 +606,12 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
             MainPass(false, true);
             parity ^= 1;
         }
-        if (layerColour) EncodeLayerColour(encoder);
         var ambient = settings.AmbientOcclusion && settings.SampleCount > 1 && look.AoStrength > 0;
-        if (surface || ambient) EncodeDepthSmooth(encoder);
-        if (surface) { EncodeSurface(encoder); if (optionCount > 0 && drawGroupOptions != null) EncodeMarkersOver(encoder); }
-        if (ambient) EncodeAmbientOcclusion(encoder, settings.SampleCount);
+        if (surface || layers || ambient) EncodeDepthSmooth(encoder);
+        if (layers) EncodeSurface(encoder, layers: true);
+        if (surface) { EncodeSurface(encoder, layers: false); if (optionCount > 0 && drawGroupOptions != null) EncodeMarkersOver(encoder); }
+        if (ambient) EncodeAmbientOcclusion(encoder, settings.SampleCount, surface ? litView : resolveView);
+        if (surface) EncodeSurfaceResolve(encoder);
         if (OverlayVisible) EncodeToolhead(encoder, viewProjection, view, settings.SampleCount);
 
         if (bgra.IsEmpty)
@@ -695,11 +696,12 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
         if (samples > 1) msaaColor = CreateTexture(width, height, TextureFormat.Bgra8Unorm, (uint)samples, TextureUsage.RenderAttachment, out msaaView);
         depth = CreateTexture(width, height, TextureFormat.Depth32float, (uint)samples, TextureUsage.RenderAttachment | TextureUsage.TextureBinding, out depthView);
         surfaceColor = CreateTexture(width, height, TextureFormat.Bgra8Unorm, 1, TextureUsage.RenderAttachment | TextureUsage.TextureBinding, out surfaceView);
-        surfaceIds = CreateTexture(width, height, TextureFormat.R8Uint, (uint)samples, TextureUsage.RenderAttachment | TextureUsage.TextureBinding, out surfaceIdView);
+        surfaceIds = CreateTexture(width, height, TextureFormat.RG8Uint, (uint)samples, TextureUsage.RenderAttachment | TextureUsage.TextureBinding, out surfaceIdView);
         rowBytes = (uint)((width * 4 + 255) & ~255);
         if (samples > 1)
         {
             smoothPartial = CreateTexture(width, height, TextureFormat.RG32float, 1, TextureUsage.RenderAttachment | TextureUsage.TextureBinding, out smoothPartialView);
+            litColor = CreateTexture(width, height, TextureFormat.Bgra8Unorm, 1, TextureUsage.RenderAttachment | TextureUsage.TextureBinding, out litView);
             smoothDepth = CreateTexture(width, height, TextureFormat.RG32float, 1, TextureUsage.RenderAttachment | TextureUsage.TextureBinding, out smoothDepthView);
         }
         hizTexture = CreateTexture((width + Shaders.HizTile - 1) / Shaders.HizTile, (height + Shaders.HizTile - 1) / Shaders.HizTile, TextureFormat.R32float, 1,
@@ -777,7 +779,7 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
             // colour and the surface id (Shaders surface_id): every pipeline of the main pass writes both
             var targets = stackalloc ColorTargetState[2];
             targets[0] = new ColorTargetState { Format = TextureFormat.Bgra8Unorm, WriteMask = writeMask };
-            targets[1] = new ColorTargetState { Format = TextureFormat.R8Uint, WriteMask = writeMask };
+            targets[1] = new ColorTargetState { Format = TextureFormat.RG8Uint, WriteMask = writeMask };
             var fragment = new FragmentState { Module = module, EntryPoint = (byte*)fs, TargetCount = 2, Targets = targets };
             var depthState = new DepthStencilState
             {
@@ -1074,29 +1076,14 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
         Api.RenderPassEncoderRelease(pass);
         if (overPipeline == null)
         {
-            var vs = Marshal.StringToCoTaskMemUTF8("vs");
-            var fs = Marshal.StringToCoTaskMemUTF8("fs_over");
-            try
+            var blend = new BlendState
             {
-                var blend = new BlendState
-                {
-                    Color = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.One, DstFactor = BlendFactor.OneMinusSrcAlpha },
-                    Alpha = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.One, DstFactor = BlendFactor.OneMinusSrcAlpha }
-                };
-                var target = new ColorTargetState { Format = TextureFormat.Bgra8Unorm, WriteMask = ColorWriteMask.All, Blend = &blend };
-                var fragment = new FragmentState { Module = surfaceShader, EntryPoint = (byte*)fs, TargetCount = 1, Targets = &target };
-                var descriptor = new RenderPipelineDescriptor
-                {
-                    Layout = surfacePipelineLayout, Vertex = new VertexState { Module = surfaceShader, EntryPoint = (byte*)vs },
-                    Primitive = new PrimitiveState { Topology = PrimitiveTopology.TriangleList, FrontFace = FrontFace.Ccw, CullMode = CullMode.None },
-                    Multisample = new MultisampleState { Count = 1, Mask = uint.MaxValue }, Fragment = &fragment
-                };
-                overPipeline = Api.DeviceCreateRenderPipeline(gpu.Device, &descriptor);
-                if (overPipeline == null || gpu.Failure is not null) throw new WebGpuUnavailableException(ErrorCode.InternalError, "Marker pipeline failed: " + gpu.Failure);
-            }
-            finally { Marshal.FreeCoTaskMem(vs); Marshal.FreeCoTaskMem(fs); }
+                Color = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.One, DstFactor = BlendFactor.OneMinusSrcAlpha },
+                Alpha = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.One, DstFactor = BlendFactor.OneMinusSrcAlpha }
+            };
+            overPipeline = CreateSurfacePipeline("fs_over", &blend);
         }
-        var output = new RenderPassColorAttachment { View = resolveView, LoadOp = LoadOp.Load, StoreOp = StoreOp.Store };
+        var output = new RenderPassColorAttachment { View = litView, LoadOp = LoadOp.Load, StoreOp = StoreOp.Store };
         var overDescriptor = new RenderPassDescriptor { ColorAttachmentCount = 1, ColorAttachments = &output };
         var over = Api.CommandEncoderBeginRenderPass(encoder, &overDescriptor);
         Api.RenderPassEncoderSetPipeline(over, overPipeline);
@@ -1107,27 +1094,32 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
         Api.RenderPassEncoderRelease(over);
     }
 
-    private void EncodeSurface(CommandEncoder* encoder)
+    private RenderPipeline* CreateSurfacePipeline(string entry, BlendState* blend)
     {
-        if (surfacePipeline == null)
+        var vs = Marshal.StringToCoTaskMemUTF8("vs");
+        var fs = Marshal.StringToCoTaskMemUTF8(entry);
+        try
         {
-            var vs = Marshal.StringToCoTaskMemUTF8("vs");
-            var fs = Marshal.StringToCoTaskMemUTF8("fs");
-            try
+            var target = new ColorTargetState { Format = TextureFormat.Bgra8Unorm, WriteMask = ColorWriteMask.All, Blend = blend };
+            var fragment = new FragmentState { Module = surfaceShader, EntryPoint = (byte*)fs, TargetCount = 1, Targets = &target };
+            var descriptor = new RenderPipelineDescriptor
             {
-                var target = new ColorTargetState { Format = TextureFormat.Bgra8Unorm, WriteMask = ColorWriteMask.All };
-                var fragment = new FragmentState { Module = surfaceShader, EntryPoint = (byte*)fs, TargetCount = 1, Targets = &target };
-                var descriptor = new RenderPipelineDescriptor
-                {
-                    Layout = surfacePipelineLayout, Vertex = new VertexState { Module = surfaceShader, EntryPoint = (byte*)vs },
-                    Primitive = new PrimitiveState { Topology = PrimitiveTopology.TriangleList, FrontFace = FrontFace.Ccw, CullMode = CullMode.None },
-                    Multisample = new MultisampleState { Count = 1, Mask = uint.MaxValue }, Fragment = &fragment
-                };
-                surfacePipeline = Api.DeviceCreateRenderPipeline(gpu.Device, &descriptor);
-                if (surfacePipeline == null || gpu.Failure is not null) throw new WebGpuUnavailableException(ErrorCode.InternalError, "Surface pipeline failed: " + gpu.Failure);
-            }
-            finally { Marshal.FreeCoTaskMem(vs); Marshal.FreeCoTaskMem(fs); }
+                Layout = surfacePipelineLayout, Vertex = new VertexState { Module = surfaceShader, EntryPoint = (byte*)vs },
+                Primitive = new PrimitiveState { Topology = PrimitiveTopology.TriangleList, FrontFace = FrontFace.Ccw, CullMode = CullMode.None },
+                Multisample = new MultisampleState { Count = 1, Mask = uint.MaxValue }, Fragment = &fragment
+            };
+            var pipeline = Api.DeviceCreateRenderPipeline(gpu.Device, &descriptor);
+            if (pipeline == null || gpu.Failure is not null) throw new WebGpuUnavailableException(ErrorCode.InternalError, "Surface pipeline " + entry + " failed: " + gpu.Failure);
+            return pipeline;
         }
+        finally { Marshal.FreeCoTaskMem(vs); Marshal.FreeCoTaskMem(fs); }
+    }
+
+    /// <summary>The light on the main pass's unlit colours: the surface styles (fs), or the layers style's far lines (fs_layers).</summary>
+    private void EncodeSurface(CommandEncoder* encoder, bool layers)
+    {
+        if (layers) { if (layersPipeline == null) layersPipeline = CreateSurfacePipeline("fs_layers", null); }
+        else if (surfacePipeline == null) surfacePipeline = CreateSurfacePipeline("fs", null);
         EnsureEnvironment();
         if (surfaceGroup == null)
         {
@@ -1144,10 +1136,10 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
             surfaceGroup = Api.DeviceCreateBindGroup(gpu.Device, &descriptor);
             if (surfaceGroup == null || gpu.Failure is not null) throw new WebGpuUnavailableException(ErrorCode.InternalError, "Surface bind group failed: " + gpu.Failure);
         }
-        var color = new RenderPassColorAttachment { View = resolveView, LoadOp = LoadOp.Clear, StoreOp = StoreOp.Store };
+        var color = new RenderPassColorAttachment { View = layers ? resolveView : litView, LoadOp = LoadOp.Clear, StoreOp = StoreOp.Store };
         var passDescriptor = new RenderPassDescriptor { ColorAttachmentCount = 1, ColorAttachments = &color };
         var pass = Api.CommandEncoderBeginRenderPass(encoder, &passDescriptor);
-        Api.RenderPassEncoderSetPipeline(pass, surfacePipeline);
+        Api.RenderPassEncoderSetPipeline(pass, layers ? layersPipeline : surfacePipeline);
         Api.RenderPassEncoderSetBindGroup(pass, 0, surfaceGroup, 0, null);
         Api.RenderPassEncoderSetBindGroup(pass, 1, lightGroup, 0, null);
         Api.RenderPassEncoderDraw(pass, 3, 1, 0, 0);
@@ -1155,7 +1147,7 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
         Api.RenderPassEncoderRelease(pass);
     }
 
-    private void EncodeAmbientOcclusion(CommandEncoder* encoder, uint samples)
+    private void EncodeAmbientOcclusion(CommandEncoder* encoder, uint samples, TextureView* output)
     {
         if (aoPipeline == null)
         {
@@ -1191,7 +1183,7 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
             aoGroup = Api.DeviceCreateBindGroup(gpu.Device, &descriptor);
             if (aoGroup == null || gpu.Failure is not null) throw new WebGpuUnavailableException(ErrorCode.InternalError, "AO bind group failed: " + gpu.Failure);
         }
-        var color = new RenderPassColorAttachment { View = resolveView, LoadOp = LoadOp.Load, StoreOp = StoreOp.Store };
+        var color = new RenderPassColorAttachment { View = output, LoadOp = LoadOp.Load, StoreOp = StoreOp.Store };
         var passDescriptor = new RenderPassDescriptor { ColorAttachmentCount = 1, ColorAttachments = &color };
         var pass = Api.CommandEncoderBeginRenderPass(encoder, &passDescriptor);
         Api.RenderPassEncoderSetPipeline(pass, aoPipeline);
@@ -1280,7 +1272,7 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
         if (aoGroup != null) { Api.BindGroupRelease(aoGroup); aoGroup = null; }   // it binds the depth target
         ReleaseHeadTargets();
         ReleaseSmoothTargets();
-        ReleaseLayerColourTargets();
+        ReleaseEdgeTargets();
         if (surfaceGroup != null) { Api.BindGroupRelease(surfaceGroup); surfaceGroup = null; }   // depth and colour targets
         if (hizBuildGroup != null) { Api.BindGroupRelease(hizBuildGroup); hizBuildGroup = null; }
         ReleaseCullGroups();   // they bind the Hi-Z
@@ -1299,7 +1291,7 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
         foreach (var pipeline in new[] { (nint)tubePipeline, (nint)segmentPipeline, (nint)optionPipeline,
             (nint)bedPipeline, (nint)bedDepthPipeline, (nint)bedShadowPipeline, (nint)tubeDepthPipeline,
             (nint)segmentDepthPipeline, (nint)segmentEqualPipeline, (nint)tubeShadowPipeline,
-            (nint)segmentShadowPipeline, (nint)aoPipeline, (nint)surfacePipeline, (nint)overPipeline })
+            (nint)segmentShadowPipeline, (nint)aoPipeline, (nint)surfacePipeline, (nint)overPipeline, (nint)layersPipeline })
             if (pipeline != 0) Api.RenderPipelineRelease((RenderPipeline*)pipeline);
         foreach (var group in new[] { (nint)lightGroup, (nint)lightGroupShadowPass })
             if (group != 0) Api.BindGroupRelease((BindGroup*)group);
@@ -1309,7 +1301,7 @@ public sealed unsafe partial class WebGpuPreviewRenderer : IDisposable
             if (texture != 0) { Api.TextureDestroy((Texture*)texture); Api.TextureRelease((Texture*)texture); }
         DisposeHead();
         DisposeSmooth();
-        DisposeLayerColour();
+        DisposeEdges();
         DisposeEnvironment();
         if (compareSampler != null) Api.SamplerRelease(compareSampler);
         foreach (var pipeline in new[] { (nint)countPipeline, (nint)prefixPipeline, (nint)scatterPipeline, (nint)hizPipeline })

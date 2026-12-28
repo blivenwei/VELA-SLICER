@@ -271,19 +271,6 @@ internal sealed partial class GcodeWriter
             return;
         }
 
-        if (Official241Tower)
-        {
-            // 官方 2.4.1 生成器的换刀段写出次序（内部开关一支）。
-            TowerLayer tl241 = _job.Plan.TowerLayerFor(layer.Index) ?? throw new InvalidOperationException("tower toolchange without its tower layer");
-            if (evt.Band is not int b241 || b241 < 0 || b241 >= tl241.Bands.Length)
-            {
-                throw new InvalidOperationException("tower toolchange without its band");
-            }
-
-            WriteToolchange241(evt, layer, tl241, tl241.Bands[b241]);
-            return;
-        }
-
         // 有塔换刀之前的对象片段出口：一律回抽，擦嘴只走 XY → END → 原地回抽 → 纯 Z。
         // 进塔空驶的加速度在出口回抽之前。
         TowerLayer tl = _job.Plan!.TowerLayerFor(layer.Index) ?? throw new InvalidOperationException("tower toolchange without its tower layer");
@@ -332,19 +319,7 @@ internal sealed partial class GcodeWriter
         _towerELines = 0;
         long written = WriteTowerItems(band.Unload, layer, from, band.FromWidthNm > 0 ? band.FromWidthNm : band.WipeWidthNm, RammingPressureAdvance(from),
             rammingMarkers: _s.EnableFilamentRamming);
-        if (band.UnloadTopStopped)
-        {
-            // 官方 2.4.1 生成器的卸料框顶截停：只核对写出 ≈ 计划，少于要求量出黄色（同带顶截停的冲刷）。
-            // 消息文字仍是冲刷的“擦拭偏少”（只在开关一支出现）。
-            if (CheckTopStoppedWipe(written, band.UnloadReqENm, band.UnloadPlannedENm, _towerUnitNm, evt.K, _towerELines, evt.UnloadNm3, "unload") is { } unloadShort)
-            {
-                _issues.Add(new WriterIssue(Pipeline.Warnings.SelfCheckWarnings.SelfCheck.Code, Stream.NextPosition, _e.OutputLayer, unloadShort));
-            }
-        }
-        else
-        {
-            AssertVolume(written, band.UnloadReqENm, band.UnloadPlannedENm, "unload", evt);
-        }
+        AssertVolume(written, band.UnloadReqENm, band.UnloadPlannedENm, "unload", evt);
         if (band.PostUnloadFill.Length > 0)
         {
             // 分块：卸料之后、换头之前由换出耗材打的块填充〔2.4.1：GCode.cpp；WipeTower2.cpp〕。
@@ -506,27 +481,19 @@ internal sealed partial class GcodeWriter
     }
 
     /// <summary>换刀块第 3–15 步（经典塔与分道塔共用）。返回塔旁停靠点与等温目标（不停靠时为 null）。</summary>
-    /// <param name="official241">官方 2.4.1 一支：不写 M400、不写第 6 步的 G1 F 与换刀螺旋（原版 append_tcr2 换刀回抽之后直接 set_extruder）。</param>
-    /// <param name="retractDone">换刀回抽已由调用方写出（241 一支沿卸料末行擦嘴回抽）：c_k 截点也由调用方登记。</param>
-    /// <param name="afterRetract">换刀回抽之后、filament_end 之前（241 一支的塔外停靠）。</param>
-    private (Point2? Park, int? WaitTarget) WriteSwap(ToolchangeEvent evt, OutputLayer layer, FilamentSettings from, FilamentSettings to, bool priming = false, (long? X, long? Y)? writerXy = null, long? liftAfterRetractNm = null, bool retractTopUp = false,
-        bool official241 = false, bool retractDone = false, Action? afterRetract = null)
+    private (Point2? Park, int? WaitTarget) WriteSwap(ToolchangeEvent evt, OutputLayer layer, FilamentSettings from, FilamentSettings to, bool priming = false, (long? X, long? Y)? writerXy = null, long? liftAfterRetractNm = null, bool retractTopUp = false)
     {
         TaskTranslation t = _job.Objects.Translation;
         // 第 3 步：M400 后换刀回抽（s5，回抽速度）。c_k 取到这里为止（P8 兜底见 CheckRetractAdvance）。
         // 预挤：M400 已在上一块卸料末。
-        if (!retractDone)
-        {
-            _swapOutAt[evt.K - 1] = Stream.Lines.Count;
-        }
-
-        if (!priming && !official241)
+        _swapOutAt[evt.K - 1] = Stream.Lines.Count;
+        if (!priming)
         {
             _e.Line("wait.m400");
         }
 
-        long retractOut = retractDone ? 0 : evt.RetractOutNm;
-        if (!priming && !retractDone && _job.Plan!.S4Requested && _job.Plan.Lane is null && _m.Z is long zt && zt < layer.ZNm)
+        long retractOut = evt.RetractOutNm;
+        if (!priming && _job.Plan!.S4Requested && _job.Plan.Lane is null && _m.Z is long zt && zt < layer.ZNm)
         {
             // U1 换刀只从起点抬 1.5 mm、停靠要横穿热床，不在压缩塔上执行：先回抽到普通回抽量，纯 Z 升回层顶，
             // 换刀回抽只补余量（合计不变）〔Core：GCode.cpp writer().retract() + travel_to_z(current_z)〕。
@@ -560,8 +527,6 @@ internal sealed partial class GcodeWriter
             // 分道塔：旧头在塔层上回填、回抽之后先竖直升回安全高度，换刀模板的相对抬升与去料架的横移从这里起。
             Emit(_m.TryZ(_buf, liftZ, SpeedPlanner.FeedMmPerMin(_s.TravelSpeed), out int ln), ln, "U1-TCO: up to the safe height before the head swap");
         }
-
-        afterRetract?.Invoke();
 
         // 塔旁停靠等温〔Lix GCode.cpp〕：换刀之前只把换入头目标设为等温温度，不等温。
         int eventIndex = evt.K - 1;
@@ -610,7 +575,7 @@ internal sealed partial class GcodeWriter
                 Emit(_m.TryZ(_buf, zp + from.ZHopNm, SpeedPlanner.FeedMmPerMin(_s.TravelSpeed), out int pl), pl, TravelPlanner.LiftComment);
             }
         }
-        else if (!official241)
+        else
         {
             // 第 6 步螺旋的起点：给出时取原版写出器位置（经典塔为进塔点），否则取当前点。
             long? writerX = writerXy is { } wxy ? wxy.X : _m.X, writerY = writerXy is { } wxy2 ? wxy2.Y : _m.Y;
@@ -1392,23 +1357,15 @@ internal sealed partial class GcodeWriter
     private const string TowerTravelComment = "Travel to a Wipe Tower";
 
     /// <param name="liftBaseNm">抬升基准：喷嘴所在的混色槽子层 Z，缺省层顶。</param>
-    /// <param name="route">给出时代替 <see cref="ApproachWaypoints"/> 求绕行点（type1 开跳点时绕塔外框）。</param>
-    /// <param name="official241">官方 2.4.1 一支：不绕塔，已在塔内也照 travel_to 回抽 → 抬升空驶。</param>
-    private bool EnterTower(Point2 target, OutputLayer layer, FilamentSettings fil, long? inTowerFeed = null, long? towerZ = null, long? liftBaseNm = null,
-        Func<Point2, Point2, Point2[]>? route = null, bool official241 = false)
+    private bool EnterTower(Point2 target, OutputLayer layer, FilamentSettings fil, long? inTowerFeed = null, long? towerZ = null, long? liftBaseNm = null)
     {
-        if (official241)
-        {
-            route ??= static (_, _) => [];
-        }
-
         TaskTranslation t = _job.Objects.Translation;
         NoteNextWipe(t.ToBed(target));
         fil = LiftFil(fil); // 进塔空驶的抬升经 retract_lift_enforce 判定〔Lix 3bd21e04 GCode.cpp travel_to → retract〕；只改 z_hop，回抽量不变
         double travelF = SpeedPlanner.FeedMmPerMin(SpeedPlanner.TravelSpeed(layer.Index == 0, _s));
         long tz = towerZ ?? layer.ZNm;
         long liftBase = liftBaseNm ?? layer.ZNm;
-        if (!official241 && _inTower && _m.X is long ix && _m.Y is long iy && _m.Z == tz)
+        if (_inTower && _m.X is long ix && _m.Y is long iy && _m.Z == tz)
         {
             // 已在塔内（换刀块之后的收尾段）：一行塔 G1 回塔空移。并接空移带 F7200，写在本行上〔Lix：WipeTower2.cpp merge_tcr〕。
             Point2 tb = t.ToBed(target);
@@ -1448,7 +1405,7 @@ internal sealed partial class GcodeWriter
             _requests.Clear();
             _m.RequireXy(); // 进带点与出口位置重合或只差不到写出精度：仍写一行零距离 XY 空驶（出口次序以 XY 结束）；不重合时本来就写，不改输出
 
-            foreach (Point2 wp in CrossingTowerRoute(true, from, (route ?? ApproachWaypoints)(from, target), target))
+            foreach (Point2 wp in CrossingTowerRoute(true, from, ApproachWaypoints(from, target), target))
             {
                 _requests.Add(new MotionRequest(MotionKind.Travel, wp.X, wp.Y, 0, true, false, 0, travelF));
             }
@@ -1469,7 +1426,7 @@ internal sealed partial class GcodeWriter
         {
             Point2 from = t.ToInternal(new Point2(x, y));
             _requests.Clear();
-            TowerApproach.LiftRoute(from, CrossingTowerRoute(true, from, (route ?? ApproachWaypoints)(from, target), target), target, liftBase, fil, travelF, _requests);
+            TowerApproach.LiftRoute(from, CrossingTowerRoute(true, from, ApproachWaypoints(from, target), target), target, liftBase, fil, travelF, _requests);
             TowerTravelFault?.Invoke(_requests);
             bool moves = _requests.Count > 0;
             MarkLift();
@@ -1704,7 +1661,7 @@ internal sealed partial class GcodeWriter
                 {
                     ExtrusionPath p = item.Path!;
                     // 冲刷行线宽注释为 w × f（原版 change_analyzer_line_width(w · m_extra_flow)）。
-                    long shownWidth = _towerShownWidth ?? (item.FlowScale == 1.0 ? p.WidthNm : (long)Math.Floor((p.WidthNm * item.FlowScale) + 0.5));
+                    long shownWidth = item.FlowScale == 1.0 ? p.WidthNm : (long)Math.Floor((p.WidthNm * item.FlowScale) + 0.5);
                     if (shownWidth != _lastWidth)
                     {
                         _e.Line("role.width", GcEmitter.A("w", shownWidth));
@@ -1848,13 +1805,12 @@ internal sealed partial class GcodeWriter
 
     /// <summary>带顶截停的冲刷写出量判定：写出与计划相差超过 u_t + 行数 × u_t/2 为内部错误（<see cref="CheckVolume"/> 第二条）；写出少于要求 − 行数 × u_t/2 时不抛，返回
     /// <c>E-SELFCHECK.purge_short</c> 的消息，否则返回 null。</summary>
-    internal static Messages.MessageText? CheckTopStoppedWipe(long writtenNm, long requiredNm, long plannedNm, long unitNm, int k, int lines, Int128 requiredNm3, string what = "wipe",
-        string code = "E-SELFCHECK.purge_short")
+    internal static Messages.MessageText? CheckTopStoppedWipe(long writtenNm, long requiredNm, long plannedNm, long unitNm, int k, int lines, Int128 requiredNm3)
     {
         long slack = lines * (unitNm / 2);
         if (Math.Abs(writtenNm - plannedNm) > unitNm + slack)
         {
-            throw new InvalidOperationException(what + " of toolchange #" + k + " wrote " + writtenNm + " nm of filament, planned " + plannedNm + " nm (more than u_t apart)");
+            throw new InvalidOperationException("wipe of toolchange #" + k + " wrote " + writtenNm + " nm of filament, planned " + plannedNm + " nm (more than u_t apart)");
         }
 
         if (writtenNm >= requiredNm - slack || requiredNm <= 0)
@@ -1864,8 +1820,7 @@ internal sealed partial class GcodeWriter
 
         double writtenMm3 = (double)requiredNm3 / 1e18 * writtenNm / requiredNm;
         double pct = (requiredNm - writtenNm) * 100.0 / requiredNm;
-        // 卸料截停（官方 2.4.1 生成器）由调用方给 E-SELFCHECK.unload_short；缺省照旧。
-        return Messages.MessageTable.Text(code,
+        return Messages.MessageTable.Text("E-SELFCHECK.purge_short",
             ("k", k.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             ("written", FormattableString.Invariant($"{writtenMm3:0.##}")),
             ("pct", FormattableString.Invariant($"{pct:0.#}")));
@@ -1899,39 +1854,13 @@ internal sealed partial class GcodeWriter
 
         CheckOutsideObject(_openSegment is not null, _segmentStopWritten, "tower segment");
 
-        bool afterObject = _openSegment is not null;
-        // 官方 2.4.1 一支：紧接对象片段时进塔空驶的加速度行在零件出口回抽（含擦嘴）之后、EXCLUDE_OBJECT_END 之前（原版 travel_to 开头写）；
-        // 其余照旧在出口回抽之前。
-        bool accelAfterRetract = Official241Tower && afterObject && !_inTower;
-        bool accelWritten = false;
-        if (!_inTower && !accelAfterRetract)
+        if (!_inTower)
         {
             WriteAccel(null, layer.Index == 0);
         }
 
         long liftBase = _subZ ?? _passZ ?? layer.ZNm;   // Local-Z 遍：照原版从遍的 Z 抬升进塔
-        if (accelAfterRetract)
-        {
-            _exitBeforeEnd = () =>
-            {
-                WriteAccel(null, layer.Index == 0);
-                accelWritten = true;
-            };
-        }
-
-        try
-        {
-            ExitSegment(ExitKind.Forced, liftBase, null, null, deferLift: DeferTowerLift());
-        }
-        finally
-        {
-            _exitBeforeEnd = null;
-        }
-
-        if (accelAfterRetract && !accelWritten)
-        {
-            WriteAccel(null, layer.Index == 0);
-        }
+        ExitSegment(ExitKind.Forced, liftBase, null, null, deferLift: DeferTowerLift());
         Stream.MarkTowerBlockStart();                                  // 塔段起点：出口断言 (ii) 的尾段到此为止
         FilamentSettings fil = _s.Filament(_tool);
         Point2? first = FirstPoint(tl.SparseGrid) ?? FirstPoint(tl.Walls) ?? FirstPoint(tl.Brim);
@@ -1940,38 +1869,15 @@ internal sealed partial class GcodeWriter
             return;
         }
 
-        // 官方 2.4.1 一支：墙从收尾段起点起的收尾段先到起点（set_initial_position；并在换刀段 / 块填充之后时是 merge_tcr 的
-        // G1 X Y F7200〔WipeTower2.cpp〕，收尾段先行时是 append_tcr2 的进塔空移〔GCode.cpp〕），段头之后才空移到墙的起点。
-        bool official = Official241Tower;
-        Point2? mergeStart = official ? tl.MergeStart241 : null;
-        if (mergeStart is Point2 ms241)
-        {
-            first = ms241;
-        }
-
         // 混色槽子层：紧接在子层 Z 的换刀块之后（仍在塔内、同一 Z）时收尾段照原版在该 Z 打〔Lix 3bd21e04 GCode.cpp〕。
         long? subZ = _inTower && TowerSubZ(tl, layer) is long sz && _m.Z == sz ? sz : null;
         _subZ = subZ;
         _passZ = null;
 
         // 换刀块之后的并接空移（P7t 给的第一项、显式 F 的空移）：F 写在回塔这一行上，块内同一点的空移随之省去。
-        long? mergeFeed = mergeStart is not null ? MergeTravelFeed241
-            : tl.SparseGrid.Length > 0 && tl.SparseGrid[0].Kind == TowerItemKind.Travel && !tl.SparseGrid[0].InheritFeed
+        long? mergeFeed = tl.SparseGrid.Length > 0 && tl.SparseGrid[0].Kind == TowerItemKind.Travel && !tl.SparseGrid[0].InheritFeed
             ? tl.SparseGrid[0].FeedMmPerMin : null;
-        // 官方 2.4.1 一支：收尾段先行时不绕塔（append_tcr2 直去）；紧接对象片段出口时照 retract() 的缺省普通抬升（is_finish_first）。
-        // 换层之后（不紧接对象片段）原版的抬升是换层回抽强制的螺旋（z_hop_types 为 Auto 时，GCode.cpp），螺旋一律写 G3。
-        FilamentSettings enterFil = official ? (afterObject ? NormalFor241(fil) : SpiralFor241(fil)) : fil;
-        _forceArcSpiral = official && !afterObject;
-        bool entered;
-        try
-        {
-            entered = EnterTower(first.Value, layer, enterFil, mergeFeed, subZ ?? tl.ZNm, liftBase, route: official ? static (_, _) => [] : null);
-        }
-        finally
-        {
-            _forceArcSpiral = false;
-        }
-
+        bool entered = EnterTower(first.Value, layer, fil, mergeFeed, subZ ?? tl.ZNm, liftBase);
         if (entered)
         {
             DeretractCurrent(fil);
@@ -1990,24 +1896,6 @@ internal sealed partial class GcodeWriter
         _m.NoteTowerPoint(_job.Objects.Translation.ToBed(first.Value), null);
         // 外框与空移在标记之前，框内线 / 实心行在两行标记之间；没有框内线时不写标记（照原版 finish_layer）。
         int marker = tl.SparseMarkerIndex;
-        if (official && tl.FillsAfterWall241)
-        {
-            // 块填充并在收尾段之后（merge_tcr(finish_layer_tcr, 块填充)）：先墙与 brim、收尾段的 WIPE_TOWER_END，再逐段写块填充。
-            WriteTowerItems(tl.Walls, layer, fil);
-            if (tl.Brim.Length > 0)
-            {
-                _e.Line("tower.brim_start");
-                WriteTowerItems(tl.Brim, layer, fil);
-                _e.Line("tower.brim_end");
-            }
-
-            _e.Line("tower.end");
-            WritePieces241(tl.SparseGrid, tl.SparseRegions ?? [], tl.SparsePieces241, tl, layer, fil, tl.ClosureWidthNm, skipFirstTravel: false, null);
-            SetTowerExit(ToolchangePlanner.FillExitWipe(tl.SparseGrid), tl.SparseGrid);
-            LeaveTowerBlock(tl);
-            return;
-        }
-
         if (tl.SparseRegions is { } regions)
         {
             WriteMarkedTowerItems(tl.SparseGrid, regions, layer, fil, tl.Q);   // 分块：每块一段空格区
@@ -2048,8 +1936,7 @@ internal sealed partial class GcodeWriter
     private void SetTowerExit(Point2[] path, ReadOnlySpan<TowerItem> items)
     {
         _towerExit = path;
-        // 官方 2.4.1 一支：此前没有对象挤出时原版的擦嘴速度是写出器构造时的缺省 F3600（写出器不跟踪塔段文字），不是塔的最后一个速度。
-        _towerExitTowerFeed = Official241Tower ? WriterDefaultFeed241 : LastExtrudeFeed(items);
+        _towerExitTowerFeed = LastExtrudeFeed(items);
     }
 
     internal static int LastExtrudeFeed(ReadOnlySpan<TowerItem> items)

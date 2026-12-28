@@ -714,32 +714,14 @@ public static class BambuTextEdit
     public static BambuTextInfo? InfoOf(DocumentVolume volume)
     {
         ArgumentNullException.ThrowIfNull(volume);
-        return InfoOf(volume.Emboss);
+        return BambuTextInfo.Of(volume.Emboss);
     }
 
     /// <summary>
     /// 零件是 Bambu 文字（有文字非空的 <c>text_info</c>）：3MF 读入时网格不居中，零件变换保持为文字坐标系〔Bambu 2.9.2.62 bbs_3mf.cpp:5803–5804
     /// <c>modify_to_center_geometry = is_text ? false : true</c>〕。
     /// </summary>
-    internal static bool IsText(EmbossPassthrough? emboss) => InfoOf(emboss) is not null;
-
-    private static BambuTextInfo? InfoOf(EmbossPassthrough? emboss)
-    {
-        if (emboss is not { } e)
-        {
-            return null;
-        }
-
-        foreach (string element in e.Elements)
-        {
-            if (element.StartsWith("<" + BambuTextInfo.ElementName, StringComparison.Ordinal) && BambuTextInfo.Parse(element) is { Text.Length: > 0 } info)
-            {
-                return info;
-            }
-        }
-
-        return null;
-    }
+    internal static bool IsText(EmbossPassthrough? emboss) => BambuTextInfo.Of(emboss) is not null;
 
     /// <summary>
     /// 写进 3MF 的文字信息〔Bambu GLGizmoText.cpp:4078–4114 get_text_info〕：命中只写零件号，点与法向为 0（Bambu 只拷 mesh_id）；版本 2.8；字体序号 −1；竖直对齐沿用原值（面板不改）。

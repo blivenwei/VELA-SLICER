@@ -87,11 +87,6 @@ public static class TcoHeader
 
     internal static bool HostSwitchOn(string key, string? text)
     {
-        if (string.Equals(key, U1tcoSwitches.TowerOfficial241Key, StringComparison.Ordinal))
-        {
-            return ToolChange.TowerGeneratorSwitch.FromText(text) == ToolChange.TowerGenerator.Official241;
-        }
-
         if (text is null)
         {
             return false;

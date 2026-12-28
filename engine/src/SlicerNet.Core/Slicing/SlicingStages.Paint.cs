@@ -8,6 +8,7 @@ using SlicerNet.Core.Geo;
 using SlicerNet.Core.Mdl;
 using SlicerNet.Core.Model;
 using SlicerNet.Core.Pipeline;
+using SlicerNet.Core.Pipeline.Warnings;
 using SlicerNet.Core.Slicing.Paint;
 using SlicerNet.Core.Support;
 
@@ -190,9 +191,9 @@ public static partial class SlicingStages
         var instances = new SortedDictionary<(int Obj, int Inst), List<GroupPlan>>();
         foreach (GroupPlan g in plan.Groups)
         {
-            if (g.Planned is not null)
+            if (g.Planned is not null || plan.IsCopy(g))
             {
-                continue; // 按区域合层的实例已在细层影子规划上做过
+                continue; // 按区域合层的实例已在细层影子规划上做过；副本取来源的结果
             }
 
             var key = (g.Key.ObjectIndex.Value, g.Key.Instance.Value);
@@ -316,6 +317,7 @@ public static partial class SlicingStages
         var heightMm = new double[n];
         var inputs = new PolygonSet[n];
         var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = maxParallel, CancellationToken = ct };
+        PolygonSet[]? text = TextSections(plan, p3, cones, groups, options);
         System.Threading.Tasks.Parallel.For(0, n, options, i =>
         {
             var geo = new Infill.InfillGeometry(null, ct);
@@ -337,7 +339,7 @@ public static partial class SlicingStages
             inputs[i] = geo.Union(sets);
             if (groupOwn is not null)
             {
-                groupOwn[i] = [.. sets];
+                groupOwn[i] = text is null || text[i].Count == 0 ? [.. sets] : [.. sets.Select(own => ClassicGeo.DifferenceEx(own, text[i]))];
             }
         });
 
@@ -559,6 +561,22 @@ public static partial class SlicingStages
             // 分割之后、收缩之前先做表面内缩与分量偏置。
             MixedSurfaceIndentation(mixed, masks, ct);
             MixedComponentSurfaceOffsets(mixed, masks, g0, ct);
+        }
+
+        if (text is not null)
+        {
+            // 文字的范围内不涂色。放在内缩与偏置之后：外扩的通道不会再盖进文字，文字的轮廓上也不留缝。
+            System.Threading.Tasks.Parallel.For(0, n, options, i =>
+            {
+                for (int s = 0; text[i].Count > 0 && s < (masks[i]?.Length ?? 0); s++)
+                {
+                    masks[i]![s] = masks[i]![s].Count == 0 ? masks[i]![s] : ClassicGeo.DifferenceEx(masks[i]![s], text[i]);
+                }
+            });
+        }
+
+        if (mixed is not null)
+        {
             if (wantLocalZ)
             {
                 localZ = PlanLocalZ(plan, mixed, groups, g0, inputs, groupOwn, masks, ct);
@@ -567,6 +585,11 @@ public static partial class SlicingStages
             // 不收缩的虚拟通道（Local-Z 行、Z 渐变行）照原版保留为虚拟号的涂色区域；组合路径的区域表同样为它们建虚拟号的涂色表项。
             bool[] keep = KeptChannels(mixed, physicalStates);
             masks = CollapseMixed(mixed, masks, g0, physicalStates, keep, maxParallel, ct, out biasGeometry);
+            for (int i = 0; text is not null && biasGeometry is not null && i < n; i++)
+            {
+                biasGeometry[i] = biasGeometry[i] is { } geometry && text[i].Count > 0 ? ClassicGeo.UnionEx(geometry, text[i]) : biasGeometry[i]; // 夹取范围由各通道并成，文字不在任何通道里
+            }
+
             states = masks.Length > 0 && Array.Find(masks, x => x is not null) is { } any ? any.Length : physicalStates;
         }
         var boxes = new PaintSides.Box[]?[n];
@@ -583,6 +606,61 @@ public static partial class SlicingStages
         }
 
         return new PaintInstance(masks, boxes, paintedGroups, voronoiFailures) { PaintedParts = paintedParts, RegionOrder = regionOrder, BiasGeometry = biasGeometry, LocalZ = localZ };
+    }
+
+    /// <summary>
+    /// 各层里不涂色的范围：文字工具做的文字设为修饰体并写明耗材时，按自己的耗材打印（负责人 2026-12-28；原版涂色盖过一切修饰体，已知差异，D-TXT-002 第 8 节）。没有这种文字时为 null。
+    /// 按零件次序累计：文字的截面加进来；排在它之后、自己写了耗材的别的修饰体盖过它，排在它之后的打印零件不受它作用，都从中减去。
+    /// 锥体把文字的一部分改归别的耗材的区域时，那一部分照旧涂色。
+    /// </summary>
+    private static PolygonSet[]? TextSections(SlicePlan plan, IReadOnlyList<SliceRawResult> p3, IReadOnlyDictionary<int, ConicalOverhang.Delta>? cones, List<GroupPlan> groups,
+        System.Threading.Tasks.ParallelOptions options)
+    {
+        if (plan.Settings.Combos?.FilamentModifiers(groups[0].Key.ObjectIndex) is not { } modifiers)
+        {
+            return null;
+        }
+
+        var filaments = new HashSet<FilamentId>(modifiers.Values.Where(m => m.Text).Select(m => m.Filament));
+        var text = new PolygonSet[groups[0].Layers.Count];
+        System.Threading.Tasks.Parallel.For(0, text.Length, options, i =>
+        {
+            var sections = new SortedDictionary<PartIndex, PolygonSet>();
+            foreach (GroupPlan g in groups)
+            {
+                foreach (PartSection s in p3[plan.Layers.Slot(new RegionGroupId(g.Id), i)].Parts)
+                {
+                    if (s.Section.Count > 0 && (s.Role == PartRole.Printable || (s.Role == PartRole.Modifier && modifiers.ContainsKey(s.Part.Value))))
+                    {
+                        sections.TryAdd(s.Part, s.Section); // 每组都切修饰体，截面相同
+                    }
+                }
+            }
+
+            PolygonSet area = PolygonSet.Empty;
+            foreach ((PartIndex part, PolygonSet section) in sections)
+            {
+                if (modifiers.TryGetValue(part.Value, out (FilamentId Filament, bool Text) own) && own.Text)
+                {
+                    area = area.Count == 0 ? section : ClassicGeo.UnionEx(area, section);
+                }
+                else if (area.Count > 0)
+                {
+                    area = ClassicGeo.DifferenceEx(area, section);
+                }
+            }
+
+            if (area.Count > 0 && cones is not null && cones.TryGetValue(plan.Peers[plan.Layers.Slot(new RegionGroupId(groups[0].Id), i)][0], out ConicalOverhang.Delta? cone) && cone.Regions is { } rewritten)
+            {
+                foreach ((_, Interlocking.ComboBeam region) in rewritten.OrderBy(kv => kv.Key, Comparer<Interlocking.ComboKey>.Create(Interlocking.InterlockingStep.CompareKeys)))
+                {
+                    area = filaments.Contains(region.Combo.Filament) || area.Count == 0 ? area : ClassicGeo.DifferenceEx(area, region.Region);
+                }
+            }
+
+            text[i] = area;
+        });
+        return text;
     }
 
     /// <summary>建本实例的 Local-Z 计划〔照 Lix PrintObjectSlice.cpp〕：整物体模式先把外墙耗材为虚拟号的组区域叠到分割上，再按层建计划。层的全部区域之并取分割输入（各组 O 之并，锥体之后）。组的外墙耗材按组的用途耗材。</summary>
@@ -1094,20 +1172,47 @@ public static partial class SlicingStages
         return output;
     }
 
-    /// <summary>物体第一个涂色实例的第一个组的组号（每物体一条 XY 补偿告警的发出者）。</summary>
-    private static int FirstPaintedGroupOfObject(SlicePlan plan, IReadOnlyDictionary<int, PaintInstance> paint, ObjectIndex obj)
+    /// <summary>发"涂色物体不做 XY 补偿"告警的组：XY 补偿非 0 的各涂色物体的第一个涂色实例的第一个组（每物体一条）。副本实例不在 <paramref name="paint"/> 中，涂色与来源相同。</summary>
+    private static HashSet<int> PaintedXyGroups(SlicePlan plan, IReadOnlyDictionary<int, PaintInstance> paint, Func<RegionGroupKey, RegionParameters> parametersOf)
     {
-        int first = int.MaxValue;
+        var first = new SortedDictionary<int, int>(); // 物体 → 组
+        void Add(int id)
+        {
+            int obj = plan.Groups[id].Key.ObjectIndex.Value;
+            first[obj] = first.TryGetValue(obj, out int known) ? Math.Min(known, id) : id;
+        }
+
         foreach (int id in paint.Keys)
         {
-            if (plan.Groups[id].Key.ObjectIndex == obj)
+            Add(id);
+        }
+
+        foreach ((int copy, int source) in plan.Copies?.FirstGroups() ?? [])
+        {
+            if (paint.ContainsKey(source))
             {
-                first = Math.Min(first, id);
+                Add(copy);
             }
         }
 
-        return first;
+        var groups = new HashSet<int>();
+        foreach ((_, int id) in first)
+        {
+            RegionParameters rp = parametersOf(plan.Groups[id].Key);
+            if (rp.XyContourNm != 0 || rp.XyHoleNm != 0)
+            {
+                groups.Add(id);
+            }
+        }
+
+        return groups;
     }
+
+    /// <summary>区域组 <paramref name="g"/> 的第 <paramref name="layer"/> 层单元是否发"涂色物体不做 XY 补偿"告警。</summary>
+    internal static bool EmitsPaintedXyWarning(SlicePlan plan, GroupPlan g, int layer) => layer == 0 && plan.PaintedXyWarnings is { } groups && groups.Contains(g.Id);
+
+    internal static (WarningCode Code, WarningLocation Location, Messages.MessageText Message) PaintedXyWarning(GroupPlan g) =>
+        (SlicingWarnings.XyCompensationPainted, new WarningLocation(g.Key.ObjectIndex, null, g.Key.Instance), Messages.MessageTable.Text("W-SLC-XY-COMP-PAINTED"));
 
     /// <summary>
     /// 一层全部同伴的涂色转移（<see cref="PaintUnit"/> 与互锁梁预算共用）。<paramref name="masks"/> 为空数组时（本层不分割）各同伴原样保留。

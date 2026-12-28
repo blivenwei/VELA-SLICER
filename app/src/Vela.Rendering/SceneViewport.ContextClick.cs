@@ -23,6 +23,9 @@ public sealed partial class SceneViewport
 
     public event Action<ViewportContextRequest>? ModelContextRequested;
 
+    /// <summary>A right click (no drag) while the view shows toolpaths; nothing is picked.</summary>
+    public event Action<Point>? ToolpathContextRequested;
+
     public bool RightButtonDragged => rightGesture == RightGesture.Panning;
 
     private void BeginRightGesture(PointerEventArgs e, PointerPoint point)
@@ -41,13 +44,15 @@ public sealed partial class SceneViewport
         return false;
     }
 
-    private ViewportContextRequest? RightGestureReleased(PointerReleasedEventArgs e)
+    private ViewportContextRequest? RightGestureReleased(PointerReleasedEventArgs e, out Point? toolpaths)
     {
+        toolpaths = null;
         if (e.InitialPressMouseButton != MouseButton.Right || rightGesture == RightGesture.None) return null;
         var clicked = rightGesture != RightGesture.Panning;
         rightGesture = RightGesture.None;
         e.Handled = true;
-        if (!clicked || showToolpaths || paintMode) return null;
+        if (!clicked || paintMode) return null;
+        if (showToolpaths) { toolpaths = e.GetPosition(this); return null; }
         return HitForContext(e.GetPosition(this), rightAlt);
     }
 

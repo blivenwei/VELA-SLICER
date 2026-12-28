@@ -56,8 +56,6 @@ internal sealed record TowerSizingInputs
     /// <summary>塔宽线（试验开关 <c>u1tco_tower_wide_fast_purge</c>）：塔线宽按 Bambu H3C 规则表取，卸料线宽仍按 1.25 × 喷嘴 × ρ。P2、P7t、回退前预检同值。</summary>
     public bool WideTowerLine { get; init; }
 
-    public TowerGenerator Generator { get; init; } = TowerGeneratorSwitch.FromEnvironment;
-
     /// <summary>w_max 所取的喷嘴（nm）：全部已配置物理头的最大喷嘴直径〔Lix〕；w_max = max(RoundHalfUp(1.25 × 本值), 各用到耗材的塔线宽)。P2、P7t、回退前预检同值。</summary>
     public required long WMaxNozzleNm { get; init; }
 

@@ -79,6 +79,13 @@ internal sealed class NormalizedMesh
 
     public int TriangleCount => Ordinals.Length;
 
+    /// <summary>整体平移 XY（D-PERF-011 副本）：规范化只看坐标的次序与精确判定，结果随平移不变，所以只换顶点，其余数组共用。坐标系由调用方另挂。</summary>
+    internal NormalizedMesh Translated(long dx, long dy) =>
+        new(Array.ConvertAll(Vertices, v => new Point3(v.X + dx, v.Y + dy, v.Z)), Triangles, Ordinals, Component, Components, EdgeKinds, Report)
+        {
+            VertexOrigins = VertexOrigins,
+        };
+
     private bool[]? coplanarEdges;
 
     /// <summary>各三角形边是否为共面流形边，首次用到时求一次；并发求出的结果相同，先写入者生效。</summary>

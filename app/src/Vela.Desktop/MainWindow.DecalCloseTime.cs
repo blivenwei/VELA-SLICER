@@ -342,7 +342,7 @@ public sealed partial class MainWindow
             if (unread)
             {
                 Notifications.Push(new Notification { Kind = NotificationKind.Custom, Level = NotificationLevel.Warning, Text = LocalText.Get(DecalSettleListUnread),
-                    Key = "decal-unread", DurationSeconds = NotificationCenter.StandardDuration(NotificationLevel.Important) });
+                    Key = "decal-unread" });
                 decalReadFailedRevision = -1;
                 RequestDecalRead();
             }

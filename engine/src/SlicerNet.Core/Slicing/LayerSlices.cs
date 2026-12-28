@@ -25,7 +25,7 @@ internal sealed class LayerSlices
 
     private readonly HashSet<int> _multi = [];
     private readonly ConcurrentDictionary<(int Obj, int Inst, long Top), Lazy<PolygonSet>> _memo = new();
-    private readonly ConcurrentDictionary<(int Obj, int Inst, int Layer), Lazy<PolygonSet>> _liftMemo = new();
+    private readonly ConcurrentDictionary<(int Obj, int Inst, int Layer, long LineWidthNm), Lazy<PolygonSet>> _liftMemo = new();
 
     /// <summary>象脚层多区域的原版 lslices（<see cref="SliceUnitResult.ElephantFootLslices"/>），按（物体，实例，层顶）。</summary>
     private readonly Dictionary<(int Obj, int Inst, long Top), PolygonSet> _elephantFoot = [];
@@ -287,7 +287,7 @@ internal sealed class LayerSlices
             }
 
             int layer = i;
-            PolygonSet o = _liftMemo.GetOrAdd((key.Item1, key.Item2, layer), _ => new Lazy<PolygonSet>(() =>
+            PolygonSet o = _liftMemo.GetOrAdd((key.Item1, key.Item2, layer, lineWidthNm), _ => new Lazy<PolygonSet>(() =>
             {
                 double w = lineWidthNm;
                 PolygonSet overhangs = Support.ClassicGeo.DifferenceEx(sliceAt(layer), Support.ClassicGeo.OffsetEx(sliceAt(layer - 1), (float)(w * 0.3f)));

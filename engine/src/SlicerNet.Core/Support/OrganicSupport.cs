@@ -80,9 +80,9 @@ internal static class OrganicSupport
 
         SupportPlan placed = Place(p3, p4, env, instances, footprints, parallel.CancellationToken);
         var reports = new List<OrganicSupportReport>(groups.Count);
-        foreach (GroupSupport g in groups)
+        foreach ((ObjectIndex o, InstanceIndex i, GroupSupport g) in ModelVolumeAssembly.PerObject(groups, static g => g.Group))
         {
-            reports.Add(g.Report);
+            reports.Add(g.Report with { ObjectIndex = o, Reference = i });
         }
 
         return new OrganicSupportResult(placed, reports);
@@ -117,8 +117,8 @@ internal static class OrganicSupport
                 copyFeet.Add((moved, Shift(feet[k].Foot, c.ShiftXNm, c.ShiftYNm)));
             }
 
-            instances.Add(new InstanceSupport(group.ObjectIndex, c.Instance, layers));
-            footprints[(group.ObjectIndex.Value, c.Instance.Value)] = copyFeet;
+            instances.Add(new InstanceSupport(c.ObjectIndex, c.Instance, layers));
+            footprints[(c.ObjectIndex.Value, c.Instance.Value)] = copyFeet;
         }
     }
 
@@ -254,22 +254,15 @@ internal static class OrganicSupport
     }
 
     /// <summary>
-    /// 组 <paramref name="k"/> 在 Z 区间 (<paramref name="bottomNm"/>, <paramref name="topNm"/>) 的让位区（该组参照实例的物体坐标）：同盘其他组各副本中与该 Z
-    /// 区间有正长度重叠的支撑层全部区域，
-    /// 换算到本组坐标后求并。同一复用组内各副本互不扣（同一几何的平移，跨实例检查兜底）。没有时为 null。
+    /// 组 <paramref name="k"/> 在 Z 区间 (<paramref name="bottomNm"/>, <paramref name="topNm"/>) 的让位区（该组参照实例的物体坐标）：同盘其他各副本（别组的全部副本、
+    /// 本组中除自己以外的副本）与该 Z 区间有正长度重叠的支撑层全部区域，换算到本组坐标后求并。没有时为 null。
     /// </summary>
     private static PolygonSet? KeepOut(List<GroupBuild> builds, int k, long bottomNm, long topNm, CancellationToken ct)
     {
         GroupBuild b = builds[k];
         var parts = new List<PolygonSet>();
-        for (int j = 0; j < builds.Count; j++)
+        foreach (GroupBuild o in builds)
         {
-            if (j == k)
-            {
-                continue;
-            }
-
-            GroupBuild o = builds[j];
             foreach (SupportLayer l in o.Layers)
             {
                 if (l.PrintZNm - l.ZSpanNm >= topNm || l.PrintZNm <= bottomNm)
@@ -288,6 +281,11 @@ internal static class OrganicSupport
                     {
                         foreach (SupportCopy c in b.Group.Copies)
                         {
+                            if (oc.ObjectIndex == c.ObjectIndex && oc.Instance == c.Instance)
+                            {
+                                continue; // 副本自己
+                            }
+
                             parts.Add(Shift(a.Region, oc.ShiftXNm + o.Frame.X - c.ShiftXNm - b.Frame.X, oc.ShiftYNm + o.Frame.Y - c.ShiftYNm - b.Frame.Y));
                         }
                     }

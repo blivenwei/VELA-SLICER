@@ -85,6 +85,20 @@ public sealed class Polygon
     /// <summary>可信构造：环已是规范形式、孔已按 <see cref="Canonical.CompareRings"/> 排序，不再规范化。只供区域管线使用；数组所有权转移给本实例。</summary>
     internal static Polygon CreateTrusted(Point2[] outer, Point2[][] holes) => new(outer, holes);
 
+    /// <summary>整体平移：环序、起点、孔序不变（规范形式对平移不变）。</summary>
+    internal Polygon Translated(long dx, long dy) => new(Shift(_outer, dx, dy), Array.ConvertAll(_holes, h => Shift(h, dx, dy)));
+
+    internal static Point2[] Shift(ReadOnlySpan<Point2> ring, long dx, long dy)
+    {
+        var moved = new Point2[ring.Length];
+        for (int i = 0; i < moved.Length; i++)
+        {
+            moved[i] = new Point2(ring[i].X + dx, ring[i].Y + dy);
+        }
+
+        return moved;
+    }
+
     /// <summary>外轮廓与孔都满足规范形式，且孔有序。</summary>
     public bool IsCanonical() => !Canonical.HasUnsplitContact(Rings()) && IsCanonical(Canonical.ContactPoints(Rings()));
 
@@ -187,6 +201,10 @@ public sealed class PolygonSet
 
     /// <summary>可信构造：精确后端（P6）的多边形已规范且排序；库直调后端的结果保持库序、不规范。不作规范性断言（精确管线的规范性由其专项测试断言）。</summary>
     internal static PolygonSet CreateTrusted(Polygon[] sorted, PipelineStamp? stamp) => new(sorted) { Stamp = stamp };
+
+    /// <summary>整体平移：多边形、环与顶点的次序不变，管线标记照带。空集返回同一对象。</summary>
+    internal PolygonSet Translated(long dx, long dy) =>
+        _polygons.Length == 0 ? this : new PolygonSet(Array.ConvertAll(_polygons, p => p.Translated(dx, dy))) { Stamp = Stamp };
 
     /// <summary>原版次序容器：多边形保持给定的环、点序与次序，不规范、不排序，任何后端下都不作规范性断言。只供照搬原版、自带 Clipper1 移植的模块（文字引擎 Emboss / EmbossHeal）承载其结果；这些结果从不满足 <see
     /// cref="CreateTrusted"/> 的规范前提。数组所有权转移给本实例。</summary>

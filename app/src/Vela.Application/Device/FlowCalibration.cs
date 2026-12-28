@@ -32,6 +32,30 @@ public sealed record FlowCalibrationRecord(string RecordedAt, string Printer, in
     public double? Difference => PresetK is { } p && p != 0 ? (K - p) / p : null;
 }
 
+public enum FlowCalibrationKind { None, Calibrating, Calibrated, Outdated }
+
+/// <summary>Whether a head's K was measured by the printer: <see cref="FlowCalibrationKind.Calibrated"/> while the last recorded
+/// calibration still holds, <see cref="FlowCalibrationKind.Outdated"/> when the filament or the K changed after it.</summary>
+public sealed record FlowCalibrationState(FlowCalibrationKind Kind, FlowCalibrationRecord? Last = null)
+{
+    /// <param name="head">0-based, as the printer status counts them.</param>
+    public static FlowCalibrationState Of(FlowCalibrationFile file, string printer, PrinterStatusSnapshot? status, int head)
+    {
+        var last = file.Records.Where(r => r.Head == head + 1 && string.Equals(r.Printer, printer, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(r => r.RecordedAt, StringComparer.Ordinal).FirstOrDefault();
+        if (FlowCalibrationConsole.HeadOf(status?.MachineAction) == head + 1) return new(FlowCalibrationKind.Calibrating, last);
+        if (last is null) return new(FlowCalibrationKind.None);
+        // The firmware goes back to the filament's default K whenever the head's filament is changed or edited, also to the same
+        // one: the K the head uses now tells that, the reported filament only where the printer does not report its K.
+        var holds = status?.Heater(PrinterStatusSnapshot.HeaterObjectOf(head))?.PressureAdvance is { } now ? SameK(now, last.K)
+            : last.PrinterFilament is not { } then || status?.Filament(head) is not { } filament || FlowPrinterFilament.Of(filament) == then;
+        return new(holds ? FlowCalibrationKind.Calibrated : FlowCalibrationKind.Outdated, last);
+    }
+
+    /// <summary>The firmware rounds a measured K to six decimals.</summary>
+    internal static bool SameK(double a, double b) => Math.Abs(a - b) < 1e-6;
+}
+
 public sealed record FlowCalibrationFile(int SchemaVersion, FlowCalibrationRecord[] Records)
 {
     public static FlowCalibrationFile Empty { get; } = new(1, []);
@@ -323,26 +347,37 @@ public static partial class FlowCalibrationConsole
 
     [GeneratedRegex(@"start flow calibration for (extruder\d*)\s*$", RegexOptions.CultureInvariant)] private static partial Regex StartLine();
     [GeneratedRegex(@"Got pressure advance:\s*([-+0-9.eE]+)", RegexOptions.CultureInvariant)] private static partial Regex ResultLine();
+    [GeneratedRegex(@"File opened:(.+) Size:\d+\s*$", RegexOptions.CultureInvariant)] private static partial Regex OpenedLine();
 
     /// <summary>The K of head <paramref name="head"/>'s last calibration in <paramref name="messages"/> (chronological): the first
     /// "Got pressure advance: K" after that head's last "start flow calibration for extruder[N]", which must be later than
     /// <paramref name="t0"/> (the last console line when the calibrating state was seen to begin). Null when there is none, when
     /// another calibration starts first, or when the firmware fell back to the default ("flow k is out of range").</summary>
-    public static (double K, DateTimeOffset Time)? FindK(IReadOnlyList<ConsoleMessage> messages, int head, DateTimeOffset t0)
+    public static (double K, DateTimeOffset Time)? FindK(IReadOnlyList<ConsoleMessage> messages, int head, DateTimeOffset t0) =>
+        FindLast(messages, head) is { } found && found.Time > t0 ? (found.K, found.Time) : null;
+
+    /// <summary>The same without a lower time limit, with the file that was printing: the last one opened before the calibration
+    /// started, null when that job had already ended (a calibration from the printer's own menu).</summary>
+    public static (double K, DateTimeOffset Time, string? File)? FindLast(IReadOnlyList<ConsoleMessage> messages, int head)
     {
         var name = head == 1 ? "extruder" : "extruder" + (head - 1).ToString(CultureInfo.InvariantCulture);
         var lines = messages.SelectMany(m => m.Message.Split('\n').Select(l => (m.Time, Text: l.Trim()))).ToArray();
         var start = -1;
+        string? opened = null, file = null;
         for (var i = 0; i < lines.Length; i++)
-            if (StartLine().Match(lines[i].Text) is { Success: true } m && m.Groups[1].Value == name) start = i;
+        {
+            if (OpenedLine().Match(lines[i].Text) is { Success: true } o) opened = o.Groups[1].Value;
+            else if (lines[i].Text.Contains("Exited to idle state", StringComparison.Ordinal)) opened = null;
+            else if (StartLine().Match(lines[i].Text) is { Success: true } m && m.Groups[1].Value == name) { start = i; file = opened; }
+        }
         if (start < 0) return null;
         for (var j = start + 1; j < lines.Length; j++)
         {
             var text = lines[j].Text;
             if (StartLine().IsMatch(text) || text.Contains("flow k is out of range", StringComparison.Ordinal)) return null;
             if (ResultLine().Match(text) is not { Success: true } result) continue;
-            if (lines[j].Time is not { } time || time <= t0) return null;
-            return double.TryParse(result.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var k) && double.IsFinite(k) ? (k, time) : null;
+            if (lines[j].Time is not { } time) return null;
+            return double.TryParse(result.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var k) && double.IsFinite(k) ? (k, time, file) : null;
         }
         return null;
     }
@@ -350,7 +385,8 @@ public static partial class FlowCalibrationConsole
 
 /// <summary>Watches the polled machine state for flow calibration: when a head enters "flow calibrating" the console's last line
 /// time is kept as T0; when it ends, the head's K, if this calibration produced one, is recorded with the filament of the print
-/// this application sent. A calibration whose start was not seen, or a print this application did not send, is not recorded.</summary>
+/// this application sent. A calibration that was not followed (the application was closed, the connection was lost) is taken from
+/// the console afterwards while the head still uses its K. A print this application did not send is not recorded.</summary>
 public sealed class FlowCalibrationWatcher(FlowCalibrationStore store, FlowStartStore starts, Func<DateTimeOffset>? clock = null)
 {
     private readonly Func<DateTimeOffset> clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -376,6 +412,7 @@ public sealed class FlowCalibrationWatcher(FlowCalibrationStore store, FlowStart
         var now = FlowCalibrationConsole.HeadOf(status.MachineAction);
         var first = !seen;
         seen = true;
+        if (first && now is null) { await CatchUpAsync(status, printer, printerHost, readConsole, ct).ConfigureAwait(false); return; }
         if (now == head) return;
         var (ended, endedT0, endedFile, endedFilament) = (head, t0, file, filament);
         head = now; t0 = null; file = null; filament = null;
@@ -387,10 +424,29 @@ public sealed class FlowCalibrationWatcher(FlowCalibrationStore store, FlowStart
             if (console is { } lines) t0 = lines.Select(l => l.Time).OfType<DateTimeOffset>().DefaultIfEmpty(DateTimeOffset.MinValue).Max();
             else Diagnostics.AppLog.Warning("flowcal", "console not read when head " + entered + " started calibrating; this calibration is not recorded");
         }
-        if (ended is { } h && endedT0 is { } since)
+        if (first || (ended is not null && endedT0 is null))
+            await CatchUpAsync(status, printer, printerHost, readConsole, ct).ConfigureAwait(false);
+        else if (ended is { } h && endedT0 is { } since)
             // Only the file seen when the head started: a job that changed meanwhile must not lend its record.
             await RecordAsync(h, since, endedFile, endedFilament, printer, printerHost, readConsole, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Records the calibrations of the console that were not followed. Only those that still hold: the head uses the
+    /// measured K, so the filament the printer reports now is the one that was calibrated.</summary>
+    private async Task CatchUpAsync(PrinterStatusSnapshot status, string printer, string? printerHost, Func<CancellationToken, Task<ImmutableArray<ConsoleMessage>>> readConsole,
+        CancellationToken ct)
+    {
+        var heads = Enumerable.Range(0, PrinterStatusSnapshot.MaximumHeads).Where(h => FlowCalibrationConsole.HeadOf(status.MachineAction) != h + 1)
+            .Select(h => (Head: h + 1, K: status.Heater(PrinterStatusSnapshot.HeaterObjectOf(h))?.PressureAdvance)).Where(x => x.K is not null).ToArray();
+        if (heads.Length == 0 || store.Load() is not { IsSuccess: true, Value: { } file }) return;
+        if (await ReadAsync(readConsole, ct).ConfigureAwait(false) is not { } console) return;
+        foreach (var (h, k) in heads)
+            if (FlowCalibrationConsole.FindLast(console, h) is { File: { } printing } found && FlowCalibrationState.SameK(found.K, k!.Value)
+                && !file.Records.Any(r => r.Printer == printer && r.Head == h && r.K == found.K && r.ConsoleTime == Utc(found.Time)))
+                await AddAsync(h, (found.K, found.Time), found.Time, printing, status.Filament(h - 1), printer, printerHost, ct).ConfigureAwait(false);
+    }
+
+    private static string Utc(DateTimeOffset time) => time.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
 
     private async Task RecordAsync(int h, DateTimeOffset since, string? printing, HeadFilament? printerFilament, string printer, string? printerHost,
         Func<CancellationToken, Task<ImmutableArray<ConsoleMessage>>> readConsole, CancellationToken ct)
@@ -399,16 +455,22 @@ public sealed class FlowCalibrationWatcher(FlowCalibrationStore store, FlowStart
         { Diagnostics.AppLog.Warning("flowcal", "console not read after head " + h + " calibrated; not recorded"); return; }
         if (FlowCalibrationConsole.FindK(console, h, since) is not { } found)
         { Diagnostics.AppLog.Info("flowcal", "head " + h + ": no new calibration result in the console; not recorded"); return; }
+        await AddAsync(h, found, clock(), printing, printerFilament, printer, printerHost, ct).ConfigureAwait(false);
+    }
+
+    private async Task AddAsync(int h, (double K, DateTimeOffset Time) found, DateTimeOffset recordedAt, string? printing, HeadFilament? printerFilament, string printer,
+        string? printerHost, CancellationToken ct)
+    {
         if (starts.Find(printing, printerHost) is not { } start || start.Heads.FirstOrDefault(x => x.Head == h) is not { Slots.Length: > 0 } mapped)
         { Diagnostics.AppLog.Info("flowcal", "head " + h + ": the print was not sent by this application or the head is not in its record; not recorded"); return; }
         // Several slots on the head: only when they share the preset and its K (else the calibrated one is unknown).
         if (mapped.Slots.Any(s => s.Preset.Length == 0) || mapped.Slots.Select(s => (s.Preset, s.PressureAdvance)).Distinct().Count() != 1)
         { Diagnostics.AppLog.Info("flowcal", "head " + h + ": slots with different presets; not recorded"); return; }
         var slot = mapped.Slots[0];
-        var record = new FlowCalibrationRecord(clock().UtcDateTime.ToString("O", CultureInfo.InvariantCulture), printer, h, found.K, slot.Preset,
+        var record = new FlowCalibrationRecord(Utc(recordedAt), printer, h, found.K, slot.Preset,
             string.Join(", ", mapped.Slots.Select(s => s.Colour).Distinct()), slot.PressureAdvance, new(mapped.NozzleDiameter ?? 0, mapped.VolumeType), start.RemoteFileName)
         {
-            PresetEnabled = slot.Enabled, ConsoleTime = found.Time.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), PrinterFilament = FlowPrinterFilament.Of(printerFilament),
+            PresetEnabled = slot.Enabled, ConsoleTime = Utc(found.Time), PrinterFilament = FlowPrinterFilament.Of(printerFilament),
         };
         var added = await store.AddAsync(record, ct).ConfigureAwait(false);
         if (!added.IsSuccess) { Diagnostics.AppLog.Warning("flowcal", "record not written: " + added.ErrorCode + " " + added.Message); return; }

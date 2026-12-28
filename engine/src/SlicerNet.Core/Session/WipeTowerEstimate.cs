@@ -48,6 +48,9 @@ public sealed record WipeTowerPlacement
 
     /// <summary>brim 占位板：顶点（x, y, z 平铺，塔局部 mm）与三角形下标；brim 宽 ≤ 0 时为 null（应答 <c>{}</c>）。</summary>
     public (float[] Vertices, int[] Indices)? Brim { get; init; }
+
+    /// <summary>自动摆塔的位置（D-TWC-011），请求带了 <c>optimalSpacing</c> 且算得出时才有。</summary>
+    public WipeTowerOptimalCorner? Optimal { get; init; }
 }
 
 /// <summary>
@@ -106,13 +109,17 @@ public static class WipeTowerEstimate
         return SessionConfig.ApplyPatch(current, doc.RootElement);
     }
 
+    /// <summary>请求字段 <c>optimalSpacing</c> 合法：0–1000 的有限数（mm）。</summary>
+    public static bool IsOptimalSpacing(JsonElement e) => e.ValueKind == JsonValueKind.Number && e.TryGetDouble(out double v) && v is >= 0 and <= 1000;
+
     /// <summary>
     /// 估算。<paramref name="cfg"/> 为已叠好请求覆盖的配置；<paramref name="x"/>、<paramref name="y"/> 为提议的塔体角点（盘内坐标，缺省取 <c>wipe_tower_x/y[plate]</c>）。
     /// <paramref name="plate"/> 为模型模式的盘号（盘布局同场景摘要 <c>plates</c>）；工程的派生状态（无盘记录、已平移到原点 0、塔位向量已收窄）用 0，
     /// 另以 <paramref name="vectorIndex"/> 报告写回下标。盘号不小于盘数时抛 <see cref="ArgumentOutOfRangeException"/>。
     /// 不可见原因按次序：noFilaments、disabled、singleFilament、noPlate、byObject、emptyPlate、noTower、noPosition。
+    /// <paramref name="optimalSpacing"/>（零件间距，mm）给出时另求自动摆塔的位置 <see cref="WipeTowerPlacement.Optimal"/>（D-TWC-011）。
     /// </summary>
-    public static WipeTowerPlacement Estimate(DocumentState s, SessionConfig cfg, double? x, double? y, int plate = 0, int? vectorIndex = null)
+    public static WipeTowerPlacement Estimate(DocumentState s, SessionConfig cfg, double? x, double? y, int plate = 0, int? vectorIndex = null, double? optimalSpacing = null)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(cfg);
@@ -312,6 +319,29 @@ public static class WipeTowerEstimate
         double configX = xs[plate < xs.Count ? plate : 0], configY = ys[plate < ys.Count ? plate : 0];
         float plateWidth = (float)(bx1 - bx0), plateDepth = (float)(by1 - by0);
         (float cx, float cy, float margin) = TowerEstimate.Place((float)(x ?? configX), (float)(y ?? configY), f, plateWidth, plateDepth, wall, coneAngle);
+        WipeTowerOptimalCorner? optimal = null;
+        if (optimalSpacing is double spacing && !WipeTowerOptimal.LoweredTower(cfg, smooth, wrapping))
+        {
+            var parts = new List<(DocumentObject, DocumentInstance)>();
+            for (int o = 0; o < s.Objects.Length; o++)
+            {
+                for (int i = 0; i < s.Objects[o].Instances.Length; i++)
+                {
+                    if (OnPlate(o, i))
+                    {
+                        parts.Add((s.Objects[o], s.Objects[o].Instances[i]));
+                    }
+                }
+            }
+
+            if (WipeTowerOptimal.Corner(cfg, parts, ox, oy, plateWidth, plateDepth, f, margin, spacing) is (double rawX, double rawY))
+            {
+                (float px, float py, _) = TowerEstimate.Place((float)rawX, (float)rawY, f, plateWidth, plateDepth, wall, coneAngle);
+                bool usable = Math.Abs(px - rawX) <= 1e-3 && Math.Abs(py - rawY) <= 1e-3 && !WipeTowerOptimal.HitsForbidden(cfg, px, py, f, margin, wrapping);
+                optimal = new WipeTowerOptimalCorner(px, py, usable);
+            }
+        }
+
         return new WipeTowerPlacement
         {
             Visible = true,
@@ -330,6 +360,7 @@ public static class WipeTowerEstimate
             PlateDepth = plateDepth,
             Plate = vectorIndex ?? plate,
             Brim = f.BrimWidth > 0 ? BrimSlab(f, wall, coneAngle) : null,
+            Optimal = optimal,
         };
     }
 
@@ -347,7 +378,6 @@ public static class WipeTowerEstimate
         {
             FilamentIds = ids,
             LayerHeight = layer,
-            ConfigLayerHeight = SessionLookup.Number(cfg, "layer_height", 0.08),
             MaxObjectHeight = height,
             PrimeTowerWidth = SessionLookup.Number(cfg, "prime_tower_width", 35),
             PrimeVolume = SessionLookup.Number(cfg, "prime_volume", 45),
@@ -365,7 +395,6 @@ public static class WipeTowerEstimate
             WallGap = SessionLookup.Bool(cfg, "wipe_tower_wall_gap"),
             RammingLineWidthRatio = SessionLookup.Number(cfg, "ramming_line_width_ratio", 1),
             WideTowerLine = ToolChange.TowerWideFastPurge.On,
-            Generator = ToolChange.TowerGeneratorSwitch.FromText(SessionLookup.Text(cfg, Config.U1tcoSwitches.TowerOfficial241Key)),
             PrimeTowerBrimWidth = SessionLookup.Number(cfg, "prime_tower_brim_width", 3),
             FilamentMap = SessionLookup.Numbers(cfg, "filament_map").ConvertAll(v => (int)v),
             FilamentSelfIndex = SessionLookup.Numbers(cfg, "filament_self_index").ConvertAll(v => (int)v),
@@ -432,6 +461,15 @@ public static class WipeTowerEstimate
         w.WriteEndArray();
         w.WriteNumber("height", p.Height);
         w.WriteNumber("margin", (double)p.Margin);
+        if (p.Optimal is { } optimal)
+        {
+            w.WriteStartObject("optimal");
+            w.WriteBoolean("usable", optimal.Usable);
+            w.WriteNumber("x", (double)optimal.X);
+            w.WriteNumber("y", (double)optimal.Y);
+            w.WriteEndObject();
+        }
+
         w.WriteNumber("plate", p.Plate);
         w.WriteNumber("plateDepth", (double)p.PlateDepth);
         w.WriteNumber("plateWidth", (double)p.PlateWidth);

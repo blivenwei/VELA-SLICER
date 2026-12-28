@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using SlicerNet.Core.Config;
-using SlicerNet.Core.Slicing;
 
 namespace SlicerNet.Core.ToolChange.Report;
 
@@ -10,26 +9,22 @@ internal sealed record JobTower(double X, double Y, double WidthMm, double Depth
 /// <summary>作业报告的配置侧输入：P8 在任一开关打开时从配置文本、开关行与换刀计划取得，P9 对最终文件计时扫描后成文。数组按原版取值：<c>get_at</c> 越界取第 0 个，<c>at</c> 越界取给定缺省。</summary>
 internal sealed record JobReportContext(
     IReadOnlyList<double> FilamentDiameterMm,
-    IReadOnlyList<double> FilamentDensity,
     IReadOnlyList<double> NozzleTemperature,
     IReadOnlyList<double> NozzleDiameterMm,
-    IReadOnlyList<bool> FilamentSoluble,
     IReadOnlyList<KeyValuePair<string, string>> Features,
     bool AdaptiveMesh,
     bool NoSparseLayers,
     bool S4Requested,
     TowerS4Report? S4,
-    JobTower? Tower,
-    ObjectTable Objects)
+    JobTower? Tower)
 {
     /// <summary>PRINT_SUMMARY 的 <c>materials_applied</c>（JSON 原文；没有 materials 块为 <c>null</c>）。</summary>
     internal string MaterialsReceipt { get; init; } = "null";
 
-    internal static JobReportContext Of(Func<string, string?> text, ToolchangePlan? plan, IReadOnlyList<KeyValuePair<string, string>> switches, ObjectTable objects)
+    internal static JobReportContext Of(Func<string, string?> text, ToolchangePlan? plan, IReadOnlyList<KeyValuePair<string, string>> switches)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(switches);
-        ArgumentNullException.ThrowIfNull(objects);
         string[] Elements(string key) => text(key) is { } t ? Pipeline.Stages.SupportRuleEval.Elements(t) : [];
         static List<double> Numbers(string[] e)
         {
@@ -44,12 +39,6 @@ internal sealed record JobReportContext(
 
         static bool True(string s) => s.Trim() is "1" or "true";
         bool Flag(string key) => text(key) is { } t && True(t);
-        var soluble = new List<bool>();
-        foreach (string s in Elements("filament_soluble"))
-        {
-            soluble.Add(True(s));
-        }
-
         // 塔位取配置首元素（原版按盘号取，单盘即第 0 个）。
         double First(string key) => Elements(key) is { Length: > 0 } e && ConfigNumber.TryParseDouble(e[0].Trim(), out double v) ? v : 0;
         JobTower? tower = null;
@@ -97,17 +86,14 @@ internal sealed record JobReportContext(
 
         return new JobReportContext(
             Numbers(Elements("filament_diameter")),
-            Numbers(Elements("filament_density")),
             Numbers(Elements("nozzle_temperature")),
             Numbers(Elements("nozzle_diameter")),
-            soluble,
             switches,
             AdaptiveMesh: Flag(GCode.AdaptiveMesh.SwitchKey),
             NoSparseLayers: Flag("wipe_tower_no_sparse_layers") && !(plan?.CompactedFallback ?? false),   // 改打整塔时按整塔报
             S4Requested: plan?.S4Requested ?? false,
             S4: s4,
-            Tower: tower,
-            Objects: objects);
+            Tower: tower);
     }
 
     /// <summary>〔ConfigOptionVector::get_at〕：越界取第 0 个；空表取 <paramref name="empty"/>。</summary>

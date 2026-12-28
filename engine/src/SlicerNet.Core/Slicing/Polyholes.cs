@@ -89,6 +89,11 @@ internal static class Polyholes
                 return; // 有失败单元时阶段整体失败，不做
             }
 
+            if (plan.Copies?.SourceOf(t) >= 0)
+            {
+                continue; // 副本单元在末尾按改写后的来源重填
+            }
+
             RegionGroupKey key = plan.Layers.GroupKey(plan.Layers.UnitOfSlot(t).Group);
             LayerSpec l = plan.Layers.LayerOfSlot(t);
             if (!instances.TryGetValue((key.ObjectIndex.Value, key.Instance.Value), out var layers))
@@ -134,6 +139,7 @@ internal static class Polyholes
         }
 
         // 写回：区域补偿后截面按位置换孔；R^xy、未补偿截面与象脚层 lslices 中与原孔逐点相同的孔一并换（原版"search the clone in layers->slices"）。
+        var changed = new HashSet<int>();
         var efShared = new Dictionary<PolygonSet, PolygonSet>(ReferenceEqualityComparer.Instance);
         for (int t = 0; t < slots.Length; t++)
         {
@@ -168,6 +174,7 @@ internal static class Polyholes
                 regions[k] = new LayerRegion(lr.Descriptor, comp, xy, unc) { FillParts = lr.FillParts };
             }
 
+            changed.Add(t);
             slots[t].Value = new SliceUnitResult(regions, r.YieldSet.ToArray(), r.YieldedDomain) { LocalZ = r.LocalZ, ElephantFootLslices = r.ElephantFootLslices };
         }
 
@@ -190,8 +197,17 @@ internal static class Polyholes
 
                 if (!ReferenceEquals(replaced, ef))
                 {
+                    changed.Add(t);
                     slots[t].Value = new SliceUnitResult(r.Regions.ToArray(), r.YieldSet.ToArray(), r.YieldedDomain) { LocalZ = r.LocalZ, ElephantFootLslices = replaced };
                 }
+            }
+        }
+
+        for (int t = 0; plan.Copies is { } copies && t < slots.Length; t++)
+        {
+            if (changed.Contains(copies.SourceOf(t)))
+            {
+                slots[t].Value = copies.ShiftOf(t).Move(slots[copies.SourceOf(t)].Value!);
             }
         }
     }

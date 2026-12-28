@@ -529,6 +529,7 @@ public sealed partial class MainWindow
         {
             x = 0;
             y = prepareToolbar?.TranslatePoint(new Point(0, prepareToolbar.Bounds.Height), scene) is { } below ? below.Y : 0;
+            y = ClearOfReturnButton(x, y);
         }
         x = Math.Clamp(double.IsFinite(x) ? x : 0, 0, Math.Max(0, scene.Bounds.Width - size.Width));
         y = Math.Clamp(double.IsFinite(y) ? y : 0, 0, Math.Max(0, scene.Bounds.Height - size.Height));

@@ -1,8 +1,9 @@
+using System.Collections.Immutable;
 using System.Globalization;
 
 namespace Vela.Application.Device.Control;
 
-public enum DeviceCommandKind { Pause, Resume, Cancel, SetTemperature, SetFan, SetSpeedFactor, SetLed, Home, Jog, Extrude, LoadFilament, UnloadFilament, SetFilament }
+public enum DeviceCommandKind { Pause, Resume, Cancel, SetTemperature, SetFan, SetSpeedFactor, SetLed, Home, Jog, Extrude, LoadFilament, UnloadFilament, SetFilament, SkipParts }
 
 /// <summary>Filament settings of one head as Snapmaker Orca writes them (colour RRGGBBAA).</summary>
 public sealed record FilamentSetting(string Vendor, string Type, string SubType, string ColorRgba);
@@ -10,6 +11,8 @@ public sealed record FilamentSetting(string Vendor, string Type, string SubType,
 public sealed record DeviceCommand(DeviceCommandKind Kind, string? Target = null, double Value = 0, char Axis = '\0', bool Confirmed = false)
 {
     public FilamentSetting? Filament { get; init; }
+    /// <summary>The printer's names of the parts to skip (<see cref="SkipParts"/>).</summary>
+    public ImmutableArray<string> Parts { get; init; } = [];
     public static DeviceCommand SetFilament(int head, FilamentSetting setting) =>
         new(DeviceCommandKind.SetFilament, head.ToString(CultureInfo.InvariantCulture), head) { Filament = setting };
     public static DeviceCommand Pause() => new(DeviceCommandKind.Pause);
@@ -26,6 +29,10 @@ public sealed record DeviceCommand(DeviceCommandKind Kind, string? Target = null
     public static DeviceCommand Extrude(int head, double millimetres) => new(DeviceCommandKind.Extrude, head.ToString(CultureInfo.InvariantCulture), millimetres);
     /// <summary>U1 feeder load / unload of head 0..3 (firmware AUTO_FEEDING); only sent when confirmed.</summary>
     public static DeviceCommand Load(int head, bool confirmed) => new(DeviceCommandKind.LoadFilament, head.ToString(CultureInfo.InvariantCulture), head, Confirmed: confirmed);
+    /// <summary>Skips parts of the running file <paramref name="file"/> for the rest of the print; only sent when confirmed (the printer
+    /// has no way back in the app).</summary>
+    public static DeviceCommand SkipParts(string? file, ImmutableArray<string> parts, bool confirmed) =>
+        new(DeviceCommandKind.SkipParts, file, parts.Length, Confirmed: confirmed) { Parts = parts };
     public static DeviceCommand Unload(int head, bool confirmed) => new(DeviceCommandKind.UnloadFilament, head.ToString(CultureInfo.InvariantCulture), head, Confirmed: confirmed);
 
     public override string ToString() => Kind + (Target is null ? "" : " " + Target) + (Axis == '\0' ? "" : " " + Axis)
@@ -36,7 +43,7 @@ public enum GateRefusal
 {
     None, Disconnected, Stale, NotReady, Busy, PrintActive, NotPrinting, NotPaused, NeedsConfirmation, UnknownTarget, LimitUnknown,
     OutOfRange, NotHomed, AxisLimitUnknown, AtAxisLimit, TooCold, InvalidValue, NotSupported, ActiveHeadOff, NotActiveHead,
-    FilamentNotLoaded, OfficialFilament,
+    FilamentNotLoaded, OfficialFilament, NoPartInformation, LastPart, SkipUnconfirmed, JobChanged,
 }
 
 /// <summary>What is sent: a POST to <see cref="Path"/> with <see cref="Script"/> as G-code, or, when <see cref="Path"/> is
@@ -60,7 +67,7 @@ public sealed record GateDecision(bool Allowed, GateRefusal Refusal, string Reas
 /// Klipper "ready". Pause / resume / cancel follow the print state (cancel only when confirmed). Speed, fans, light and temperature
 /// setpoints are allowed while printing, but the active head is never switched off mid-print. Homing, jogging, extruding and
 /// load/unload only on an idle printer with a known print state; extrude / load also need min_extrude_temp, can_extrude and the
-/// active head. Jogs stay inside the reported axis limits, at most 50 mm per step. Pure: same command + snapshot + time = same
+/// active head. Parts are skipped only in the running file they were chosen from, and never the last one. Jogs stay inside the reported axis limits, at most 50 mm per step. Pure: same command + snapshot + time = same
 /// decision.</summary>
 public static partial class DeviceCommandGate
 {
@@ -94,6 +101,8 @@ public static partial class DeviceCommandGate
             case DeviceCommandKind.Cancel:
                 if (!printing && !paused) return GateDecision.Refuse(GateRefusal.NotPrinting, "no print to stop");
                 return command.Confirmed ? Allow(DeviceRequest.CancelPath, null) : GateDecision.Refuse(GateRefusal.NeedsConfirmation, "stopping needs a confirmation");
+            case DeviceCommandKind.SkipParts:
+                return printing || paused ? SkipParts(command, status) : GateDecision.Refuse(GateRefusal.NotPrinting, "no print is running");
             case DeviceCommandKind.SetSpeedFactor:
             {
                 double percent = Math.Round(command.Value);
@@ -194,6 +203,25 @@ public static partial class DeviceCommandGate
         if (present.Official == true) return GateDecision.Refuse(GateRefusal.OfficialFilament, "official filament is read from its tag");
         return Script("SET_PRINT_FILAMENT_CONFIG CONFIG_EXTRUDER='" + head.ToString(CultureInfo.InvariantCulture) + "' FILAMENT_TYPE='" + f.Type
             + "' FILAMENT_SUBTYPE='" + f.SubType + "' FILAMENT_COLOR_RGBA='" + f.ColorRgba.ToUpperInvariant() + "' SAVE='1' VENDOR='" + f.Vendor + "'");
+    }
+
+    /// <summary>False for a part name Klipper's parameter parser would cut or misread.</summary>
+    public static bool IsSendablePartName(string name) => !name.Any(c => char.IsControl(c) || c is '"' or '\\' or '#' or '*' or ';');
+
+    /// <summary>Klipper's EXCLUDE_OBJECT, one line per part. Names come from the printer's own list; a name Klipper's parameter parser
+    /// would cut or misread is refused.</summary>
+    private static GateDecision SkipParts(DeviceCommand command, PrinterStatusSnapshot status)
+    {
+        if (status.Parts.IsDefaultOrEmpty) return GateDecision.Refuse(GateRefusal.NoPartInformation, "the file has no part labels");
+        if (command.Target is null || command.Target != status.Filename) return GateDecision.Refuse(GateRefusal.JobChanged, "the printer prints another file");
+        var left = status.Parts.Where(p => !p.Skipped).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        if (left.Count <= 1) return GateDecision.Refuse(GateRefusal.LastPart, "only one part is left");
+        var names = command.Parts.IsDefault ? [] : command.Parts.Distinct(StringComparer.Ordinal).ToList();
+        if (names.Count == 0 || names.Any(n => !left.Contains(n))) return GateDecision.Refuse(GateRefusal.UnknownTarget, "unknown or already skipped part");
+        if (names.Count >= left.Count) return GateDecision.Refuse(GateRefusal.LastPart, "one part must stay; stop the print instead");
+        if (!names.All(IsSendablePartName)) return GateDecision.Refuse(GateRefusal.NotSupported, "part name cannot be sent");
+        if (!command.Confirmed) return GateDecision.Refuse(GateRefusal.NeedsConfirmation, "skipping needs a confirmation");
+        return Script(string.Join('\n', names.Select(n => "EXCLUDE_OBJECT NAME=\"" + n + "\"")));
     }
 
     private static GateDecision Jog(DeviceCommand command, PrinterStatusSnapshot status, PrinterLimits? limits)

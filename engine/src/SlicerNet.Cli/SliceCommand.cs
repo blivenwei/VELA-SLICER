@@ -723,7 +723,8 @@ internal sealed record BackendResult(
     Core.ToolChange.TowerRelocation? TowerRelocation = null,
     Core.Pipeline.ShrinkReport? Shrinkage = null,
     BackendDimCal? DimCal = null,
-    string? OutputName = null);
+    string? OutputName = null,
+    string? OutputNamePattern = null);
 
 /// <summary>尺寸校准的后端结论：回报、能否证明套用表没有改变作业（失败时据此决定是否不带表重切）、校准路径自身是否内部不一致（兜底原因 <c>internal-mismatch</c>）。</summary>
 internal sealed record BackendDimCal(Core.Pipeline.DimensionCalibrationReport? Report, bool ProvenUnchanged, bool InternalMismatch);
@@ -1104,6 +1105,11 @@ internal static class RunReport
         if (backend?.OutputName is { } outputName)
         {
             json.Key("output_name").String(outputName);
+        }
+
+        if (backend?.OutputNamePattern is { } outputNamePattern)
+        {
+            json.Key("output_name_pattern").String(outputNamePattern);
         }
 
         json.Key("result").String(exitCode switch

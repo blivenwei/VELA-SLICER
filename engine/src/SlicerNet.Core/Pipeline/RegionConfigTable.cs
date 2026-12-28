@@ -8,6 +8,7 @@ using SlicerNet.Core.Mdl;
 using SlicerNet.Core.Mdl.ThreeMf;
 using SlicerNet.Core.Model;
 using SlicerNet.Core.Slicing;
+using SlicerNet.Core.Text;
 using ImportReport = SlicerNet.Core.Config.ImportReport;
 
 namespace SlicerNet.Core.Pipeline;
@@ -38,6 +39,7 @@ internal sealed class RegionConfigTable : IRegionCombos
     private readonly Dictionary<int, VolumeRegionEntry[][]> _volumeRegions = [];
     private readonly Dictionary<(int Obj, int Part, int Range, string Mods, int Filament), ComboResult> _painted = [];
     private readonly Dictionary<int, List<(ComboResult Combo, int Painted)>> _paintRegions = [];
+    private readonly Dictionary<int, SortedDictionary<int, (FilamentId Filament, bool Text)>> _filamentModifiers = [];
     private readonly Dictionary<(int Entry, int Obj, int Part), int> _taggedEntries = [];
     private readonly Dictionary<int, (int Object, int Part)> _entryPart = [];
 
@@ -116,6 +118,14 @@ internal sealed class RegionConfigTable : IRegionCombos
         !_objectsSplit.Contains(obj.Value) && _entriesOfObject.TryGetValue(obj.Value, out SortedSet<int>? set) && set.Count == 1 && set.Min != 0
             ? new RegionConfigRef(set.Min)
             : null;
+
+    bool IRegionCombos.SameEntries(ObjectIndex a, ObjectIndex b) =>
+        a == b
+        || (_entriesOfObject.TryGetValue(a.Value, out SortedSet<int>? x) && _entriesOfObject.TryGetValue(b.Value, out SortedSet<int>? y) && x.SetEquals(y)
+            && _paintRegions.GetValueOrDefault(a.Value, []).SequenceEqual(_paintRegions.GetValueOrDefault(b.Value, []))
+            && _filamentModifiers.GetValueOrDefault(a.Value, []).SequenceEqual(_filamentModifiers.GetValueOrDefault(b.Value, [])));
+
+    IReadOnlyDictionary<int, (FilamentId Filament, bool Text)>? IRegionCombos.FilamentModifiers(ObjectIndex obj) => _filamentModifiers.GetValueOrDefault(obj.Value);
 
     public bool EmptyVolumeEntry(RegionConfigRef entry) =>
         entry.Index >= 0 && entry.Index < _entries.Count && IsEmptyVolume(_entries[entry.Index].Effective);
@@ -238,6 +248,128 @@ internal sealed class RegionConfigTable : IRegionCombos
 
     public IReadOnlyList<(ComboResult Combo, int Painted)> PaintRegions(ObjectIndex obj) =>
         _paintRegions.TryGetValue(obj.Value, out List<(ComboResult Combo, int Painted)>? list) ? list : [];
+
+    /// <summary>
+    /// 两张表第一处不同的名字，相同时为 null（D-PERF-012 3.3）：表项的键值由各阶段的读取记录比，这里只比表项的展开布局与表的结构；
+    /// 直接读表项键的 <see cref="EmptyVolumeEntry"/> 按表项逐个求值比较；<see cref="ComboResult.SparseDensityPercent"/> 只用来在同一物体的组合之间比大小，比次序。
+    /// <see cref="ObjectRegionPitch"/> 只有 P2 读（经 <see cref="SupportInputs.ObjectRegionPitch"/>），不比。
+    /// </summary>
+    internal static string? Difference(RegionConfigTable a, RegionConfigTable b)
+    {
+        if (!SliceBase.Each(a._entries, b._entries, static (x, y) => x.SameLayout(y)) || !SliceBase.Items(a._entryClass, b._entryClass))
+        {
+            return "entries";
+        }
+
+        for (int e = 0; e < a._entries.Count; e++)
+        {
+            if (a.EmptyVolumeEntry(new RegionConfigRef(e)) != b.EmptyVolumeEntry(new RegionConfigRef(e)))
+            {
+                return nameof(EmptyVolumeEntry);
+            }
+        }
+
+        if (!SliceBase.Pairs(a._combos, b._combos, SameCombo) || !SliceBase.Pairs(a._painted, b._painted, SameCombo)
+            || !SliceBase.Pairs(a._paintRegions, b._paintRegions, static (x, y) => SliceBase.Each(x, y, static (p, q) => p.Painted == q.Painted && SameCombo(p.Combo, q.Combo))))
+        {
+            return "combos";
+        }
+
+        if (!SameDensityOrder(a, b))
+        {
+            return "density order";
+        }
+
+        if (!SliceBase.Pairs(a._intervals, b._intervals, SliceBase.Items) || !SliceBase.Pairs(a._rangeHeights, b._rangeHeights, SliceBase.Items)
+            || !SliceBase.Pairs(a._layerProfiles, b._layerProfiles, SliceBase.Items) || !SliceBase.Pairs(a._minLayers, b._minLayers, Same) || !SliceBase.Pairs(a._objectLayers, b._objectLayers, Same))
+        {
+            return "layers";
+        }
+
+        if (!a._inertModifiers.SetEquals(b._inertModifiers) || !SliceBase.Pairs(a._objectEntries, b._objectEntries, Same) || !a._usedEntries.SetEquals(b._usedEntries)
+            || !SliceBase.Pairs(a._entriesOfObject, b._entriesOfObject, Sets) || !a._objectsSplit.SetEquals(b._objectsSplit) || !a._objectsWithCombos.SetEquals(b._objectsWithCombos)
+            || !SliceBase.Pairs(a._taggedEntries, b._taggedEntries, Same) || !SliceBase.Pairs(a._entryPart, b._entryPart, Same)
+            || !SliceBase.Pairs(a._filamentModifiers, b._filamentModifiers, static (x, y) => x.SequenceEqual(y)))
+        {
+            return "objects";
+        }
+
+        if (!SliceBase.Pairs(a._objectSpeeds, b._objectSpeeds, static (x, y) => SliceBase.Pairs(x, y, static (p, q) => p == q)))
+        {
+            return "object speeds";
+        }
+
+        if (!SliceBase.Pairs(a._filaments, b._filaments, SliceBase.Items) || !SliceBase.Pairs(a._regionOrder, b._regionOrder, static (x, y) => SliceBase.Pairs(x, y, Same))
+            || !SliceBase.Pairs(a._volumeRegions, b._volumeRegions, SliceBase.Lists) || !SliceBase.Pairs(a._outerWalls, b._outerWalls, Sets))
+        {
+            return "regions";
+        }
+
+        if (!SliceBase.Each(a.ObjectFilaments, b.ObjectFilaments, Sets) || !SliceBase.Each(a.ObjectRoleFilaments, b.ObjectRoleFilaments, Sets)
+            || !SliceBase.Each(a.ObjectOwnRoleFilaments, b.ObjectOwnRoleFilaments, Sets) || !SliceBase.Each(a.ObjectOtherRoleFilaments, b.ObjectOtherRoleFilaments, Sets))
+        {
+            return "object filaments";
+        }
+
+        return a.DifferingRegionKeys.SetEquals(b.DifferingRegionKeys) && SliceBase.Items(a.ModifierBlockers, b.ModifierBlockers) && SliceBase.Items(a.SpiralMultiMaterial, b.SpiralMultiMaterial)
+            && SliceBase.Items(a.LayerErrors, b.LayerErrors) && SliceBase.SameReasons(a.ExtruderReasons, b.ExtruderReasons) && SliceBase.SameReasons(a.RangeReasons, b.RangeReasons)
+            ? null : "reasons";
+
+        static bool Same<T>(T x, T y) => EqualityComparer<T>.Default.Equals(x, y);
+
+        static bool Sets(SortedSet<int> x, SortedSet<int> y) => x.SetEquals(y);
+
+        static bool SameCombo(ComboResult x, ComboResult y) => x with { SparseDensityPercent = 0 } == y with { SparseDensityPercent = 0 };
+    }
+
+    // 同一物体任意两个组合的密度大小关系在两张表里相同（SlicingStages.Combos 只取一组里密度最大的，相等取前者）。
+    private static bool SameDensityOrder(RegionConfigTable a, RegionConfigTable b)
+    {
+        var pairs = new SortedDictionary<int, HashSet<(double A, double B)>>();
+        void Add(int obj, double x, double y)
+        {
+            if (!pairs.TryGetValue(obj, out HashSet<(double, double)>? set))
+            {
+                pairs.Add(obj, set = []);
+            }
+
+            set.Add((x, y));
+        }
+
+        foreach (KeyValuePair<(int Obj, int Part, int Range, string Mods), ComboResult> kv in a._combos)
+        {
+            Add(kv.Key.Obj, kv.Value.SparseDensityPercent, b._combos[kv.Key].SparseDensityPercent);
+        }
+
+        foreach (KeyValuePair<(int Obj, int Part, int Range, string Mods, int Filament), ComboResult> kv in a._painted)
+        {
+            Add(kv.Key.Obj, kv.Value.SparseDensityPercent, b._painted[kv.Key].SparseDensityPercent);
+        }
+
+        foreach (KeyValuePair<int, List<(ComboResult Combo, int Painted)>> kv in a._paintRegions)
+        {
+            for (int k = 0; k < kv.Value.Count; k++)
+            {
+                Add(kv.Key, kv.Value[k].Combo.SparseDensityPercent, b._paintRegions[kv.Key][k].Combo.SparseDensityPercent);
+            }
+        }
+
+        foreach (HashSet<(double A, double B)> set in pairs.Values)
+        {
+            foreach ((double x, double y) in set)
+            {
+                foreach ((double p, double q) in set)
+                {
+                    if (x.CompareTo(p) != y.CompareTo(q))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>P1 的输入（M4Inputs 内部给出）。</summary>
     internal sealed record BuildInput(
@@ -428,6 +560,21 @@ internal sealed class RegionConfigTable : IRegionCombos
                 {
                     table._inertModifiers.Add((o, p));
                 }
+            }
+
+            // 文字工具做的文字写明了耗材时，涂色不盖过它（与原版不同，D-TXT-002 第 8 节）；别的修饰体照原版被涂色盖过。
+            if (paintObject && modifiers.Exists(m => modExtruder[m] is not null && BambuTextInfo.Of(obj.Parts[m].Emboss) is not null))
+            {
+                var own = new SortedDictionary<int, (FilamentId Filament, bool Text)>();
+                foreach (int m in modifiers)
+                {
+                    if (modExtruder[m] is { } filament)
+                    {
+                        own.Add(m, (filament, BambuTextInfo.Of(obj.Parts[m].Emboss) is not null));
+                    }
+                }
+
+                table._filamentModifiers[o] = own;
             }
 
             // 高度范围：每个范围一份区域键文档与 extruder；layer_height 照原版改层高。

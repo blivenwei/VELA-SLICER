@@ -7311,32 +7311,6 @@
    }
   },
   {
-   "code": "E-SELFCHECK.unload_short",
-   "channel": "warning",
-   "severity": "warning",
-   "syntax": "named",
-   "template": "unload of toolchange #{k} wrote {written} mm³, {pct}% less than required; the official 2.4.1 tower generator stops at the top of the unload box the same way",
-   "params": [
-    {
-     "name": "k",
-     "type": "int"
-    },
-    {
-     "name": "written",
-     "type": "number"
-    },
-    {
-     "name": "pct",
-     "type": "number"
-    }
-   ],
-   "spec": "ADR-057 4.2、8.1；D-TCO-033 第 13.2、17 节",
-   "blocks_print": false,
-   "origin": {
-    "kind": "slicernet"
-   }
-  },
-  {
    "code": "E-SLC-BOOLEAN-UNAVAILABLE.crossing",
    "channel": "error",
    "severity": "error",

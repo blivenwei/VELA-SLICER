@@ -89,6 +89,11 @@ internal static class InterlockingStep
         var planned = new SortedDictionary<(int Obj, int Inst), List<GroupPlan>>();
         foreach (GroupPlan g in plan.Groups)
         {
+            if (plan.IsCopy(g))
+            {
+                continue; // 副本取来源的结果
+            }
+
             if (g.Planned is not null)
             {
                 // 按区域合层的实例已在细层影子规划上做过，这里只保留原版的拒切条件（见下）。

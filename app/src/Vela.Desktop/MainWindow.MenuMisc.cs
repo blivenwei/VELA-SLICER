@@ -148,7 +148,7 @@ public sealed partial class MainWindow
         if (busy || closing) return;
         var side = PrimitiveSide();
         if (side <= 0 || !(await PrepareWorkspaceNavigationAsync()).IsSuccess || busy || closing) return;
-        if (TransformsPending) await FlushTransformsAsync();
+        if (SceneSettling) await FlushTransformsAsync();
         using var cancel = new CancellationTokenSource();
         busy = true; UpdateAvailability();
         BeginPlateProgress("Add Primitive", indeterminate: true, cancel.Cancel);

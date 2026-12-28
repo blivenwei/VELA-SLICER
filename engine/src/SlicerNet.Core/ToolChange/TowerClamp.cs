@@ -146,7 +146,7 @@ internal static class TowerClampPlanner
             plateObjects.Add(new PlateObject(o.Index, o.Name, h, objectLayers.TryGetValue(o.Index.Value, out long ho) ? ho : null));
         }
 
-        if (Footprint(cfg, scene, plateObjects, filamentCount, mixed, out _, lixEstimate: true) is not ({ } f, { } inputs))
+        if (Footprint(cfg, scene, plateObjects, filamentCount, mixed, out _) is not ({ } f, { } inputs))
         {
             return null;
         }
@@ -175,8 +175,7 @@ internal static class TowerClampPlanner
     /// 本盘塔的估算〔Lix PartPlate.cpp <c>estimate_wipe_tower_footprint</c>〕：本盘耗材、塔耗材补位、最薄层高与最高物体。
     /// 塔夹取与换床平移共用。本盘耗材读不出时为 null。
     /// </summary>
-    /// <param name="lixEstimate">按 Lix 的估算（不看内部开关；切片前夹回用）。</param>
-    internal static (TowerFootprintEstimate Footprint, TowerEstimateInputs Inputs)? Footprint(EffectiveConfig cfg, Scene scene, IReadOnlyList<PlateObject> objects, int filamentCount, Mixed.MixedSlicing? mixed, out int plateFilamentCount, bool lixEstimate = false)
+    internal static (TowerFootprintEstimate Footprint, TowerEstimateInputs Inputs)? Footprint(EffectiveConfig cfg, Scene scene, IReadOnlyList<PlateObject> objects, int filamentCount, Mixed.MixedSlicing? mixed, out int plateFilamentCount)
     {
         plateFilamentCount = 0;
         if (PlateFilaments(scene, cfg, mixed?.Total ?? filamentCount) is not { } plateFilaments)
@@ -242,7 +241,6 @@ internal static class TowerClampPlanner
         {
             FilamentIds = ids,
             LayerHeight = layer,
-            ConfigLayerHeight = Scalar(cfg, "layer_height", 0.08),
             MaxObjectHeight = maxHeight,
             PrimeTowerWidth = Scalar(cfg, "prime_tower_width", 35),
             PrimeVolume = Scalar(cfg, "prime_volume", 45),
@@ -265,7 +263,6 @@ internal static class TowerClampPlanner
             WallGap = Bool(cfg, "wipe_tower_wall_gap"),
             RammingLineWidthRatio = Scalar(cfg, "ramming_line_width_ratio", 1),
             WideTowerLine = TowerWideFastPurge.On,
-            Generator = TowerGeneratorSwitch.FromText(Text(cfg, Config.U1tcoSwitches.TowerOfficial241Key)),
             PrimeTowerBrimWidth = Scalar(cfg, "prime_tower_brim_width", 3),
             FilamentMap = Ints(cfg, "filament_map"),
             FilamentSelfIndex = Ints(cfg, "filament_self_index"),
@@ -282,7 +279,7 @@ internal static class TowerClampPlanner
             FilamentDiameter = OrDefault(Floats(cfg, "filament_diameter"), 1.75),
             FilamentChangeLength = OrDefault(Floats(cfg, "filament_change_length"), 10),
         };
-        return (lixEstimate ? TowerEstimate.FootprintLix(inputs) : TowerEstimate.Footprint(inputs), inputs);
+        return (TowerEstimate.Footprint(inputs), inputs);
     }
 
     /// <summary>

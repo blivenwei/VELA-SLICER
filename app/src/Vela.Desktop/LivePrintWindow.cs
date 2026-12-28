@@ -71,6 +71,31 @@ internal sealed class LivePrintWindow : Window
     public Func<string, LivePrintSource?> Resolve => resolve;
     public PrinterAddress Printer => printer;
     public event Action? CameraStartRequested;
+    private readonly Button skipParts = new() { Name = "LiveSkipParts", MinWidth = 42, MinHeight = 36, Padding = new Thickness(0), Background = Brushes.Transparent,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(ViewNavigator.CubeSize + 8 + 92, 0, 0, 20), IsEnabled = false };
+    /// <summary>The part of the running print under a point of the 3D view (the printer's name), null for none.</summary>
+    internal Func<Point, string?>? PartAt { get; set; }
+    /// <summary>Skip parts was asked for: with the part right-clicked, or null from the button.</summary>
+    public event Action<string?>? SkipPartsRequested;
+    internal ContextMenu? PartMenu { get; private set; }
+
+    /// <summary>Whether parts can be skipped now; <paramref name="reason"/> says why not.</summary>
+    public void SetSkipParts(bool allowed, string? reason)
+    {
+        skipParts.IsEnabled = allowed;
+        skipParts.Opacity = allowed ? 1 : 0.45;
+        ToolTip.SetTip(skipParts, allowed ? LocalText.Get("Skip parts") : reason);
+        ToolTip.SetShowOnDisabled(skipParts, true);
+    }
+
+    private void OpenPartMenu(Point at)
+    {
+        if (closed || !skipParts.IsEnabled || PartAt?.Invoke(at) is not { } part) return;
+        var item = new MenuItem { Name = "LiveSkipThisPart", Header = LocalText.Get("Skip this part…") };
+        item.Click += (_, _) => SkipPartsRequested?.Invoke(part);
+        PartMenu = new ContextMenu { Items = { item } };
+        PartMenu.Open(viewport);
+    }
 
     public LivePrintWindow(PrinterAddress printer, Func<string, LivePrintSource?> resolve, Action<SceneViewport> configureBed)
     {
@@ -111,6 +136,11 @@ internal sealed class LivePrintWindow : Window
         ToolTip.SetTip(cameraView, LocalText.Get("Camera view"));
         cameraView.Click += (_, _) => ShowCameraView();
         scene.Children.Add(cameraView);
+        skipParts.Content = ShellStyles.Icon("print_control_partskip", 26);
+        skipParts.Classes.Add("tool");
+        skipParts.Click += (_, _) => SkipPartsRequested?.Invoke(null);
+        scene.Children.Add(skipParts);
+        viewport.ToolpathContextRequested += OpenPartMenu;
         viewport.PreviewChanged += summary => Dispatcher.UIThread.Post(() => { if (!closed) { overlay.Update(summary); overlay.IsVisible = true; } });
         waitBar = new Border
         {

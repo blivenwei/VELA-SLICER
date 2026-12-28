@@ -1,0 +1,20 @@
+{
+  "schema": "orca.ui_supplement/1",
+  "feature": "process-options",
+  "messages": {
+    "This is the height for each layer. Smaller layer heights give greater accuracy but longer printing time.\nWhile a preferred layer height is set for any extruder (printer settings), the object layer height is derived from the preferred layer heights - the finest one - and the global value is locked here.": "每一層的高度。層高越小，精度越高，但列印時間越長。\n如果在印表機設定裡給任一噴頭設了偏好層高，模型的層高就取其中最小的一個，這裡的全域值會鎖定。",
+    "Expand the first raft or support layer to improve bed plate adhesion, -1 means auto": "擴展筏層和支撐的首層可以改善和熱床的黏附，-1 表示自動",
+    "Minimum Support Contact Area": "最小支撐接觸面面積",
+    "Lower values generate more support contact surfaces.": "數值越小，產生的支撐接觸面越多。",
+    "Brim chamfer": "Brim 倒角",
+    "Enable gradual layer-by-layer reduction of the brim around the prime tower. This creates a chamfered/tapered effect, reducing material usage while maintaining first layer adhesion.": "換料塔周圍的 Brim 逐層收窄，形成倒角，既保持首層附著力，又節省線材。",
+    "Max chamfer width": "倒角最大寬度",
+    "Maximum width of the chamfer zone measured from the tower perimeter. The brim will reduce within this distance. Larger values create a more gradual taper but take more layers to complete.": "倒角區域的最大寬度，從塔的外輪廓量起，Brim 在這個範圍內逐層收窄。數值越大，過渡越平緩，但需要更多層才能收完。",
+    "Wall gap": "外牆缺口",
+    "Create small gaps in the wipe tower outer wall at tool change entry points. The first extrusion path after a filament change will enter through the gap, leaving the filament blob on the gap edge instead of on the outer wall surface.": "在換料塔外牆的換料入口處留出小缺口。換料後的第一條擠出路徑從缺口進入，把殘料留在缺口邊緣，而不是外牆表面。",
+    "Preheat delta temperature": "預熱溫度差",
+    "Allow user to set the Preheat temperature. If target temperature is 220 and Preheat delta temperature is -30, then the preheat temperature will be 190": "設定預熱溫度與目標溫度的差值。例如目標溫度為 220、差值為 -30 時，預熱溫度為 190。",
+    "This is  the number of layers of top paint penetration.": "頂面塗色穿透的層數。",
+    "This is the number of layers of bottom paint penetration.": "底面塗色穿透的層數。"
+  }
+}

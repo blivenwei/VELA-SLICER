@@ -147,6 +147,8 @@ public sealed partial class EditorSession
         Guid? requestId = null, Action<WorkerResponse, ProjectReadAuthority>? onPublished = null, Func<CancellationToken, Task>? afterPublishedAsync = null,
         TransformFlushBinding? flush = null, Action<WorkerResponse>? onReply = null)
     {
+        // A prime tower on its way to its place moves the revision; a synchronisation of moves is part of that placement.
+        if (flush is null) await TowersPlaced;
         if (!worker.IsClosed && !IsWorkerUnresponsive) projectGeometryRecoveryBlocked = false;
         var start = Document.Snapshot();
         if (start.ProjectAuthority is not { } startAuthority) return new(ErrorCode.InvalidArgument, "No complete project is loaded.");
@@ -157,6 +159,8 @@ public sealed partial class EditorSession
         // Restore point of the state before the change: the one it already has, else a new capture; a refused capture leaves no undo.
         var existing = Document.CurrentRestorePoint(start.Revision);
         var undoable = existing != Guid.Empty && projectRestorePoints.Any(x => x.Binding.SnapshotId == existing);
+        // The new point takes the place of one from before the prime tower was placed: it stays when the change fails.
+        var replaced = Document.OlderRestorePoint(start.Revision) != Guid.Empty;
         ProjectHistorySnapshot? fresh = null;
         if (!undoable)
         {
@@ -173,7 +177,7 @@ public sealed partial class EditorSession
         var tApply = System.Diagnostics.Stopwatch.GetTimestamp();
         var changed = await ApplyProjectChangeAsync(start.Revision, change, undoable, rebaseline, ct, reprojectGeometry, requestId, onPublished, afterPublishedAsync, flush, onReply);
         EditStage("apply (total)", tApply);
-        if (!changed.IsSuccess && fresh is not null && !projectGeometryRecoveryBlocked)
+        if (!changed.IsSuccess && fresh is not null && !replaced && !projectGeometryRecoveryBlocked)
         {
             var kept = projectRestorePoints.Where(x => !ReferenceEquals(x, fresh)).ToArray();
             projectRestorePoints.Clear();

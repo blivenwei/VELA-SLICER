@@ -41,6 +41,8 @@ public sealed class LayerToolChanges
         return items.Count == 0 ? null : new LayerToolChanges([.. items]);
     }
 
+    internal bool SameAs(LayerToolChanges other) => _items.AsSpan().SequenceEqual(other._items);
+
     public FilamentId? At(long topNm)
     {
         double z = topNm / 1e6;

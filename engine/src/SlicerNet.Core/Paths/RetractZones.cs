@@ -103,6 +103,9 @@ public sealed class RetractZones
         return byOwner.Count == 0 && density.Count == 0 ? Empty : new RetractZones(byOwner, density);
     }
 
+    /// <summary>放掉逐空驶的记忆表：输出留给下一次切片时（D-PERF-012）不带着它，免得每切一次多一批端点。</summary>
+    internal void ForgetTravels() => _memo.Clear();
+
     /// <summary>本层自动抬升的悬垂区（各实例层顶在原版 z 范围内各层的 loverhangs），按需求出；null 时没有。</summary>
     private Lazy<IReadOnlyList<PolygonSet>>? _liftOverhangs;
 

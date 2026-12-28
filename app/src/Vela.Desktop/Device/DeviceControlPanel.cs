@@ -576,6 +576,10 @@ internal sealed class DeviceControlPanel : UserControl
         GateRefusal.FilamentNotLoaded => LocalText.Get("Current filament not loaded, please load filament first"),
         GateRefusal.OfficialFilament => LocalText.Get("Official filament is identified by its tag and cannot be edited."),
         GateRefusal.NotActiveHead => LocalText.Get("Only the head in use can extrude; change the tool on the printer first."),
+        GateRefusal.NoPartInformation => LocalText.Get("This file has no part information, so parts cannot be skipped."),
+        GateRefusal.LastPart => LocalText.Get("Only one part is left. Use Stop to end the print."),
+        GateRefusal.SkipUnconfirmed => LocalText.Get("Earlier skipped parts are not confirmed yet; with these, no part might be left. Wait, or use Stop to end the print."),
+        GateRefusal.JobChanged => LocalText.Get("The printer is printing something else now."),
         _ => "",
     };
 }

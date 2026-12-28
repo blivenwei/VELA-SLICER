@@ -68,7 +68,7 @@ internal static class SessionSliceCheck
             errors.Add(new Error("scene", decalFailed, null));
         }
 
-        Outcome checkedPlate = Staged(DecalDerivation.Refresh(state), null, state.Config.ToJson(), 1, multi ? activePlate : null, importSpaceIndices: false, null, standalone, cancellation);
+        Outcome checkedPlate = Staged(DecalDerivation.Refresh(state), null, state.MixConfig.ToJson(), 1, multi ? activePlate : null, importSpaceIndices: false, null, standalone, cancellation);
         SessionBedTypeCheck.Outcome others = SessionBedTypeCheck.Model(state, activePlate, skipActive: true);
         var blocked = new List<ulong>(others.Blocked);
         if (checkedPlate.Bed.Active?.Refusal is not null)

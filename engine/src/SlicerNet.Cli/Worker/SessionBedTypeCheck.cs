@@ -60,7 +60,7 @@ internal static class SessionBedTypeCheck
         {
             foreach (int p in wanted)
             {
-                if (Check(bytes, "model.3mf", state.Config.ToJson(), p + 1) is not { } r)
+                if (Check(bytes, "model.3mf", state.MixConfig.ToJson(), p + 1) is not { } r)
                 {
                     continue;
                 }

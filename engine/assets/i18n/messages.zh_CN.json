@@ -1121,10 +1121,6 @@
    "en": "wipe of toolchange #{k} wrote {written} mm³, {pct}% less than required; the baseline original (Lix 3bd21e04) writes the same amount here",
    "text": "第 #{k} 次换头的擦拭只写了 {written} mm³，比要求少 {pct}%；对照的原版切片软件（Lix 3bd21e04）在这里写的量相同"
   },
-  "E-SELFCHECK.unload_short": {
-   "en": "unload of toolchange #{k} wrote {written} mm³, {pct}% less than required; the official 2.4.1 tower generator stops at the top of the unload box the same way",
-   "text": "第 #{k} 次换头的卸料只写了 {written} mm³，比要求少 {pct}%；官方 2.4.1 的塔生成器在卸料框顶也是这样停下"
-  },
   "E-SELFCHECK.retract_overlap": {
    "en": "filament {filament} advanced only {advance} mm between tool change #{k} and its previous one, less than its tool-change retraction of {retract} mm, which the slicer's plan did not foresee; the original slicer has no such check",
    "text": "耗材 {filament} 在第 #{k} 次换头与它上一次换头之间只前进了 {advance} mm，少于换头回抽量 {retract} mm，切片规划没有预见到；原版切片软件不做这项检查"

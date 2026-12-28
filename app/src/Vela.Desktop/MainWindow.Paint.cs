@@ -347,6 +347,7 @@ public partial class MainWindow
         if (paintStroke is not null || PaintOperation is { IsCompleted: false }) return new(ErrorCode.Busy, false, "A paint stroke is running.");
         var choices = FilamentChoices();
         if (choices.Count < 2) return new(ErrorCode.InvalidArgument, false, SingleFilamentPaintHint);
+        await editor.TowersPlaced;
         var task = editor.SetPaintStatesAsync(objectIndex, volumeIndex, states, keepZero, choices.Max(x => x.Index));
         PaintOperation = task;
         var result = await task;

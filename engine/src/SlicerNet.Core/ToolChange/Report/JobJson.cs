@@ -6,14 +6,14 @@ using System.Text;
 namespace SlicerNet.Core.ToolChange.Report;
 
 /// <summary>作业报告的 JSON 值：照原版 <c>nlohmann::json</c> 的 <c>dump(-1)</c> 写法〔Core JobReport.cpp〕：对象的键按 UTF-8
-/// 字节序，逗号与冒号后无空格；整数不带小数点；浮点为最短往返写法（见 <see cref="Lane.LaneReport.NlohmannNumber"/>）；非 ASCII 字符原样，控制字符按 <c>\uXXXX</c>；不加行尾。</summary>
+/// 字节序，逗号与冒号后无空格；整数不带小数点；浮点为最短往返写法（见 <see cref="NlohmannNumber"/>）；非 ASCII 字符原样，控制字符按 <c>\uXXXX</c>；不加行尾。</summary>
 internal abstract class JobJson
 {
     internal static JobJson Null { get; } = new Leaf("null");
 
     internal static JobJson Int(long v) => new Leaf(v.ToString(CultureInfo.InvariantCulture));
 
-    internal static JobJson Num(double v) => new Leaf(Lane.LaneReport.NlohmannNumber(v));
+    internal static JobJson Num(double v) => new Leaf(NlohmannNumber(v));
 
     internal static JobJson Bool(bool v) => new Leaf(v ? "true" : "false");
 
@@ -154,5 +154,59 @@ internal abstract class JobJson
         }
 
         sb.Append('"');
+    }
+
+    /// <summary>
+    /// nlohmann::json 的浮点写法（grisu2 最短往返位数 + format_buffer，min_exp = −4、max_exp = 15）：小数点位置 n 在 (−4, 15] 内写定点、整数值补 ".0"，
+    /// 否则写 <c>d.ddde±XX</c>（指数至少两位）；零写 <c>0.0</c>。
+    /// </summary>
+    internal static string NlohmannNumber(double v)
+    {
+        if (!double.IsFinite(v))
+        {
+            return "null";
+        }
+
+        if (v == 0)
+        {
+            return double.IsNegative(v) ? "-0.0" : "0.0";
+        }
+
+        (ulong d, int e10) = Numerics.ShortestDecimal.Shortest(v);
+        string digits = d.ToString(CultureInfo.InvariantCulture);
+        int k = digits.Length, n = k + e10;
+        var sb = new StringBuilder(32);
+        if (v < 0)
+        {
+            sb.Append('-');
+        }
+
+        if (k <= n && n <= 15)
+        {
+            sb.Append(digits).Append('0', n - k).Append(".0");
+        }
+        else if (n > 0 && n <= 15)
+        {
+            sb.Append(digits, 0, n).Append('.').Append(digits, n, k - n);
+        }
+        else if (n > -4 && n <= 0)
+        {
+            sb.Append("0.").Append('0', -n).Append(digits);
+        }
+        else
+        {
+            sb.Append(digits[0]);
+            if (k > 1)
+            {
+                sb.Append('.').Append(digits, 1, k - 1);
+            }
+
+            int e = n - 1;
+            sb.Append('e').Append(e < 0 ? '-' : '+');
+            int a = Math.Abs(e);
+            sb.Append(a < 10 ? "0" + a.ToString(CultureInfo.InvariantCulture) : a.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return sb.ToString();
     }
 }

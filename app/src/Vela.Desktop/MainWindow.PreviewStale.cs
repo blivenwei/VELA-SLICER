@@ -52,7 +52,7 @@ public sealed partial class MainWindow
         status.Text = LocalText.Get(PreviewOutdatedText);
         Notifications.Push(new Notification
         {
-            Kind = NotificationKind.SliceOutdated, Level = NotificationLevel.Warning,
+            Kind = NotificationKind.SliceOutdated, Level = NotificationLevel.Warning, DurationSeconds = 0,   // the page is empty until the next slice
             Text = LocalText.Get(PreviewOutdatedText), Hypertext = LocalText.Get(PreviewOutdatedSliceText),
             Action = () => { _ = ResliceOutdatedPreviewPlate(); return true; },
         });

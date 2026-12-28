@@ -111,7 +111,6 @@ public sealed partial class MainWindow
         var show = !closing && IsPreviewMode && views.Count > 1;
         plateToolbar.IsVisible = show;
         plateToolbarItems.Children.Clear();
-        if (tcoResultsCard is not null) tcoResultsCard.Margin = new Thickness(8 + PlateToolbarWidth, 8, 0, 48);
         if (!show) { RefreshAllPlatesStats(views, false); return; }
         RefreshPlatePictures();
         var active = editor.ActivePlateIndex;
