@@ -7,8 +7,8 @@ namespace Vela.Rendering;
 // Modifier-like volumes in the prepare view, drawn as official Orca 2.4.1: every non-part volume is a translucent GLVolume with
 // is_modifier set, drawn in the Transparent pass after the opaque scene (blended, depth tested and written, back faces culled, sorted
 // far to near by view-space box). Here each draws its nearest surface (DrawNearestSurface), which for closed meshes is what culling
-// the back faces leaves.
-// No outside-the-bed shading for them. A click (and Alt+click) hits them like parts; painting, the surface tools and the decal tool
+// the back faces leaves. Each keeps its type's colour when selected (Bambu GLVolume::set_render_color); the outline marks the selection.
+// No outside-the-bed shading for them. A click hits them like parts and selects the volume itself; painting, the surface tools and the decal tool
 // pick model parts only.
 // Decal-generated volumes draw here like the others; while the text and shapes tool edits, its mesh preview (SetMeshPreview) hides
 // them or draws them at a stand-in matrix in this pass too. HiddenVolume is left for owners that hide some (none at present).
@@ -97,7 +97,7 @@ public sealed partial class SceneViewport
     /// <summary>The transparent pass over the scene's vertex buffer: each translucent mesh far to near, its nearest surface blended.</summary>
     private unsafe void RenderVolumes(GlInterface gl, Matrix4x4 matrix, Matrix4x4 view)
     {
-        int[] first; byte[] layers; bool[] flags, movingFlags; Vector3 offset; Matrix4x4[]? deltas; bool plain;
+        int[] first; byte[] layers; bool[] flags, movingFlags; Vector3 offset; Matrix4x4[]? deltas;
         List<(int Mesh, float Depth)> order = [];
         // The parts of a selected object are drawn lifted by SelectedLift: a volume of that object takes that lift on top of VolumeLift.
         HashSet<(int, int)> liftedCopies = [];
@@ -105,7 +105,7 @@ public sealed partial class SceneViewport
         var preview = DecalPreviewFrame().Preview;
         lock (paintGate)
         {
-            first = meshFirstVertex; layers = DrawnLayers(); flags = selectedMeshes; movingFlags = movingMeshes; offset = moveOffset; deltas = sceneDeltas; plain = selectionPlain;
+            first = meshFirstVertex; layers = DrawnLayers(); flags = selectedMeshes; movingFlags = movingMeshes; offset = moveOffset; deltas = sceneDeltas;
             if (!layers.Contains((byte)1) || first.Length != layers.Length + 1 || flags.Length != layers.Length) return;
             for (var m = 0; m < flags.Length && m < scene.Count; m++)
                 if (flags[m]) liftedCopies.Add((scene[m].ObjectIndex, scene[m].InstanceIndex));
@@ -140,13 +140,13 @@ public sealed partial class SceneViewport
         SetOutsideCheck(false);
         UniformRecolor(null);
         UniformDecalProjection(gl, null, -1);
+        if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, 0);
         var moving = offset != Vector3.Zero;
         foreach (var (mesh, _) in order)
         {
             var selected = flags[mesh];
             var type = scene.Count > mesh ? scene[mesh].VolumeType : 2;
             if (glUniform1f != null && alphaLocation >= 0) glUniform1f(alphaLocation, SceneGeometry.VolumeStyle(type).Alpha);
-            if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, selected && !plain ? 1 : 0);
             UniformMoveOffset(moving && mesh < movingFlags.Length && movingFlags[mesh] ? offset : Vector3.Zero);
             if (preview is not null && preview.Meshes.TryGetValue(mesh, out var standIn) && standIn is { } s) UniformMeshMatrix(gl, BakedTransforms.Of(deltas, mesh) * s);
             else UniformMeshPreview(gl, mesh, selected, deltas);
@@ -162,7 +162,6 @@ public sealed partial class SceneViewport
         }
         SetRangeOffset(gl, null, false);
         if (glUniform1f != null && alphaLocation >= 0) glUniform1f(alphaLocation, 1);
-        if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, 0);
         UniformMoveOffset(Vector3.Zero);
         UniformTransformPreview(gl, false);
         gl.Disable(0x0BE2);

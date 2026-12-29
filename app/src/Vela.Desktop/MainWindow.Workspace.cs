@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     private Grid workspaceRoot = null!;
     private Control? workspaceNavigation, workspaceTopbar, workspaceProjectStrip;
     private Window? presentationOwner;
-    private bool presentationActive = true, workspaceAttached, workspaceSceneDirty, workspaceLanguageDirty, workspaceSelectionDirty, pendingWorkspacePreview;
+    private bool presentationActive = true, workspaceAttached, workspaceSceneDirty, workspaceLanguageDirty, workspaceSelectionDirty, pendingWorkspacePreview, workspacePlateViewPending;
     private long presentationGeneration;
     private string? workspaceTaskStatus;
     private double workspaceTaskProgress;
@@ -244,6 +244,7 @@ public sealed partial class MainWindow
             workspaceSceneDirty = false; workspaceTcoRefreshNeeded = false; RefreshScene();
         }
         else if (workspaceTcoRefreshNeeded) { workspaceTcoRefreshNeeded = false; QueueTcoContextRefresh(); }
+        if (workspacePlateViewPending) { workspacePlateViewPending = false; viewport.LookAtPlate(); }
         if (pendingTowerPresentation is { } tower) { pendingTowerPresentation = null; tower(); }
         if (workspaceLanguageDirty) { workspaceLanguageDirty = false; OnLanguageChanged(); }
         if (workspaceSelectionDirty) { workspaceSelectionDirty = false; ApplySelection(); }

@@ -1326,7 +1326,7 @@ slicer-cli plate select <plate>
 
 Tags: `mutating` (**changes the project or the app**)
 
-Select a plate like clicking it in the plate bar.
+Select a plate like clicking it in the plate bar. On the Preview page the view turns to the plate, as after that click.
 
 | Argument | Required | Form | Meaning |
 |---|---|---|---|

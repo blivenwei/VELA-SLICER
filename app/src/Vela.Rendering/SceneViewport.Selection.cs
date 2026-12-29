@@ -4,8 +4,9 @@ using Vela.Contracts;
 
 namespace Vela.Rendering;
 
-// Selection drawing: a selected volume uses its colour brightened in HSL lightness by 0.25 (the scene shader does it per draw range,
-// uniform "highlight"); the selection's bounding box is white corner brackets, three segments per corner, each 0.2 of the box size long.
+// Selection drawing: the outline and fill over the scene (SceneViewport.Silhouette.cs), and white corner brackets around the selection's
+// box, three segments per corner, each 0.2 of the box size long. A selected volume keeps its colour; only where the outline cannot be
+// drawn is it brightened, in HSL lightness by 0.25 (the scene shader does it per draw range, uniform "highlight").
 // A selected volume wins the depth test over coplanar faces of other volumes. Bambu / Orca draw selected volumes first with GL_LESS,
 // which keeps exact ties only; rounding noise of coplanar triangles still shows as stripes. Here the selected ranges are drawn with a
 // small polygon offset toward the viewer (SelectedLift) (known difference: Bambu leaves the stripes).
@@ -89,15 +90,15 @@ public sealed partial class SceneViewport
         ((baseOffset?.Factor ?? 0) + (selected ? SelectedLift.Factor : 0), (baseOffset?.Units ?? 0) + (selected ? SelectedLift.Units : 0));
 
     /// <summary>A buffer laid out per scene mesh (<paramref name="first"/>: each mesh's first vertex, then the end) in runs of equally drawn
-    /// meshes: selected runs brightened (and displaced while dragged), runs partly outside the print volume shaded; the scene and the paint
-    /// overlays alike. With <paramref name="segments"/> each mesh range draws as its segments (mesh, start, count -> start, count, override
+    /// meshes: selected runs displaced while dragged (and brightened without the outline), runs partly outside the print volume shaded; the
+    /// scene and the paint overlays alike. With <paramref name="segments"/> each mesh range draws as its segments (mesh, start, count -> start, count, override
     /// colour; null keeps the buffer's colour). <paramref name="deltas"/>: per mesh the matrix from the buffer's world to the current one
     /// (BakedTransforms), applied before the pending matrix and the handle preview. <paramref name="baseOffset"/>: the caller's polygon
     /// offset, in effect again on return; the selected ranges add SelectedLift to it.</summary>
     private unsafe void DrawRanges(GlInterface gl, int[] first, int total, Func<int, int, int, IEnumerable<(int Start, int Count, uint? Color)>>? segments,
         Matrix4x4[]? deltas, (float Factor, float Units)? baseOffset)
     {
-        bool[] flags, movingFlags; byte[] partly, layers; Vector3 offset; bool plain;
+        bool[] flags, movingFlags; byte[] partly, layers; Vector3 offset; bool plain; var brighten = silhouetteUnavailable;
         lock (paintGate) { flags = selectedMeshes; movingFlags = movingMeshes; partly = meshPartlyInside; offset = moveOffset; layers = DrawnLayers(); plain = selectionPlain; }
         // Modifier-like volumes (layer 1) draw later in the transparent pass, hidden ones (2) not at all.
         var layered = layers.Length == flags.Length && layers.Any(x => x != 0);
@@ -125,7 +126,7 @@ public sealed partial class SceneViewport
                 }
                 var kind = Kind(mesh);
                 SetRangeOffset(gl, baseOffset, (kind & 1) != 0);
-                if (highlightLocation >= 0) glUniform1i(highlightLocation, (kind & 1) != 0 && !plain && standIn is null && !Overridden(mesh) ? 1 : 0);
+                if (highlightLocation >= 0) glUniform1i(highlightLocation, brighten && (kind & 1) != 0 && !plain && standIn is null && !Overridden(mesh) ? 1 : 0);
                 UniformCutColor((kind & 1) != 0 && standIn is null);
                 UniformMoveOffset((kind & 4) != 0 ? offset : Vector3.Zero);
                 SetOutsideCheck((kind & 2) != 0 && !plain);
@@ -183,7 +184,7 @@ public sealed partial class SceneViewport
             if (count > 0 && (kind & 8) == 0)
             {
                 SetRangeOffset(gl, baseOffset, (kind & 1) != 0);
-                glUniform1i(highlightLocation, (kind & 1) != 0 && !plain ? 1 : 0);
+                glUniform1i(highlightLocation, brighten && (kind & 1) != 0 && !plain ? 1 : 0);
                 UniformCutColor((kind & 1) != 0);
                 UniformMoveOffset((kind & 4) != 0 ? offset : Vector3.Zero);
                 SetOutsideCheck((kind & 2) != 0 && !plain);
@@ -201,7 +202,8 @@ public sealed partial class SceneViewport
 
     private unsafe void RenderSelectionBox(GlInterface gl, Matrix4x4 matrix)
     {
-        if (flatProgram == 0 || SelectionFrameHidden) return;
+        // the assembly view marks the selection with the yellow outline alone (GLCanvas3D.cpp 3208)
+        if (flatProgram == 0 || SelectionFrameHidden || assemblyView && !silhouetteUnavailable) return;
         float[] lines; bool upload;
         lock (paintGate) { lines = selectionLines; upload = selectionLinesDirty; selectionLinesDirty = false; }
         if (selectionVertexArray == 0) { selectionVertexArray = gl.GenVertexArray(); selectionVertexBuffer = gl.GenBuffer(); upload = true; }
@@ -254,7 +256,7 @@ public sealed partial class SceneViewport
         leftPress = position; leftDragged = false; leftOnModel = false;
         if (paintMode) return;
         var ray = PickRayAt(position);
-        var hit = ShownPick(position, volumes: true);   // a modifier-like volume selects its instance, with Alt itself
+        var hit = ShownPick(position, volumes: true);   // a modifier-like volume is selected itself, a part's instance
         var picked = -1;
         var towerDistance = ray is { } r ? WipeTowerHit(r, out picked) : null;
         // The nearer of the model and the tower placeholder takes the click; the picked plate's tower becomes the current one.
@@ -272,7 +274,7 @@ public sealed partial class SceneViewport
         {
             leftOnModel = true;
             if (towerSelected) { towerSelected = false; RequestNextFrameRendering(); }
-            var already = MeshSelected(h);
+            var already = PressKeepsSelection(h);
             var keys = e.KeyModifiers;
             ModelPicked?.Invoke(h, (keys & (Avalonia.Input.KeyModifiers.Control | Avalonia.Input.KeyModifiers.Meta)) != 0,
                 (keys & Avalonia.Input.KeyModifiers.Alt) != 0);
@@ -280,6 +282,17 @@ public sealed partial class SceneViewport
             if ((keys & Avalonia.Input.KeyModifiers.Alt) == 0 && !CtrlTurnsView(keys))
                 ArmMove(h, position, requiresThreshold: !already, shift: (keys & Avalonia.Input.KeyModifiers.Shift) != 0);
         }
+    }
+
+    /// <summary>What was pressed is selected and stays the selection, so a drag may start at once. A modifier-like volume of a selected
+    /// object becomes the selection by the press: it moves only past the threshold (known difference: the original moves it with the first
+    /// pixel, GLCanvas3D.cpp 6076-6080, and a click could shift a text).</summary>
+    private bool PressKeepsSelection(PaintHit hit)
+    {
+        if (!MeshSelected(hit)) return false;
+        lock (paintGate)
+            return scene.FirstOrDefault(m => m.ObjectIndex == hit.ObjectIndex && m.VolumeIndex == hit.VolumeIndex) is not { IsModelPart: false }
+                || !scene.Where((m, i) => m.IsModelPart && i < selectedMeshes.Length && selectedMeshes[i]).Any();
     }
 
     /// <summary>With a tool open Ctrl keeps a press on a model or tower for the camera (GLCanvas3D.cpp 6111).</summary>

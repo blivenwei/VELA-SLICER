@@ -636,14 +636,8 @@ public sealed partial class MainWindow : Window
         header.Name = SectionHeaderName(ProcessSection); header.Margin = new Thickness(0);
         var modes = (StackPanel)header.Children[^1];
         var extraOptions = new StackPanel { Spacing = 12, Margin = new Thickness(12), MinWidth = 280 };
-        var scopeButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
-        scopeButtons.Children.Add(CreateReadonlyPlateScopeButton(false)); scopeButtons.Children.Add(CreateReadonlyPlateScopeButton(true));
-        var scopeSurface = new Panel();
-        processScopeIndicator = new SelectionIndicator(scopeSurface, ShellStyles.PrimaryButton, liquid: true);
-        scopeSurface.Children.Add(processScopeIndicator); scopeSurface.Children.Add(scopeButtons);
-        scopeSurface.HorizontalAlignment = HorizontalAlignment.Left;
-        var scopeControl = new Border { Child = scopeSurface, Background = ThemePalette.Brush("#EEEEEE"), Name = "ProcessControls",
-            CornerRadius = new CornerRadius(13), Padding = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
+        (var scopeControl, processScopeIndicator) = SegmentTrack(CreateReadonlyPlateScopeButton(false), CreateReadonlyPlateScopeButton(true));
+        scopeControl.Name = "ProcessControls";
         var visibilityControl = CreateParameterModeSwitch();
         scopeControl.PointerReleased += (_, e) => e.Handled = true;
         visibilityControl.PointerReleased += (_, e) => e.Handled = true;

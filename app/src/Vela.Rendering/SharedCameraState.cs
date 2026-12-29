@@ -46,6 +46,12 @@ public sealed class SharedCameraState
         Distance*=Math.Sqrt(2*.707*.707);
         backward=Vector3.Normalize(new Vector3(0,-1,1)); freeRight=null; Target=settled;
     }
+    /// <summary>The plate view onto <paramref name="target"/>; the zoom stays (PartPlateList::select_plate_view).</summary>
+    public void SelectPlateView(Vector3 target)
+    {
+        if(!CameraBounds.IsFinite(target)) throw new ArgumentOutOfRangeException(nameof(target));
+        settled=target; SelectPlateView();
+    }
     /// <summary>The view as it is now (the assembly view has a camera of its own; ours keeps the prepare view's and gives it back on
     /// leaving).</summary>
     public CameraPose Save() => new(Target,Distance,Zoom,backward,freeRight,settled);

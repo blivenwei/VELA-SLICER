@@ -877,6 +877,7 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         RenderVolumes(gl, matrix, view);   // Transparent pass: modifier-like volumes over the opaque scene
         RenderDecalSolid(gl, matrix, view, 1);   // its engraved cavity / inlay modifier, translucent like the volumes
         RenderWipeTower(gl, matrix, view, real: bedView.AfterOpaqueScene ? false : null);
+        RenderSilhouette(gl, matrix, target, width, height);   // what is selected, through all that is in front of it
         RenderCutPlane(gl, matrix, view);
         RenderStretchPlanes(gl, matrix, view);
         RenderSelectionBox(gl, matrix);
@@ -890,6 +891,7 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         gl.UseProgram(0);
         gl.Disable(0x0B71);
         gl.BindBuffer(0x8892, 0);
+        OpaqueFrame(gl);
         EndMsaa(gl, target, fb, width, height);   // the pixels read below are the resolved frame in fb
         var drawnMatrix = matrix;   // a copy: the lambda below cannot capture the matrix whose address was passed to GL
         // the first scene frame is the first that draws the whole buffer (not one of a chunked upload)
@@ -907,6 +909,19 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
                     + "; framebuffer pixel at viewport centre " + ReadPixel(width / 2, height / 2)
                     + ", at model centre " + ReadPixel((int)((clip.X / clip.W + 1) * .5 * width), (int)((clip.Y / clip.W + 1) * .5 * height));
             });
+    }
+
+    /// <summary>Every pixel of the frame opaque again. What was blended over the scene (modifiers, the wipe tower, planes) left an alpha
+    /// below 1 there, and the window's compositor, which takes the view for a premultiplied image, laid that much of the window's white
+    /// over it: a yellow modifier came out pale.</summary>
+    private unsafe void OpaqueFrame(GlInterface gl)
+    {
+        if (glColorMask == null) glColorMask = (delegate* unmanaged<byte, byte, byte, byte, void>)gl.GetProcAddress("glColorMask");
+        if (glColorMask == null) return;
+        glColorMask(0, 0, 0, 1);
+        gl.ClearColor(0, 0, 0, 1);
+        gl.Clear(0x4000);
+        glColorMask(1, 1, 1, 1);
     }
 
     /// <summary>The camera for geometry in the preview's bed coordinates drawn at <paramref name="origin"/>: a point p is
@@ -937,7 +952,7 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
     }
     protected override void OnOpenGlDeinit(GlInterface gl) => Release(gl);
     protected override void OnOpenGlLost()
-    { ReleasePreviewContext(lost: true); ReleaseDecalPreview(null); ReleaseDecalSolid(null); ReleaseWireframe(null); ReleaseSurfaceText(null); ReleaseTransformGizmo(null); ReleaseMeasurement(null); ReleaseMeasureSolids(null); ReleaseRotateRings(null); ReleaseFlattenPlanes(null); ReleaseCutPlane(null); ReleaseStretchPlanes(null); ReleasePaint(null); ReleasePlateControls(null); ReleaseBed(null); ReleaseSelection(null); ReleaseWipeTower(null); ReleaseToolhead(null); ReleaseMsaa(null); msaaUnavailable = false; program = vertexBuffer = vertexArray = depthBuffer = 0; depthWidth = depthHeight = 0; dirty = true; ForgetSceneUpload(); }
+    { ReleasePreviewContext(lost: true); ReleaseDecalPreview(null); ReleaseDecalSolid(null); ReleaseWireframe(null); ReleaseSurfaceText(null); ReleaseTransformGizmo(null); ReleaseMeasurement(null); ReleaseMeasureSolids(null); ReleaseRotateRings(null); ReleaseFlattenPlanes(null); ReleaseCutPlane(null); ReleaseStretchPlanes(null); ReleasePaint(null); ReleasePlateControls(null); ReleaseBed(null); ReleaseSelection(null); ReleaseSilhouette(null); ReleaseWipeTower(null); ReleaseToolhead(null); ReleaseMsaa(null); msaaUnavailable = false; program = vertexBuffer = vertexArray = depthBuffer = 0; depthWidth = depthHeight = 0; dirty = true; ForgetSceneUpload(); }
 
     private void Release(GlInterface gl)
     {
@@ -956,6 +971,7 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         ReleasePlateControls(gl);
         ReleaseBed(gl);
         ReleaseSelection(gl);
+        ReleaseSilhouette(gl);
         ReleaseWipeTower(gl);
         ReleaseToolhead(gl);
         ReleasePaint(gl);

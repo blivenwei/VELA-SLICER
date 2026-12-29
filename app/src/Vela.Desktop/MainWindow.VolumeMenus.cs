@@ -106,7 +106,9 @@ public sealed partial class MainWindow
         var choices = VolumeTypeChoice.Choices(textOrSvg);
         var chosen = await (VolumeTypePrompt ?? ShowVolumeTypeDialogAsync)(choices, VolumeTypeChoice.Initial(current, textOrSvg));
         if (VolumeTypeChoice.Outcome(current, chosen) is not { } type || type >= choices.Count || closing) return;
-        await RunVolumeEditAsync(ct => editor.ChangeVolumeTypeAsync(item.ObjectIndex, item.VolumeIndex, (VolumeType)type, ct), SceneOperation.ChangeVolumeType);
+        // The volumes are sorted by type: the row of the volume, which stays selected, may have moved within its object.
+        if (await RunVolumeEditAsync(ct => editor.ChangeVolumeTypeAsync(item.ObjectIndex, item.VolumeIndex, (VolumeType)type, ct), SceneOperation.ChangeVolumeType)
+            && editor.Selection.Items is [{ VolumeIndex: >= 0 } moved]) ShowObjectTreeRow($"ObjectRow_{moved.ObjectIndex}_{moved.VolumeIndex}");
     }
 
     /// <summary>Caption "Choose part type", message "Type:", a read-only list 190 wide starting at the current type, OK and Cancel.

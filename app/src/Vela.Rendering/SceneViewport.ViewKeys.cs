@@ -49,4 +49,15 @@ public sealed partial class SceneViewport
         autoFit = null;
         RequestNextFrameRendering();
     }
+
+    /// <summary>The view onto a plate picked in the preview: the plate view (front, raised 45 degrees) onto the middle of the selected
+    /// plate, at the zoom the user has (PartPlateList::select_plate_view, D-UI-032).</summary>
+    public void LookAtPlate()
+    {
+        if (bedBounds is not { } bed) return;
+        ViewShortcutPicked?.Invoke();   // a running navigator animation must not take the view back
+        Camera.SelectPlateView(new System.Numerics.Vector3(bed.Center.X, bed.Center.Y, 0));
+        autoFit = null;
+        RequestNextFrameRendering();
+    }
 }

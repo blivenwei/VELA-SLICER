@@ -62,9 +62,7 @@ public sealed partial class MainWindow
         if(objects)readonlyObjectsModeButton=button;else readonlyGlobalModeButton=button;
 
         button.Name = objects ? "ProcessScopeObjects" : "ProcessScopeGlobal";
-        button.Classes.Add("process-segment");
-        button.MinWidth = 0; button.MinHeight = 24; button.FontSize = 12; button.Padding = new Avalonia.Thickness(6, 1);
-        button.CornerRadius = new Avalonia.CornerRadius(12);
+        StyleSegment(button);
         RefreshReadonlyPlateScopeAvailability();return button;
 
     }

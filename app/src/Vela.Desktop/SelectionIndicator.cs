@@ -18,11 +18,12 @@ internal sealed class SelectionIndicator : Control
     private long started;
     private bool positioned, movingRight;
     private bool bringIntoView;
-    private readonly double duration;
+    private readonly double duration, inset;
 
-    internal SelectionIndicator(Control host, IBrush brush, bool liquid = false, bool topLine = false, bool pill = false)
+    /// <param name="inset">The space a filled mark leaves inside its target; 0 where the track around the targets has the gap.</param>
+    internal SelectionIndicator(Control host, IBrush brush, bool liquid = false, bool topLine = false, bool pill = false, double inset = 2)
     {
-        this.host = host; this.brush = brush; this.liquid = liquid; this.topLine = topLine; this.pill = pill;
+        this.host = host; this.brush = brush; this.liquid = liquid; this.topLine = topLine; this.pill = pill; this.inset = inset;
         duration = liquid ? 260 : 180;
         IsHitTestVisible = false;
         timer.Tick += (_, _) => Advance();
@@ -110,7 +111,8 @@ internal sealed class SelectionIndicator : Control
             context.DrawGeometry(null, new Pen(brush, 2), geometry);
             return;
         }
-        var rect = liquid || pill ? current.Deflate(2) : new Rect(current.Left, topLine ? current.Top : current.Bottom - 2, current.Width, 2);
-        if (rect.Width > 0 && rect.Height > 0) context.DrawRectangle(brush, null, rect, liquid || pill ? 10 : 1, liquid || pill ? 10 : 1);
+        var rect = liquid || pill ? current.Deflate(inset) : new Rect(current.Left, topLine ? current.Top : current.Bottom - 2, current.Width, 2);
+        var radius = liquid || pill ? Math.Min(10, rect.Height / 2) : 1;
+        if (rect.Width > 0 && rect.Height > 0) context.DrawRectangle(brush, null, rect, radius, radius);
     }
 }

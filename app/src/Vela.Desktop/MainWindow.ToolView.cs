@@ -18,7 +18,8 @@ namespace Vela.Desktop;
 //   not drawn either (GLGizmoPainterBase.cpp 88-132). The measure, assemble and boolean tools hide what they do not work on themselves,
 //   through the same SceneViewport.ShowOnly and without the warning; the towers go there too (GLCanvas3D.cpp 2157-2204).
 // - Plates: none while painting, only the object's with the cut tool and with a text on a model (GLCanvas3D.cpp 3139-3178).
-// - No white frame around the selection with any tool open (_render_selection, GLCanvas3D.cpp 9490-9499).
+// - No white frame around the selection with any tool open (_render_selection, GLCanvas3D.cpp 9490-9499). The outline of the selection
+//   stays, except with the cut tool and while painting.
 // - The plate of the object becomes the current plate (GLGizmosManager.cpp 646-684, GLGizmoText.cpp 1964-1973; measure and assemble take
 //   the plate nearest to the selection, GLGizmoMeasure.cpp 587-635).
 // The viewport hides by its draw layers alone: the scene is the same object, so the scene's picker is not built again.
@@ -83,6 +84,8 @@ public sealed partial class MainWindow
         };
         viewport.SelectionFrameHidden = ActiveGizmo != GizmoKind.None || EditToolOpen;
         viewport.SelectionPlain = painting;
+        // not with the cut tool (GLGizmosManager.cpp 734-740), nor with this app's stretch and decal tools: the fill would tint their preview
+        viewport.SilhouetteHidden = cutPlane is not null || CutToolActive || decalOpen;
         viewport.PaintBaseColor = painting && paintTarget != PaintTarget.Color ? UnpaintedColor : null;
         viewport.SurfaceMissSelects = surfaceTool == SurfaceTool.Flatten;
         // Painting goes on with another object: the section keeps its share and direction in the new object's box, the gaps are its own.

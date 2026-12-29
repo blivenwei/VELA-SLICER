@@ -89,7 +89,7 @@ public sealed partial class MainWindow
             SelectMode(false);
             // The open re-armed a stopped engine recovery: its banner is resolved.
             if (workerRecoveryBanner is { IsVisible: true } && editor.LastWorkerRecovery is null) workerRecoveryBanner.IsVisible = false;
-            RefreshScene(); viewport.FitPlate();
+            RefreshScene(); viewport.FitPlate(); processObjectScroll.Offset = default;
             StartPresentationTestHooks();
             status.Text = Path.GetFileName(path) + (string.IsNullOrWhiteSpace(result.Message) ? "" : " — " + LocalText.Get(result.Message));
             ShowPublishedImportReport(request.RequestId);

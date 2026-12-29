@@ -144,7 +144,9 @@ public sealed partial class MainWindow
         return styles;
     }
 
-    /// <summary>The tree takes the keyboard focus on a click in it, so the selection shows in the focused colour.</summary>
+    /// <summary>The tree takes the keyboard focus on a click in it, so the selection shows in the focused colour. A ScrollViewer brings a
+    /// control that gets the focus into view. For the whole tree, taller than its scroll area, that moves the sidebar around the list; only
+    /// the Tab and arrow keys may do so.</summary>
     private void AttachObjectTreeFocus(StackPanel tree)
     {
         tree.Focusable = true; tree.FocusAdorner = null;
@@ -152,6 +154,10 @@ public sealed partial class MainWindow
         {
             if (!tree.IsKeyboardFocusWithin && e.GetCurrentPoint(tree).Properties.IsLeftButtonPressed) tree.Focus(NavigationMethod.Pointer);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        tree.GotFocus += (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, tree) && e.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional)) e.Handled = true;
+        };
     }
 
     // ---- header, rows ----
@@ -691,8 +697,8 @@ public sealed partial class MainWindow
     /// <summary>Selects the decal's object and opens the text tool on it (an open tool generates first).</summary>
     private void OpenDecalFromList(int objectIndex, string key)
     {
-        if (decalOpen && decalState?.Key != key && !CloseDecalToolFor(() => { editor.SelectObjects([objectIndex]); OpenDecalTool(key); })) return;
-        editor.SelectObjects([objectIndex]);
+        if (decalOpen && decalState?.Key != key && !CloseDecalToolFor(() => { PickInList(() => editor.SelectObjects([objectIndex])); OpenDecalTool(key); })) return;
+        PickInList(() => editor.SelectObjects([objectIndex]));
         OpenDecalTool(key);
     }
 }

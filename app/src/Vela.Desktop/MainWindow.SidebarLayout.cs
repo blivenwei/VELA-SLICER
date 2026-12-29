@@ -87,39 +87,56 @@ public sealed partial class MainWindow
         RefreshScene();
     }
 
+    // The two-part switches of the process header ("Global | Objects", "Normal | Advanced"), as high as Bambu's SwitchButton
+    // (SwitchButton.cpp Rescale): the coloured part is the text plus 6 pixels high, the grey track one pixel larger on every side.
+    internal const double SegmentHeight = 18, SegmentTrackHeight = 20;
+    /// <summary>One device pixel at every scaling from 100 to 200 %, after layout rounding.</summary>
+    private static readonly Thickness SegmentGap = new(2.0 / 3);
+
+    private static void StyleSegment(Button button, double height = SegmentHeight)
+    {
+        button.Classes.Add("process-segment");
+        button.MinWidth = 0; button.MinHeight = 0; button.Height = height; button.FontSize = 12; button.Padding = new Thickness(6, 0);
+        button.VerticalContentAlignment = VerticalAlignment.Center; button.CornerRadius = new CornerRadius(height / 2);
+    }
+
+    /// <summary>The grey track around two segments; the indicator in it marks the selected one.</summary>
+    private static (Border Track, SelectionIndicator Indicator) SegmentTrack(params Button[] segments)
+    {
+        var surface = new Panel { HorizontalAlignment = HorizontalAlignment.Left };
+        var indicator = new SelectionIndicator(surface, ShellStyles.PrimaryButton, liquid: true, inset: 0);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
+        buttons.Children.AddRange(segments);
+        surface.Children.Add(indicator); surface.Children.Add(buttons);
+        return (new Border { Child = surface, Background = ThemePalette.Brush("#EEEEEE"), CornerRadius = new CornerRadius(SegmentTrackHeight / 2),
+            Padding = SegmentGap, VerticalAlignment = VerticalAlignment.Center }, indicator);
+    }
+
     /// <summary>Normal/advanced stay as they were; the highest level is a separate explicit action instead of a hidden third switch
     /// position.</summary>
     private Control CreateParameterModeSwitch()
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center, Name = "ParameterModeSwitch" };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
-        var surface = new Panel();
-        var indicator = new SelectionIndicator(surface, ShellStyles.PrimaryButton, liquid: true);
-        surface.Children.Add(indicator); surface.Children.Add(buttons);
-        Button? selected = null;
+        var buttons = new Button[2];
         for (var i = 0; i < 2; i++)
         {
             var target = i;
             var button = TextButton(i == 0 ? "Normal" : "Advanced", () =>
             { SetParameterMode(target); return Task.CompletedTask; });
             button.Name = "ParameterMode_" + i;
-            button.Classes.Add("process-segment");
-            button.MinWidth = 0; button.MinHeight = 24; button.FontSize = 12; button.Padding = new Thickness(6, 1);
-            button.CornerRadius = new CornerRadius(12);
+            StyleSegment(button);
             button.Background = Brushes.Transparent;
             button.Foreground = ParameterMode == i ? Brushes.White : ShellStyles.MutedInk;
             ToolTip.SetTip(button, LocalText.Get(ModeTexts[i]));
             Avalonia.Automation.AutomationProperties.SetItemStatus(button, ParameterMode == i ? "selected" : "");
-            if (ParameterMode == i) selected = button;
-            buttons.Children.Add(button);
+            buttons[i] = button;
         }
-        indicator.Select(selected);
-        panel.Children.Add(new Border { Child = surface, Background = ThemePalette.Brush("#EEEEEE"),
-            CornerRadius = new CornerRadius(13), Padding = new Thickness(2) });
+        var (track, indicator) = SegmentTrack(buttons);
+        indicator.Select(ParameterMode < 2 ? buttons[ParameterMode] : null);
+        panel.Children.Add(track);
         var all = TextButton("Show all", () => { SetParameterMode(2); return Task.CompletedTask; });
-        all.Name = "ParameterMode_2"; all.Classes.Add("process-segment");
-        all.MinWidth = 0; all.MinHeight = 24; all.FontSize = 12; all.Padding = new Thickness(6, 1); all.CornerRadius = new CornerRadius(12);
+        all.Name = "ParameterMode_2"; StyleSegment(all, SegmentTrackHeight);
         all.Background = ParameterMode == 2 ? ShellStyles.PrimaryButton : Brushes.Transparent;
         all.Foreground = ParameterMode == 2 ? Brushes.White : ShellStyles.MutedInk;
         all.BorderThickness = new Thickness(1); all.BorderBrush = ParameterMode == 2 ? ShellStyles.PrimaryButton : ShellStyles.Outline;

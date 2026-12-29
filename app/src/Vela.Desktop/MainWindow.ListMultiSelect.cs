@@ -27,7 +27,7 @@ public sealed partial class MainWindow
     {
         var shift = ListMultiSelectAllowed && (modifiers & KeyModifiers.Shift) != 0;
         var ctrl = ListMultiSelectAllowed && (modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-        QueueProcessObjectSelection(() =>
+        QueueProcessObjectSelection(() => PickInList(() =>
         {
             layerRangeSelection = null;
             if (shift)
@@ -51,7 +51,7 @@ public sealed partial class MainWindow
             }
             objectListAnchor = clicked;
             plain();
-        });
+        }));
     }
 
     /// <summary>The anchor of a Shift range: the last row clicked without Shift while it is still selected (a plate header while its

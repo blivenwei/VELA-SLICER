@@ -22,7 +22,7 @@ public readonly record struct ShownPlates
 
 // What an open tool changes in the prepare view, after Bambu Studio 2.9.2.62 (D-UI-031): GLCanvas3D::render draws no selection box
 // while a tool is open (_render_selection), only the current plate for the cut and text tools and neither bed nor plates for the
-// painting tools (3140-3180); the painters draw their object themselves, unpainted faces grey and nothing brightened
+// painting tools (3140-3180); the painters draw their object themselves, unpainted faces grey and no outline around it
 // (GLGizmoPainterBase.cpp 88-132). The owner sets the values from the state of its tools; with no tool open each has its default.
 // Which objects are drawn is ShowOnly.
 public sealed partial class SceneViewport
@@ -52,7 +52,7 @@ public sealed partial class SceneViewport
         set { lock (paintGate) { if (selectionFrameHidden == value) return; selectionFrameHidden = value; } RequestNextFrameRendering(); }
     }
 
-    /// <summary>The selected meshes are drawn in their own colour (not brightened) and nothing is darkened outside the print volume.</summary>
+    /// <summary>The selected meshes are not marked (no outline, no fill) and nothing is darkened outside the print volume.</summary>
     public bool SelectionPlain
     {
         get { lock (paintGate) return selectionPlain; }

@@ -20,14 +20,74 @@ public sealed partial class MainWindow
         if (selectionAttached) return;
         selectionAttached = true;
         // What a click does with a tool open: MainWindow.ToolView.cs. A Ctrl click is ignored there (GLCanvas3D.cpp 6023, 6111).
-        viewport.ModelPicked += (hit, add, part) => { if (!closing && !IsPreviewMode && !PaintModeActive && (!add || MultiSelectAllowed)) QueueProcessObjectSelection(() => { part |= AssemblyPartPicks; if (!(part && RedirectDerivedPick(hit.ObjectIndex, hit.VolumeIndex))) editor.SelectFromView(hit.ObjectIndex, hit.InstanceIndex, hit.VolumeIndex, add, part, leftClick: true); }); };
+        viewport.ModelPicked += (hit, add, part) =>
+        {
+            if (!closing && !IsPreviewMode && !PaintModeActive && (!add || MultiSelectAllowed)) QueueProcessObjectSelection(() => SelectPicked(hit, add, part || AssemblyPartPicks, leftClick: true));
+        };
         viewport.EmptyClicked += () => { if (!closing && !IsPreviewMode && !EmptyClickKeepsTool) QueueProcessObjectSelection(editor.ClearSelection); };
         viewport.EmptyDoubleClicked += OnEmptyDoubleClicked;
         // Volumes a decal generated (an engraved text's negative volume, an inlay's modifier) are drawn like every other modifier-like
         // volume, as Orca draws a text volume after its tool closes. While the tool edits, its preview hides or moves them
-        // (SetMeshPreview); a click on one selects its object (RedirectDerivedPick).
+        // (SetMeshPreview); a click on one selects its object (SelectPicked).
         viewport.HiddenVolume = null;
-        editor.SelectionChanged += _ => { if (Dispatcher.UIThread.CheckAccess()) ApplySelection(); else Dispatcher.UIThread.Post(ApplySelection); };
+        editor.SelectionChanged += _ => { if (Dispatcher.UIThread.CheckAccess()) SelectionMoved(); else Dispatcher.UIThread.Post(SelectionMoved); };
+    }
+
+    // The object list follows a selection made elsewhere (Bambu Studio ObjectList::update_selections, GUI_ObjectList.cpp 5401-5625): it
+    // opens the plate and the object the selected row is under and scrolls just as far as that row needs. A pick in the list itself
+    // leaves the list as it is.
+    private bool pickingInList, selectionToReveal;
+    private (int Object, int Instance, int Volume)[] followedSelection = [];
+    /// <summary>The row to scroll to once the list is built with it.</summary>
+    private string? awaitedTreeRow;
+
+    private void PickInList(Action pick)
+    {
+        pickingInList = true;
+        try { pick(); } finally { pickingInList = false; }
+    }
+
+    private void SelectionMoved()
+    {
+        var items = editor.Selection.Items.Select(x => (x.ObjectIndex, x.InstanceIndex, x.VolumeIndex)).ToArray();
+        // The same selection set again by an edit does not bring back a list the user scrolled on.
+        if (pickingInList) { selectionToReveal = false; awaitedTreeRow = null; }
+        else if (!items.SequenceEqual(followedSelection)) selectionToReveal = true;
+        followedSelection = items;
+        ApplySelection();
+    }
+
+    private void RevealInList(SceneSelection selection)
+    {
+        awaitedTreeRow = null;
+        if (selection.IsEmpty) return;
+        var snapshot = editor.Document.Snapshot();
+        var rows = ObjectListRows(snapshot.Geometry?.Json, editor.DecalScene.Revision == snapshot.Revision ? editor.DecalScene : null);
+        var ids = ObjectIds(snapshot.Geometry?.Json);
+        var opened = false;
+        foreach (var (o, i, v) in selection.Items.Select(x => (x.ObjectIndex, x.InstanceIndex, x.VolumeIndex)))
+        {
+            // An object with copies on several plates is listed on each of them: one open plate is enough.
+            var plates = editor.Plates.Where(p => p.Members.Any(m => m.ObjectIndex == o && (i < 0 || m.InstanceIndex == i))).Select(p => p.Index).ToArray();
+            if (plates.Length > 0 && plates.All(collapsedPlates.Contains)) opened |= collapsedPlates.Remove(plates[0]);
+            var part = v >= 0 && rows.Any(r => r.ObjectIndex == o && r.VolumeIndex == v);
+            var copy = v < 0 && i >= 0 && EditorSession.InstanceCount(snapshot.Geometry?.Json, o) > 1;
+            if ((part || copy) && o < ids.Count) opened |= expandedObjects.Add(ids[o]);
+            awaitedTreeRow = part ? $"ObjectRow_{o}_{v}" : copy ? InstanceRowName(o, i) : $"ObjectRow_{o}";
+        }
+        // A list of an older scene, or none (the "Global" side), is built later with what was opened here.
+        if (opened && readonlyPlateObjectsMode && processObjectBody is not null && processObjectRevision == snapshot.Revision
+            && !buildingObjectList && !rebuildingSidebar) BuildProcessObjectSurface(snapshot);
+        else ShowAwaitedTreeRow();
+    }
+
+    /// <summary>What a click in the 3D view selects. A part a decal generated is not selected itself: a plain click on one selects its
+    /// instance, a part click its object (RedirectDerivedPick).</summary>
+    private void SelectPicked(Vela.Contracts.PaintHit hit, bool add, bool part, bool leftClick)
+    {
+        if (part && RedirectDerivedPick(hit.ObjectIndex, hit.VolumeIndex)) return;
+        var volume = !part && IsDerivedPart(hit.ObjectIndex, hit.VolumeIndex) ? -1 : hit.VolumeIndex;
+        editor.SelectFromView(hit.ObjectIndex, hit.InstanceIndex, volume, add, part, leftClick);
     }
 
     /// <summary>The selection drawn in the viewport and on the object list rows.</summary>
@@ -37,6 +97,7 @@ public sealed partial class MainWindow
         var selection = editor.Selection;
         viewport.SetSelection(selection.IsEmpty ? null : selection.Contains);
         var listSelection = editor.PrepareMirror(selection);
+        if (selectionToReveal) { selectionToReveal = false; RevealInList(listSelection); }
         foreach (var row in workspaceRoot.GetVisualDescendants().OfType<Grid>().Where(g => g.Name is { } n
             && (n.StartsWith("ObjectRow_", StringComparison.Ordinal) || n.StartsWith(InstanceRowPrefix, StringComparison.Ordinal) || n.StartsWith(InstanceRootPrefix, StringComparison.Ordinal))))
             MarkRow(row, TreeRowSelected(listSelection, row.Name!));
@@ -116,7 +177,7 @@ public sealed partial class MainWindow
         {
             if (!MultiSelectAllowed) { e.Handled = true; return true; }
             var inList = processObjectTree?.IsKeyboardFocusWithin == true;
-            QueueProcessObjectSelection(() => { if (inList) { layerRangeSelection = null; editor.SelectAllListSiblings(ListedParts); } else editor.SelectAll(); });
+            QueueProcessObjectSelection(() => { if (inList) { layerRangeSelection = null; PickInList(() => editor.SelectAllListSiblings(ListedParts)); } else editor.SelectAll(); });
             e.Handled = true; return true;
         }
         return false;

@@ -24,6 +24,10 @@ public sealed partial class MainWindow
     private bool processObjectBuiltWithoutDecals;
     private bool processObjectDetailsBuilding;
     private Task? processObjectSelection;
+    /// <summary>The object list's own scroll area. It stays over the rebuilds of the list, which only replace the tree in it, so the list
+    /// keeps its position: a new one for each rebuild put the list back at its top after every edit.</summary>
+    private readonly ScrollViewer processObjectScroll = new() { Name = "ProcessObjectScroll", Content = new Border(), MaxHeight = 280,
+        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
 
     private void BuildProcessObjectSurface(SceneSnapshot snapshot)
     {
@@ -100,14 +104,29 @@ public sealed partial class MainWindow
         body.Children.Add(listBlock);
         var list = new StackPanel { Name = "ProcessObjectList" };
         list.Children.Add(ObjectTreeHeader());
-        list.Children.Add(new ScrollViewer { Content = tree, MaxHeight = 280,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        (processObjectScroll.Parent as Panel)?.Children.Remove(processObjectScroll);
+        ((Border)processObjectScroll.Content!).Child = tree;
+        list.Children.Add(processObjectScroll);
         listBlock.Children.Add(new Border { Child = list, BorderBrush = ObjectTreeLine, BorderThickness = new Thickness(1), Background = ShellStyles.Surface });
         processObjectDetails = new ContentControl { Name = "ProcessObjectSettings" }; body.Children.Add(processObjectDetails);
         if (readonlyPlateScopeHost is not null) readonlyPlateScopeHost.Content = body;
         if (treeFocused) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (processObjectTree == tree) tree.Focus(NavigationMethod.Pointer); });
         RefreshProcessObjectDetails(force: true);
+        ShowAwaitedTreeRow();
     }
+
+    private void ShowAwaitedTreeRow() { if (awaitedTreeRow is { } name) ShowObjectTreeRow(name); }
+
+    /// <summary>Scrolls the object list just as far as the row <paramref name="name"/> needs to be in view, once the list is laid out. The
+    /// sidebar around the list stays where it is.</summary>
+    internal void ShowObjectTreeRow(string name) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        if (processObjectTree is not { IsEffectivelyVisible: true } tree || tree.Children.FirstOrDefault(c => c.Name == name) is not { } row) return;
+        if (awaitedTreeRow == name) awaitedTreeRow = null;
+        var (top, shown) = (row.Bounds.Top, processObjectScroll.Offset.Y);
+        var offset = Math.Min(top, Math.Max(shown, row.Bounds.Bottom - processObjectScroll.Viewport.Height));
+        if (offset != shown) processObjectScroll.Offset = new Vector(processObjectScroll.Offset.X, offset);
+    }, Avalonia.Threading.DispatcherPriority.Background);
 
     private void QueueProcessObjectSelection(Action action) => QueueProcessObjectSelection(() => { action(); return Task.CompletedTask; });
     private void QueueProcessObjectSelection(Func<Task> action)

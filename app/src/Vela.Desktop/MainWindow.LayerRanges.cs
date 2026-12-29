@@ -44,7 +44,7 @@ public sealed partial class MainWindow
     {
         var ids = ObjectIds(editor.Document.Snapshot().Geometry?.Json);
         if (objectIndex < 0 || objectIndex >= ids.Count) return;
-        if (!editor.Selection.Items.Any(x => x.ObjectIndex == objectIndex && x.VolumeIndex < 0) || editor.Selection.Items.Length != 1) editor.SelectObjects([objectIndex]);
+        if (!editor.Selection.Items.Any(x => x.ObjectIndex == objectIndex && x.VolumeIndex < 0) || editor.Selection.Items.Length != 1) PickInList(() => editor.SelectObjects([objectIndex]));
         layerRangeSelection = (ids[objectIndex], range);
         expandedObjects.Add(ids[objectIndex]);
         MarkLayerRows();
@@ -173,7 +173,7 @@ public sealed partial class MainWindow
         if (kept is { } k && editor.LayerRangesOf(objectIndex) is { Count: > 0 } now)
         {
             layerRangeSelection = (k.ObjectId, k.Range < now.Count ? k.Range : -1);
-            if (editor.Selection.Items is not [{ VolumeIndex: < 0 }]) editor.SelectObjects([objectIndex]);
+            if (editor.Selection.Items is not [{ VolumeIndex: < 0 }]) PickInList(() => editor.SelectObjects([objectIndex]));
         }
         else layerRangeSelection = null;
         RefreshProcessObjectDetails(force: true);

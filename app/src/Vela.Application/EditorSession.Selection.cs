@@ -2,7 +2,8 @@ using System.Collections.Immutable;
 
 namespace Vela.Application;
 
-// Object selection: a click selects an instance alone, Ctrl+click toggles it, Alt+click selects a single part (Volume mode). The
+// Object selection: a click selects an instance alone, Ctrl+click toggles it, Alt+click selects a single part (Volume mode); a click on
+// a volume that is no model part (negative part, modifier, support blocker or enforcer) selects that volume. The
 // selection is kept in summary indices with native ids; a document change keeps what is still there and drops what is gone.
 public sealed partial class EditorSession
 {
@@ -58,7 +59,9 @@ public sealed partial class EditorSession
     }
 
     /// <summary>A click on the model: <paramref name="part"/> (Alt) selects the part <paramref name="volumeIndex"/>, else the instance;
-    /// <paramref name="add"/> (Ctrl) adds, or removes the item when already selected.</summary>
+    /// <paramref name="add"/> (Ctrl) adds, or removes the item when already selected. Without either, a volume that is no model part is
+    /// selected alone, also when its whole object is selected already; it stays selected with others of its kind (Bambu Studio
+    /// Selection::add, Selection.cpp 245-311: a GLVolume with is_modifier always selects in Volume mode).</summary>
     /// <remarks><paramref name="leftClick"/> (a left press in the 3D view) adds Bambu Studio's part rules: a plain click on a selected
     /// part keeps the parts (so a drag moves only them), on another part of the same object selects that part alone; Alt+click adds a
     /// part of the same instance or removes a selected one.</remarks>
@@ -67,6 +70,12 @@ public sealed partial class EditorSession
         var mode = part ? SelectionMode.Volume : SelectionMode.Instance;
         var item = Item(objectIndex, instanceIndex, part ? volumeIndex : -1);
         var current = Selection;
+        if (!add && !part && NoModelPart(objectIndex, volumeIndex))
+        {
+            if (current.Mode != SelectionMode.Volume || !current.Items.Any(x => x.ObjectIndex == objectIndex && Math.Max(0, x.InstanceIndex) == instanceIndex && x.VolumeIndex == volumeIndex)
+                || !current.Items.All(x => NoModelPart(x.ObjectIndex, x.VolumeIndex))) SetSelection(new(SelectionMode.Volume, [Item(objectIndex, instanceIndex, volumeIndex)]));
+            return;
+        }
         if (leftClick && !add && volumeIndex >= 0)
         {
             var partItem = Item(objectIndex, instanceIndex, volumeIndex);
@@ -95,6 +104,10 @@ public sealed partial class EditorSession
                 .AddRange(InstancesOf(objectIndex).Where(i => i != instanceIndex).Select(i => Item(objectIndex, i, -1))) });
         else SetSelection(current with { Items = current.Items.Add(item) });
     }
+
+    /// <summary>A negative part, modifier, support blocker or support enforcer: a text of one of these types too.</summary>
+    private bool NoModelPart(int objectIndex, int volumeIndex) =>
+        volumeIndex >= 0 && SelectionMeshes.FirstOrDefault(m => m.ObjectIndex == objectIndex && m.VolumeIndex == volumeIndex) is { IsModelPart: false };
 
     public void SelectObjects(IEnumerable<int> objectIndices)
     {

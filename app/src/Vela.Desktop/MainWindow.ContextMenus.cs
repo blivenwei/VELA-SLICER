@@ -93,10 +93,12 @@ public sealed partial class MainWindow
         if (request is { Target: ViewportContextTarget.Model, Model: { } model })
         {
             hit = ContextHitTarget.Model;
-            // a volume already selected keeps the selection, another one is selected alone (Alt at the press: the part)
+            // a volume already selected keeps the selection, another one is selected alone (Alt at the press: the part); one that is no
+            // model part is selected although its whole object is
+            var derived = IsDerivedPart(model.ObjectIndex, model.VolumeIndex);
             if (!SelectionCovers(editor.Selection, model.ObjectIndex, model.InstanceIndex, model.VolumeIndex)
-                && !(request.Alt && RedirectDerivedPick(model.ObjectIndex, model.VolumeIndex)))
-                editor.SelectFromView(model.ObjectIndex, model.InstanceIndex, model.VolumeIndex, add: false, part: request.Alt);
+                || !request.Alt && !derived && !ModelPartAt(model.ObjectIndex, model.VolumeIndex))
+                SelectPicked(model, add: false, part: request.Alt, leftClick: false);
         }
         else
         {
@@ -113,6 +115,9 @@ public sealed partial class MainWindow
         var kind = ContextMenuChooser.ForView(hit, CurrentContextSelection());
         if (kind is { } chosen) ShowContextMenu(chosen, viewport, request.Position, plate ?? editor.ActivePlateIndex, request.Model);
     }
+
+    private bool ModelPartAt(int objectIndex, int volumeIndex) =>
+        viewport.SceneMeshes.FirstOrDefault(m => m.ObjectIndex == objectIndex && m.VolumeIndex == volumeIndex) is not { IsModelPart: false };
 
     internal static bool SelectionCovers(SceneSelection selection, int objectIndex, int instanceIndex, int volumeIndex) =>
         selection.Items.Any(x => x.ObjectIndex == objectIndex && (x.InstanceIndex < 0 || x.InstanceIndex == instanceIndex)
@@ -201,6 +206,7 @@ public sealed partial class MainWindow
                 case ContextListRow.Plate:
                     plate = row.Plate;
                     if (plate != editor.ActivePlateIndex && editor.Plates.Count > 1) await SelectPlate(plate);
+                    if (IsPreviewMode) await LookAtPickedPlate(plate);
                     editor.ClearSelection();
                     if (ContextMenuBlocked) return;
                     break;

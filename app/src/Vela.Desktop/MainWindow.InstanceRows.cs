@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         var count = EditorSession.InstanceCount(editor.SceneJson, objectIndex);
         if (count < 2) yield break;
         yield return InstanceListRow(InstanceRootPrefix + objectIndex.ToString(CultureInfo.InvariantCulture), LocalText.Get("Instances"), 2, objectIndex, -1,
-            (_, e) => { if (Pressed(e)) QueueProcessObjectSelection(() => { layerRangeSelection = null; editor.SelectObjects([objectIndex]); }); });
+            (_, e) => { if (Pressed(e)) QueueProcessObjectSelection(() => { layerRangeSelection = null; PickInList(() => editor.SelectObjects([objectIndex])); }); });
         for (var i = 0; i < count; i++)
         {
             var instance = i;

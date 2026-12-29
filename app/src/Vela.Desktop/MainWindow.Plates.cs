@@ -55,6 +55,15 @@ public sealed partial class MainWindow
         if (PlateSelector is not null) OnActivePlateChanged();
     }
 
+    /// <summary>Turns the view to plate <paramref name="index"/> after it was picked in the preview, also when it was the active one
+    /// already (Plater::select_sliced_plate). Picking a plate in Prepare leaves the camera alone.</summary>
+    internal async Task LookAtPickedPlate(int index)
+    {
+        // The plate change refreshes the scene, and with it the bed to look at, on its own turn of the UI thread.
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        if (!closing && editor.ActivePlateIndex == index) viewport.LookAtPlate();
+    }
+
     private (IReadOnlyList<Vector2> Origins, int Active) PlateGrid()
     {
         var plates = editor.Plates;

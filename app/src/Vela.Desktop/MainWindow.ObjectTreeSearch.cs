@@ -152,7 +152,7 @@ public sealed partial class MainWindow
             entries.Add(new(name, "ProcessPlate_" + index.ToString(CultureInfo.InvariantCulture), () =>
             {
                 collapsedPlates.Remove(index);
-                QueueProcessObjectSelection(async () => { await SelectPlate(index); editor.ClearSelection(); Rebuild(); });
+                QueueProcessObjectSelection(async () => { await SelectPlate(index); if (IsPreviewMode) await LookAtPickedPlate(index); editor.ClearSelection(); Rebuild(); });
             }));
             var objects = plate.Members.Select(x => x.ObjectIndex).ToHashSet();
             assigned.UnionWith(objects);

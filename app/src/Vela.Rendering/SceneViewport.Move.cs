@@ -448,7 +448,7 @@ public sealed partial class SceneViewport
 
     /// <summary>Draws the placeholders whose Real flag is <paramref name="real"/> (null: all): the estimates in the Transparent pass, blended
     /// over the opaque scene, depth tested and written, their nearest surface only (Lix culls back faces); the real towers after slicing
-    /// opaque. The current tower carries the drag offset and the selection highlight.</summary>
+    /// opaque. The current tower carries the drag offset.</summary>
     private unsafe void RenderWipeTower(GlInterface gl, Matrix4x4 matrix, Matrix4x4 view, bool? real = null)
     {
         if (assemblyView || towersHidden) return;
@@ -476,7 +476,7 @@ public sealed partial class SceneViewport
             var transparent = !shape.Tower.Real;
             if (transparent) { gl.Enable(0x0BE2); if (glBlendFunc != null) glBlendFunc(0x0302, 0x0303); }
             if (glUniform1f != null && alphaLocation >= 0) glUniform1f(alphaLocation, transparent ? TowerAlpha : 1);
-            if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, towerSelected && k == current ? 1 : 0);
+            if (glUniform1i != null && highlightLocation >= 0) glUniform1i(highlightLocation, silhouetteUnavailable && towerSelected && k == current ? 1 : 0);
             UniformMoveOffset(k == current ? towerOffset : Vector3.Zero);
             if (transparent) DrawNearestSurface(gl, shape.Count, shape.First);
             else gl.DrawArrays(0x0004, shape.First, shape.Count);

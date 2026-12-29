@@ -53,7 +53,8 @@ internal static class CliOperations
 
 internal static class SliceCommands
 {
-    [CliCommand("plate", Description = "Select a plate like clicking it in the plate bar.", Tags = ["mutating"])]
+    [CliCommand("plate", Description = "Select a plate like clicking it in the plate bar. On the Preview page the view turns to the plate, "
+        + "as after that click.", Tags = ["mutating"])]
     [CliArg("plate", "Plate index (0-based, as plate.list).", Positional = true, Required = true)]
     private static async Task<CliReply> Select(CliContext c)
     {
@@ -65,6 +66,7 @@ internal static class SliceCommands
         if (plate.Value < 0 || plate.Value >= Math.Max(1, plates)) return CliContext.Usage("There is no plate " + plate.Value + ".");
         if (CliContext.Admit(window) is { } refused) return refused;
         await window.SelectPlate(plate.Value!.Value);
+        if (window.IsPreviewMode) await window.LookAtPickedPlate(plate.Value.Value);
         return window.CliEditor.ActivePlateIndex == plate.Value
             ? CliContext.Ok(new JsonObject { ["active_plate"] = plate.Value })
             : CliContext.Failed(ErrorCode.Cancelled, "not_selected", "The plate was not selected: " + window.CliBusyText);

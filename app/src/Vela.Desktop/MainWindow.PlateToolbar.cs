@@ -274,13 +274,14 @@ public sealed partial class MainWindow
             SelectMode(false);
             if (index != editor.ActivePlateIndex) await SelectPlate(index);
             RefreshPlateToolbar();
+            await LookAtPickedPlate(index);
             return;
         }
         if (index != editor.ActivePlateIndex) await SelectPlate(index);
         else RefreshPlateToolbar();
-        // A plate without a result is sliced at once, the active one too. Let the plate change's own refresh run first.
+        await LookAtPickedPlate(index);   // lets the plate change's own refresh run first
+        // A plate without a result is sliced at once, the active one too.
         if (state != PlateItemState.Unsliced) return;
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         if (click != plateClickGeneration || busy || closing || !IsPreviewMode || editor.ActivePlateIndex != index) return;
         if (editor.PlateResults.FirstOrDefault(v => v.Plate.Index == index)?.State != PlateSliceState.Unsliced) return;
         var previous = SliceSelection;
@@ -325,10 +326,13 @@ public sealed partial class MainWindow
     /// or nothing when it has none, and the TCO card follows the plate.</summary>
     private void OnActivePlateChanged()
     {
-        if (!IsPresentationActive) { workspaceSceneDirty = true; return; }
+        // Slice all takes the view along to every plate after the first (Plater::priv::on_process_completed).
+        var follow = sliceRunning && editor.ActivePlateIndex > 0;
+        if (!IsPresentationActive) { workspaceSceneDirty = true; workspacePlateViewPending |= follow; return; }
         NoteBedTypePlateSwitched();
         NoteSliceCheckPlateSwitched();
         RefreshScene();
+        if (follow) viewport.LookAtPlate();
         QueueTcoContextRefresh();
         if (IsPreviewMode && !busy)
         {
