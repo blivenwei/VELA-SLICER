@@ -52,11 +52,12 @@ public sealed partial class EditorSession
                 scene.Revision, checked(scene.Revision + 1), transforms), null);
         }, rebaseline: false, ct, reprojectGeometry: true);
 
-    private async Task<PreparedReadAuthority> ReprojectGeometryAuthorityAsync(ProjectReadAuthority next, SceneSnapshot previous, CancellationToken ct)
+    /// <param name="paint">The whole paint of the project when the edit published one the application already has: it is not read back.</param>
+    private async Task<PreparedReadAuthority> ReprojectGeometryAuthorityAsync(ProjectReadAuthority next, SceneSnapshot previous, CancellationToken ct, PaintMap? paint = null)
     {
         try
         {
-            if (await PartialReadAuthorityAsync(next, previous, ct) is { } partial)
+            if (await PartialReadAuthorityAsync(next, previous, ct, paint) is { } partial)
                 return partial with { Authority = next.WithReprojectedGeometry(partial.Authority) };
         }
         catch (Exception ex) when (ex is ProjectInputException or JsonException or InvalidOperationException or KeyNotFoundException or IOException or InvalidDataException)
@@ -86,7 +87,6 @@ public sealed partial class EditorSession
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or OverflowException)
         { return BlockProjectGeometryRecovery(ErrorCode.ProtocolMismatch, "Native rollback binding failed; editing has stopped for engine recovery: " + ex.Message); }
-        if (failure is ProjectArrangeIncompleteException) return new(ErrorCode.InvalidArgument, failure.Message);
         return new(failure is ProjectInputException input ? input.ErrorCode : ErrorCode.ProtocolMismatch,
             "Geometry edit was rolled back because its readback failed: " + failure.Message);
     }

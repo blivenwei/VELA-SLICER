@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace SlicerNet.Core.Arrange.Nest;
 
 /// <summary>
-/// 首次适配选择（libnest2d <c>_FirstFitSelection</c> 与 <c>SelectionBoilerplate::remove_unpackable_items</c>）。
-/// 件按排序函数排好后逐个尝试所有已开的盘，取"所有盘总分"最小的盘；都放不下时开新盘。
+/// 首次适配选择（libnest2d <c>_FirstFitSelection</c>）。
+/// 件按排序函数排好后逐个尝试所有已开的盘，取"所有盘总分"最小的盘；都放不下时开新盘；空盘也放不下的判为放不下。
 /// </summary>
 internal sealed class FirstFitSelection
 {
@@ -15,13 +15,15 @@ internal sealed class FirstFitSelection
 
     internal const double LargeCostToReject = 1e7;
 
+    /// <summary>每靠后一块盘加的分，使件尽量少占盘。</summary>
+    private const double CostOfNewPlate = 0.1;
+
     private readonly List<NItem> _store = [];
 
     internal Action<int, NItem>? Progress;
 
     internal Func<bool> StopCondition = static () => false;
 
-    /// <summary><paramref name="pconfig"/> 照原版按引用修改（ExcludedItems 追加排除区）。</summary>
     internal void PackItems(List<NItem> items, NestBin bin, PlacerConfig pconfig)
     {
         _store.Clear();
@@ -51,11 +53,6 @@ internal sealed class FirstFitSelection
             }
         }
 
-        foreach (NItem itm in pconfig.ExcludedRegions)
-        {
-            pconfig.ExcludedItems.Add(itm);
-        }
-
         Func<NItem, NItem, bool> sortfunc = pconfig.SortFunc ?? DefaultSort;
 
         // 原版 std::sort 不稳定；这里用稳定排序，只影响排序键完全相同的件的先后。
@@ -63,8 +60,6 @@ internal sealed class FirstFitSelection
 
         int itemId = 0;
         Func<bool> cancelled = StopCondition;
-
-        RemoveUnpackableItems(bin, pconfig);
 
         for (int it = 0; it < _store.Count && !cancelled(); ++it)
         {
@@ -77,53 +72,26 @@ internal sealed class FirstFitSelection
             List<NItem> remaining = _store.GetRange(it + 1, _store.Count - it - 1);
             bool wasPacked = false;
             int bestBedId = -1;
-            int bedIdFirstfit = -1;
-            double score;
-            double scoreAllPlates;
             double scoreAllPlatesBest = double.MaxValue;
             PackResult resultBest = new();
-            PackResult resultFirstfit = new();
             int j = 0;
-            while (!wasPacked && !cancelled())
+            while (!wasPacked && !cancelled() && placers.Count <= MaxNumPlates)
             {
-                for (; j < placers.Count && !wasPacked && !cancelled(); j++)
+                for (; j < placers.Count && j < MaxNumPlates && !cancelled(); j++)
                 {
                     PackResult result = placers[j].Pack(cur, remaining);
-                    score = result.Score;
-                    scoreAllPlates = score;
+                    double scoreAllPlates = result.Score + (CostOfNewPlate * j);
                     for (int i = 0; i < placers.Count; i++)
                     {
                         scoreAllPlates += placers[i].Score;
                     }
 
-                    if (score >= 0 && score < LargeCostToReject)
+                    if (result.Score >= 0 && result.Score < LargeCostToReject && scoreAllPlates < scoreAllPlatesBest)
                     {
-                        if (bedIdFirstfit == -1)
-                        {
-                            bedIdFirstfit = j;
-                            resultFirstfit = result;
-                        }
-
-                        if (scoreAllPlates < scoreAllPlatesBest)
-                        {
-                            scoreAllPlatesBest = scoreAllPlates;
-                            bestBedId = j;
-                            resultBest = result;
-                        }
+                        scoreAllPlatesBest = scoreAllPlates;
+                        bestBedId = j;
+                        resultBest = result;
                     }
-                }
-
-                if (bestBedId == MaxNumPlates)
-                {
-                    // 已试遍所有盘：首次适配的盘也是最后一个时判为放不下，否则退回首次适配的盘。
-                    if (bedIdFirstfit == MaxNumPlates)
-                    {
-                        cur.BinId = BinIdUnfit;
-                        break;
-                    }
-
-                    bestBedId = bedIdFirstfit;
-                    resultBest = resultFirstfit;
                 }
 
                 if (bestBedId >= 0)
@@ -134,59 +102,51 @@ internal sealed class FirstFitSelection
                     cur.ItemIdValue = itemId++;
                     placers[j].Accept(resultBest);
                     Progress?.Invoke(itemId, placers[j].Items[^1]);
+                    break;
                 }
 
-                if (wasPacked && cur.HasTriedWithExcluded)
+                if (cancelled())
                 {
-                    placers[j].ClearItems(static itm => itm.IsFixed && !itm.IsWipeTower);
-                    if (fixedBins.Count >= placers.Count)
-                    {
-                        placers[j].Preload(fixedBins[placers.Count - 1]);
-                    }
+                    break;
                 }
 
-                bool placerNotPacked = !wasPacked && placers.Count > 0 && j == placers.Count && placers[j - 1].PackedSize == 0;
-                if (placerNotPacked)
+                // 最后一块盘上还没有件（只有塔、排除区）也放不下：先清掉校准件再试一次，仍放不下即判为放不下。
+                if (placers.Count > 0 && placers[^1].IsEmpty)
                 {
-                    if (!cur.HasTriedWithExcluded)
+                    if (j == placers.Count && !cur.HasTriedWithoutCali)
                     {
-                        cur.HasTriedWithExcluded = true;
-                        placers[j - 1].ClearItems(static itm => itm.IsFixed && !itm.IsWipeTower);
-                        placers[j - 1].Preload(pconfig.ExcludedItems);
+                        cur.HasTriedWithoutCali = true;
+                        placers[^1].ClearItems(static itm => itm.IsExtrusionCaliObject);
                         j--;
                         continue;
                     }
 
-                    placers[j - 1].ClearItems(static itm => itm.IsFixed && !itm.IsWipeTower);
+                    cur.BinId = BinIdUnfit;
 
-                    // 原版无条件取 fixed_bins[placers.size() - 1]，下标越界为未定义行为；这里越界即不预载。
-                    if (fixedBins.Count >= placers.Count)
+                    // 去掉这块空盘：下一件先试已有的盘。
+                    if (placers.Count > 1)
                     {
-                        placers[j - 1].Preload(fixedBins[placers.Count - 1]);
+                        placers.RemoveAt(placers.Count - 1);
                     }
+
+                    break;
                 }
 
-                if (!wasPacked)
+                if (placers.Count >= MaxNumPlates)
                 {
-                    // 原版在件永远放不进新开的空盘时会无限开盘；这里超过 max(MAX_NUM_PLATES, 固定件盘数) + 1 个盘即判为放不下。
-                    if (placers.Count > Math.Max(MaxNumPlates, fixedBins.Count) + 1)
-                    {
-                        cur.BinId = BinIdUnfit;
-                        break;
-                    }
-
-                    var placer = new NfpPlacer(bin) { PlateId = placers.Count };
-                    placers.Add(placer);
-                    placer.Configure(pconfig);
-                    if (fixedBins.Count >= placers.Count)
-                    {
-                        placer.Preload(fixedBins[placers.Count - 1]);
-                    }
-
-                    // 照原版：新盘不预载 ExcludedItems（原版此行被注释掉）；排除区由胶水层作虚拟固定件经 excludes 传入，
-                    // 只有件在空盘放不下时才改用 ExcludedItems 重试（上面的 has_tried_with_excluded 分支）。
-                    j = placers.Count - 1;
+                    cur.BinId = BinIdUnfit;
+                    break;
                 }
+
+                var placer = new NfpPlacer(bin) { PlateId = placers.Count };
+                placers.Add(placer);
+                placer.Configure(pconfig);
+                if (fixedBins.Count >= placers.Count)
+                {
+                    placer.Preload(fixedBins[placers.Count - 1]);
+                }
+
+                j = placers.Count - 1;
             }
         }
 
@@ -209,25 +169,5 @@ internal sealed class FirstFitSelection
 
         return i1.BedTemp != i2.BedTemp ? i1.BedTemp > i2.BedTemp :
             i1.Height != i2.Height ? i1.Height < i2.Height : i1.Area() > i2.Area();
-    }
-
-    /// <summary>每件的副本试放进只预载了排除区的空盘，放不下（或面积 ≤ 0）的件标为 BIN_ID_UNFIT。末尾照原版析构该放置器（含最终对齐）。</summary>
-    private void RemoveUnpackableItems(NestBin bin, PlacerConfig pcfg)
-    {
-        var p = new NfpPlacer(bin);
-        p.Configure(pcfg);
-        p.Preload(pcfg.ExcludedItems);
-        for (int it = 0; it < _store.Count && !StopCondition(); it++)
-        {
-            NItem itm = _store[it];
-            NItem cpy = itm.Clone();
-            PackResult result = p.Pack(cpy);
-            if (itm.Area() <= 0 || !result.Ok)
-            {
-                itm.BinId = BinIdUnfit;
-            }
-        }
-
-        p.ClearItems();
     }
 }

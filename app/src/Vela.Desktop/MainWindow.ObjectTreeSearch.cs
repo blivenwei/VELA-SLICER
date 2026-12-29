@@ -53,9 +53,7 @@ public sealed partial class MainWindow
         var popup = processObjectSearchPopup = new Popup
         {
             Name = "ProcessObjectSearchPopup", PlacementTarget = box, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false,
-            Child = new Border { Name = "ProcessObjectSearchFrame", Background = SearchListFrame, Padding = new Thickness(1),
-                Child = new Border { Background = SearchListBack, Padding = new Thickness(10),
-                    Child = new ScrollViewer { Content = list, MaxHeight = 280, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } } },
+            Child = SearchListFrameAround("ProcessObjectSearchFrame", list, 280),
         };
         box.GotFocus += (_, _) => ShowObjectTreeSearch();
         box.TextChanged += (_, _) => { if (box.IsFocused) ShowObjectTreeSearch(); };
@@ -102,23 +100,52 @@ public sealed partial class MainWindow
         return runs;
     }
 
-    /// <summary>3 em high, the text 20 DIP from the left in Body_14, bold where it matched; hover and press colours; the path as its
-    /// tip; a click closes the list and selects the node.</summary>
-    private Control ObjectTreeSearchItem(ObjectTreeSearchEntry entry, string text)
+    private Control ObjectTreeSearchItem(ObjectTreeSearchEntry entry, string text) =>
+        SearchListItem("ProcessObjectSearchItem", entry.Path, ObjectTreeSearchRuns(entry.Path, text), entry.Path, () => JumpToObjectTreeEntry(entry));
+
+    // ---- the list under a search box (the object list's, the process preset's) ----
+
+    private static Border SearchListFrameAround(string name, Control list, double maxHeight) => new() { Name = name, Background = SearchListFrame, Padding = new Thickness(1),
+        Child = new Border { Background = SearchListBack, Padding = new Thickness(10),
+            Child = new ScrollViewer { Content = list, MaxHeight = maxHeight, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } } };
+
+    /// <summary>The text cut into bold runs at the matched letters and plain ones between them.</summary>
+    internal static IReadOnlyList<(string Text, bool Bold)> SearchRuns(string text, IReadOnlyList<int> matches)
+    {
+        var runs = new List<(string, bool)>();
+        for (int at = 0, next = 0; at < text.Length;)
+        {
+            var bold = next < matches.Count && matches[next] == at;
+            var end = at;
+            if (bold) while (next < matches.Count && matches[next] == end) { next++; end++; }
+            else end = next < matches.Count ? matches[next] : text.Length;
+            runs.Add((text[at..end], bold));
+            at = end;
+        }
+        return runs;
+    }
+
+    /// <summary>3 em high, the text 20 DIP from the left in Body_14, bold where it matched; hover and press colours; a click picks it.</summary>
+    private static Control SearchListItem(string name, string text, IReadOnlyList<(string Text, bool Bold)> runs, string tip, Action pick)
     {
         var label = new TextBlock { FontSize = 14, Foreground = SearchItemInk, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        foreach (var (part, bold) in ObjectTreeSearchRuns(entry.Path, text))
-            label.Inlines!.Add(new Run(part) { FontWeight = bold ? FontWeight.Bold : FontWeight.Normal });
-        var item = new Border { Name = "ProcessObjectSearchItem", Height = 30, Padding = new Thickness(20, 0, 4, 0), Background = SearchListBack, Child = label, Cursor = new Cursor(StandardCursorType.Hand) };
-        Avalonia.Automation.AutomationProperties.SetName(item, entry.Path);
-        ToolTip.SetTip(item, entry.Path);
+        // A run in a fallback font (Chinese) takes over the font of the run before it, weight included; a zero-width space between the
+        // two, drawn in the interface's own font, keeps each run's weight.
+        foreach (var (part, bold) in runs)
+        {
+            if (label.Inlines!.Count != 0) label.Inlines.Add(new Run("\u200B"));
+            label.Inlines.Add(new Run(part) { FontWeight = bold ? FontWeight.Bold : FontWeight.Normal });
+        }
+        var item = new Border { Name = name, Height = 30, Padding = new Thickness(20, 0, 4, 0), Background = SearchListBack, Child = label, Cursor = new Cursor(StandardCursorType.Hand) };
+        Avalonia.Automation.AutomationProperties.SetName(item, text);
+        ToolTip.SetTip(item, tip);
         item.PointerEntered += (_, _) => item.Background = SearchItemHover;
         item.PointerExited += (_, _) => item.Background = SearchListBack;
         item.PointerPressed += (_, e) => { if (e.GetCurrentPoint(item).Properties.IsLeftButtonPressed) { item.Background = SearchItemPressed; e.Handled = true; } };
         item.PointerReleased += (_, e) =>
         {
             e.Handled = true;
-            JumpToObjectTreeEntry(entry);
+            pick();
         };
         return item;
     }

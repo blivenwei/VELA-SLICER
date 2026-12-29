@@ -11,7 +11,7 @@ public sealed partial class EditorSession
 
     internal bool PartialReadbackDisabled { get; set; }
 
-    private async Task<PreparedReadAuthority?> PartialReadAuthorityAsync(ProjectReadAuthority next, SceneSnapshot previous, CancellationToken ct)
+    private async Task<PreparedReadAuthority?> PartialReadAuthorityAsync(ProjectReadAuthority next, SceneSnapshot previous, CancellationToken ct, PaintMap? known)
     {
         if (PartialReadbackDisabled || previous.ProjectAuthority is not { } old || previous.Geometry is null || old.AuthorityId != next.AuthorityId) return null;
         var configsBefore = old.Plates.ToDictionary(p => p.EntityId, p => p.ConfigurationJson);
@@ -54,7 +54,7 @@ public sealed partial class EditorSession
         var views = new List<ProjectPlateView>();
         SceneGeometry? offPlate = null;
         var meshes = new List<RenderMesh>();
-        var paint = previous.Paint ?? PaintMap.Empty;
+        var paint = known ?? previous.Paint ?? PaintMap.Empty;
         var effective = previous.EffectivePaint;
         var painted = new List<(ulong, Func<int, int, (int, int)?>)>();
         foreach (var plate in plates)
@@ -76,7 +76,7 @@ public sealed partial class EditorSession
                 var plateScene = geometry.Json;
                 (int, int)? Global(int o, int v) => SummaryPart(parts, plateScene, o, v);
                 painted.Add((id, Global));
-                if (plan.PaintPlates.Contains(id))
+                if (known is null && plan.PaintPlates.Contains(id))
                     paint = paint.Merge((await ReadProjectPaintAsync(owner, id, ct)).Remap(Global), whole: false, PlatePartKeys(old.Summary, summary, id));
                 if (effective is not null && !plan.EffectiveNone && plan.EffectivePlates.Contains(id))
                 {

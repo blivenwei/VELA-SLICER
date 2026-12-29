@@ -29,6 +29,7 @@ internal sealed class NItem
     private bool _lmbValid;
     private NBox _bb;
     private bool _bbValid;
+    private NShape? _spacingCache;
 
     private int _binId = -1;
     private int _priority;
@@ -46,7 +47,13 @@ internal sealed class NItem
     internal string Name = string.Empty;
     internal bool IsVirtObject;
     internal bool IsWipeTower;
-    internal bool HasTriedWithExcluded;
+    internal bool IsExtrusionCaliObject;
+
+    /// <summary>已在清掉校准件的空盘上再试过一次。</summary>
+    internal bool HasTriedWithoutCali;
+
+    /// <summary>依次试的（角度增量，外扩）。外扩可以小于件本来的外扩：离盘边近的件减小外扩才放得进盘。</summary>
+    internal (double Angle, long Inflation)[] AllowedRotations = [(0.0, 0)];
 
     /// <summary>本移植附加：输入 ArrangePolygon 的下标（原版按 items[i] ↔ arrangables[i] 对位，见类型注释的已知差异）。</summary>
     internal int SourceIndex = -1;
@@ -104,6 +111,30 @@ internal sealed class NItem
 
     internal void Inflate(long distance) => SetInflation(unchecked(_inflation + distance));
 
+    /// <summary>外扩减到了 0：件自己贴着盘边放，与别的件的间距仍按 <see cref="ExpectedInflation"/> 算（<see cref="SpacingShape"/>）。</summary>
+    internal bool UseRawShape { get; private set; }
+
+    /// <summary>件本来的外扩（<see cref="UseRawShape"/> 时有效）。</summary>
+    internal long ExpectedInflation { get; private set; }
+
+    internal void SetRawShape(bool use, long expectedInflation)
+    {
+        UseRawShape = use;
+        ExpectedInflation = expectedInflation;
+        _spacingCache = null;
+    }
+
+    /// <summary>与别的件算间距用的形状：平常即 <see cref="TransformedShape"/>，<see cref="UseRawShape"/> 时按本来的外扩。</summary>
+    internal NShape SpacingShape()
+    {
+        if (!UseRawShape)
+        {
+            return TransformedShape();
+        }
+
+        return _spacingCache ??= NestGeo.Translate(NestGeo.Rotate(NestGeo.Offset(_sh, ExpectedInflation), _rotation), _translation);
+    }
+
     internal double Rotation => _rotation;
 
     internal Point2 Translation => _translation;
@@ -118,6 +149,7 @@ internal sealed class NItem
             _rmtValid = false;
             _lmbValid = false;
             _bbValid = false;
+            _spacingCache = null;
         }
     }
 
@@ -128,6 +160,7 @@ internal sealed class NItem
             _translation = tr;
             _hasTranslation = true;
             _trCacheValid = false;
+            _spacingCache = null;
         }
     }
 
@@ -200,6 +233,7 @@ internal sealed class NItem
     internal void WarmCaches()
     {
         TransformedShape();
+        SpacingShape();
         RightmostTopVertex();
         LeftmostBottomVertex();
         Area();

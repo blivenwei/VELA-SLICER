@@ -18,6 +18,7 @@ namespace Vela.Desktop;
 public sealed partial class MainWindow
 {
     internal const string NotArrangedText = "Not arranged: {0}";
+    internal const string TooTallText = "Taller than the printer can print, not arranged: {0}";
     /// <summary>Test seam: the arrange command (default EditorSession.ArrangeAsync).</summary>
     internal Func<ArrangeOptions, Task<KernelResult<ArrangeOutcome>>>? Arranger { get; set; }
     /// <summary>Test seam: the preferences file of the arrange settings. Default: preferences.json in the user data directory.</summary>
@@ -256,13 +257,18 @@ public sealed partial class MainWindow
     {
         if (outcome.Selected == 0 && scope == ArrangeScope.All) return LocalText.Get("No arrangeable objects are selected.");
         var parts = new List<string>();
-        var missing = outcome.Items.Where(x => x.Arranged && !x.Placed).ToArray();
-        parts.Add(missing.Length == 0 ? LocalText.Get("Arranging done.")
+        var missing = outcome.Items.Where(x => x.Missing).ToArray();
+        string Names(IEnumerable<ArrangedInstance> items) =>
+            string.Join(", ", items.GroupBy(x => x.Name).Select(g => g.Count() > 1 ? g.Key + " × " + g.Count().ToString(CultureInfo.CurrentCulture) : g.Key));
+        // Less spacing helps only where the room was short.
+        var noRoom = missing.Where(x => x.Status is not ("zeroSize" or "tooTall")).ToArray();
+        parts.Add(noRoom.Length == 0 ? LocalText.Get("Arranging done.")
             : LocalText.Get("Arranging complete, but some items were not able to be arranged. Reduce spacing and try again."));
         foreach (var name in missing.Where(x => x.Status == "zeroSize").Select(x => x.Name).Distinct())
             parts.Add(LocalText.Get("Object %s has zero size and can't be arranged.").Replace("%s", name, StringComparison.Ordinal));
-        if (missing.Length > 0)
-            parts.Add(string.Format(CultureInfo.CurrentCulture, LocalText.Get(NotArrangedText), string.Join(", ", missing.Select(x => x.Name).Distinct())));
+        if (missing.Where(x => x.Status == "tooTall").ToArray() is { Length: > 0 } tall)
+            parts.Add(string.Format(CultureInfo.CurrentCulture, LocalText.Get(TooTallText), Names(tall)));
+        if (noRoom.Length > 0) parts.Add(string.Format(CultureInfo.CurrentCulture, LocalText.Get(NotArrangedText), Names(noRoom)));
         return string.Join(" ", parts);
     }
 }

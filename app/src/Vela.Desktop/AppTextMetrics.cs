@@ -90,7 +90,27 @@ internal static class AppTextMetrics
 
     /// <summary>How far the text is drawn up (DIP) for a line of <paramref name="size"/> holding <paramref name="text"/>.</summary>
     internal static double Lift(string? text, double size) =>
-        size * ((HasCjk(text) ? CjkAscent : LatinAscent) - (HasLatin(text) ? LatinBaseline : TargetBaseline));
+        size * ((HasCjk(text) ? CjkAscent : LatinAscent) - BaselineOf(text));
+    private static double BaselineOf(string? text) => HasLatin(text) ? LatinBaseline : TargetBaseline;
+
+    /// <summary>Draws a unit inside a text box on the baseline of the box's text. Both are centred in the box, so the smaller unit would
+    /// hang above it.</summary>
+    internal static void ShareBaseline(TextBlock unit, TextBox box) => unit.Bind(Visual.RenderTransformProperty, new MultiBinding
+    {
+        Bindings = { new Binding("Text") { Source = box }, new Binding("FontSize") { Source = box }, new Binding("Text") { Source = unit }, new Binding("FontSize") { Source = unit } },
+        Converter = SharedBaselineConverter.Instance
+    });
+
+    private sealed class SharedBaselineConverter : IMultiValueConverter
+    {
+        internal static readonly SharedBaselineConverter Instance = new();
+        public object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
+        {
+            if (values is not [var text, double size, var unit, double unitSize]) return null;
+            static double BelowCentre(string? text, double size) => size * (BaselineOf(text) - ShellStyles.LineHeightRatio / 2);
+            return new TranslateTransform(0, BelowCentre(text as string, size) - BelowCentre(unit as string, unitSize));
+        }
+    }
 
     internal static void AddStyles(Styles styles)
     {

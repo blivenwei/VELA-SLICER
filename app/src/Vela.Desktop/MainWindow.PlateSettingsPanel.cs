@@ -23,7 +23,7 @@ public sealed partial class MainWindow
     private Control CreatePlateSettingsPanel(int plateIndex)
     {
         var page = new StackPanel { Spacing = 0, Name = "PlateSettingsPanel", Margin = new Thickness(0, 4, 0, 0) };
-        var tabs = new TabControl { Name = "PlateSettingsTabs", FontSize = ShellStyles.BodyFontSize, Padding = new Thickness(0) };
+        var tabs = new TabControl { Name = "PlateSettingsTabs", FontSize = ShellStyles.SidebarFontSize, Padding = new Thickness(0) };
         tabs.Classes.Add("parameter-tabs"); tabs.Classes.Add(SettingsControls.CheckScope);
         tabs.Items.Add(new TabItem { Header = LocalText.Get("Plate Settings"), Content = page });
         var captured = editor.GetPlateSettings(plateIndex);
@@ -55,7 +55,7 @@ public sealed partial class MainWindow
 
         // Spiral vase: a check box; turning it on asks first.
         var spiralShown = values.SpiralMode ?? Global("spiral_mode") is "1" or "true";
-        var spiral = new CheckBox { IsChecked = spiralShown, MinHeight = 22, Name = "PlateSettingsSpiralMode", IsEnabled = enabled };
+        var spiral = new CheckBox { IsChecked = spiralShown, MinHeight = ResponsiveParameterRow.BoxHeight, Name = "PlateSettingsSpiralMode", IsEnabled = enabled };
         spiral.IsCheckedChanged += (_, _) =>
         {
             var on = spiral.IsChecked == true;
@@ -101,7 +101,7 @@ public sealed partial class MainWindow
         Func<string, Task> choose, Func<Task> reset)
     {
         var items = choices.Select(c => new ComboBoxItem { Content = c.Label, Tag = c.Value }).ToList();
-        var combo = new ComboBox { ItemsSource = items, SelectedItem = items.FirstOrDefault(x => (string)x.Tag! == shown), MinHeight = 22, Height = 22,
+        var combo = new ComboBox { ItemsSource = items, SelectedItem = items.FirstOrDefault(x => (string)x.Tag! == shown), MinHeight = ResponsiveParameterRow.BoxHeight, Height = ResponsiveParameterRow.BoxHeight,
             Padding = new Thickness(6, 0), VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch,
             Name = name, IsEnabled = enabled };
         combo.SelectionChanged += (_, _) =>
@@ -128,7 +128,7 @@ public sealed partial class MainWindow
             ToolTip.SetTip(restore, LocalText.Get("Click to reset current value and attach to the global value."));
             restore.Click += (_, _) => reset();
         }
-        return new ResponsiveParameterRow(text, editor, restore, null, PlateFieldWidth) { MinHeight = 28, Margin = new Thickness(24, 0, 0, 0) };
+        return new ResponsiveParameterRow(text, editor, restore, null, PlateFieldWidth);
     }
 
     /// <summary>One plate settings step: the edit against the revision it was read at (a changed scene cancels it).</summary>

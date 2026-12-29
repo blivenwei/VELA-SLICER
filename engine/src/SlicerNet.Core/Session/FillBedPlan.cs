@@ -148,13 +148,12 @@ public static class FillBedPlan
         }
 
         progress?.Invoke(0);
-        ArrangeParams p = ModelArrangeEdit.InitArrangeParams(cfg, objects, options.Spacing, options.Rotation, true, options.AlignToYAxis);
+        ArrangeParams p = ModelArrangeEdit.InitArrangeParams(cfg, options.Spacing, options.Rotation, true, options.AlignToYAxis);
         long ox = Arrangement.Scaled(origin.X), oy = Arrangement.Scaled(origin.Y);
         ArrangePolygon Local(DocumentObject o, DocumentInstance i)
         {
             ArrangePolygon ap = ModelArrangeEdit.InstanceArrangePoly(cfg, o, i);
             ap.Translation = new Point2(ap.Translation.X - ox, ap.Translation.Y - oy);
-            ap.Height = 1; // FillBedJob::prepare：ap.height = 1
             ap.BedIdx = 0;
             return ap;
         }
@@ -210,7 +209,7 @@ public static class FillBedPlan
             return empty;
         }
 
-        // 固定障碍区（擦料塔、排除区；排列的 arrange_obstacles）：在 0 号床上作固定件，非塔的另作排除区（外扩 1 mm）。
+        // 固定障碍区（擦料塔、排除区；排列的 arrange_obstacles）：在 0 号床上作固定件。
         double sceneHeight = 0;
         foreach (DocumentObject o in plateObjects)
         {
@@ -227,25 +226,7 @@ public static class FillBedPlan
         AppendPlacement.Obstacles(cfg, p.IsSeqPrint, used, plateObjects, sceneHeight, towerPlate, null, regions);
         foreach ((string name, Point2[] ring) in regions)
         {
-            bool tower = name == "WipeTower";
-            var region = new ArrangePolygon
-            {
-                Contour = ring,
-                Translation = new Point2(0, 0),
-                IsVirtObject = true,
-                IsWipeTower = tower,
-                BedIdx = 0,
-                Height = 1,
-                Name = name,
-                ExtrudeIds = [1],
-            };
-            if (!tower)
-            {
-                ArrangePolygon excluded = region.Clone();
-                excluded.Inflation = (long)(1 / Arrangement.ScalingFactor);
-                p.ExcludedRegions.Add(excluded);
-            }
-
+            ArrangePolygon region = ModelArrangeEdit.ObstacleItem(name, ring, 0);
             region.ItemId = unselected.Count;
             unselected.Add(region);
         }
@@ -288,20 +269,17 @@ public static class FillBedPlan
             copies.Add(ap);
         }
 
-        Arrangement.UpdateArrangeParams(p, (float)AppendPlacement.RealSkirtDistance(cfg));
         var all = new List<ArrangePolygon>(selected.Count + copies.Count);
         all.AddRange(selected);
         all.AddRange(copies);
-        Arrangement.UpdateSelectedItemsInflation(all, bedShape, p);
-        if (p.MinObjDistance == 0)
+        p.MinInflationFloor = Arrangement.Scaled(MinInflationFloor);
+        ModelArrangeEdit.UpdateParams(cfg, p, plateObjects[0], [.. selected, .. unselected]);
+        foreach (ArrangePolygon ap in (IEnumerable<ArrangePolygon>)[.. all, .. unselected])
         {
-            long floor = Arrangement.Scaled(MinInflationFloor);
-            foreach (ArrangePolygon ap in all)
-            {
-                ap.Inflation = Math.Max(ap.Inflation, floor);
-            }
+            ap.Height = 1; // 件距按真实高度算好之后，排样不看高度
         }
 
+        Arrangement.UpdateSelectedItemsInflation(all, p);
         Arrangement.UpdateUnselectedItemsInflation(unselected, p);
         Point2[] bed = Arrangement.GetShrinkBedPoints(bedShape, p);
         cancel.ThrowIfCancellationRequested();
@@ -321,7 +299,7 @@ public static class FillBedPlan
         Affine34 templateTransform = mo.Instances[templateInstance].Transform;
         if (cellsX * cellsY > GridPathMinCapacity)
         {
-            List<(double X, double Y)> cells = EmptyCells(bed, bedBox, stepX, stepY, unselected, selected);
+            List<(double X, double Y)> cells = EmptyCells(bed, bedBox, stepX, stepY, unselected, selected, p.IsSeqPrint);
             double cx = (tbox.MinX + tbox.MaxX) * Arrangement.ScalingFactor / 2, cy = (tbox.MinY + tbox.MaxY) * Arrangement.ScalingFactor / 2;
             for (int k = 0; k < copies.Count && k < cells.Count; k++)
             {
@@ -345,10 +323,10 @@ public static class FillBedPlan
         cancel.ThrowIfCancellationRequested();
 
         // 放后核验（排列的 PlacementCheck）：按排放次序，相交或出床的件不要。
-        var check = new ModelArrangeEdit.PlacementCheck(bed, p.AlignCenter);
+        var check = new ModelArrangeEdit.PlacementCheck(Arrangement.GetPlacementBedPoints(bedShape, p), p.AlignCenter);
         foreach (ArrangePolygon ap in unselected)
         {
-            check.OccupyFixed(ap);
+            check.Occupy(ap);
         }
 
         var order = new List<int>();
@@ -375,11 +353,11 @@ public static class FillBedPlan
 
                 // 模板件放不下时留在原处（不挪），照原处占位。
                 ArrangePolygon stay = Local(mo, mo.Instances[selectedInstances[k]]);
-                check.OccupyPlaced(stay);
+                check.Occupy(stay);
                 continue;
             }
 
-            check.OccupyPlaced(ap);
+            check.Occupy(ap);
             var world = new Point2(ap.Translation.X + ox, ap.Translation.Y + oy);
             if (isTemplate)
             {
@@ -406,10 +384,10 @@ public static class FillBedPlan
         return new FillBedResult("nest", needed, placedCopies, moved);
     }
 
-    /// <summary>Plater::get_empty_cells（安全区为收缩后的床的包围盒）：cols = ⌊宽 / 步距⌋、rows 同理，余量两侧均分，格心按列（X）外层、行（Y）内层；再去掉与固定件（含障碍区）、模板实例的包围盒严格相交的格子。盘局部坐标，
-    /// mm。</summary>
+    /// <summary>Plater::get_empty_cells（安全区为收缩后的床的包围盒）：cols = ⌊宽 / 步距⌋、rows 同理，余量两侧均分，格心按列（X）外层、行（Y）内层；再去掉与固定件（含障碍区）、模板实例的包围盒严格相交的格子。逐件打印时
+    /// 固定件与模板带自己那一半件距。盘局部坐标，mm。</summary>
     private static List<(double X, double Y)> EmptyCells(Point2[] bed, (long MinX, long MinY, long MaxX, long MaxY) bedBox, double stepX, double stepY,
-        List<ArrangePolygon> unselected, List<ArrangePolygon> templates)
+        List<ArrangePolygon> unselected, List<ArrangePolygon> templates, bool sequential)
     {
         var cells = new List<(double X, double Y)>();
         double minX = bedBox.MinX * Arrangement.ScalingFactor, minY = bedBox.MinY * Arrangement.ScalingFactor;
@@ -425,12 +403,19 @@ public static class FillBedPlan
         var occupied = new List<(double MinX, double MinY, double MaxX, double MaxY)>();
         foreach (ArrangePolygon ap in unselected)
         {
-            occupied.Add(BoxMm(ModelArrangeEdit.Box(ModelArrangeEdit.Rotated(ap.Contour, ap.Rotation, ap.Translation))));
+            occupied.Add(Occupied(ap));
         }
 
         foreach (ArrangePolygon ap in templates)
         {
-            occupied.Add(BoxMm(ModelArrangeEdit.Box(ModelArrangeEdit.Rotated(ap.Contour, ap.Rotation, ap.Translation))));
+            occupied.Add(Occupied(ap));
+        }
+
+        (double MinX, double MinY, double MaxX, double MaxY) Occupied(ArrangePolygon ap)
+        {
+            (double x0, double y0, double x1, double y1) = BoxMm(ModelArrangeEdit.Box(ModelArrangeEdit.Rotated(ap.Contour, ap.Rotation, ap.Translation)));
+            double grow = sequential ? ap.Inflation * Arrangement.ScalingFactor : 0;
+            return (x0 - grow, y0 - grow, x1 + grow, y1 + grow);
         }
 
         const double Eps = 1e-6; // Slic3r EPSILON

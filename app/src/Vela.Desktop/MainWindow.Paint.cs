@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -30,10 +31,23 @@ public partial class MainWindow
     private ulong paintRecipeStableId;
     private PaintStrokeSession? paintStroke;
     private IReadOnlyList<PaintOverlay> documentOverlays = [];
+    private PaintStrokeQueue? paintQueue;
+    // The parts as the strokes painted so far leave them, while the Document does not have those strokes yet.
+    private ImmutableDictionary<(PaintTarget Target, int Object, int Volume), PaintOverlay> paintedParts = ImmutableDictionary<(PaintTarget, int, int), PaintOverlay>.Empty;
+    /// <summary>A stroke is drawn, or strokes wait to be painted or committed.</summary>
+    private bool Painting => paintStroke is not null || paintQueue is { Idle: false };
     internal bool PaintModeActive => viewport.PaintMode;
     internal PaintTarget OpenPaintTarget => paintTarget;
     private PaintTarget VisiblePaintTarget => viewport.PaintMode ? paintTarget : PaintTarget.Color;
     internal Task? PaintOperation { get; private set; }
+
+    /// <summary>The strokes made so far are in the Document. One still being drawn ends here: the strokes before it wait behind it.</summary>
+    private async Task PaintSettled()
+    {
+        paintStroke?.End();
+        paintStroke = null;
+        while (PaintOperation is { IsCompleted: false } painting) await painting;
+    }
 
     private Control CreatePaintButton()
     {
@@ -94,7 +108,7 @@ public partial class MainWindow
 
     internal void SetPaintMode(bool on)
     {
-        if (on && !OpenAfterTransformFlush(() => SetPaintMode(true))) return;
+        if (on && !OpenAfterTransformFlush(() => SetPaintMode(true), afterStrokes: false)) return;
         if (on && !CloseOtherModelTools(ModelToolOwner.Paint, () => SetPaintMode(true))) return;
         if (on && CutToolActive) CloseCutPanel();
         if (on && (!PaintAvailable() || IsPreviewMode)) return;
@@ -176,11 +190,11 @@ public partial class MainWindow
         // Decoding happens off the UI thread when the scene preparation did it first.
         var key = editor.PaintOverlayKey(VisiblePaintTarget);
         var colors = PaintStateColors();
-        if (key.Same(shownOverlayKey) && shownOverlayColors is { } shownColors && shownColors.SequenceEqual(colors)) { RefreshPaintSwatches(); return; }
+        if (paintedParts.IsEmpty && key.Same(shownOverlayKey) && shownOverlayColors is { } shownColors && shownColors.SequenceEqual(colors)) { RefreshPaintSwatches(); return; }
         documentOverlays = preparedOverlays is { } prepared && key.Same(prepared.Key) ? prepared.Overlays : editor.PaintOverlays(VisiblePaintTarget);
         preparedOverlays = null;
-        viewport.SetPaintOverlays(ViewPaintOverlays(documentOverlays), colors);
-        shownOverlayKey = key; shownOverlayColors = colors;
+        ShowPaintOverlays();
+        if (paintedParts.IsEmpty) { shownOverlayKey = key; shownOverlayColors = colors; }
         RefreshPaintSwatches();
         if (PaintModeActive && paintPanelTool == PaintPanelTool.GapFill) _ = RefreshGapPreviewAsync();
     }
@@ -249,21 +263,21 @@ public partial class MainWindow
         {
             case PaintPointerKind.Down when paintStroke is null && e.Hit is { } viewHit:
                 var hit = AssemblyPaintHit(viewHit);
-                if (editor.IsSlicing || PaintOperation is { IsCompleted: false }) { UpdatePaintHint(); return; }
+                if (!PaintAccepts()) return;
                 if (paintTarget == PaintTarget.Color && paintRecipeStableId != 0 && editor.MixedFilamentPalette is null)
                 { RefreshMixedFilamentAvailability(); return; }
                 var state = PaintStateFor(e);
-                var stroke = new PaintStrokeSession(editor, paintTool, state, radius, PaintStrokeAngle, hit, paintTarget, sphere: paintSphere, height: (float)PaintHeightValue,
-                    clip: viewport.PaintClipPlane, overhang: PaintOverhangOnly ? (float)PaintHighlightValue : 0f);
-                stroke.Updated += overlay => Dispatcher.UIThread.Post(() => ShowStrokeOverlay(stroke, overlay));
-                paintStroke = stroke;
-                if (!PaintStrokeSession.Dragged(paintTool)) PaintOperation = FinishStroke();
+                var stroke = AddStroke(turn => new(editor, paintTool, state, radius, PaintStrokeAngle, hit, paintTarget, sphere: paintSphere, height: (float)PaintHeightValue,
+                    clip: viewport.PaintClipPlane, overhang: PaintOverhangOnly ? (float)PaintHighlightValue : 0f, turn: turn));
+                if (PaintStrokeSession.Dragged(paintTool)) paintStroke = stroke;
+                else stroke.End();
                 break;
             case PaintPointerKind.Move when paintStroke is not null && e.Hit is { } movedHit:
                 paintStroke.Add(AssemblyPaintHit(movedHit));
                 break;
-            case PaintPointerKind.Up when paintStroke is not null && PaintStrokeSession.Dragged(paintTool):
-                PaintOperation = FinishStroke();
+            case PaintPointerKind.Up when paintStroke is not null:
+                paintStroke.End();
+                paintStroke = null;
                 break;
             case PaintPointerKind.Cancel:
                 CancelCurrentPaintStroke();
@@ -271,22 +285,53 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Whether a press starts a stroke now: earlier strokes on their way do not matter, a slice or another paint operation does.</summary>
+    private bool PaintAccepts()
+    {
+        if (!editor.IsSlicing && (paintQueue is { Idle: false } || PaintOperation is not { IsCompleted: false })) return true;
+        UpdatePaintHint();
+        return false;
+    }
+
+    private PaintStrokeSession AddStroke(Func<Task<bool?>, PaintStrokeSession> create)
+    {
+        if (paintQueue is null)
+        {
+            paintQueue = new(editor);
+            paintQueue.Failed += result => Dispatcher.UIThread.Post(() =>
+            {
+                if (!closing) status.Text = result.ErrorCode + ": " + LocalText.Get(result.Message ?? "");
+            });
+            paintQueue.Committed += () => { if (!closing) NoteAssemblyViewDocumentStep(); };
+        }
+        var target = paintTarget;
+        var first = paintQueue.Idle;
+        var stroke = paintQueue.Add(turn =>
+        {
+            var added = create(turn);
+            var before = paintedParts;
+            var begun = false;
+            added.Updated += overlay => Dispatcher.UIThread.Post(() =>
+            {
+                if (!begun) { begun = true; before = paintedParts; }
+                ShowStrokeOverlay(target, overlay);
+            });
+            added.Cancelled += () => Dispatcher.UIThread.Post(() =>
+            {
+                if (!begun || closing || paintQueue.Idle) return;
+                paintedParts = before;
+                ShowPaintOverlays();
+            });
+            return added;
+        });
+        if (first) PaintOperation = FollowPaintAsync(paintQueue.Completion);
+        return stroke;
+    }
+
     private void CancelCurrentPaintStroke()
     {
         var stroke = paintStroke; paintStroke = null;
-        if (stroke is null) return;
-        PaintOperation = CancelPaintStrokeAsync(stroke);
-        documentOverlays = editor.PaintOverlays(VisiblePaintTarget);
-        viewport.SetPaintOverlays(ViewPaintOverlays(documentOverlays), PaintStateColors()); shownOverlayKey = null;
-    }
-    private async Task CancelPaintStrokeAsync(PaintStrokeSession stroke)
-    {
-        KernelResult result;
-        try { result = await stroke.CancelAsync(); }
-        catch (Exception ex) { result = new(ErrorCode.InternalError, ex.Message); }
-        if (closing) return;
-        if (!result.IsSuccess) status.Text = result.ErrorCode + ": " + LocalText.Get(result.Message ?? "");
-        if (IsPresentationActive) { RefreshPaint(); UpdateAvailability(); }
+        if (stroke is not null) _ = stroke.CancelAsync();
     }
 
     /// <summary>The brush's colour, as Bambu (GLGizmoPainterBase::render_cursor_circle / _sphere): blue while the left button paints, red
@@ -304,26 +349,35 @@ public partial class MainWindow
         }
     }
 
-    private void ShowStrokeOverlay(PaintStrokeSession stroke, PaintOverlay overlay)
+    private void ShowStrokeOverlay(PaintTarget target, PaintOverlay overlay)
     {
-        if (!ReferenceEquals(stroke, paintStroke) || closing) return;
-        var overlays = paintTool == PaintTool.HeightRange ? editor.StrokeOverlays(paintTarget) : documentOverlays.Where(x => x.ObjectIndex != overlay.ObjectIndex || x.VolumeIndex != overlay.VolumeIndex).Append(overlay).ToArray();
+        if (closing || paintQueue is not { Idle: false }) return;
+        foreach (var part in overlay.Others.Prepend(overlay))
+            paintedParts = paintedParts.SetItem((target, part.ObjectIndex, part.VolumeIndex), part);
+        ShowPaintOverlays();
+    }
+
+    private void ShowPaintOverlays()
+    {
+        var target = VisiblePaintTarget;
+        var painted = paintedParts.Where(x => x.Key.Target == target).ToArray();
+        var overlays = painted.Length == 0 ? documentOverlays
+            : [.. documentOverlays.Where(x => !paintedParts.ContainsKey((target, x.ObjectIndex, x.VolumeIndex))), .. painted.Select(x => x.Value)];
         viewport.SetPaintOverlays(ViewPaintOverlays(overlays), PaintStateColors()); shownOverlayKey = null;
     }
 
-    private async Task FinishStroke()
+    /// <summary>When every stroke is in the Document: what depends on the paint follows once, not after each stroke.</summary>
+    private async Task FollowPaintAsync(Task strokes)
     {
-        var stroke = paintStroke;
-        if (stroke is null) return;
-        var result = await stroke.EndAsync();
-        if (!ReferenceEquals(stroke, paintStroke)) return;
-        paintStroke = null;
-        if (closing) return;
-        if (!result.IsSuccess) status.Text = result.ErrorCode + ": " + LocalText.Get(result.Message ?? "");
+        await strokes;
+        if (closing || paintQueue is { Idle: false }) return;
+        paintStroke = null;   // one still held was dropped with a refused commit
+        paintedParts = paintedParts.Clear();
+        shownOverlayKey = null;
         RefreshPaint();
         RefreshMixedFilamentAvailability();
         UpdateAvailability();
-        if (result.IsSuccess) { SyncAssemblyModelAfterPaint(); RefreshTowerAfterPaint(); }
+        SyncAssemblyModelAfterPaint(); RefreshTowerAfterPaint();
     }
 
     // Paint can add or drop a filament on the plate, so the prime tower placeholder is asked again (the original rebuilds the scene
@@ -332,7 +386,8 @@ public partial class MainWindow
 
     private async Task ClearAllPaint()
     {
-        if (paintStroke is not null || !TargetPainted()) return;
+        await PaintSettled();
+        if (closing || Painting || !TargetPainted()) return;
         var result = await editor.ClearPaintAsync(PaintObject(paintTarget), target: paintTarget);
         if (!result.IsSuccess) status.Text = result.ErrorCode + ": " + LocalText.Get(result.Message ?? "");
         RefreshPaint();

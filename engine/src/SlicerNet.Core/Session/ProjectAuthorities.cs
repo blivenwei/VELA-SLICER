@@ -51,6 +51,9 @@ public sealed class ProjectAuthority
     /// <summary>换盘次数：只有换到另一块盘才 +1。</summary>
     public ulong SelectionGeneration { get; internal set; }
 
+    /// <summary>涂色预览留下的各步结果（D-PNT-004）。</summary>
+    internal ProjectPaintSteps PaintSteps { get; } = new();
+
     /// <summary>stage 出的候选的计费；普通权威为 0。在 <see cref="ProjectAuthorities"/> 的锁内读写。</summary>
     internal ulong CandidateCharge { get; set; }
 

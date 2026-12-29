@@ -74,7 +74,10 @@ public sealed partial class MainWindow
         try
         {
             // The moves shown but not synchronised yet are saved too.
+            var strokes=Painting;
             await DrainTransformsAsync().WaitAsync(fullSaveLifetime.Token);
+            // The assembly view takes the paint of the last strokes over: busy meanwhile.
+            if(strokes&&AssemblyViewOperation is{IsCompleted:false} view)await view.WaitAsync(fullSaveLifetime.Token);
             // Validate and commit raw field drafts first. Failure leaves their text and errors in the workspace. The text tool closes and
             // generates first; kept changes are asked about.
             result=await PrepareWorkspaceLeaveAsync().WaitAsync(fullSaveLifetime.Token);
@@ -88,7 +91,7 @@ public sealed partial class MainWindow
             if(!result.IsSuccess)return;
             busy=true;ownsBusy=true;UpdateAvailability();
             // Moves made while the drafts were checked: synchronised too, now that gestures are off.
-            if(TransformsPending&&!(result=await FlushTransformsAsync().WaitAsync(fullSaveLifetime.Token)).IsSuccess)return;
+            if((TransformsPending||Painting)&&!(result=await FlushTransformsAsync().WaitAsync(fullSaveLifetime.Token)).IsSuccess)return;
             string? path=null;
             var chooseTarget=true;var pickAs=saveAs;
             while(!closing)

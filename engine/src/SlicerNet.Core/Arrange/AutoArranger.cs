@@ -6,8 +6,7 @@ using SlicerNet.Core.Geo;
 namespace SlicerNet.Core.Arrange;
 
 /// <summary>
-/// Lix <c>AutoArranger&lt;TBin&gt;</c>〔Lix Arrange.cpp〕：配置 NFP 放置器（起点、对齐、旋转、排除区）、目标函数与排序，
-/// 再交给首次适配选择（原版 <c>_Nester</c> 的 execute 一并在此）。
+/// 配置 NFP 放置器（起点、对齐）、目标函数与排序，再交给首次适配选择。规则见 D-ARR-002。
 /// 原版的两棵 boost R 树在这里是线性表：目标函数只取"与候选包围盒相交（闭区间）的件"的最小对齐分与"所有大件盒之并"，与遍历顺序无关，结果相同。
 /// </summary>
 internal sealed class AutoArranger
@@ -37,7 +36,7 @@ internal sealed class AutoArranger
     {
         _bin = bin;
         _binArea = Math.Abs(bin.Area()); // 顺 / 逆时针使面积可能为负
-        _norm = Math.Sqrt(_binArea);
+        _norm = Math.Sqrt(2.0 * _binArea);
         FillConfig(_pconf, parameters);
         _params = parameters;
 
@@ -71,6 +70,7 @@ internal sealed class AutoArranger
         }
 
         bool seq = parameters.IsSeqPrint;
+        double printableHeight = parameters.PrintableHeight > 0 ? parameters.PrintableHeight : 1;
         _pconf.SortFunc = (i1, i2) =>
         {
             int p1 = i1.Priority;
@@ -88,17 +88,25 @@ internal sealed class AutoArranger
                     FrontExtruder(i1) < FrontExtruder(i2);
             }
 
+            // 单耗材件先，其余耗材多的先。
+            int n1 = i1.ExtruderSet.Length;
+            int n2 = i2.ExtruderSet.Length;
+            if (n1 != n2)
+            {
+                return n1 == 1 || n2 == 1 ? n1 == 1 : n1 > n2;
+            }
+
             return i1.BedTemp != i2.BedTemp ? i1.BedTemp > i2.BedTemp :
-                !SequenceEqual(i1.ExtrudeIds, i2.ExtrudeIds) ? FrontExtruder(i1) < FrontExtruder(i2) : i1.Area() > i2.Area();
+                !SequenceEqual(i1.ExtruderSet, i2.ExtruderSet) ? FrontExtruder(i1) < FrontExtruder(i2) :
+                Math.Abs((i1.Height - i2.Height) / printableHeight) > 0.05 ? i1.Height > i2.Height : i1.Area() > i2.Area();
         };
 
-        // m_pck.configure(m_pconf)：执行器持有一份副本（其 ExcludedItems 由选择阶段追加）。
+        // 执行器持有一份副本。
         _nesterConfig = _pconf.Clone();
-        _nesterConfig.ExcludedItems = [.. _pconf.ExcludedItems];
     }
 
-    /// <summary>原版对空 extrude_ids 取 front() 为未定义行为；这里取 0。</summary>
-    private static int FrontExtruder(NItem i) => i.ExtrudeIds.Length > 0 ? i.ExtrudeIds[0] : 0;
+    /// <summary>最小的耗材号；没有时取 0。</summary>
+    private static int FrontExtruder(NItem i) => i.ExtruderSet.Length > 0 ? i.ExtruderSet[0] : 0;
 
     private static bool SequenceEqual(int[] a, int[] b)
     {
@@ -123,28 +131,8 @@ internal sealed class AutoArranger
         // 逐件打印从左下角开始，否则从右上角开始。
         pcfg.StartingPoint = parameters.IsSeqPrint ? Alignment.BottomLeft : Alignment.TopRight;
         pcfg.Alignment = parameters.DoFinalAlign ? Alignment.Center : Alignment.DontAlign;
-        pcfg.Rotations = parameters.AllowRotations ? [0.0, NestGeo.Pi / 4.0, NestGeo.Pi / 2, 3.0 * NestGeo.Pi / 4.0] : [0.0];
         pcfg.Accuracy = parameters.Accuracy;
         pcfg.Parallel = parameters.Parallel;
-
-        pcfg.ExcludedRegions = [];
-        pcfg.NonpreferedRegions = [];
-        pcfg.ExcludedItems = [];
-        for (int i = 0; i < parameters.ExcludedRegions.Count; i++)
-        {
-            Arrangement.ProcessArrangeable(parameters.ExcludedRegions[i], i, pcfg.ExcludedRegions);
-        }
-
-        for (int i = 0; i < parameters.NonpreferedRegions.Count; i++)
-        {
-            Arrangement.ProcessArrangeable(parameters.NonpreferedRegions[i], i, pcfg.NonpreferedRegions);
-        }
-
-        foreach (NItem itm in pcfg.ExcludedRegions)
-        {
-            itm.MarkAsFixedInBin(0);
-            itm.Inflate(Arrangement.Scaled(-2.0 * Arrangement.Epsilon));
-        }
     }
 
     private void BeforePacking(List<NShape> mergedPile, List<NItem> items, List<NItem> remaining)
@@ -256,47 +244,19 @@ internal sealed class AutoArranger
         if (!_params.IsSeqPrint && bigitems && _remaining.Count > 0)
         {
             // BIG_ITEM
-            Point2 minc = ibb.Min;
-            Point2 maxc = ibb.Max;
-            var topLeft = new Point2(minc.X, maxc.Y);
-            var bottomRight = new Point2(maxc.X, minc.Y);
-            Point2 cc = fullbb.Center;
-            double d0 = NestGeo.Distance(minc, cc);
-            double d1 = NestGeo.Distance(maxc, cc);
-            double d2 = NestGeo.Distance(ibb.Center, cc);
-            double d3 = NestGeo.Distance(topLeft, cc);
-            double d4 = NestGeo.Distance(bottomRight, cc);
-            double dmin = d0;
-            if (d1 < dmin)
-            {
-                dmin = d1;
-            }
-
-            if (d2 < dmin)
-            {
-                dmin = d2;
-            }
-
-            if (d3 < dmin)
-            {
-                dmin = d3;
-            }
-
-            if (d4 < dmin)
-            {
-                dmin = d4;
-            }
-
-            double dist = Norm(dmin);
             if (startingPoint == Alignment.BottomLeft)
             {
-                double bindist = DistForBottomLeft(ibb, originPack);
-                score = 0.2 * dist + 0.8 * bindist;
+                // 件的四角与中心到整堆中心的最近距离。
+                Point2 cc = fullbb.Center;
+                double nearest = Math.Min(NestGeo.Distance(ibb.Min, cc), NestGeo.Distance(ibb.Max, cc));
+                nearest = Math.Min(nearest, NestGeo.Distance(ibb.Center, cc));
+                nearest = Math.Min(nearest, NestGeo.Distance(new Point2(ibb.MinX, ibb.MaxY), cc));
+                nearest = Math.Min(nearest, NestGeo.Distance(new Point2(ibb.MaxX, ibb.MinY), cc));
+                score = (0.2 * Norm(nearest)) + (0.8 * DistForBottomLeft(ibb, originPack));
             }
             else
             {
-                double bindist = DistToBin(ibb, originPack, startingPoint);
-                dist = 0.8 * dist + 0.2 * bindist;
+                double dist = DistToBin(ibb, originPack, startingPoint);
 
                 // 与邻件的对齐分：取与任一相交邻件（面积几乎相同）的最佳值。
                 double alignmentScore = 1.0;
@@ -416,40 +376,42 @@ internal sealed class AutoArranger
         }
         else
         {
-            int validItemsCnt = 0;
+            // 高度接近的件尽量挨着：只看与候选件相交的邻件。
+            const double HeightWeight = 0.1;
             double heightScore = 0;
-            foreach (NItem p in _items)
+            int neighbours = 0;
+            foreach ((NBox ebox, int idx) in IsBig(itemArea) ? _bigIndex : _smallIndex)
             {
-                if (!p.IsVirtObject)
+                if (Intersects(ebox, ibb))
                 {
-                    validItemsCnt++;
-
-                    // 高度接近的件尽量摆到一起
-                    heightScore += (1 - Math.Abs(item.Height - p.Height) / _params.PrintableHeight)
-                        * Norm(NestGeo.Distance(ibb.Center, p.BoundingBox().Center));
-                    if (!Arrangement.IsFilamentsCompatible(item.FilamentTempType, p.FilamentTempType))
-                    {
-                        score += FirstFitSelection.LargeCostToReject;
-                        break;
-                    }
+                    neighbours++;
+                    heightScore += Math.Abs(item.Height - _items[idx].Height) / _params.PrintableHeight * Norm(NestGeo.Distance(ibb.Center, ebox.Center));
                 }
             }
 
-            if (validItemsCnt > 0)
+            if (neighbours > 0)
             {
-                score += heightScore / validItemsCnt;
+                score = ((1 - HeightWeight) * score) + (HeightWeight * heightScore / neighbours);
+            }
+
+            foreach (NItem p in _items)
+            {
+                if (!p.IsVirtObject && !Arrangement.IsFilamentsCompatible(item.FilamentTempType, p.FilamentTempType))
+                {
+                    score += FirstFitSelection.LargeCostToReject;
+                    break;
+                }
             }
         }
 
         int[] packed = _packedExtruders;
         int[] mine = item.ExtruderSet;
 
-        // 不允许同盘多色时：已放件与本件的颜色须一方包含另一方（第一件可多色）。
+        // 不允许同盘多色时：本件的颜色须都已在盘上（第一件可多色）。
         if (!_params.AllowMultiMaterialsOnSamePlate)
         {
             bool firstObject = packed.Length == 0;
-            bool sameColor = Includes(mine, packed) || Includes(packed, mine);
-            if (!(firstObject || sameColor))
+            if (!(firstObject || Includes(packed, mine)))
             {
                 score += FirstFitSelection.LargeCostToReject * 1.3;
             }
@@ -517,21 +479,7 @@ internal sealed class AutoArranger
         return n;
     }
 
-    /// <summary>堆盒与床盒的合并盒比床盒大出的面积加到得分上。</summary>
-    private static double FixedOverfit((double Score, NBox PileBb) result, in NBox binbb)
-    {
-        double score = result.Score;
-        NBox fullbb = NBox.Merge(result.PileBb, binbb);
-        double diff = (double)fullbb.Area - binbb.Area;
-        if (diff > 0)
-        {
-            score += diff;
-        }
-
-        return score;
-    }
-
-    /// <summary>有预载件时，起点改为床中心（逐件打印为左下角）或擦料塔中心，目标函数改为 fixed_overfit。</summary>
+    /// <summary>有预载件时，目标函数只留基本得分，起点仍是盘的对应角（或中心）。</summary>
     private void OnPreload(List<NItem> items, PlacerConfig cfg)
     {
         if (items.Count == 0)
@@ -540,17 +488,13 @@ internal sealed class AutoArranger
         }
 
         NBox binbb = _bin.BoundingBox();
-        Point2 startingPoint = cfg.StartingPoint == Alignment.BottomLeft ? binbb.Min : binbb.Center;
-        foreach (NItem itm in items)
+        Point2 startingPoint = cfg.StartingPoint switch
         {
-            if (itm.IsWipeTower)
-            {
-                startingPoint = itm.BoundingBox().Center;
-                break;
-            }
-        }
-
-        cfg.ObjectFunction = item => FixedOverfit(ObjFunc(item, startingPoint), binbb);
+            Alignment.BottomLeft => binbb.Min,
+            Alignment.TopRight => binbb.Max,
+            _ => binbb.Center,
+        };
+        cfg.ObjectFunction = item => ObjFunc(item, startingPoint).Score;
     }
 
     private Func<NItem, double> GetObjFn()

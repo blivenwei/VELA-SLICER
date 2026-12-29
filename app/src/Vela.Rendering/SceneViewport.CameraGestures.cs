@@ -108,16 +108,10 @@ public sealed partial class SceneViewport
         return null;
     }
 
-    /// <summary>From the scene point at the view centre to the one a wheel zoom keeps (_update_camera_zoom, 8725-8756): the one under the
-    /// cursor; with "zoom to mouse" off the current plate's centre in the preview and none (the view centre) elsewhere.</summary>
-    private Vector3? ZoomDisplacement(Point cursor)
-    {
-        if (ZoomToMouse)
-            return ScenePointAt(cursor) is { } at && ScenePointAt(new(Bounds.Width * .5, Bounds.Height * .5)) is { } centre ? at - centre : null;
-        if (!showToolpaths || bedBounds is not { } bed) return null;
-        var offset = (bed.Center with { Z = 0 }) - Camera.Target;
-        return offset - Vector3.Dot(offset, Camera.Backward) * Camera.Backward;
-    }
+    /// <summary>The scene point a wheel zoom keeps in its place on the screen: the one under the cursor; with "zoom to mouse" off the
+    /// current plate's centre in the preview and none (the view centre) elsewhere.</summary>
+    private Vector3? ZoomPoint(Point cursor) =>
+        ZoomToMouse ? ScenePointAt(cursor) : showToolpaths && bedBounds is { } bed ? bed.Center with { Z = 0 } : null;
 
     /// <summary>Shift + wheel pans (5519-5537, Windows only): a notch up moves the view up, one to the right moves it right. "Reverse
     /// wheel zoom" does not count here.</summary>

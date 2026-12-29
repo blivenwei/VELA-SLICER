@@ -102,7 +102,7 @@ public sealed partial class MainWindow
         var copy = Tool("ui_copy", "Save preset as", enabled: loaded && !busy && !closing, size: 16); copy.Name = "SavePresetAs";
         copy.Click += (_, _) => { if (!busy && !closing) UserPresetOperation = SavePresetAsync(saveAs: true); };
         AddAt(row, copy, column: 2);
-        AddAt(row, Tool("search", "Search", size: 16), column: 3);
+        AddParameterSearch(row, column: 3);
         return row;
     }
 

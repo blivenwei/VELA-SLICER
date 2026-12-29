@@ -171,10 +171,3 @@ public sealed partial class EditorSession
         SetSelection(new(selected.Mode, items.ToImmutableArray()));
     }
 }
-
-/// <summary>Temporary collision guard until SliceCore's own nester replaces project arrange: native arrange leaves an unplaceable
-/// instance at its old position without treating it as an obstacle, so a partial result can overlap. A committed arrange with any
-/// item not "placed" is rolled back to the restore point taken before it.</summary>
-internal sealed class ProjectArrangeIncompleteException(int notPlaced) : IOException(
-    $"{notPlaced} object(s) could not be arranged, so the arrangement was undone to avoid overlapping objects. "
-    + "Remove some objects or allow new plates, then arrange again.");

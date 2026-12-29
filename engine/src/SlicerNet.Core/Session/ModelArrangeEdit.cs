@@ -19,7 +19,8 @@ using SlicerNet.Core.Slicing;
 
 namespace SlicerNet.Core.Session;
 
-/// <summary>arrange-model 的一个请求（已过应用 Worker 一层的形状检查）。<see cref="Plate"/> 没给时为 -1。</summary>
+/// <summary>arrange-model 的一个请求（已过应用 Worker 一层的形状检查）。<see cref="Plate"/> 没给时为 -1；<see cref="Include"/> 为不论在哪里都参加的对象下标
+/// （只在排一块盘时有，刚加的副本可能还在盘外），没有时为 null。</summary>
 public sealed record ArrangeModelRequest(
     string Scope,
     double Spacing,
@@ -28,7 +29,8 @@ public sealed record ArrangeModelRequest(
     bool? AlignToYAxis,
     int Plate,
     bool CreatePlates,
-    string OwnedPath);
+    string OwnedPath,
+    IReadOnlySet<int>? Include = null);
 
 /// <summary>
 /// arrange-model：模型模式场景的"排布"。只建候选，不发布；由调用方写 owned 3MF 后 CAS 换入。照译〔RC2 model_arrange.inc、model_append.inc〕，规则出自〔Lix ArrangeJob.cpp
@@ -39,7 +41,7 @@ public static class ModelArrangeEdit
     public const string Command = "arrange-model";
 
     /// <summary>Worker 一层的形状不合。</summary>
-    public const string ShapeMessage = "arrange-model takes scope, spacing, rotation, multiMaterials, alignToYAxis, plate, createPlates and ownedPath.";
+    public const string ShapeMessage = "arrange-model takes scope, spacing, rotation, multiMaterials, alignToYAxis, plate, createPlates, include and ownedPath.";
 
     /// <summary>ownedPath 不合。</summary>
     public const string OwnedMessage = "arrange-model ownedPath must be a new owned .3mf path.";
@@ -47,13 +49,13 @@ public static class ModelArrangeEdit
     /// <summary>原版 ArrangeProtocol.MaximumSpacing。</summary>
     public const double MaximumSpacing = 1000;
 
-    private static readonly string[] Fields = ["scope", "spacing", "rotation", "multiMaterials", "alignToYAxis", "plate", "createPlates", "ownedPath"];
+    private static readonly string[] Fields = ["scope", "spacing", "rotation", "multiMaterials", "alignToYAxis", "plate", "createPlates", "include", "ownedPath"];
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     /// <summary>
-    /// 应用 Worker 的形状检查：只收八个键；scope 为 "all" / "plate"；spacing 为 0..1000 的有限数；rotation、multiMaterials 为布尔（必填）；alignToYAxis 缺省、布尔或 null（
-    /// null 同缺省）；plate 为 0..35 的整数；createPlates 为布尔；ownedPath 为合格路径串（形状另由 <see cref="Run"/> 照原版查）。
+    /// 应用 Worker 的形状检查：只收九个键；scope 为 "all" / "plate"；spacing 为 0..1000 的有限数；rotation、multiMaterials 为布尔（必填）；alignToYAxis 缺省、布尔或 null（
+    /// null 同缺省）；plate 为 0..35 的整数；createPlates 为布尔；include 为非负整数数组，只在 scope 为 "plate" 时收；ownedPath 为合格路径串（形状另由 <see cref="Run"/> 照原版查）。
     /// </summary>
     public static SessionOutcome Parse(JsonElement p, out ArrangeModelRequest? request)
     {
@@ -111,12 +113,32 @@ public static class ModelArrangeEdit
             create = createElement.GetBoolean();
         }
 
+        HashSet<int>? include = null;
+        if (p.TryGetProperty("include", out JsonElement includeElement))
+        {
+            if (includeElement.ValueKind != JsonValueKind.Array || !scope.ValueEquals("plate"))
+            {
+                return Invalid(ShapeMessage);
+            }
+
+            include = [];
+            foreach (JsonElement index in includeElement.EnumerateArray())
+            {
+                if (index.ValueKind != JsonValueKind.Number || !index.TryGetInt32(out int value) || value < 0)
+                {
+                    return Invalid(ShapeMessage);
+                }
+
+                include.Add(value);
+            }
+        }
+
         if (!p.TryGetProperty("ownedPath", out JsonElement owned) || owned.ValueKind != JsonValueKind.String || !TryText(owned, out string? ownedText) || !ValidPath(ownedText))
         {
             return Invalid(OwnedMessage);
         }
 
-        request = new ArrangeModelRequest(scope.GetString()!, spacingValue, rotation.GetBoolean(), multi.GetBoolean(), align, plate, create, ownedText!);
+        request = new ArrangeModelRequest(scope.GetString()!, spacingValue, rotation.GetBoolean(), multi.GetBoolean(), align, plate, create, ownedText!, include);
         return new SessionOutcome(SessionOutcome.Success, null);
     }
 
@@ -155,7 +177,7 @@ public static class ModelArrangeEdit
         int finalPlates;
         try
         {
-            (objects, report, finalPlates) = ArrangeScene(current, request, layout, locked, progress);
+            (objects, report, finalPlates) = ArrangeScene(current, request, layout, locked, request.Scope == "all", progress);
         }
         catch (ArrangeRefusedException e)
         {
@@ -196,10 +218,14 @@ public static class ModelArrangeEdit
         public Affine34 Transform;
     }
 
-    /// <summary>返回排好的对象、报告与排后的盘数。<paramref name="membership"/> 为原生的显式成员表参数（工程工作流传全 0，盘外成员也算在盘上）；为 null 时按位置判定（模型模式）。</summary>
+    /// <summary>
+    /// 返回排好的对象、报告与排后的盘数。<paramref name="membership"/> 为各实例所在的盘（工程工作流给出，盘外的成员也算在盘上）；为 null 时按位置判定（模型模式）。
+    /// <paramref name="retryWithoutTower"/>：塔占了位置而放不下的单耗材件，按耗材分组放到不带塔的新盘上再排一次。<paramref name="maxPlates"/>：盘数上限，
+    /// 排到上限之外的件算放不下。
+    /// </summary>
     internal static (ImmutableArray<DocumentObject> Objects, string Report, int Plates) ArrangeScene(
-        DocumentState state, ArrangeModelRequest request, PlateLayout layout, bool[] locked, Action<int, string> progress,
-        int?[][]? membership = null)
+        DocumentState state, ArrangeModelRequest request, PlateLayout layout, bool[] locked, bool retryWithoutTower, Action<int, string> progress,
+        int?[][]? membership = null, int maxPlates = ModelPlates.MaxPlates)
     {
         SessionConfig cfg = state.Config;
         ImmutableArray<DocumentObject> objects = state.Objects;
@@ -222,6 +248,14 @@ public static class ModelArrangeEdit
             }
         }
 
+        foreach (int index in request.Include ?? new HashSet<int>())
+        {
+            if (index >= objects.Length)
+            {
+                throw new ArrangeRefusedException("Included object outside the scene");
+            }
+        }
+
         var records = new List<Record>();
         for (int o = 0; o < objects.Length; o++)
         {
@@ -232,8 +266,7 @@ public static class ModelArrangeEdit
             }
         }
 
-        ArrangeParams p = InitArrangeParams(cfg, objects, request.Spacing, request.Rotation, request.MultiMaterials, request.AlignToYAxis);
-        bool seq = p.IsSeqPrint;
+        ArrangeParams p = InitArrangeParams(cfg, request.Spacing, request.Rotation, request.MultiMaterials, request.AlignToYAxis);
 
         // prepare_all / prepare_partplate。
         bool bedDefined = cfg.TryGetPoints("printable_area", out (double X, double Y)[] area) && area.Length > 0;
@@ -275,9 +308,13 @@ public static class ModelArrangeEdit
             ap.Translation = new Point2(ap.Translation.X - Arrangement.Scaled(shift.X), ap.Translation.Y - Arrangement.Scaled(shift.Y));
             if (scopePlate)
             {
-                // PartPlate::contain_instance || intersect_instance：实例凸包包围盒与盘盒相交。
-                (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) box = PlateLayout.WorldBounds(obj, inst) ?? (0, 0, 0, 0, 0, 0);
-                bool inPlate = bedDefined && box.MinX <= ax1 && box.MaxX >= ax0 && box.MinY <= ay1 && box.MaxY >= ay0;
+                // 有成员表时只认成员表；否则实例凸包包围盒与盘盒相交，或请求点名要排。
+                bool inPlate = membership is not null ? record.OldPlate == target : request.Include?.Contains(record.Object) == true;
+                if (!inPlate && membership is null && bedDefined && PlateLayout.WorldBounds(obj, inst) is { } box)
+                {
+                    inPlate = box.MinX <= ax1 && box.MaxX >= ax0 && box.MinY <= ay1 && box.MaxY >= ay0;
+                }
+
                 if (!inPlate)
                 {
                     continue; // preprocess_arrange_polygon_other_locked：留在原处
@@ -297,9 +334,9 @@ public static class ModelArrangeEdit
             }
         }
 
-        // 要塔：平滑延时摄影，或某件用多于一个耗材，或（允许同盘多材料时）同一热床温度下有多于一个耗材。混色（虚拟）耗材不展开成物理耗材（已知差异）。
-        bool smooth = SessionLookup.Text(cfg, "timelapse_type") is string tl && NativeOptionCodec.TrimC(tl) is "1" or "smooth";
-        bool needTower = smooth;
+        // 要塔：平滑延时摄影、缠绕检测，或某件用多于一个耗材，或（允许同盘多材料时）同一热床温度下有多于一个耗材。混色（虚拟）耗材不展开成物理耗材（已知差异）。
+        bool towerMandatory = AppendPlacement.TowerMandatory(cfg);
+        bool needTower = towerMandatory;
         foreach (ArrangePolygon ap in selected)
         {
             if (new SortedSet<int>(ap.ExtrudeIds).Count > 1)
@@ -344,133 +381,6 @@ public static class ModelArrangeEdit
             }
         }
 
-        var regions = new List<(string Name, Point2[] Ring)>();
-        AppendPlacement.Obstacles(cfg, p.IsSeqPrint, usedFilaments, objects, sceneHeight, scopePlate ? target : 0, needTower, regions);
-        var obstacles = new List<(string Name, double MinX, double MinY, double MaxX, double MaxY)>();
-        int beds = Math.Clamp(selected.Count, 1, ModelPlates.MaxPlates);
-        foreach ((string name, Point2[] ring) in regions)
-        {
-            (long MinX, long MinY, long MaxX, long MaxY) b = Box(ring);
-            obstacles.Add((name, b.MinX * Arrangement.ScalingFactor, b.MinY * Arrangement.ScalingFactor, b.MaxX * Arrangement.ScalingFactor, b.MaxY * Arrangement.ScalingFactor));
-            bool tower = name == "WipeTower";
-            var region = new ArrangePolygon
-            {
-                Contour = ring,
-                Translation = new Point2(0, 0),
-                Rotation = 0,
-                IsVirtObject = true,
-                IsWipeTower = tower,
-                BedIdx = 0,
-                Height = 1,
-                Name = name,
-                ExtrudeIds = [1],
-            };
-
-            // 排除区另作 params.excluded_regions（0 号盘，外扩 1 mm）。
-            if (!tower)
-            {
-                ArrangePolygon excluded = region.Clone();
-                excluded.Inflation = (long)(1 / Arrangement.ScalingFactor);
-                p.ExcludedRegions.Add(excluded);
-            }
-
-            for (int b2 = 0; b2 < beds; b2++)
-            {
-                ArrangePolygon copy = region.Clone();
-                copy.BedIdx = b2;
-                unselected.Add(copy);
-            }
-        }
-
-        for (int k = 0; k < selected.Count;)
-        {
-            double a = SignedArea(selected[k].Contour);
-            if (a < 0.001 || selected[k].Height > p.PrintableHeight)
-            {
-                records[selectedRecords[k]].Status = a < 0.001 ? "zeroSize" : "tooTall";
-                unprintable.Add(selected[k]);
-                unprintableRecords.Add(selectedRecords[k]);
-                selected.RemoveAt(k);
-                selectedRecords.RemoveAt(k);
-            }
-            else
-            {
-                k++;
-            }
-        }
-
-        Point2[] bedShape = BedShape(cfg);
-        Arrangement.UpdateArrangeParams(p, (float)AppendPlacement.RealSkirtDistance(cfg));
-        Arrangement.UpdateSelectedItemsInflation(selected, bedShape, p);
-        Arrangement.UpdateUnselectedItemsInflation(unselected, p);
-        Arrangement.UpdateSelectedItemsAxisAlign(selected, p);
-        Point2[] bed = Arrangement.GetShrinkBedPoints(bedShape, p);
-
-        // 回调给的是已完成件数，不是百分比（照 Lix）。
-        int progressRange = selected.Count + unprintable.Count + 1;
-        p.ProgressInd = (finished, text) => progress(5 + (Math.Min(finished, progressRange) * 75 / progressRange), text);
-        if (selected.Count > 0)
-        {
-            Arrangement.Arrange(selected, unselected, bed, p);
-        }
-
-        progress(80, "Checking arranged placements");
-
-        // 逐件核验（按排放次序 itemid）：不得压到固定区与先放的件，原始轮廓须在收缩后的床内；有盘时每块盘都核验。
-        var order = new int[selected.Count];
-        for (int k = 0; k < order.Length; k++)
-        {
-            order[k] = k;
-        }
-
-        StableSort.SortBy<int, int>(order, k => selected[k].ItemId);
-        var checks = new SortedDictionary<int, PlacementCheck>();
-        PlacementCheck CheckFor(int bedIndex)
-        {
-            if (!checks.TryGetValue(bedIndex, out PlacementCheck? check))
-            {
-                check = new PlacementCheck(bed, p.AlignCenter);
-                foreach (ArrangePolygon ap in unselected)
-                {
-                    if (ap.BedIdx == bedIndex)
-                    {
-                        check.OccupyFixed(ap);
-                    }
-                }
-
-                checks[bedIndex] = check;
-            }
-
-            return check;
-        }
-
-        int checkedCount = 0;
-        foreach (int k in order)
-        {
-            ArrangePolygon ap = selected[k];
-            Record record = records[selectedRecords[k]];
-            if (ap.BedIdx == 0 || (create && ap.BedIdx > 0))
-            {
-                PlacementCheck check = CheckFor(ap.BedIdx);
-                if (check.Valid(ap, ap.Translation) || (selected.Count <= 500 && check.FindFree(ap)))
-                {
-                    check.OccupyPlaced(ap);
-                    record.Status = "placed";
-                }
-                else
-                {
-                    ap.BedIdx = Arrangement.Unarranged;
-                    record.Status = "unfit";
-                }
-            }
-            else
-            {
-                record.Status = ap.BedIdx > 0 ? "overflow" : "unfit";
-            }
-
-            progress(80 + (++checkedCount * 9 / Math.Max(1, order.Length)), "Checking arranged placements");
-        }
-
         // 盘 n 在第 n % 列 列、第 n / 列 行。有盘时一个床就是一块盘：先是未锁定的盘（依次），再是末尾之后的新盘。
         var unlocked = new List<int>();
         for (int k = 0; k < count; k++)
@@ -496,94 +406,175 @@ public static class ModelArrangeEdit
             return bedIndex < unlocked.Count ? unlocked[bedIndex] : count + (bedIndex - unlocked.Count);
         }
 
-        const int MaxPlates = ModelPlates.MaxPlates;
+        // 各床的障碍区：塔取该床对应的盘自己的塔位（D-ARR-002 K-ARR-08）。
+        var obstacles = new List<(string Name, double MinX, double MinY, double MaxX, double MaxY)>();
+        int beds = Math.Clamp(selected.Count, 1, ModelPlates.MaxPlates);
+        for (int bedIndex = 0; bedIndex < beds; bedIndex++)
+        {
+            var regions = new List<(string Name, Point2[] Ring)>();
+            AppendPlacement.Obstacles(cfg, p.IsSeqPrint, usedFilaments, objects, sceneHeight, PlateForBed(bedIndex), needTower, regions);
+            foreach ((string name, Point2[] ring) in regions)
+            {
+                if (bedIndex == 0)
+                {
+                    (long MinX, long MinY, long MaxX, long MaxY) b = Box(ring);
+                    obstacles.Add((name, b.MinX * Arrangement.ScalingFactor, b.MinY * Arrangement.ScalingFactor, b.MaxX * Arrangement.ScalingFactor, b.MaxY * Arrangement.ScalingFactor));
+                }
 
-        // 第 36 块盘之后的床没有盘：那件留在原处。
-        var noPlateFor = new bool[selected.Count];
+                unselected.Add(ObstacleItem(name, ring, bedIndex));
+            }
+        }
+
+        for (int k = 0; k < selected.Count;)
+        {
+            double a = SignedArea(selected[k].Contour);
+            if (a < 0.001 || selected[k].Height > p.PrintableHeight + Arrangement.Epsilon)
+            {
+                records[selectedRecords[k]].Status = a < 0.001 ? "zeroSize" : "tooTall";
+                unprintable.Add(selected[k]);
+                unprintableRecords.Add(selectedRecords[k]);
+                selected.RemoveAt(k);
+                selectedRecords.RemoveAt(k);
+            }
+            else
+            {
+                k++;
+            }
+        }
+
+        Point2[] bedShape = BedShape(cfg);
+        if (selected.Count > 0)
+        {
+            UpdateParams(cfg, p, objects[records[selectedRecords[0]].Object], selected);
+        }
+
+        Arrangement.UpdateSelectedItemsInflation(selected, p);
+        Arrangement.UpdateUnselectedItemsInflation(unselected, p);
+        Point2[] bed = Arrangement.GetShrinkBedPoints(bedShape, p);
+
+        // 回调给的是已完成件数，不是百分比（照 Lix）。
+        int progressRange = selected.Count + unprintable.Count + 1;
+        p.ProgressInd = (finished, text) => progress(5 + (Math.Min(finished, progressRange) * 75 / progressRange), text);
+        if (selected.Count > 0)
+        {
+            Arrangement.Arrange(selected, unselected, bed, p);
+            if (retryWithoutTower && create && !towerMandatory)
+            {
+                RetryWithoutTower(selected, unselected, bed, p, cfg.FilamentCount);
+            }
+        }
+
+        progress(80, "Checking arranged placements");
+
+        // 逐件核验（按排放次序 itemid）：不得压到固定区与先放的件，原始轮廓须在床内；有盘时每块盘都核验。
+        var order = new int[selected.Count];
+        for (int k = 0; k < order.Length; k++)
+        {
+            order[k] = k;
+        }
+
+        StableSort.SortBy<int, int>(order, k => selected[k].ItemId);
+        Point2[] placementBed = Arrangement.GetPlacementBedPoints(bedShape, p);
+        var checks = new SortedDictionary<int, PlacementCheck>();
+        PlacementCheck CheckFor(int bedIndex)
+        {
+            if (!checks.TryGetValue(bedIndex, out PlacementCheck? check))
+            {
+                check = new PlacementCheck(placementBed, p.AlignCenter);
+                foreach (ArrangePolygon ap in unselected)
+                {
+                    if (ap.BedIdx == bedIndex)
+                    {
+                        check.Occupy(ap);
+                    }
+                }
+
+                checks[bedIndex] = check;
+            }
+
+            return check;
+        }
+
+        int checkedCount = 0;
+        foreach (int k in order)
+        {
+            ArrangePolygon ap = selected[k];
+            Record record = records[selectedRecords[k]];
+            if (ap.BedIdx == 0 || (create && ap.BedIdx > 0))
+            {
+                PlacementCheck check = CheckFor(ap.BedIdx);
+                if (check.Valid(ap, ap.Translation) || (selected.Count <= 500 && check.FindFree(ap)))
+                {
+                    check.Occupy(ap);
+                    record.Status = "placed";
+                }
+                else
+                {
+                    ap.BedIdx = Arrangement.Unarranged;
+                    record.Status = "unfit";
+                }
+            }
+            else
+            {
+                record.Status = ap.BedIdx > 0 ? "overflow" : "unfit";
+            }
+
+            progress(80 + (++checkedCount * 9 / Math.Max(1, order.Length)), "Checking arranged placements");
+        }
+
+        // 放下的件所在的最后一块盘；超出盘数上限的床没有盘，那些件算放不下。
         int last = create ? count - 1 : 0;
         for (int k = 0; k < selected.Count; k++)
         {
-            if (selected[k].BedIdx < 0)
+            Record record = records[selectedRecords[k]];
+            if (record.Status == "placed")
             {
-                continue;
+                int plate = PlateForBed(selected[k].BedIdx);
+                if (plate >= maxPlates)
+                {
+                    record.Status = "unfit";
+                }
+                else
+                {
+                    last = Math.Max(last, plate);
+                }
             }
-
-            if (create && PlateForBed(selected[k].BedIdx) >= MaxPlates)
-            {
-                noPlateFor[k] = true;
-                continue;
-            }
-
-            last = Math.Max(last, PlateForBed(selected[k].BedIdx));
         }
 
-        bool extra = unprintable.Count > 0;
-        foreach (ArrangePolygon ap in selected)
-        {
-            extra |= ap.BedIdx < 0;
-        }
-
-        bool extraFits = !create || last + 1 < MaxPlates;
-        int plates = last + 1 + (extra && extraFits ? 1 : 0);
-        int columns = PlateColumns(plates);
+        int plates = last + 1;
         int finalPlates = create ? plates : count;
         PlateLayout afterLayout = create ? PlateLayout.TryCreate(cfg, plates)! : layout;
-        double strideX = bedDefined ? (bx1 - bx0) * 1.2 : 0, strideY = bedDefined ? (by1 - by0) * 1.2 : 0;
-        double plateDepth = layout.BedMax.Y - layout.BedMin.Y;
-
         ImmutableArray<DocumentObject>.Builder result = objects.ToBuilder();
-        void Place(ArrangePolygon ap, Record record, bool allowed)
+
+        // 没放下的件（放不下、太高、没有面积、不可打印）移到停放格，不为它们建盘；转角不变，轮廓的包围盒贴着格的左上角。
+        void Place(ArrangePolygon ap, Record record)
         {
-            if (!allowed)
+            if (record.Status == "placed")
             {
-                record.Status = "unfit"; // 没有盘了：留在原处
-                return;
-            }
-
-            bool newPlate = false;
-            if (ap.BedIdx < 0)
-            {
-                // 比盘还大的件：新盘，件放在其左上角。平移直接取包围盒尺寸的一半，不减轮廓相对实例原点的偏心：照原版〔Lix PartPlate.cpp postprocess_arrange_polygon〕，偏心的件可能落出该盘，由 scene-validation
-                // 报警。
-                newPlate = true;
-                if (!create)
-                {
-                    ap.BedIdx = last + 1;
-                }
-
-                (long MinX, long MinY, long MaxX, long MaxY) e = Box(Rotated(ap.Contour, ap.Rotation, ap.Translation));
-                double sx = e.MaxX - e.MinX, sy = e.MaxY - e.MinY;
-                ap.Translation = new Point2((long)(0.5 * sx), (long)(Arrangement.Scaled(plateDepth) - (0.5 * sy)));
-            }
-
-            int plate = create ? (newPlate ? last + 1 : PlateForBed(ap.BedIdx)) : ap.BedIdx;
-            record.Plate = plate;
-            if (create)
-            {
-                ap.BedIdx = plate; // 原版的 setter 只应用已排的件（ArrangePolygon::is_arranged）
-                (double ox, double oy, _) = afterLayout.Origin(plate);
+                record.Plate = PlateForBed(ap.BedIdx);
+                (double ox, double oy, _) = afterLayout.Origin(record.Plate);
                 ap.Translation = new Point2(ap.Translation.X + Arrangement.Scaled(ox), ap.Translation.Y + Arrangement.Scaled(oy));
             }
             else
             {
-                ap.Translation = new Point2(ap.Translation.X + Arrangement.Scaled(strideX * (ap.BedIdx % columns)), ap.Translation.Y - Arrangement.Scaled(strideY * (ap.BedIdx / columns)));
+                record.Plate = -1;
+                (long MinX, long MinY, long MaxX, long MaxY) e = Box(ap.Contour);
+                ap.Translation = new Point2(Arrangement.Scaled(afterLayout.Parking.X + afterLayout.BedMin.X) - e.MinX, Arrangement.Scaled(afterLayout.Parking.Y + afterLayout.BedMax.Y) - e.MaxY);
+                ap.Rotation = 0;
             }
 
-            // ap.apply() → ModelInstance::apply_arrange_result：set_rotation(Z, rotation)，偏移 X / Y = unscale(translation)。
             record.Transform = ApplyArrangeResult(record.Transform, ap.Translation, ap.Rotation);
             record.Applied = true;
         }
 
         for (int k = 0; k < selected.Count; k++)
         {
-            Place(selected[k], records[selectedRecords[k]], !noPlateFor[k] && (selected[k].BedIdx >= 0 || extraFits));
+            Place(selected[k], records[selectedRecords[k]]);
         }
 
-        // 不能排的件放到最后一块之后的盘，从原处移过去。
         for (int k = 0; k < unprintable.Count; k++)
         {
-            unprintable[k].BedIdx = create ? -1 : last + 1;
-            Place(unprintable[k], records[unprintableRecords[k]], extraFits);
+            Place(unprintable[k], records[unprintableRecords[k]]);
         }
 
         // 盘网格变了时，留下的盘带着其物体跟到新格。
@@ -712,15 +703,88 @@ public static class ModelArrangeEdit
         return (arranged, report, finalPlates);
     }
 
-    /// <summary>
-    /// init_arrange_params〔Lix ArrangeJob.cpp〕：排布参数（避让半径、杆 / 盖高度、可打印高度、喷嘴高度、best_object_pos、旋转、同盘多材料、逐件打印与其床收缩、最小件距、对齐 Y 轴）。排布与铺满打印板（
-    /// <see cref="FillBedPlan"/>）共用。
-    /// </summary>
-    internal static ArrangeParams InitArrangeParams(SessionConfig cfg, ImmutableArray<DocumentObject> objects, double spacing, bool rotation, bool multiMaterials, bool? alignToYAxis)
+    /// <summary>固定障碍区（擦料塔、排除区）作排样的固定件。</summary>
+    internal static ArrangePolygon ObstacleItem(string name, Point2[] ring, int bedIndex) => new()
     {
-        var p = new ArrangeParams();
-        float skirtOffset = ObjectSkirtOffset(cfg, objects);
-        bool seq = SessionLookup.Text(cfg, "print_sequence") is string ps && NativeOptionCodec.TrimC(ps) == "by object";
+        Contour = ring,
+        IsVirtObject = true,
+        IsWipeTower = name == "WipeTower",
+        BedIdx = bedIndex,
+        Height = 1,
+        Name = name,
+        ExtrudeIds = [1],
+    };
+
+    /// <summary>
+    /// 塔占了位置而放不下的单耗材件：按耗材分组，各组从第一块空床起另排一次，不带塔（盘上只有一种耗材时不打塔）。排下的件的床号续在已用的床之后；
+    /// 用到的床上的塔从 <paramref name="unselected"/> 去掉。没有塔时不做：放不下的件本来就比盘大。混色耗材要用几种料，不参加。
+    /// </summary>
+    private static void RetryWithoutTower(List<ArrangePolygon> selected, List<ArrangePolygon> unselected, Point2[] bed, ArrangeParams parameters, int filamentCount)
+    {
+        if (!unselected.Exists(ap => ap.IsWipeTower))
+        {
+            return;
+        }
+
+        var groups = new SortedDictionary<int, List<ArrangePolygon>>();
+        int firstBed = 0;
+        foreach (ArrangePolygon ap in selected)
+        {
+            if (ap.BedIdx >= 0)
+            {
+                firstBed = Math.Max(firstBed, ap.BedIdx + 1);
+            }
+            else if (new SortedSet<int>(ap.ExtrudeIds) is { Count: 1 } ids && ids.Min <= filamentCount)
+            {
+                if (!groups.TryGetValue(ids.Min, out List<ArrangePolygon>? group))
+                {
+                    groups[ids.Min] = group = [];
+                }
+
+                group.Add(ap);
+            }
+        }
+
+        List<ArrangePolygon> obstacles = unselected.FindAll(ap => !ap.IsWipeTower);
+        ArrangeParams quiet = parameters.Clone();
+        quiet.ProgressInd = null;
+        int next = firstBed;
+        foreach (List<ArrangePolygon> group in groups.Values)
+        {
+            foreach (ArrangePolygon ap in group)
+            {
+                ap.BedIdx = 0;
+            }
+
+            Arrangement.Arrange(group, obstacles, bed, quiet);
+            int start = next;
+            foreach (ArrangePolygon ap in group)
+            {
+                if (ap.BedIdx >= 0)
+                {
+                    ap.BedIdx += start;
+                    next = Math.Max(next, ap.BedIdx + 1);
+                }
+            }
+        }
+
+        unselected.RemoveAll(ap => ap.IsWipeTower && ap.BedIdx >= firstBed);
+    }
+
+    /// <summary>
+    /// 排布参数（避让半径、杆 / 盖高度、可打印高度、喷嘴高度、best_object_pos、旋转、同盘多材料、逐件打印、最小件距、对齐 Y 轴）。
+    /// 排布、追加与铺满打印板（<see cref="FillBedPlan"/>）共用。
+    /// </summary>
+    internal static ArrangeParams InitArrangeParams(SessionConfig cfg, double spacing, bool rotation, bool multiMaterials, bool? alignToYAxis)
+    {
+        var p = new ArrangeParams
+        {
+            AllowRotations = rotation,
+            AllowMultiMaterialsOnSamePlate = multiMaterials,
+            AvoidExtrusionCaliRegion = false, // 只有带激光雷达的机型有标定区
+            IsSeqPrint = SessionLookup.Text(cfg, "print_sequence") is string ps && NativeOptionCodec.TrimC(ps) == "by object",
+            MinObjDistance = Arrangement.Scaled(spacing),
+        };
         if (cfg.TryGetDouble("extruder_clearance_height_to_rod", out double rod))
         {
             p.ClearanceHeightToRod = (float)rod;
@@ -733,16 +797,14 @@ public static class ModelArrangeEdit
 
         if (cfg.TryGetDouble("extruder_clearance_radius", out double radius))
         {
-            p.ClearanceRadius = (float)radius + (skirtOffset * 2);
+            p.ClearanceRadius = (float)radius;
         }
 
-        p.ObjectSkirtOffset = skirtOffset;
         if (cfg.TryGetDouble("printable_height", out double printableHeight))
         {
             p.PrintableHeight = (float)printableHeight;
         }
 
-        p.AllowRotations = rotation;
         if (cfg.TryGetDouble("nozzle_height", out double nozzleHeight))
         {
             p.NozzleHeight = (float)nozzleHeight;
@@ -753,44 +815,99 @@ public static class ModelArrangeEdit
             p.AlignCenter = AppendPlacement.AlignCenter(cfg);
         }
 
-        p.AllowMultiMaterialsOnSamePlate = multiMaterials;
-        p.AvoidExtrusionCaliRegion = false; // 只在带激光雷达的 Bambu 机型上提供
-        p.IsSeqPrint = seq;
-        p.MinObjDistance = Arrangement.Scaled(spacing);
-
         // i3 结构缺省对齐 Y 轴；开旋转时关。
         bool i3 = SessionLookup.Text(cfg, "printer_structure") is string structure && NativeOptionCodec.TrimC(structure) == "i3";
         p.AlignToYAxis = !rotation && (alignToYAxis ?? i3);
-        if (p.IsSeqPrint)
+        return p;
+    }
+
+    /// <summary>
+    /// 按配置与盘上全部的件（<paramref name="parts"/>，真实高度）算件距与盘的内缩。<paramref name="first"/> 为盘上第一个对象：裙边的线宽取它的。
+    /// </summary>
+    internal static void UpdateParams(SessionConfig cfg, ArrangeParams p, DocumentObject first, IReadOnlyCollection<ArrangePolygon> parts)
+    {
+        p.ObjectSkirtOffset = p.IsSeqPrint ? ObjectSkirtOffset(cfg, first, Arrangement.AllShort(p, parts)) : 0;
+        Arrangement.UpdateArrangeParams(p, AppendPlacement.ObjectSkirtWidth(cfg, parts), parts);
+    }
+
+    /// <summary>
+    /// 切片的逐件避让检查（<see cref="Pipeline.Stages.SequentialPrint.CheckClearance"/>）对逐件裙边另加的外扩（mm），没有逐件裙边时为 0。
+    /// 两边算法须一致，否则排好的盘会被切片拒绝。
+    /// </summary>
+    private static float ObjectSkirtOffset(SessionConfig cfg, DocumentObject first, bool allShort)
+    {
+        int loops = (int)SessionLookup.Number(cfg, "skirt_loops", 0);
+        if (loops == 0 || !(SessionLookup.Text(cfg, "skirt_type") is string st && NativeOptionCodec.TrimC(st) == "perobject"))
         {
-            p.BedShrinkX = Arrangement.BedShrinkSeqPrint;
-            p.BedShrinkY = Arrangement.BedShrinkSeqPrint;
+            return 0;
         }
 
-        return p;
+        double nozzleHeight = SessionLookup.Number(cfg, "nozzle_height", 0);
+        List<double> maxLayer = SessionLookup.Numbers(cfg, "max_layer_height");
+        float maxLayerHeight = 0;
+        for (int k = 0; k < maxLayer.Count; k++)
+        {
+            maxLayerHeight = k == 0 ? (float)maxLayer[k] : Math.Max(maxLayerHeight, (float)maxLayer[k]);
+        }
+
+        List<double> nozzles = SessionLookup.Numbers(cfg, "nozzle_diameter");
+        float lineWidth = 0;
+        for (int head = 0; head < nozzles.Count; head++)
+        {
+            (double value, bool percent) = WidthAt(cfg, "initial_layer_line_width", head, null);
+            lineWidth = Math.Max(lineWidth, (float)(percent ? value * nozzles[head] / 100 : value));
+        }
+
+        int supportFilament = (int)SessionLookup.Number(cfg, "support_filament", 0, first.ExactConfig);
+        int column = supportFilament >= 1 && supportFilament - 1 < nozzles.Count ? supportFilament - 1 : 0;
+        (double wv, bool wp) = WidthAt(cfg, "initial_layer_line_width", column, null);
+        if (!wp && wv <= 0)
+        {
+            (wv, wp) = WidthAt(cfg, "line_width", column, first.ExactConfig);
+        }
+
+        float nozzle = nozzles.Count == 0 ? 0.4f : (float)(supportFilament - 1 >= 0 && supportFilament - 1 < nozzles.Count ? nozzles[supportFilament - 1] : nozzles[0]);
+        float width = !wp && wv <= 0 ? 1.125f * nozzle : (float)(wp ? wv * nozzle / 100 : wv);
+        float height = (float)SessionLookup.Number(cfg, "initial_layer_print_height", 0.2);
+        float spacing = width - (height * (float)(1.0 - (0.25 * Math.PI)));
+        float skirtWidth = width + ((loops - 1) * spacing);
+        float distance = (float)SessionLookup.Number(cfg, "skirt_distance", 0);
+        float skirtHeight = (float)SessionLookup.Number(cfg, "skirt_height", 0);
+        float clearance = (float)SessionLookup.Number(cfg, "extruder_clearance_radius", 0);
+        bool shield = SessionLookup.Text(cfg, "draft_shield") is string ds && NativeOptionCodec.TrimC(ds) == "enabled";
+        if (allShort)
+        {
+            return distance + skirtWidth;
+        }
+
+        if (shield || skirtHeight * maxLayerHeight > nozzleHeight)
+        {
+            return distance + lineWidth;
+        }
+
+        if (distance + skirtWidth > clearance / 2)
+        {
+            return distance + skirtWidth - (clearance / 2);
+        }
+
+        return 0;
     }
 
     // ---------------------------------------------------------------- 排布件
 
     /// <summary>
-    /// get_instance_arrange_poly〔Lix ModelArrange.cpp〕：轮廓 = 模型部件顶点在"去掉绕 Z 的转角、XY 偏移为零"的实例变换下的 XY 凸包；平移 = 实例 XY 偏移；转角 = 实例绕 Z 的欧拉角；盘号
-    /// 0；耗材、温度、耗材温度类型、brim（1 / 6 / 24 mm）、树状支撑、高度、名字。
+    /// 实例的排布件：轮廓 = 模型部件顶点在实例变换（去掉 XY 偏移，含绕 Z 的转角）下的 XY 凸包；平移 = 实例 XY 偏移；转角 0，排布给出的是增量
+    /// （<see cref="ApplyArrangeResult"/>）；盘号 0；耗材、温度、耗材温度类型、边宽（无支撑 0，普通支撑 6，树状支撑至少 24 mm）、树状支撑、高度、名字。
     /// </summary>
     internal static ArrangePolygon InstanceArrangePoly(SessionConfig cfg, DocumentObject obj, DocumentInstance inst)
     {
         Affine34 m = inst.Transform;
-        double theta = EulerZ(m);
-        double c = Math.Cos(-theta), s = Math.Sin(-theta);
-
-        // Rz(−θ)·L 的前两行（第三行与 z 偏移不影响 XY 凸包）。
-        double r00 = (c * m.A00) - (s * m.A10), r01 = (c * m.A01) - (s * m.A11), r02 = (c * m.A02) - (s * m.A12);
-        double r10 = (s * m.A00) + (c * m.A10), r11 = (s * m.A01) + (c * m.A11), r12 = (s * m.A02) + (c * m.A12);
         var pts = new List<Point2>();
         foreach (DocumentVolume v in obj.Volumes)
         {
             if (v.Type == DocumentVolumeType.ModelPart)
             {
-                pts.AddRange(VolumeHull(v, new HullProjection(r00, r01, r02, r10, r11, r12)));
+                pts.AddRange(VolumeHull(v, new HullProjection(m.A00, m.A01, m.A02, m.A10, m.A11, m.A12)));
             }
         }
 
@@ -798,7 +915,6 @@ public static class ModelArrangeEdit
         {
             Contour = pts.Count > 0 ? SlicePreparation.ConvexHull(HullCandidates(pts)) : [],
             Translation = new Point2(Arrangement.Scaled(m.A03), Arrangement.Scaled(m.A13)),
-            Rotation = theta,
             BedIdx = 0, // 原版总置 0：不排的件保持原变换
             Name = obj.Name,
         };
@@ -890,8 +1006,7 @@ public static class ModelArrangeEdit
             ap.FilamentTempType = Arrangement.GetCompatibleFilamentType(tempTypes);
         }
 
-        // brim：普通支撑 6 mm，其他支撑 24 mm（2 × MAX_BRANCH_RADIUS_FIRST_LAYER），无支撑 1 mm。
-        ap.BrimWidth = 1.0;
+        // 边宽：支撑会比件宽出去，给它留的位置。
         if (support)
         {
             string type = SessionLookup.Text(cfg, "support_type", obj.ExactConfig) is string t ? NativeOptionCodec.TrimC(t) : "normal(auto)";
@@ -901,7 +1016,7 @@ public static class ModelArrangeEdit
             }
             else
             {
-                ap.BrimWidth = 24.0;
+                ap.BrimWidth = Math.Max(24.0, SessionLookup.Number(cfg, "raft_first_layer_expansion", 0, obj.ExactConfig));
                 ap.HasTreeSupport = true;
             }
         }
@@ -1051,99 +1166,8 @@ public static class ModelArrangeEdit
         ["PVB"] = 250, ["PVDF"] = 265, ["SBS"] = 250, ["TPI"] = 445, ["TPU"] = 260,
     };
 
-    /// <summary>
-    /// Print::object_skirt_offset〔Lix Print.cpp〕：逐物体裙边（圈数 &gt; 0）时裙边对物体避让的额外偏移，否则 0。原版另建一个 Print 读其首个打印对象；这里取首个有可打印实例的对象（支撑耗材定喷嘴列，0 按
-    /// 第 0 列）。
-    /// </summary>
-    private static float ObjectSkirtOffset(SessionConfig cfg, ImmutableArray<DocumentObject> objects)
-    {
-        int loops = (int)SessionLookup.Number(cfg, "skirt_loops", 0);
-        if (loops == 0 || !(SessionLookup.Text(cfg, "skirt_type") is string st && NativeOptionCodec.TrimC(st) == "perobject"))
-        {
-            return 0;
-        }
-
-        DocumentObject? first = null;
-        bool allShort = true;
-        double nozzleHeight = SessionLookup.Number(cfg, "nozzle_height", 0);
-        foreach (DocumentObject o in objects)
-        {
-            if (!SessionLookup.HasPrintableInstance(o))
-            {
-                continue;
-            }
-
-            first ??= o;
-            double h = 0;
-            foreach (DocumentInstance i in o.Instances)
-            {
-                if (i.Printable && PlateLayout.WorldBounds(o, i) is { } b)
-                {
-                    h = b.MaxZ - b.MinZ;
-                    break;
-                }
-            }
-
-            allShort &= h < nozzleHeight;
-        }
-
-        if (first is null)
-        {
-            return 0;
-        }
-
-        List<double> maxLayer = SessionLookup.Numbers(cfg, "max_layer_height");
-        float maxLayerHeight = 0;
-        for (int k = 0; k < maxLayer.Count; k++)
-        {
-            maxLayerHeight = k == 0 ? (float)maxLayer[k] : Math.Max(maxLayerHeight, (float)maxLayer[k]);
-        }
-
-        List<double> nozzles = SessionLookup.Numbers(cfg, "nozzle_diameter");
-        float lineWidth = 0;
-        for (int head = 0; head < nozzles.Count; head++)
-        {
-            (double value, bool percent) = WidthAt(cfg, "initial_layer_line_width", head, null);
-            lineWidth = Math.Max(lineWidth, (float)(percent ? value * nozzles[head] / 100 : value));
-        }
-
-        int supportFilament = (int)SessionLookup.Number(cfg, "support_filament", 0, first.ExactConfig);
-        int column = supportFilament >= 1 && supportFilament - 1 < nozzles.Count ? supportFilament - 1 : 0;
-        (double wv, bool wp) = WidthAt(cfg, "initial_layer_line_width", column, null);
-        if (!wp && wv <= 0)
-        {
-            (wv, wp) = WidthAt(cfg, "line_width", column, first.ExactConfig);
-        }
-
-        float nozzle = nozzles.Count == 0 ? 0.4f : (float)(supportFilament - 1 >= 0 && supportFilament - 1 < nozzles.Count ? nozzles[supportFilament - 1] : nozzles[0]);
-        float width = !wp && wv <= 0 ? 1.125f * nozzle : (float)(wp ? wv * nozzle / 100 : wv);
-        float height = (float)SessionLookup.Number(cfg, "initial_layer_print_height", 0.2);
-        float spacing = width - (height * (float)(1.0 - (0.25 * Math.PI)));
-        float skirtWidth = width + ((loops - 1) * spacing);
-        float distance = (float)SessionLookup.Number(cfg, "skirt_distance", 0);
-        float skirtHeight = (float)SessionLookup.Number(cfg, "skirt_height", 0);
-        float clearance = (float)SessionLookup.Number(cfg, "extruder_clearance_radius", 0);
-        bool shield = SessionLookup.Text(cfg, "draft_shield") is string ds && NativeOptionCodec.TrimC(ds) == "enabled";
-        if (allShort)
-        {
-            return distance + skirtWidth;
-        }
-
-        if (shield || skirtHeight * maxLayerHeight > nozzleHeight)
-        {
-            return distance + lineWidth;
-        }
-
-        if (distance + skirtWidth > clearance / 2)
-        {
-            return distance + skirtWidth - (clearance / 2);
-        }
-
-        return 0;
-    }
-
     /// <summary>浮点或百分比的逐头列（Flow::width_at）：(数值, 是否百分比)。</summary>
-    private static (double Value, bool Percent) WidthAt(SessionConfig cfg, string key, int head, ImmutableSortedDictionary<string, string>? scope)
+    internal static (double Value, bool Percent) WidthAt(SessionConfig cfg, string key, int head, ImmutableSortedDictionary<string, string>? scope)
     {
         string? text = SessionLookup.Text(cfg, key, scope);
         if (text is null)
@@ -1207,12 +1231,6 @@ public static class ModelArrangeEdit
         return pts;
     }
 
-    internal static int PlateColumns(int count)
-    {
-        float value = MathF.Sqrt(count), rounded = (float)NestGeo.RoundAway(value); // std::round（半数远离零）
-        return value > rounded ? (int)rounded + 1 : (int)rounded;
-    }
-
     // ---------------------------------------------------------------- 变换
 
     /// <summary>
@@ -1231,45 +1249,13 @@ public static class ModelArrangeEdit
         return a;
     }
 
-    /// <summary>
-    /// ModelInstance::apply_arrange_result：绕 Z 的欧拉角换成 <paramref name="rotation"/>（其余角与缩放、镜像不变），偏移 X / Y = unscale(
-    /// <paramref name="translation"/>)。旋转部分为 R = Rz(θ)·Ry·Rx，换角即左乘 Rz(rotation − θ)。
-    /// </summary>
+    /// <summary>实例变换在原来的转向上再绕 Z 转 <paramref name="rotation"/>（弧度），偏移 X / Y = <paramref name="translation"/>（nm）。转角为 0 时线性部分逐位不变。</summary>
     internal static Affine34 ApplyArrangeResult(Affine34 m, Point2 translation, double rotation)
     {
-        double theta = EulerZ(m);
         Affine34 t = m;
-        if (m.A02 == 0 && m.A12 == 0 && m.A20 == 0 && m.A21 == 0 && m.A22 == 1 && Math.Abs((m.A00 * m.A11) - (m.A01 * m.A10) - 1) < 1e-12
-            && Math.Abs((m.A00 * m.A00) + (m.A10 * m.A10) - 1) < 1e-12 && Math.Abs((m.A01 * m.A01) + (m.A11 * m.A11) - 1) < 1e-12
-            && Math.Abs((m.A00 * m.A01) + (m.A10 * m.A11)) < 1e-12 && !(Math.Atan2(m.A10, m.A00) < 0))
+        if (rotation != 0)
         {
-            // 原角 atan2 < 0 时 Eigen eulerAngles 给 X、Y = ±π（z 加 π），原版保留这两角，不走此分支。只绕 Z 转、无缩放：照原版 set_rotation 由角重建（angle_to_0_2PI →
-            // rotation_transform）。
-            double r = rotation;
-            while (r < 0)
-            {
-                r += 2.0 * Math.PI;
-            }
-
-            while (2.0 * Math.PI < r)
-            {
-                r -= 2.0 * Math.PI;
-            }
-
-            if (Math.Abs(Math.Abs(r) - (2.0 * Math.PI)) < 1e-4) // is_approx，EPSILON
-            {
-                r = 0.0;
-            }
-
-            double ha = r * 0.5;
-            double qw = Math.Cos(ha), qz = Math.Sin(ha);
-            double tz = 2 * qz;
-            double twz = tz * qw, tzz = tz * qz;
-            t = m with { A00 = 1 - tzz, A01 = -twz, A10 = twz, A11 = 1 - tzz };
-        }
-        else if (rotation != theta)
-        {
-            double c = Math.Cos(rotation - theta), s = Math.Sin(rotation - theta);
+            double c = Math.Cos(rotation), s = Math.Sin(rotation);
             t = m with
             {
                 A00 = (c * m.A00) - (s * m.A10), A01 = (c * m.A01) - (s * m.A11), A02 = (c * m.A02) - (s * m.A12),
@@ -1419,7 +1405,7 @@ public static class ModelArrangeEdit
 
     // ---------------------------------------------------------------- 核验
 
-    /// <summary>排后核验：件的轮廓带外扩不得与已占区域相交（固定件带其外扩，先放的件按原始轮廓），原始轮廓须在收缩后的床内；不合的件在床上的网格中取离排布中心最近的空位（轮廓包围盒中心落到网格点上）。
+    /// <summary>排后核验：件的轮廓带外扩不得与已占区域（固定件与先放的件，各带其外扩）相交，原始轮廓须在床内；不合的件在床上的网格中取离排布中心最近的空位（轮廓包围盒中心落到网格点上）。
     /// 外扩与排样器同一种做法（方角，<see cref="NestGeo.Offset"/>）：换成斜接，外扩后的角会多出一小块，排样器贴着放好的件会被误判为相交。</summary>
     internal sealed class PlacementCheck
     {
@@ -1477,8 +1463,8 @@ public static class ModelArrangeEdit
             }
         }
 
-        /// <summary>固定件外扩的让量（nm）：排样器把固定件收 0.2 µm，贴着固定件放的件按原外扩量会重叠这一点。</summary>
-        private const long FixedSlack = 1000;
+        /// <summary>已占区域外扩的让量（nm）：排样器把固定件收 0.2 µm，贴着别的件放的件按原外扩量会重叠这一点。</summary>
+        private const long Slack = 1000;
 
         private static List<Point2[]> Inflated(Point2[] ring, long inflation)
         {
@@ -1507,9 +1493,8 @@ public static class ModelArrangeEdit
             }
         }
 
-        public void OccupyFixed(ArrangePolygon ap) => Occupy(Inflated(Rotated(ap.Contour, ap.Rotation, ap.Translation), ap.Inflation - FixedSlack));
-
-        public void OccupyPlaced(ArrangePolygon ap) => Occupy([Rotated(ap.Contour, ap.Rotation, ap.Translation)]);
+        /// <summary>固定件或放好的件占位：两件外扩相加即件距，逐件打印时不能只算一半。</summary>
+        public void Occupy(ArrangePolygon ap) => Occupy(Inflated(Rotated(ap.Contour, ap.Rotation, ap.Translation), ap.Inflation - Slack));
 
         private sealed class Prepared
         {

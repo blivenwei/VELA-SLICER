@@ -575,6 +575,13 @@ public sealed partial class MainWindow : Window
         // With the text tool open its own steps go first.
         if (TryDecalSessionHistory(command)) return;
         if (busy || closing) return;
+        // Strokes on their way to the Document are the newest steps; the assembly view then takes their paint over.
+        if (Painting)
+        {
+            await PaintSettled();
+            if (AssemblyViewOperation is { IsCompleted: false } view) await view;
+            if (busy || closing) return;
+        }
         // undo / redo across the assemble tool's session close or reopen it (in the assembly view too)
         var assemble = AssembleHistoryPlan(command);
         // In the assembly view undo / redo walk the steps made there.
@@ -833,7 +840,7 @@ public sealed partial class MainWindow : Window
         if (busy || closing || editor.Meshes.Count == 0 || !HasComposedConfiguration) return;
         // Safety: the slice uses the engine's model after the moves shown were synchronised; when that fails, nothing is sliced (the
         // refusal already put the objects back and said so).
-        if (TransformsPending) { if (!(await FlushTransformsAsync()).IsSuccess || busy || closing) return; }
+        if (TransformsPending || Painting) { if (!(await FlushTransformsAsync()).IsSuccess || busy || closing) return; }
         // The button greys out and the progress card shows at the click, before any await. Before the first progress the session admits
         // the job and the Worker re-imports the model, which takes seconds.
         busy = true; sliceRunning = true;

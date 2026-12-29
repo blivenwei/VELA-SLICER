@@ -232,7 +232,7 @@ public sealed partial class MainWindow
         string Serialize(string item) => indices is null ? item : codec?.With(current, indices, item) ?? ParameterValues.WithItems(current, indices, item);
         if (definition.Type == "bool")
         {
-            var box = new CheckBox { IsChecked = shown == "1", MinHeight = 26, Name = "Parameter_" + rowId };
+            var box = new CheckBox { IsChecked = shown == "1", MinHeight = ResponsiveParameterRow.BoxHeight, Name = "Parameter_" + rowId };
             box.IsCheckedChanged += (_, _) => SubmitParameter(rowId, key, codec is null ? processParameterTarget : null, () => Serialize(box.IsChecked == true ? "1" : "0"));
             editorControl = box;
         }
@@ -241,7 +241,7 @@ public sealed partial class MainWindow
             var items = values.Select(v => new ComboBoxItem { Content = LocalText.Get(v.Label.Length != 0 ? v.Label : v.Value), Tag = v.Value }).ToList();
             foreach (var item in items) if (ParamTipCatalog.ItemTip(key, (string)item.Tag!) is { } itemTip) ToolTip.SetTip(item, itemTip);
             if (!values.Any(v => v.Value == shown)) items.Add(new ComboBoxItem { Content = shown, Tag = shown });
-            var combo = new ComboBox { ItemsSource = items, SelectedItem = items.First(x => (string)x.Tag! == shown), MinHeight = 26, HorizontalAlignment = HorizontalAlignment.Stretch,
+            var combo = new ComboBox { ItemsSource = items, SelectedItem = items.First(x => (string)x.Tag! == shown), MinHeight = ResponsiveParameterRow.BoxHeight, HorizontalAlignment = HorizontalAlignment.Stretch,
                 Name = "Parameter_" + rowId };
             combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is ComboBoxItem { Tag: string value }) SubmitParameter(rowId, key, codec is null ? processParameterTarget : null, () => Serialize(value)); };
             editorControl = combo;
@@ -251,7 +251,7 @@ public sealed partial class MainWindow
         {
             var choices = FilamentIndexChoices(FilamentChoices(), FilamentCount(), physicalOnly, slot);
             var combo = new ComboBox { ItemsSource = choices, ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<FilamentChoice>((c, _) => FilamentChip(c), true),
-                SelectedItem = choices.First(x => x.Index == slot), MinHeight = 26, HorizontalAlignment = HorizontalAlignment.Stretch, Name = "Parameter_" + rowId };
+                SelectedItem = choices.First(x => x.Index == slot), MinHeight = ResponsiveParameterRow.BoxHeight, HorizontalAlignment = HorizontalAlignment.Stretch, Name = "Parameter_" + rowId };
             combo.SelectionChanged += (_, _) =>
             {
                 if (combo.SelectedItem is FilamentChoice selected && selected.Index != slot)
@@ -265,7 +265,7 @@ public sealed partial class MainWindow
             var items = materials.Select(v => new ComboBoxItem { Content = LocalText.Get(v.Label.Length != 0 ? v.Label : v.Value), Tag = v.Value }).ToList();
             if (!materials.Any(v => v.Value.Length == 0)) items.Insert(0, new ComboBoxItem { Content = "", Tag = "", MinHeight = 24 });
             if (!items.Any(x => (string)x.Tag! == shown)) items.Add(new ComboBoxItem { Content = shown, Tag = shown });
-            var combo = new ComboBox { ItemsSource = items, SelectedItem = items.First(x => (string)x.Tag! == shown), MinHeight = 26, HorizontalAlignment = HorizontalAlignment.Stretch,
+            var combo = new ComboBox { ItemsSource = items, SelectedItem = items.First(x => (string)x.Tag! == shown), MinHeight = ResponsiveParameterRow.BoxHeight, HorizontalAlignment = HorizontalAlignment.Stretch,
                 Name = "Parameter_" + rowId };
             combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is ComboBoxItem { Tag: string value } && value != shown) SubmitParameter(rowId, key, codec is null ? processParameterTarget : null, () => Serialize(value)); };
             editorControl = combo;
@@ -287,10 +287,11 @@ public sealed partial class MainWindow
             // The box still showing the value is the value itself: a converted display ("0.4" for "100%") is not an edit.
             string Stored(string? text) => !percentAware ? text ?? "" : (text ?? "").Trim() == Display(shown) ? shown
                 : fixedUnit is not null ? ParameterUnits.Stored(text ?? "", fixedUnit, absoluteUnit) : StoredPercentText(definition, text ?? "", shown);
-            var box = new TextBox { Text = Display(parameterTextDrafts.TryGetValue(draftId, out var savedDraft) ? savedDraft.Text : shown), MinHeight = 26, Name = "Parameter_" + rowId };
-            if (compact) { box.MinWidth = 0; box.Padding = new Thickness(4, 3); }
+            var box = new TextBox { Text = Display(parameterTextDrafts.TryGetValue(draftId, out var savedDraft) ? savedDraft.Text : shown), MinHeight = ResponsiveParameterRow.BoxHeight, Name = "Parameter_" + rowId };
+            box.Padding = new Thickness(6, 1);
+            if (compact) { box.MinWidth = 0; box.Padding = new Thickness(4, 1); }
             // G-code and notes: Enter is a line break, leaving the box submits.
-            else if (codec is { Multiline: true }) { box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.MinHeight = 72; box.MaxHeight = 220; }
+            else if (codec is { Multiline: true }) { box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.MinHeight = 72; box.MaxHeight = 220; box.Margin = new Thickness(0, 3); box.Padding = new Thickness(8, 2); }
             else if (definition.Sidetext.Length != 0)
             {
                 // "mm or %" fields show the unit of the value typed.
@@ -299,6 +300,7 @@ public sealed partial class MainWindow
                     : LocalText.Get(ShownUnit(definition.Sidetext, Stored(box.Text)));
                 ShowUnit();
                 box.TextChanged += (_, _) => ShowUnit();
+                AppTextMetrics.ShareBaseline(unit, box);
                 box.InnerRightContent = unit;
             }
             var hint = BoundsHint(definition);

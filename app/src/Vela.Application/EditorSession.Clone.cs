@@ -11,23 +11,24 @@ public sealed partial class EditorSession
 {
     public const int MaximumCloneCopies = 1000;
 
-    public async Task<KernelResult> CloneSelectionAsync(int copies, ArrangeOptions? arrange = null, Action<int>? pasted = null, CancellationToken ct = default)
+    /// <summary>The value is what the arrange did (null without one): copies it found no place for are beside the plates.</summary>
+    public async Task<KernelResult<ArrangeOutcome>> CloneSelectionAsync(int copies, ArrangeOptions? arrange = null, Action<int>? pasted = null, CancellationToken ct = default)
     {
-        if (copies is < 1 or > MaximumCloneCopies) return new(ErrorCode.InvalidArgument, "Number of copies must be 1 to " + MaximumCloneCopies + ".");
-        if (arrange is { Scope: not ArrangeScope.Plate }) return new(ErrorCode.InvalidArgument, "Clone arranges the current plate only.");
-        if (ct.IsCancellationRequested) return new(ErrorCode.Cancelled);
+        if (copies is < 1 or > MaximumCloneCopies) return new(ErrorCode.InvalidArgument, null, "Number of copies must be 1 to " + MaximumCloneCopies + ".");
+        if (arrange is { Scope: not ArrangeScope.Plate }) return new(ErrorCode.InvalidArgument, null, "Clone arranges the current plate only.");
+        if (ct.IsCancellationRequested) return new(ErrorCode.Cancelled, null);
         // The clone pastes the entry it copied, all N times, even when another tab copies meanwhile; it still becomes the application's
         // clipboard (as upstream Selection::clone).
         var clipboard = Clipboard;
         var copied = await CopyToClipboardAsync(ct);
-        if (copied.Value is not { } entry) return new(copied.ErrorCode, copied.Message);
+        if (copied.Value is not { } entry) return new(copied.ErrorCode, null, copied.Message);
         try
         {
             var project = Document.Snapshot().ProjectAuthority is not null;
             if (project)
             {
                 var ensured = await EnsureProjectRestorePointAsync(ct);
-                if (!ensured.IsSuccess) return new(ensured.ErrorCode, ensured.Message);
+                if (!ensured.IsSuccess) return new(ensured.ErrorCode, null, ensured.Message);
                 protectedRestorePoint = ensured.Value;
             }
             try { return await CloneStepsAsync(entry, copies, arrange, pasted, project, ct); }
@@ -36,10 +37,12 @@ public sealed partial class EditorSession
         finally { clipboard.Release(entry); }
     }
 
-    private async Task<KernelResult> CloneStepsAsync(AppClipboard.Entry entry, int copies, ArrangeOptions? arrange, Action<int>? pasted, bool project, CancellationToken ct)
+    private async Task<KernelResult<ArrangeOutcome>> CloneStepsAsync(AppClipboard.Entry entry, int copies, ArrangeOptions? arrange, Action<int>? pasted, bool project, CancellationToken ct)
     {
         var mark = Document.MarkHistory();
         var result = new KernelResult(ErrorCode.Success);
+        ArrangeOutcome? outcome = null;
+        var objectsBefore = SceneObjectCount();
         // Copied parts: every paste goes into the instance selected when the clone started; decided by the clone's own entry, not the shared
         // clipboard.
         var partsTarget = entry.CopiedParts is not null ? PasteTarget() : null;
@@ -63,13 +66,19 @@ public sealed partial class EditorSession
             if (result.IsSuccess && ct.IsCancellationRequested) result = new(ErrorCode.Cancelled);
             if (result.IsSuccess && arrange is not null)
             {
-                var arranged = await ArrangeAsync(arrange, ct);
+                // The copies are after the objects that were there. On a full plate they were pasted beside it, where the arrange would leave them.
+                var arranged = await ArrangeAsync(project ? arrange : arrange with { Include = [.. Enumerable.Range(objectsBefore, SceneObjectCount() - objectsBefore)] }, ct);
+                outcome = arranged.Value;
                 result = arranged.IsSuccess ? new(ErrorCode.Success) : new(arranged.ErrorCode, arranged.Message);
             }
         }
         catch (OperationCanceledException) { result = new(ErrorCode.Cancelled); }
-        return await EndStepsAsync(mark, result, project, "Scene changed while cloning.");
+        result = await EndStepsAsync(mark, result, project, "Scene changed while cloning.");
+        return new(result.ErrorCode, result.IsSuccess ? outcome : null, result.Message);
     }
+
+    private int SceneObjectCount() =>
+        Document.Snapshot().Geometry?.Json is { ValueKind: System.Text.Json.JsonValueKind.Object } scene && scene.TryGetProperty("objects", out var objects) ? objects.GetArrayLength() : 0;
 
     /// <summary>Copies one paste of a clone adds: 1 for copied parts, complete projects and objects with decals, else as many as keep one
     /// append within <see cref="FillBedPasteBatch"/> instances.</summary>

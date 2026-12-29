@@ -35,9 +35,9 @@ public sealed partial class MainWindow
     internal Task TransformCommits => Task.WhenAll(transformFlush ?? Task.FromResult(new KernelResult(ErrorCode.Success)), sceneFollow);
     /// <summary>Moves shown but not yet synchronised with the engine (or a synchronisation running), prime tower drops included.</summary>
     internal bool TransformsPending => editor.TransformsPending || TowerMovesPending;
-    /// <summary>As <see cref="TransformsPending"/>, or a new prime tower is on its way to its place: an operation that works on the scene
+    /// <summary>As <see cref="TransformsPending"/>, or a new prime tower is on its way to its place, or paint strokes to the Document: an operation that works on the scene
     /// as it is now calls <see cref="FlushTransformsAsync"/> first.</summary>
-    private bool SceneSettling => TransformsPending || !editor.TowersPlaced.IsCompleted;
+    private bool SceneSettling => TransformsPending || Painting || !editor.TowersPlaced.IsCompleted;
 
     internal JsonElement? ShownSceneJson => AssemblyViewActive && AssemblySceneJson is { } assembly ? assembly : editor.ShownSceneJson;
     private JsonElement? DisplayedSceneJson => displayedScene ?? editor.SceneJson;
@@ -111,8 +111,8 @@ public sealed partial class MainWindow
         {
             timer.Stop();
             if (closing || editor.Document.Snapshot().Transforms.IsEmpty) return;
-            // Not while another operation runs, a slice runs or the decal tool has a request out.
-            if (busy || editor.IsSlicing || decalQueue?.Saving == true || transformFlush is { IsCompleted: false }) { timer.Start(); return; }
+            // Not while another operation runs, a stroke is drawn, a slice runs or the decal tool has a request out.
+            if (busy || Painting || editor.IsSlicing || decalQueue?.Saving == true || transformFlush is { IsCompleted: false }) { timer.Start(); return; }
             _ = FlushTransformsAsync();
         };
         return timer;
@@ -122,6 +122,7 @@ public sealed partial class MainWindow
     /// no busy state.</summary>
     internal async Task<KernelResult> FlushTransformsAsync()
     {
+        await PaintSettled();
         // Prime tower drops still being applied are part of what is shown: whatever needs the engine's state waits for them first.
         if (TowerMoveOperation is { IsCompleted: false } towers) await towers;
         var result = await FlushModelTransformsAsync();
@@ -150,11 +151,11 @@ public sealed partial class MainWindow
     /// <summary>Every place that needed the engine's model current first.</summary>
     internal Task DrainTransformsAsync() => FlushTransformsAsync();
 
-    /// <summary>A tool that reads the scene opens on the synchronised scene: with moves pending it synchronises them first and opens
-    /// afterwards; false means "not now, it reopens itself".</summary>
-    private bool OpenAfterTransformFlush(Action open)
+    /// <summary>A tool that reads the scene opens on the synchronised scene: with moves pending, or strokes on their way to the Document, it
+    /// waits for them and opens afterwards; false means "not now, it reopens itself".</summary>
+    private bool OpenAfterTransformFlush(Action open, bool afterStrokes = true)
     {
-        if (!editor.TransformsPending) return true;
+        if (!editor.TransformsPending && !(afterStrokes && Painting)) return true;
         _ = Reopen();
         return false;
         async Task Reopen()

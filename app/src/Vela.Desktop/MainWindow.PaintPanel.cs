@@ -691,7 +691,7 @@ public partial class MainWindow
     {
         if (paintPerform is null) return;
         var generation = ++gapPreviewGeneration;
-        if (!PaintModeActive || paintPanelTool != PaintPanelTool.GapFill || paintStroke is not null || PaintObject(paintTarget) is not { } painted)
+        if (!PaintModeActive || paintPanelTool != PaintPanelTool.GapFill || Painting || PaintObject(paintTarget) is not { } painted)
         { gapPreviewChanged = false; paintPerform.IsEnabled = false; RefreshPaintButton(paintPerform); return; }
         var target = paintTarget; var area = (float)PaintGapArea;
         KernelResult<GapFillResult> result;
@@ -706,7 +706,7 @@ public partial class MainWindow
 
     private async Task PerformGapFill()
     {
-        if (!gapPreviewChanged || paintStroke is not null || PaintObject(paintTarget) is not { } painted) return;
+        if (!gapPreviewChanged || Painting || PaintObject(paintTarget) is not { } painted) return;
         var result = await editor.GapFillAsync(painted, paintTarget, (float)PaintGapArea, apply: true);
         if (!result.IsSuccess) status.Text = result.ErrorCode + ": " + LocalText.Get(result.Message ?? "");
         shownOverlayKey = null;
@@ -855,11 +855,8 @@ public partial class MainWindow
     private void PaintTypedHeightBand()
     {
         if (heightBottomHit is not { } hit || TypedHeightBottom() is not { } z || paintStroke is not null || paintTool != PaintTool.HeightRange) return;
-        if (editor.IsSlicing || PaintOperation is { IsCompleted: false }) { UpdatePaintHint(); return; }
-        var stroke = new PaintStrokeSession(editor, PaintTool.HeightRange, paintFilament, (float)PaintBrushRadius, 30, hit, paintTarget,
-            height: (float)PaintHeightValue, clip: viewport.PaintClipPlane, heightBottom: (float)z);
-        stroke.Updated += overlay => Dispatcher.UIThread.Post(() => ShowStrokeOverlay(stroke, overlay));
-        paintStroke = stroke;
-        PaintOperation = FinishStroke();
+        if (!PaintAccepts()) return;
+        AddStroke(turn => new(editor, PaintTool.HeightRange, paintFilament, (float)PaintBrushRadius, 30, hit, paintTarget,
+            height: (float)PaintHeightValue, clip: viewport.PaintClipPlane, heightBottom: (float)z, turn: turn)).End();
     }
 }

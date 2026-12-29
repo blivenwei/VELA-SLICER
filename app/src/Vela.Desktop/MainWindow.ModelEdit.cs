@@ -216,7 +216,7 @@ public sealed partial class MainWindow
     // closes itself when the revision moves. A slice places it all the same.
     private bool TowerHold()
     {
-        var hold = paintStroke is not null || Dispatcher.UIThread.CheckAccess() && (CutPanelActive || StretchToolActive || layerHeightPanel?.IsVisible == true
+        var hold = Painting || Dispatcher.UIThread.CheckAccess() && (CutPanelActive || StretchToolActive || layerHeightPanel?.IsVisible == true
             || booleanOpen || geometryFlyout is not null || SurfaceToolActive && !MeasureActive || LegacyAssembleOpen);
         if (hold) towerHeld = true;
         return hold;

@@ -674,7 +674,7 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         if (!WheelPanned(e))
         {
             var (width,height)=PixelViewport();
-            Camera.Wheel(ReverseWheelZoom ? -e.Delta.Y : e.Delta.Y,ClippingBounds(),width,height,ZoomDisplacement(e.GetPosition(this)));
+            Camera.Wheel(ReverseWheelZoom ? -e.Delta.Y : e.Delta.Y,ClippingBounds(),width,height,ZoomPoint(e.GetPosition(this)));
         }
         autoFit = null;
         RequestNextFrameRendering();

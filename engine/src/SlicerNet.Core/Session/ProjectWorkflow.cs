@@ -372,7 +372,7 @@ public static class ProjectWorkflow
 
     /// <summary>
     /// project-arrange：逐盘（<paramref name="scope"/> 为 "plate" 时只排 <paramref name="plateId"/>）把盘上成员移到盘局部坐标，按该盘的有效配置排布（复用 <see
-    /// cref="ModelArrangeEdit.ArrangeScene"/>）；跳过锁定或空的盘。排不下的实例留在原盘原处。
+    /// cref="ModelArrangeEdit.ArrangeScene"/>）；跳过锁定或空的盘。没放下的实例（放不下、太高、不可打印）移到停放格，不再属于任何盘。
     /// <paramref name="createPlates"/> 时溢出的件放到新盘（复制源盘的盘设置，未锁、无名），盘总数不超过 36；之后按新盘数重排盘网格，各盘带着其物体移过去，盘成员表按对象 / 实例次序重建。进度 0、5..85。
     /// </summary>
     public static ProjectGeomOutcome Arrange(DocumentState state, ProjectFacts facts, string scope, ulong? plateId, double spacing, bool rotation, bool multiMaterials,
@@ -458,7 +458,7 @@ public static class ProjectWorkflow
             oldOrigins[k] = (p?.OriginX ?? 0, p?.OriginY ?? 0);
         }
 
-        // 每个原有实例的目的盘（缺省为原盘，含超大 / 盘外的）与编辑后的盘局部变换。
+        // 每个原有实例的目的盘（缺省为原盘；没放下的从中去掉）与编辑后的变换：放下的相对目的盘原点，没放下的相对停放格原点。
         Dictionary<(ulong, ulong), int> oldPlate = PlateOfMembers(state);
         var destinations = new Dictionary<(ulong, ulong), int>(oldPlate);
         var edited = new Dictionary<(ulong, ulong), Affine34>();
@@ -523,10 +523,11 @@ public static class ProjectWorkflow
                 Config = localConfig,
             };
             int v = visit;
-            (ImmutableArray<DocumentObject> arranged, string localReport, int localCount) = ModelArrangeEdit.ArrangeScene(local, request, layout, [false],
+            (ImmutableArray<DocumentObject> arranged, string localReport, int localCount) = ModelArrangeEdit.ArrangeScene(local, request, layout, [false], !one,
                 (done, _) => progress(5 + (((v * 80) + (Math.Clamp(done, 0, 98) * 80 / 100)) / Math.Max(1, visits))),
-                // 原生给 arrange_scene 传全 0 的成员表：本盘存储的成员都参加，盘外的也算。
-                [.. local.Objects.Select(o => new int?[o.Instances.Length].Select(_ => (int?)0).ToArray())]);
+                // 本盘存储的成员都参加，盘外的也算。
+                [.. local.Objects.Select(o => new int?[o.Instances.Length].Select(_ => (int?)0).ToArray())],
+                PlateLayout.MaxPlates - plates.Count + 1);
             cancel.ThrowIfCancellationRequested();
             JsonObject report = JsonNode.Parse(localReport)!.AsObject();
             JsonArray localItems = report["items"]!.AsArray();
@@ -538,11 +539,6 @@ public static class ProjectWorkflow
                 {
                     usedBeds.Add((int)item["plate"]!);
                 }
-            }
-
-            if (plates.Count + usedBeds.Count - 1 > PlateLayout.MaxPlates)
-            {
-                throw new WorkflowUnsupportedException("Arrangement exceeds the 36-plate limit; source project is unchanged");
             }
 
             var targetIndices = new int[Math.Max(1, localCount)];
@@ -574,7 +570,7 @@ public static class ProjectWorkflow
                 InheritTower(ref global, ref fileConfig, ref layer, plans, config, source, next);
             }
 
-            PlateLayout? resultLayout = PlateLayout.TryCreate(config, Math.Max(1, localCount));
+            PlateLayout resultLayout = PlateLayout.TryCreate(localConfig, Math.Max(1, localCount))!;
             foreach (JsonNode? node in localItems)
             {
                 JsonObject item = node!.AsObject();
@@ -583,40 +579,29 @@ public static class ProjectWorkflow
                 int i = instances[li];
                 DocumentObject obj = state.Objects[o];
                 DocumentInstance inst = obj.Instances[i];
-                int bed = (int)item["plate"]!;
-                if (bed < 0 || bed >= targetIndices.Length)
+                (ulong, ulong) key = (obj.Id, inst.Id);
+                int destination = -1;
+                Affine34 t = arranged[lo].Instances[li].Transform;
+                (double rx, double ry) = resultLayout.Parking;
+                if ((string?)item["status"] == "placed")
                 {
-                    bed = 0;
-                }
-
-                // 排不下、超大或不可打印的实例留在原盘原处并报警（D4）。
-                bool fitted = (string?)item["status"] == "placed";
-                if (!fitted)
-                {
-                    bed = 0;
-                }
-
-                int destination = targetIndices[bed];
-                destinations[(obj.Id, inst.Id)] = destination;
-                Affine34 localTransform;
-                if (fitted)
-                {
-                    Affine34 t = arranged[lo].Instances[li].Transform;
-                    (double rx, double ry, _) = resultLayout?.Origin(bed) ?? (0, 0, 0);
-                    localTransform = t with { A03 = t.A03 - rx, A13 = t.A13 - ry };
+                    int bed = (int)item["plate"]!;
+                    destination = targetIndices[bed];
+                    destinations[key] = destination;
+                    (rx, ry, _) = resultLayout.Origin(bed);
                 }
                 else
                 {
-                    localTransform = inst.Transform with { A03 = inst.Transform.A03 - ox, A13 = inst.Transform.A13 - oy };
+                    destinations.Remove(key);
                 }
 
-                edited[(obj.Id, inst.Id)] = localTransform;
+                edited[key] = t with { A03 = t.A03 - rx, A13 = t.A13 - ry };
                 item["object"] = o;
                 item["instance"] = i;
                 item["objectId"] = obj.Id;
                 item["instanceId"] = inst.Id;
                 item["plate"] = destination;
-                item["plateId"] = plates[destination].EntityId;
+                item["plateId"] = destination < 0 ? 0 : plates[destination].EntityId;
                 JsonObject copy = item.DeepClone().AsObject();
                 copy["beforeX"] = (double)item["beforeX"]! + ox;
                 copy["beforeY"] = (double)item["beforeY"]! + oy;
@@ -668,6 +653,14 @@ public static class ProjectWorkflow
                 (ulong, ulong) key = (obj.Id, insts[i].Id);
                 if (!destinations.TryGetValue(key, out int destination))
                 {
+                    if (edited.TryGetValue(key, out Affine34 parked))
+                    {
+                        (double px, double py) = grid?.Parking ?? (0, 0);
+                        insts[i] = insts[i] with { Transform = parked with { A03 = parked.A03 + px, A13 = parked.A13 + py } };
+                        finalOffset[key] = (insts[i].Transform.A03, insts[i].Transform.A13);
+                        continue;
+                    }
+
                     // 不在任何盘上（只排一块盘时）：仍不在盘上；新建了盘时停放格里的跟到新停放格，不落进新盘（D-MPL-005），其余位置不变。
                     if (count != initial && grid is not null && oldGrid is not null && oldGrid.InParking(obj, insts[i]))
                     {

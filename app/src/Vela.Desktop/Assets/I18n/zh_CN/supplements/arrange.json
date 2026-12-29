@@ -4,6 +4,7 @@
   "messages": {
     "Object %s has zero size and can't be arranged.": "对象 %s 尺寸为零，无法自动摆放。",
     "Arranging is not available for complete 3MF projects.": "完整 3MF 工程模式暂不支持自动摆放。",
+    "Taller than the printer can print, not arranged: {0}": "超过打印机的可打印高度，未摆入盘内：{0}",
     "Not arranged: {0}": "未摆入盘内：{0}"
   }
 }

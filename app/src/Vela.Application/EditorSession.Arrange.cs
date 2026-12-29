@@ -4,13 +4,15 @@ using Vela.Contracts;
 namespace Vela.Application;
 
 /// <summary>One instance in the arrange report. Status: "placed", "kept" (plate scope, off the plate, untouched), "overflow" /
-/// "unfit" (Lix would put it on another plate: beside the plate here), "zeroSize" / "tooTall" / "unprintable" (not arranged, moved
-/// beside the plate as Lix does). Offsets in mm.</summary>
+/// "unfit" (no room), "zeroSize" / "tooTall" / "unprintable" (not arranged). What is neither placed nor kept is moved beside the
+/// plates and is on none (Plate -1). Offsets in mm.</summary>
 public sealed record ArrangedInstance(int ObjectIndex, int InstanceIndex, string Name, string Status, int Plate,
     double BeforeX, double BeforeY, double AfterX, double AfterY, double Rotation)
 {
     public bool Placed => Status == "placed";
     public bool Arranged => Status != "kept";
+    /// <summary>It was to be printed and got no place. A part switched off for printing is not missed.</summary>
+    public bool Missing => Arranged && !Placed && Status != "unprintable";
 }
 /// <summary>Result of <see cref="EditorSession.ArrangeAsync"/>: Selected = instances handled, Placed = on a plate, NotPlaced = the
 /// rest; SceneValid = scene check after arranging (false when unknown); CreatedPlates = plates added for what did not fit;
@@ -91,6 +93,7 @@ public sealed partial class EditorSession
                 ["rotation"] = options.Rotation, ["multiMaterials"] = options.MultiMaterials, ["alignToYAxis"] = options.AlignToYAxis,
                 ["createPlates"] = options.CreatePlates, ["ownedPath"] = owned };
             if (target >= 0) request["plate"] = target;
+            if (target >= 0 && options.Include is { Count: > 0 } include) request["include"] = include;
             var requestId = Guid.NewGuid();
             var arrangeTimer = System.Diagnostics.Stopwatch.StartNew();
             double lastLoggedProgress = -1;

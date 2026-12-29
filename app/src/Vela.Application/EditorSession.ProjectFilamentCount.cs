@@ -145,8 +145,11 @@ public sealed partial class EditorSession
 
     private async Task<KernelResult> ChangeWithRestorePointsAsync(ProjectChange change, bool rebaseline, CancellationToken ct, bool reprojectGeometry = false,
         Guid? requestId = null, Action<WorkerResponse, ProjectReadAuthority>? onPublished = null, Func<CancellationToken, Task>? afterPublishedAsync = null,
-        TransformFlushBinding? flush = null, Action<WorkerResponse>? onReply = null)
+        TransformFlushBinding? flush = null, Action<WorkerResponse>? onReply = null, PaintMap? paint = null, bool ofStrokes = false)
     {
+        // Strokes made before this change go into the project before it. A synchronisation may be part of a tower's placement, which the
+        // strokes wait for.
+        if (!ofStrokes && flush is null) await StrokesSettled;
         // A prime tower on its way to its place moves the revision; a synchronisation of moves is part of that placement.
         if (flush is null) await TowersPlaced;
         if (!worker.IsClosed && !IsWorkerUnresponsive) projectGeometryRecoveryBlocked = false;
@@ -175,7 +178,7 @@ public sealed partial class EditorSession
         if (reprojectGeometry && !undoable)
             return new(ErrorCode.Unsupported, "Geometry editing requires a native restore point; the snapshot budget is exhausted.");
         var tApply = System.Diagnostics.Stopwatch.GetTimestamp();
-        var changed = await ApplyProjectChangeAsync(start.Revision, change, undoable, rebaseline, ct, reprojectGeometry, requestId, onPublished, afterPublishedAsync, flush, onReply);
+        var changed = await ApplyProjectChangeAsync(start.Revision, change, undoable, rebaseline, ct, reprojectGeometry, requestId, onPublished, afterPublishedAsync, flush, onReply, paint);
         EditStage("apply (total)", tApply);
         if (!changed.IsSuccess && fresh is not null && !replaced && !projectGeometryRecoveryBlocked)
         {
@@ -212,7 +215,7 @@ public sealed partial class EditorSession
 
     private async Task<KernelResult> ApplyProjectChangeAsync(long expectedRevision, ProjectChange change, bool undoable, bool rebaseline, CancellationToken ct, bool reprojectGeometry = false,
         Guid? requestId = null, Action<WorkerResponse, ProjectReadAuthority>? onPublished = null, Func<CancellationToken, Task>? afterPublishedAsync = null,
-        TransformFlushBinding? flush = null, Action<WorkerResponse>? onReply = null)
+        TransformFlushBinding? flush = null, Action<WorkerResponse>? onReply = null, PaintMap? paint = null)
     {
         TaskCompletionSource operation;
         lock (disposeGate)
@@ -267,11 +270,8 @@ public sealed partial class EditorSession
                     if (workflow && (response.Data is not { ValueKind: JsonValueKind.Object } data
                         || !data.TryGetProperty("workflowReport", out var report) || !ProjectWorkflowProtocol.ValidReport(report, command!, next.NativeRevision)))
                         throw new InvalidDataException("The committed project workflow report is missing or stale.");
-                    if (command == ProjectWorkflowProtocol.ArrangeCommand
-                        && ReadArrangeOutcome(response.Data!.Value.GetProperty("workflowReport")).NotPlaced is > 0 and var notPlaced)
-                        throw new ProjectArrangeIncompleteException(notPlaced);
                     var tRead = System.Diagnostics.Stopwatch.GetTimestamp();
-                    prepared = await ReprojectGeometryAuthorityAsync(next, previous, lifetime.Token);
+                    prepared = await ReprojectGeometryAuthorityAsync(next, previous, lifetime.Token, paint);
                     EditStage("read-back (total)", tRead);
                 }
                 catch (Exception ex) when (ex is ProjectInputException or JsonException or InvalidDataException or IOException

@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         var model = TcoSwitchesModel;
         var label = new TextBlock { Name = "TcoSwitchLabel_" + key, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
             Foreground = ShellStyles.Ink, Text = TcoSwitchNames.DisplayName(key) };
-        var box = new CheckBox { Name = "TcoSwitch_" + key, MinHeight = 26 };
+        var box = new CheckBox { Name = "TcoSwitch_" + key, MinHeight = ResponsiveParameterRow.BoxHeight };
         var restore = new Button { Content = ShellStyles.Icon("undo", 14), Name = "TcoSwitchRestore_" + key, Padding = new Thickness(2), MinWidth = 20,
             VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, BorderThickness = new Thickness(0), IsVisible = false };
         restore.Classes.Add("tool");

@@ -14,10 +14,10 @@ internal static class Nfp
     }
 
     /// <summary>
-    /// <c>nfpConvexOnly</c>（此处以 Int128 交叉相乘精确比较）：两凸多边形的 NFP 与其参考点（最上最右的顶点）。
+    /// <c>nfpConvexOnly</c>（此处以 Int128 交叉相乘精确比较）：两凸多边形的 NFP 与其最下最左的顶点。
     /// 边按方向角排序；平行边的先后（原版 std::sort 未指定）只改变共线中间点，后续 diff_ex 会去掉共线点，结果不变。
     /// </summary>
-    internal static (NShape Nfp, Point2 Top) ConvexOnly(NShape sh, NShape other)
+    internal static (NShape Nfp, Point2 Bottom) ConvexOnly(NShape sh, NShape other)
     {
         Point2[] a = sh.Contour;
         Point2[] b = other.Contour;
@@ -67,22 +67,22 @@ internal static class Nfp
         }
 
         var rsh = new List<Point2>(2 * edges.Count) { edges[0].First, edges[0].Second };
-        Point2 top = NItem.Vsort(rsh[0], rsh[1]) ? rsh[1] : rsh[0];
+        Point2 bottom = NItem.Vsort(rsh[0], rsh[1]) ? rsh[0] : rsh[1];
         int tmp = 1;
         for (int k = 1; k < edges.Count; k++)
         {
             Point2 d = NestGeo.Sub(rsh[tmp], edges[k].First);
             Point2 p = NestGeo.Add(edges[k].Second, d);
             rsh.Add(p);
-            if (NItem.Vsort(top, p))
+            if (NItem.Vsort(p, bottom))
             {
-                top = p;
+                bottom = p;
             }
 
             tmp++;
         }
 
-        return (new NShape([.. rsh]), top);
+        return (new NShape([.. rsh]), bottom);
     }
 
     private static bool Less(in Edge e1, in Edge e2)
@@ -129,46 +129,66 @@ internal static class Nfp
 
     internal static Point2 RightmostUpVertex(NShape sh) => NItem.MaxVsort(sh.Contour);
 
-    internal static NShape InnerRectBed(in NBox bed, NShape other)
+    /// <summary>件 <paramref name="sliding"/> 完整放在矩形床内时，其参考点（最上最右的顶点）能到的矩形；放不进为 null。大 1 nm 以内视为刚好放得进（宽或高收成 0，甚至反向 1）。</summary>
+    internal static NBox? InnerRect(in NBox bed, NShape sliding)
     {
-        NBox sbox = NestGeo.Envelope(other.Contour);
-        long sheight = sbox.Height;
-        long swidth = sbox.Width;
-        Point2 slidingTop = RightmostUpVertex(other);
-        long leftOffset = slidingTop.X - sbox.MinX;
-        long rightOffset = slidingTop.X - sbox.MaxX;
-        const long topOffset = 0;
-        long bottomOffset = sheight;
-
-        long boxWidth = bed.Width;
-        long boxHeight = bed.Height;
-        if (sheight > boxHeight || swidth > boxWidth)
+        NBox box = NestGeo.Envelope(sliding.Contour);
+        Point2 top = RightmostUpVertex(sliding);
+        long left = bed.MinX + (top.X - box.MinX), right = bed.MaxX + (top.X - box.MaxX);
+        long upper = bed.MaxY, lower = bed.MinY + box.Height;
+        if (left > right + 1 || lower > upper + 1)
         {
-            return NShape.Empty;
+            return null;
         }
 
-        long bedMinx = bed.MinX;
-        long bedMiny = bed.MinY;
-        long bedMaxx = bed.MaxX;
-        long bedMaxy = bed.MaxY;
-        return new NShape(
-        [
-            new Point2(bedMinx + leftOffset, bedMaxy + topOffset),
-            new Point2(bedMaxx + rightOffset, bedMaxy + topOffset),
-            new Point2(bedMaxx + rightOffset, bedMiny + bottomOffset),
-            new Point2(bedMinx + leftOffset, bedMiny + bottomOffset),
-            new Point2(bedMinx + leftOffset, bedMaxy + topOffset),
-        ]);
+        return NBox.Of(new Point2(Math.Min(left, right), Math.Min(lower, upper)), new Point2(Math.Max(left, right), Math.Max(lower, upper)));
     }
 
-    /// <summary><c>correctNfpPosition</c>：把 NFP 平移到使轨道件最下最左顶点贴住静止件最上最右顶点的位置。</summary>
-    internal static NShape CorrectPosition(NShape nfp, Point2 nfpTop, Point2 stationaryTop, NItem orbiter)
+    /// <summary>退化的可行域向两侧各撑开的量（nm），远小于放后核验的容差。</summary>
+    private const long Band = 10;
+
+    /// <summary>
+    /// 参考点的可行域：床内拟合矩形减去各 NFP。件与床在某一向等宽时矩形收成一条线，按细长矩形求差；两向都等宽时收成一点，被任一 NFP 盖住即放不下，否则为单点形状。放不进床时为空。
+    /// </summary>
+    internal static List<NShape> Feasible(in NBox bed, NShape sliding, NShape[] nfps)
     {
-        Point2 touchOther = orbiter.LeftmostBottomVertex();
-        Point2 dtouch = NestGeo.Sub(stationaryTop, touchOther);
-        Point2 topOther = NestGeo.Add(orbiter.RightmostTopVertex(), dtouch);
-        Point2 dnfp = NestGeo.Sub(topOther, nfpTop);
-        return NestGeo.Translate(nfp, dnfp);
+        if (InnerRect(bed, sliding) is not { } r)
+        {
+            return [];
+        }
+
+        bool thinX = r.Width <= 1, thinY = r.Height <= 1;
+        if (thinX && thinY)
+        {
+            foreach (NShape nfp in nfps)
+            {
+                if (NestGeo.WithinPoint(r.Min, nfp))
+                {
+                    return [];
+                }
+            }
+
+            return [new NShape([r.Min])];
+        }
+
+        long dx = thinX ? Band : 0, dy = thinY ? Band : 0;
+        var inner = new NShape(
+        [
+            new Point2(r.MinX - dx, r.MaxY + dy),
+            new Point2(r.MaxX + dx, r.MaxY + dy),
+            new Point2(r.MaxX + dx, r.MinY - dy),
+            new Point2(r.MinX - dx, r.MinY - dy),
+            new Point2(r.MinX - dx, r.MaxY + dy),
+        ]);
+        return NestGeo.DiffEx([inner], nfps);
+    }
+
+    /// <summary>静止形状 <paramref name="stationary"/> 与轨道形状 <paramref name="orbiting"/> 的 NFP，平移到位：轨道件的参考点（最上最右的顶点）落在它的内部即两件相交。
+    /// NFP 最下最左的顶点就是静止形状最下最左的顶点。</summary>
+    internal static NShape Around(NShape stationary, NShape orbiting)
+    {
+        (NShape nfp, Point2 bottom) = ConvexOnly(stationary, orbiting);
+        return NestGeo.Translate(nfp, NestGeo.Sub(NItem.MinVsort(stationary.Contour), bottom));
     }
 
     internal static List<NShape> Merge(IReadOnlyList<NShape> shapes, NShape sh)

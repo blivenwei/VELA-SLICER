@@ -485,9 +485,9 @@ public sealed partial class MainWindow
         {
             var shown = printer ?? "";
             editor = definition.Type == "bool"
-                ? new CheckBox { IsChecked = shown == "1", IsEnabled = false, Name = "Parameter_" + rowId, MinHeight = 26 }
+                ? new CheckBox { IsChecked = shown == "1", IsEnabled = false, Name = "Parameter_" + rowId, MinHeight = ResponsiveParameterRow.BoxHeight }
                 : new TextBox { Text = definition.Enum?.FirstOrDefault(x => x.Value == shown) is { } e ? LocalText.Get(e.Label.Length != 0 ? e.Label : e.Value) : shown,
-                    IsEnabled = false, IsReadOnly = true, MinHeight = 26, Name = "Parameter_" + rowId };
+                    IsEnabled = false, IsReadOnly = true, MinHeight = ResponsiveParameterRow.BoxHeight, Padding = new Thickness(6, 1), Name = "Parameter_" + rowId };
             ToolTip.SetTip(editor, LocalText.Get("Printer") + ": " + shown);
             string? preset = baseline is { } presetConfig && presetConfig.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
             modified = preset is not null && codec.Item(preset, indices[0]) != "nil";

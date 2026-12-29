@@ -156,7 +156,7 @@ internal sealed class ProjectContract
     /// <summary><c>ProjectRepairVolumesInput</c>：<c>targets</c> 的形状由 <see cref="SlicerNet.Core.Session.MeshRepairEdit.Project"/> 查。</summary>
     public static readonly ProjectContract RepairVolumesInput = Edit("ProjectRepairVolumesInput", ("targets", E));
 
-    public static readonly ProjectContract AnnotationInput = Edit("ProjectAnnotationInput", ("paintPath", S), ("stroke", E));
+    public static readonly ProjectContract AnnotationInput = Edit("ProjectAnnotationInput", ("paintPath", S), ("stroke", E), ("basis", S), ("step", S)); // basis / step：我方扩展（D-PNT-004）
 
     /// <summary><c>ProjectAppendInput</c>：<c>members</c>（粘贴，可缺）与 <c>filamentMap</c>（可缺）的形状由 <see cref="ProjectAppendCommand"/> 查。</summary>
     public static readonly ProjectContract AppendInput = Edit("ProjectAppendInput", ("inputPath", S), ("plateEntityId", U64), ("sourceFile", S), ("members", E), ("filamentMap", E));

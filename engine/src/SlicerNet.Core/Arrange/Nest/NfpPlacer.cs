@@ -20,7 +20,6 @@ internal enum Alignment
 /// <summary>NFP 放置器的配置（<c>NfpPConfig</c>）。原版放置器按值复制配置（<see cref="Clone"/>）；件表在各副本间共享。</summary>
 internal sealed class PlacerConfig
 {
-    internal double[] Rotations = [0.0, NestGeo.Pi / 2.0, NestGeo.Pi, 3 * NestGeo.Pi / 2];
     internal Alignment Alignment = Alignment.Center;
     internal Alignment StartingPoint = Alignment.Center;
     internal Point2 BestObjectPos;
@@ -32,39 +31,32 @@ internal sealed class PlacerConfig
     internal Action<List<NShape>, List<NItem>, List<NItem>>? BeforePacking;
     internal Action<List<NItem>, PlacerConfig>? OnPreload;
     internal Func<NItem, NItem, bool>? SortFunc;
-    internal List<NItem> ExcludedRegions = [];
-    internal List<NItem> ExcludedItems = [];
-    internal List<NItem> NonpreferedRegions = [];
 
     internal PlacerConfig Clone() => (PlacerConfig)MemberwiseClone();
 }
 
+/// <summary>一次试放的结果：放得下时的位姿、外扩与得分。件本身不改，接受时才写回（<see cref="NfpPlacer.Accept"/>）。</summary>
 internal sealed class PackResult
 {
-    internal readonly NItem? Item;
-    internal readonly Point2 Move;
-    internal readonly double Rot;
-    internal readonly double Overfit;
-    internal double Score = -1.11;
+    internal NItem? Item { get; init; }
 
-    internal PackResult(NItem item)
-    {
-        Item = item;
-        Move = item.Translation;
-        Rot = item.Rotation;
-        Overfit = 1.0;
-    }
+    internal Point2 Move { get; init; }
 
-    internal PackResult(double overfit = 1.0)
-    {
-        Item = null;
-        Overfit = overfit;
-    }
+    internal double Rot { get; init; }
+
+    internal long Inflation { get; init; }
+
+    internal bool UseRawShape { get; init; }
+
+    internal long ExpectedInflation { get; init; }
+
+    /// <summary>得分，越小越好；放不下时为负。</summary>
+    internal double Score { get; init; } = -1.11;
 
     internal bool Ok => Item is not null;
 }
 
-/// <summary>多边形周长上的相对位置 → 坐标（<c>EdgeCache</c>）。照原版只取相邻顶点间的边（不含闭合边）；每条边的方向角与其 cos / sin 预先算好。</summary>
+/// <summary>多边形周长上的相对位置 → 坐标（<c>EdgeCache</c>）。首末顶点不同时含闭合边；每条边的方向角与其 cos / sin 预先算好。单点形状的各处都是该点。</summary>
 internal sealed class EdgeCache
 {
     private sealed class ContourCache
@@ -75,6 +67,7 @@ internal sealed class EdgeCache
         internal double[] Sin = [];
         internal double[] Distances = [];
         internal double FullDistance;
+        internal Point2 First;
     }
 
     private readonly ContourCache _contour;
@@ -93,18 +86,19 @@ internal sealed class EdgeCache
 
     private static ContourCache Create(Point2[] ring)
     {
-        int m = Math.Max(0, ring.Length - 1);
+        int m = ring.Length < 2 ? 0 : ring[0] == ring[^1] ? ring.Length - 1 : ring.Length;
         var c = new ContourCache
         {
             EdgeFirst = new Point2[m],
             Cos = new double[m],
             Sin = new double[m],
             Distances = new double[m],
+            First = ring.Length > 0 ? ring[0] : default,
         };
         for (int i = 0; i < m; i++)
         {
             Point2 a = ring[i];
-            Point2 b = ring[i + 1];
+            Point2 b = ring[(i + 1) % ring.Length];
             double dx = (double)b.X - a.X;
             double dy = (double)b.Y - a.Y;
             c.FullDistance += Math.Sqrt((dx * dx) + (dy * dy));
@@ -134,32 +128,12 @@ internal sealed class EdgeCache
 
     private long Stride(int n) => NestGeo.RoundAway(n / Math.Pow(n, Math.Pow(_accuracy, 1.0 / 3.0)));
 
-    internal double[] Corners()
+    internal double[] Corners() => Corners(_contour);
+
+    internal double[] Corners(int hidx) => Corners(_holes[hidx]);
+
+    private double[] Corners(ContourCache c)
     {
-        ContourCache c = _contour;
-        if (c.Corners is not null)
-        {
-            return c.Corners;
-        }
-
-        int n = c.Distances.Length;
-        var corners = new List<double> { 0.0, 0.0 };
-        if (n > 0)
-        {
-            long s = Math.Max(1, Stride(n));
-            for (long i = 0; i < n - 1; i += s)
-            {
-                corners.Add(c.Distances[i] / c.FullDistance);
-            }
-        }
-
-        c.Corners = [.. corners];
-        return c.Corners;
-    }
-
-    internal double[] Corners(int hidx)
-    {
-        ContourCache c = _holes[hidx];
         if (c.Corners is not null)
         {
             return c.Corners;
@@ -167,7 +141,7 @@ internal sealed class EdgeCache
 
         int n = c.Distances.Length;
         var corners = new List<double> { 0.0 };
-        if (n > 0)
+        if (n > 0 && c.FullDistance > 0)
         {
             long s = Math.Max(1, Stride(n));
             for (long i = 0; i < n - 1; i += s)
@@ -187,9 +161,9 @@ internal sealed class EdgeCache
     private static Point2 Coords(ContourCache cache, double distance)
     {
         double[] distances = cache.Distances;
-        if (distances.Length == 0)
+        if (distances.Length == 0 || cache.FullDistance <= 0)
         {
-            return default;
+            return cache.First;
         }
 
         if (distance > 1.0)
@@ -247,22 +221,8 @@ internal sealed class NfpPlacer
 
     internal void Configure(PlacerConfig config) => Config = config.Clone();
 
-    internal int PackedSize
-    {
-        get
-        {
-            int size = 0;
-            foreach (NItem itm in Items)
-            {
-                if (!itm.IsFixed)
-                {
-                    size++;
-                }
-            }
-
-            return size;
-        }
-    }
+    /// <summary>盘上没有零件：只有塔、排除区之类的虚拟件。预载的真实固定件算零件。</summary>
+    internal bool IsEmpty => !Items.Exists(static i => !i.IsVirtObject);
 
     internal PackResult Pack(NItem item, List<NItem>? remaining = null) => TryPack(item, remaining);
 
@@ -271,8 +231,10 @@ internal sealed class NfpPlacer
         if (r.Ok)
         {
             NItem it = r.Item!;
+            it.SetInflation(r.Inflation);
             it.SetTranslation(r.Move);
             it.SetRotation(r.Rot);
+            it.SetRawShape(r.UseRawShape, r.ExpectedInflation);
             Items.Add(it);
             _mergedPile = Nfp.Merge(_mergedPile, it.TransformedShape());
             _score += r.Score;
@@ -307,28 +269,24 @@ internal sealed class NfpPlacer
         Config.OnPreload?.Invoke(packedItems, Config);
     }
 
-    /// <summary>件 trsh 相对已放各件的 NFP（逐件并行，按下标收集）与床的内拟合矩形之差。</summary>
+    /// <summary>件参考点（最上最右的顶点）的可行域：床内拟合矩形减去相对已放各件的 NFP（逐件并行，按下标收集）。件间按各自算间距用的形状，盘边按件现在的外扩。</summary>
     private List<NShape> CalcNfp(NItem trsh, in NBox bed)
     {
-        trsh.TransformedShape();
-        trsh.ReferenceVertex();
-        trsh.RightmostTopVertex();
-        trsh.LeftmostBottomVertex();
+        trsh.WarmCaches();
         foreach (NItem itm in Items)
         {
-            itm.TransformedShape();
-            itm.ReferenceVertex();
-            itm.RightmostTopVertex();
-            itm.LeftmostBottomVertex();
+            itm.SpacingShape();
         }
 
         var nfps = new NShape[Items.Count];
-        NShape orbp = trsh.TransformedShape();
+        NShape orbiting = trsh.SpacingShape();
+
+        // NFP 跟的是算间距用的形状的参考点，换算到件现在的参考点。
+        Point2 offset = trsh.UseRawShape ? NestGeo.Sub(trsh.ReferenceVertex(), Nfp.RightmostUpVertex(orbiting)) : default;
         void One(int n)
         {
-            NItem sh = Items[n];
-            (NShape nfp, Point2 top) = Nfp.ConvexOnly(sh.TransformedShape(), orbp);
-            nfps[n] = Nfp.CorrectPosition(nfp, top, sh.RightmostTopVertex(), trsh);
+            NShape nfp = Nfp.Around(Items[n].SpacingShape(), orbiting);
+            nfps[n] = offset == default ? nfp : NestGeo.Translate(nfp, offset);
         }
 
         if (Config.Parallel && nfps.Length >= 8)
@@ -343,25 +301,7 @@ internal sealed class NfpPlacer
             }
         }
 
-        NShape inner = Nfp.InnerRectBed(bed, orbp);
-        return NestGeo.DiffEx([inner], nfps);
-    }
-
-    /// <summary>形状 sliding 相对一组固定形状的 NFP（finalAlign 用）。</summary>
-    private static List<NShape> CalcNfp(NShape sliding, List<NShape> stationarys, in NBox bed)
-    {
-        var nfps = new NShape[stationarys.Count];
-        var slidingItem = new NItem(sliding);
-        slidingItem.TransformedShape();
-        for (int n = 0; n < nfps.Length; n++)
-        {
-            NShape stationary = stationarys[n];
-            (NShape nfp, Point2 top) = Nfp.ConvexOnly(stationary, sliding);
-            nfps[n] = Nfp.CorrectPosition(nfp, top, Nfp.RightmostUpVertex(stationary), slidingItem);
-        }
-
-        NShape inner = Nfp.InnerRectBed(bed, sliding);
-        return NestGeo.DiffEx([inner], nfps);
+        return Nfp.Feasible(bed, trsh.TransformedShape(), nfps);
     }
 
     private struct OptResult
@@ -404,175 +344,76 @@ internal sealed class NfpPlacer
         };
     }
 
+    /// <summary>对件的每个（角度，外扩）求可行域，从可行域边界的各顶点出发优化目标函数，取得分最小的位置。件的位姿与外扩在返回前恢复。</summary>
     private PackResult TryPack(NItem item, List<NItem>? remaining)
     {
-        bool canPack = false;
-        double bestOverfit = double.MaxValue;
         List<NItem> remlist = remaining ?? [];
-        double globalScore = double.MaxValue;
-
         Point2 initialTr = item.Translation;
         double initialRot = item.Rotation;
-        Point2 finalTr = default;
-        double finalRot = initialRot;
-        List<NShape> nfps;
-
+        long initialInflation = item.Inflation;
         NBox binbb = Bin.BoundingBox();
         Func<NItem, double> objfunc = Config.ObjectFunction ?? DefaultObjective(binbb);
-
-        bool firstObject = true;
-        foreach (NItem r in Items)
+        int maxIter = (int)MathF.Floor(1000 * Config.Accuracy);
+        var mergedPile = new List<NShape>(_mergedPile);
+        PackResult? best = null;
+        try
         {
-            if (!(r.IsVirtObject && !r.IsWipeTower))
+            foreach ((double rot, long inflation) in item.AllowedRotations)
             {
-                firstObject = false;
-                break;
-            }
-        }
-
-        double OverlapWithVirtObject()
-        {
-            if (Items.Count == 0)
-            {
-                return 0;
-            }
-
-            nfps = CalcNfp(item, binbb);
-            Point2 v = item.ReferenceVertex();
-            foreach (NShape nfp in nfps)
-            {
-                if (NestGeo.WithinPoint(v, nfp) || NestGeo.TouchesPoint(v, nfp))
-                {
-                    return 0;
-                }
-            }
-
-            return 1;
-        }
-
-        if (firstObject)
-        {
-            SetInitialPosition(item);
-            Point2 bestTr = item.Translation;
-            double bestRot = item.Rotation;
-            bestOverfit = Bin.Overfit(item.TransformedShape()) + OverlapWithVirtObject();
-
-            foreach (double rot in Config.Rotations)
-            {
+                item.SetInflation(inflation);
                 item.SetTranslation(initialTr);
                 item.SetRotation(initialRot + rot);
-                SetInitialPosition(item);
-                double of = Bin.Overfit(item.TransformedShape());
-                if (of + OverlapWithVirtObject() < bestOverfit)
-                {
-                    bestOverfit = of;
-                    bestTr = item.Translation;
-                    bestRot = item.Rotation;
-                }
-            }
-
-            // 照原版只看 overfit（圆床只比半径、不看位置）；不另加 Contains 判断。
-            canPack = bestOverfit <= 0;
-            if (canPack)
-            {
-                globalScore = 0.2;
-            }
-
-            item.SetRotation(bestRot);
-            item.SetTranslation(bestTr);
-        }
-
-        if (!canPack)
-        {
-            var mergedPile = new List<NShape>(_mergedPile);
-            int maxIter = (int)MathF.Floor(1000 * Config.Accuracy);
-
-            foreach (double rot in Config.Rotations)
-            {
-                item.SetTranslation(initialTr);
-                item.SetRotation(initialRot + rot);
-                item.BoundingBox();
-
+                item.SetRawShape(inflation == 0 && initialInflation > 0, initialInflation);
                 PlaceOutsideOfBin(item);
-                nfps = CalcNfp(item, binbb);
+                List<NShape> nfps = CalcNfp(item, binbb);
+                if (nfps.Count == 0)
+                {
+                    continue;
+                }
 
                 Point2 iv = item.ReferenceVertex();
                 Point2 startpos = item.Translation;
-
                 var ecache = new EdgeCache[nfps.Count];
                 for (int k = 0; k < ecache.Length; k++)
                 {
                     ecache[k] = new EdgeCache(nfps[k]) { Accuracy = Config.Accuracy };
                 }
 
-                Point2 GetNfpPoint(double relpos, int nfpidx, int hidx) =>
-                    hidx < 0 ? ecache[nfpidx].Coords(relpos) : ecache[nfpidx].Coords(hidx, relpos);
-
-                double BoundaryCheck(double relpos, int nfpidx, int hidx)
+                Point2 TranslationAt(double relpos, int ch, int hidx)
                 {
-                    Point2 v = GetNfpPoint(relpos, nfpidx, hidx);
-                    Point2 d = NestGeo.Add(NestGeo.Sub(v, iv), startpos);
-                    item.SetTranslation(d);
-                    mergedPile.Add(item.TransformedShape());
-                    NShape chull = NestGeo.ConvexHull(mergedPile);
-                    mergedPile.RemoveAt(mergedPile.Count - 1);
-                    return Config.Alignment == Alignment.DontAlign ? (Bin.Contains(chull) ? -1.0 : 1.0) : Bin.Overfit(chull);
+                    Point2 v = hidx < 0 ? ecache[ch].Coords(relpos) : ecache[ch].Coords(hidx, relpos);
+                    return NestGeo.Add(NestGeo.Sub(v, iv), startpos);
                 }
-
-                double optRelpos = 0;
-                int optNfp = 0;
-                int optHole = -1;
-                double bestScore = double.MaxValue;
 
                 Config.BeforePacking?.Invoke(mergedPile, Items, remlist);
 
+                double bestScore = double.MaxValue;
+                Point2 bestTr = default;
                 for (int ch = 0; ch < ecache.Length; ch++)
                 {
-                    EdgeCache cache = ecache[ch];
-                    OptResult mr = Optimize(cache.Corners(), ch, -1);
-                    if (mr.Score < bestScore)
+                    for (int hidx = -1; hidx < ecache[ch].HoleCount; hidx++)
                     {
-                        double miss = BoundaryCheck(mr.X, ch, -1);
-                        if (miss <= 0)
+                        OptResult mr = Optimize(hidx < 0 ? ecache[ch].Corners() : ecache[ch].Corners(hidx), ch, hidx);
+                        if (mr.Score < bestScore)
                         {
                             bestScore = mr.Score;
-                            optRelpos = mr.X;
-                            optNfp = ch;
-                            optHole = -1;
-                        }
-                        else
-                        {
-                            bestOverfit = Math.Min(miss, bestOverfit);
-                        }
-                    }
-
-                    for (int hidx = 0; hidx < cache.HoleCount; ++hidx)
-                    {
-                        OptResult hmr = Optimize(cache.Corners(hidx), ch, hidx);
-                        if (hmr.Score < bestScore)
-                        {
-                            double miss = BoundaryCheck(hmr.X, ch, hidx);
-                            if (miss <= 0.0)
-                            {
-                                bestScore = hmr.Score;
-                                optRelpos = hmr.X;
-                                optNfp = ch;
-                                optHole = hidx;
-                            }
-                            else
-                            {
-                                bestOverfit = Math.Min(miss, bestOverfit);
-                            }
+                            bestTr = TranslationAt(mr.X, ch, hidx);
                         }
                     }
                 }
 
-                if (bestScore < globalScore)
+                if (bestScore < (best?.Score ?? double.MaxValue))
                 {
-                    finalTr = NestGeo.Add(NestGeo.Sub(GetNfpPoint(optRelpos, optNfp, optHole), iv), startpos);
-                    finalRot = initialRot + rot;
-                    canPack = true;
-                    globalScore = bestScore;
+                    best = new PackResult
+                    {
+                        Item = item,
+                        Move = bestTr,
+                        Rot = initialRot + rot,
+                        Inflation = inflation,
+                        UseRawShape = item.UseRawShape,
+                        ExpectedInflation = initialInflation,
+                        Score = bestScore,
+                    };
                 }
 
                 // 每个起点各自一份件的副本与一个 subplex 求解器（原版 TBB 并行，按下标收集，取第一个最小值）。
@@ -587,15 +428,14 @@ internal sealed class NfpPlacer
                         int code = solver.Optimize(
                             xs =>
                             {
-                                Point2 v = GetNfpPoint(xs[0], ch, hidx);
-                                itemcpy.SetTranslation(NestGeo.Add(NestGeo.Sub(v, iv), startpos));
+                                itemcpy.SetTranslation(TranslationAt(xs[0], ch, hidx));
                                 return objfunc(itemcpy);
                             },
                             x,
                             [0.0],
                             [1.0],
                             out double minf);
-                        results[n] = code == Subplex.InvalidArgs ? default : new OptResult { X = x[0], Score = minf };
+                        results[n] = code == Subplex.InvalidArgs ? new OptResult { X = corners[n], Score = double.MaxValue } : new OptResult { X = x[0], Score = minf };
                     }
 
                     if (Config.Parallel && corners.Length > 1)
@@ -610,29 +450,28 @@ internal sealed class NfpPlacer
                         }
                     }
 
-                    OptResult best = results[0];
+                    OptResult first = results[0];
                     for (int n = 1; n < results.Length; n++)
                     {
-                        if (results[n].Score < best.Score)
+                        if (results[n].Score < first.Score)
                         {
-                            best = results[n];
+                            first = results[n];
                         }
                     }
 
-                    return best;
+                    return first;
                 }
             }
-
-            item.SetTranslation(finalTr);
-            item.SetRotation(finalRot);
         }
-
-        if (canPack)
+        finally
         {
-            return new PackResult(item) { Score = globalScore };
+            item.SetInflation(initialInflation);
+            item.SetTranslation(initialTr);
+            item.SetRotation(initialRot);
+            item.SetRawShape(false, 0);
         }
 
-        return new PackResult(bestOverfit);
+        return best ?? new PackResult();
     }
 
     private void FinalAlign()
@@ -669,57 +508,17 @@ internal sealed class NfpPlacer
         }
     }
 
+    /// <summary>把可动的件整堆平移，使其凸包的对齐点最接近料箱的对齐点，且不碰固定件、不出料箱。找不到位置时不动。</summary>
     private void FinalAlignBox(NBox bbin)
     {
-        if (Items.Count == 0 || Config.Alignment == Alignment.DontAlign)
+        if (Config.Alignment == Alignment.DontAlign)
         {
             return;
         }
 
-        NBox bb = default;
-        foreach (NItem item in Items)
-        {
-            if (!item.IsVirtObject)
-            {
-                bb = NBox.Merge(item.BoundingBox(), bb);
-            }
-        }
-
-        Point2 ci = default;
-        Point2 cb = default;
-        switch (Config.Alignment)
-        {
-            case Alignment.Center:
-                ci = bb.Center;
-                cb = bbin.Center;
-                break;
-            case Alignment.BottomLeft:
-                ci = bb.Min;
-                cb = bbin.Min;
-                break;
-            case Alignment.BottomRight:
-                ci = new Point2(bb.MaxX, bb.MinY);
-                cb = new Point2(bbin.MaxX, bbin.MinY);
-                break;
-            case Alignment.TopLeft:
-                ci = new Point2(bb.MinX, bb.MaxY);
-                cb = new Point2(bbin.MinX, bbin.MaxY);
-                break;
-            case Alignment.TopRight:
-                ci = bb.Max;
-                cb = bbin.Max;
-                break;
-            case Alignment.UserDefined:
-                ci = bb.Center;
-                cb = Config.BestObjectPos;
-                break;
-            default:
-                break;
-        }
-
-        Point2 d = NestGeo.Sub(cb, ci);
-
-        var objs = new List<NShape>();
+        var moving = new List<NItem>();
+        var bedShapes = new List<NShape>();
+        var spacingShapes = new List<NShape>();
         var excludes = new List<NShape>();
         foreach (NItem item in Items)
         {
@@ -729,93 +528,59 @@ internal sealed class NfpPlacer
             }
             else
             {
-                objs.Add(item.TransformedShape());
+                bedShapes.Add(item.TransformedShape());
+                spacingShapes.Add(item.SpacingShape());
+                if (!item.IsVirtObject)
+                {
+                    moving.Add(item);
+                }
             }
         }
 
-        if (objs.Count == 0)
+        if (moving.Count == 0)
         {
             return;
         }
 
-        if (excludes.Count > 0)
+        NShape hull = NestGeo.ConvexHull(bedShapes);
+        NShape spacingHull = NestGeo.ConvexHull(spacingShapes);
+        NBox bb = NestGeo.Envelope(hull.Contour);
+        (Point2 from, Point2 to) = Config.Alignment switch
         {
-            // 在固定件（排除区）的 NFP 内找一个位置，使堆中心最接近床中心。
-            NShape hull = NestGeo.ConvexHull(objs);
-            List<NShape> nfps = CalcNfp(hull, excludes, bbin);
-            if (nfps.Count == 0)
-            {
-                return;
-            }
+            Alignment.BottomLeft => (bb.Min, bbin.Min),
+            Alignment.BottomRight => (new Point2(bb.MaxX, bb.MinY), new Point2(bbin.MaxX, bbin.MinY)),
+            Alignment.TopLeft => (new Point2(bb.MinX, bb.MaxY), new Point2(bbin.MinX, bbin.MaxY)),
+            Alignment.TopRight => (bb.Max, bbin.Max),
+            Alignment.UserDefined => (bb.Center, Config.BestObjectPos),
+            _ => (bb.Center, bbin.Center),
+        };
 
-            Point2 hullRef = NItem.MaxVsort(hull.Contour);
-            Point2 diff = NestGeo.Sub(hullRef, NestGeo.Envelope(hull.Contour).Center);
-            Point2 refAligned = NestGeo.Add(cb, diff);
-            bool ok = false;
-            foreach (NShape nfp in nfps)
-            {
-                if (NestGeo.WithinPoint(refAligned, nfp))
-                {
-                    ok = true;
-                    break;
-                }
-            }
-
-            if (!ok)
-            {
-                Point2 projected = NestGeo.ProjectionOnto(nfps, refAligned);
-                d = NestGeo.Add(d, NestGeo.Sub(projected, refAligned));
-            }
+        Point2 hullRef = Nfp.RightmostUpVertex(hull);
+        Point2 offset = NestGeo.Sub(hullRef, Nfp.RightmostUpVertex(spacingHull));
+        var nfps = new NShape[excludes.Count];
+        for (int n = 0; n < nfps.Length; n++)
+        {
+            nfps[n] = NestGeo.Translate(Nfp.Around(excludes[n], spacingHull), offset);
         }
 
-        foreach (NItem item in Items)
+        List<NShape> feasible = Nfp.Feasible(bbin, hull, nfps);
+        if (feasible.Count == 0)
         {
-            if (!item.IsVirtObject)
-            {
-                item.Translate(d);
-            }
-        }
-    }
-
-    /// <summary>按起点方式把件对到（各边内缩 10 的）料箱包围盒。</summary>
-    private void SetInitialPosition(NItem item)
-    {
-        NBox bb = item.BoundingBox();
-        NBox bbin = Bin.BoundingBox();
-        bbin.MaxX -= 10;
-        bbin.MaxY -= 10;
-        bbin.MinX += 10;
-        bbin.MinY += 10;
-
-        Point2 ci = default;
-        Point2 cb = default;
-        switch (Config.StartingPoint)
-        {
-            case Alignment.Center:
-                ci = bb.Center;
-                cb = bbin.Center;
-                break;
-            case Alignment.BottomLeft:
-                ci = bb.Min;
-                cb = bbin.Min;
-                break;
-            case Alignment.BottomRight:
-                ci = new Point2(bb.MaxX, bb.MinY);
-                cb = new Point2(bbin.MaxX, bbin.MinY);
-                break;
-            case Alignment.TopLeft:
-                ci = new Point2(bb.MinX, bb.MaxY);
-                cb = new Point2(bbin.MinX, bbin.MaxY);
-                break;
-            case Alignment.TopRight:
-                ci = bb.Max;
-                cb = bbin.Max;
-                break;
-            default:
-                break;
+            return;
         }
 
-        item.Translate(NestGeo.Sub(cb, ci));
+        Point2 aligned = NestGeo.Add(hullRef, NestGeo.Sub(to, from));
+        Point2 target = aligned;
+        if (!feasible.Exists(s => NestGeo.WithinPoint(aligned, s)))
+        {
+            target = feasible is [{ Contour.Length: 1 } point] ? point.Contour[0] : NestGeo.ProjectionOnto(feasible, aligned);
+        }
+
+        Point2 d = NestGeo.Sub(target, hullRef);
+        foreach (NItem item in moving)
+        {
+            item.Translate(d);
+        }
     }
 
     private void PlaceOutsideOfBin(NItem item)

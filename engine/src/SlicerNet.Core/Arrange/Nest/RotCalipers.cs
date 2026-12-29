@@ -6,7 +6,7 @@ using SlicerNet.Core.Geo;
 namespace SlicerNet.Core.Arrange.Nest;
 
 /// <summary>
-/// 旋转卡壳：最小面积外接矩形的方向与"装进盒子"的旋转角〔libnest2d rotcalipers〕，
+/// 旋转卡壳：最小面积外接矩形〔libnest2d rotcalipers〕，
 /// Ratio 为 boost::rational&lt;int128&gt;（此处 <see cref="Rational"/>，任意精度，精确比较）。
 /// </summary>
 internal static class RotCalipers
@@ -21,9 +21,15 @@ internal static class RotCalipers
 
         internal double Height => Math.Abs((double)Right) / AxisLen;
 
+        /// <summary>转到与 X 轴平行所需的角；已经平行时按两个伸展量区分横竖，取长边沿 X 的那个。</summary>
         internal double AngleToX()
         {
             double ret = Math.Atan2(Axis.Y, Axis.X);
+            if (Math.Abs(ret) < Arrangement.Epsilon && Math.Abs(Bottom) < Math.Abs(Right))
+            {
+                ret += Math.PI / 2;
+            }
+
             if (double.IsNegative(ret))
             {
                 ret += NestGeo.TwoPi;
@@ -231,10 +237,9 @@ internal static class RotCalipers
     }
 
     /// <summary>
-    /// <c>minAreaBoundingBox(sh).angleToX()</c>；面积为有理数 a·b/|w|²，取"≤ 当前最小"的最后一个。
-    /// 有理数分母为 0 时抛 <see cref="DivideByZeroException"/>（原版 bad_rational，由 Arrange.cpp 捕获后返回 0）。
+    /// 最小面积外接矩形；面积为有理数 a·b/|w|²，取"≤ 当前最小"的最后一个。有理数分母为 0 时抛 <see cref="DivideByZeroException"/>。
     /// </summary>
-    internal static double MinAreaBoundingBoxRotation(NShape sh)
+    internal static RotatedBox MinAreaBoundingBox(NShape sh)
     {
         RotatedBox minbox = default;
         Rational minarea = Rational.FromInt(long.MaxValue);
@@ -249,64 +254,6 @@ internal static class RotCalipers
 
             return true;
         });
-        return minbox.AngleToX();
-    }
-
-    /// <summary>
-    /// <c>fitIntoBoxRotation</c>。原版回调里的 prev_rbox 从不更新（恒为缺省构造，宽高比为 NaN），照抄：
-    /// 取第一个宽高比小于目标盒的候选，区间为 [0, 该候选角]，再二分到放得下或区间 ≤ 1e-4。
-    /// </summary>
-    internal static double FitIntoBoxRotation(NShape shape, in NBox box, double eps = 1e-4)
-    {
-        double aspectR = (double)box.Width / box.Height;
-        RotatedBox prev = default;
-        double aFrom = 0.0;
-        double aTo = 0.0;
-        Run(shape, rbox =>
-        {
-            bool lowerPrev = prev.Width / prev.Height < aspectR;
-            bool lowerCurrent = rbox.Width / rbox.Height < aspectR;
-            if (lowerPrev != lowerCurrent)
-            {
-                aFrom = prev.AngleToX();
-                aTo = rbox.AngleToX();
-                return false;
-            }
-
-            return true;
-        });
-
-        NBox RotShapeBb(double r) => NestGeo.Envelope(NestGeo.Rotate(shape, r).Contour);
-        double RotAspectR(double r)
-        {
-            NBox bb = RotShapeBb(r);
-            return (double)bb.Width / bb.Height;
-        }
-
-        long boxW = box.Width;
-        long boxH = box.Height;
-        bool WouldFit(in NBox b) => b.Width < boxW && b.Height < boxH;
-
-        double arFrom = RotAspectR(aFrom);
-        double middle = (aFrom + aTo) / 2.0;
-        NBox boxMiddle = RotShapeBb(middle);
-        while (!WouldFit(boxMiddle) && Math.Abs(aTo - aFrom) > eps)
-        {
-            double arMiddle = (double)boxMiddle.Width / boxMiddle.Height;
-            if ((arFrom < aspectR) != (arMiddle < aspectR))
-            {
-                aTo = middle;
-            }
-            else
-            {
-                aFrom = middle;
-            }
-
-            arFrom = RotAspectR(aFrom);
-            middle = (aFrom + aTo) / 2.0;
-            boxMiddle = RotShapeBb(middle);
-        }
-
-        return middle;
+        return minbox;
     }
 }

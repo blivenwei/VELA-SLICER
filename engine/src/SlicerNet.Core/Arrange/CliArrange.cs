@@ -129,7 +129,7 @@ internal static class CliArrange
         (float X, float Y, TowerFootprintEstimate Footprint)? tower = null;
         AppendPlacement.Obstacles(cfg, seq && !smooth, used, objects, sceneHeight, 0, needTower, regions, (x, y, f) => tower = (x, y, f));
 
-        // Step-2（5978–6006）：参数复位后逐项设；clearance 直接取配置（不加裙边偏移），开旋转时不关 Y 轴对齐。
+        // Step-2（5978–6006）：参数复位后逐项设；开旋转时不关 Y 轴对齐。
         var p = new ArrangeParams
         {
             AllowRotations = allowRotations,
@@ -146,38 +146,14 @@ internal static class CliArrange
             AlignToYAxis = SessionLookup.Text(cfg, "printer_structure") is string structure && NativeOptionCodec.TrimC(structure) == "i3",
             StopCondition = () => cancellation.IsCancellationRequested,
         };
-        if (p.IsSeqPrint)
-        {
-            p.BedShrinkX = Arrangement.BedShrinkSeqPrint;
-            p.BedShrinkY = Arrangement.BedShrinkSeqPrint;
-        }
-
         var unselected = new List<ArrangePolygon>();
         int beds = Math.Clamp(selected.Count, 1, ModelPlates.MaxPlates);
         foreach ((string name, Point2[] ring) in regions)
         {
-            bool isTower = name == "WipeTower";
-            var region = new ArrangePolygon
-            {
-                Contour = ring,
-                Translation = new Point2(0, 0),
-                Rotation = 0,
-                IsVirtObject = true,
-                IsWipeTower = isTower,
-                BedIdx = 0,
-                Height = 1,
-                Name = name,
-                ExtrudeIds = [1],
-            };
-            if (isTower)
+            ArrangePolygon region = ModelArrangeEdit.ObstacleItem(name, ring, 0);
+            if (region.IsWipeTower)
             {
                 region.Priority++; // 5967
-            }
-            else
-            {
-                ArrangePolygon excluded = region.Clone();
-                excluded.Inflation = (long)(1 / Arrangement.ScalingFactor);
-                p.ExcludedRegions.Add(excluded);
             }
 
             for (int b = 0; b < beds; b++)
@@ -188,10 +164,13 @@ internal static class CliArrange
             }
         }
 
-        Arrangement.UpdateArrangeParams(p, (float)AppendPlacement.RealSkirtDistance(cfg));
-        Arrangement.UpdateSelectedItemsInflation(selected, bedShape, p);
+        if (selected.Count > 0)
+        {
+            ModelArrangeEdit.UpdateParams(cfg, p, objects[selectedOf[0].Object], selected);
+        }
+
+        Arrangement.UpdateSelectedItemsInflation(selected, p);
         Arrangement.UpdateUnselectedItemsInflation(unselected, p);
-        Arrangement.UpdateSelectedItemsAxisAlign(selected, p);
         Point2[] bed = Arrangement.GetShrinkBedPoints(bedShape, p);
 
         // Step-3（6024–6025）。

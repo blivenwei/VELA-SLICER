@@ -186,7 +186,7 @@ public sealed partial class MainWindow
                 content.Children.Add(new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
                 content.Children.Add(new TextBlock { Text = LocalText.Get("These settings apply to all instances of this object."), TextWrapping = TextWrapping.Wrap,
                     Foreground = ShellStyles.MutedInk, FontSize = ShellStyles.SmallFontSize });
-                var tabs = new TabControl { Name = "ObjectParameterTabs", FontSize = ShellStyles.BodyFontSize,
+                var tabs = new TabControl { Name = "ObjectParameterTabs", FontSize = ShellStyles.SidebarFontSize,
                     IsEnabled = !editor.Plates.Any(p => p.Locked && p.Members.Any(m => m.ObjectIndex == target.ObjectIndex)) };
                 tabs.Classes.Add("parameter-tabs"); tabs.Classes.Add(SettingsControls.CheckScope);
                 tabs.ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new WrapPanel { ItemSpacing = 2 });
@@ -224,7 +224,7 @@ public sealed partial class MainWindow
         using var current = JsonDocument.Parse(EditorSession.ObjectParameterConfiguration(scene, target));
         using var inherited = JsonDocument.Parse(EditorSession.ObjectParameterConfiguration(scene, target, inherited: true));
         objectParameterConfiguration = current.RootElement.Clone();
-        var tabs = new TabControl { Name = "ObjectParameterTabs", FontSize = ShellStyles.BodyFontSize,
+        var tabs = new TabControl { Name = "ObjectParameterTabs", FontSize = ShellStyles.SidebarFontSize,
             IsEnabled = !editor.Plates.Any(p => p.Locked && p.Members.Any(m => m.ObjectIndex == target.ObjectIndex)) };
         tabs.Classes.Add("parameter-tabs"); tabs.Classes.Add(SettingsControls.CheckScope);
         tabs.ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new WrapPanel { ItemSpacing = 2 });

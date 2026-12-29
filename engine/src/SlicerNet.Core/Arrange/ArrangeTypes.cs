@@ -24,6 +24,7 @@ public sealed class ArrangePolygon
     /// <summary>旋转（弧度）。</summary>
     public double Rotation { get; set; }
 
+    /// <summary>外扩（nm）。返回时为件实际按之算间距的外扩：离盘边近的件会减小。</summary>
     public long Inflation { get; set; }
 
     /// <summary>
@@ -43,7 +44,7 @@ public sealed class ArrangePolygon
 
     public bool IsExtrusionCaliObject { get; set; }
 
-    /// <summary>擦料塔：预载时以其包围盒中心为排样起点。</summary>
+    /// <summary>擦料塔：盘上有树状支撑的件时外扩取最大边宽的一半。</summary>
     public bool IsWipeTower { get; set; }
 
     public bool HasTreeSupport { get; set; }
@@ -81,8 +82,6 @@ public sealed class ArrangePolygon
     public double BrimWidth { get; set; }
 
     public string Name { get; set; } = string.Empty;
-
-    public double[] AllowedRotations { get; set; } = [0.0];
 
     /// <summary><c>is_arranged()</c>。</summary>
     public bool IsArranged => BedIdx != Arrangement.Unarranged;
@@ -136,11 +135,24 @@ public sealed class ArrangeParams
 
     public bool AlignToYAxis { get; set; }
 
-    public float BedShrinkX { get; set; } = 1;
+    /// <summary>盘每边内缩（mm）。</summary>
+    public float BedShrinkX { get; set; }
 
-    public float BedShrinkY { get; set; } = 1;
+    public float BedShrinkY { get; set; }
 
     public float BrimSkirtDistance { get; set; }
+
+    /// <summary>切片的逐件避让检查对每件逐件裙边另加的外扩（mm），没有逐件裙边时为 0；由调用方按配置填。</summary>
+    public float ObjectSkirtOffset { get; set; }
+
+    /// <summary>待排件里最大的边宽（mm），由 <see cref="Arrangement.UpdateSelectedItemsInflation"/> 填。</summary>
+    public double BrimMax { get; set; }
+
+    /// <summary>待排件里有带树状支撑的，由 <see cref="Arrangement.UpdateSelectedItemsInflation"/> 填。</summary>
+    public bool PlateHasTreeSupport { get; set; }
+
+    /// <summary>没有指定件距时外扩的下限（nm），0 = 不用。</summary>
+    public long MinInflationFloor { get; set; }
 
     public float ClearanceHeightToRod { get; set; }
 
@@ -148,19 +160,11 @@ public sealed class ArrangeParams
 
     public float ClearanceRadius { get; set; }
 
-    public float ObjectSkirtOffset { get; set; }
-
     public float NozzleHeight { get; set; }
 
     public float PrintableHeight { get; set; } = 256.0f;
 
     public (double X, double Y) AlignCenter { get; set; } = (0.5, 0.5);
-
-    /// <summary>不可用区域（作固定件放在 0 号盘，内缩 200 nm）。</summary>
-    public List<ArrangePolygon> ExcludedRegions { get; set; } = [];
-
-    /// <summary>可用但不优先的区域（排样不读）。</summary>
-    public List<ArrangePolygon> NonpreferedRegions { get; set; } = [];
 
     public Action<int, string>? ProgressInd { get; set; }
 
@@ -169,7 +173,7 @@ public sealed class ArrangeParams
     /// <summary>返回真则取消。</summary>
     public Func<bool>? StopCondition { get; set; }
 
-    /// <summary>浅复制（列表共享）。</summary>
+    /// <summary>浅复制。</summary>
     public ArrangeParams Clone() => (ArrangeParams)MemberwiseClone();
 }
 

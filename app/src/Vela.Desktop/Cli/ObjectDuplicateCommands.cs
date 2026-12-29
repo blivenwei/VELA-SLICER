@@ -19,7 +19,7 @@ internal static class ObjectDuplicateCommands
         + "copies of one source lie on top of each other: give --arrange or move them. Complete 3MF project: each copy is placed like an "
         + "added model, in the middle of the active plate's bed when the plate is empty, else at a free place among the objects on it, "
         + "not relative to its source. A copy may lie outside the bed when the plate is full (\"inside_bed\" says so). With --arrange (the "
-        + "dialog's \"Auto arrange plate after cloning\") the active plate is arranged afterwards: every object on it may move. The reply "
+        + "dialog's \"Auto arrange plate after cloning\") the active plate is arranged afterwards: every object on it may move, and an object that finds no place is put beside the plates and listed in \"not_placed\" (object, name, why). The reply "
         + "lists every new object: its index, its name, the object it copies (\"from\"; null when two of the sources have the same name "
         + "and parts), its plate and plate_origin and its world box (min, max) as object.list gives them, so object.move can take it from "
         + "there. Afterwards the app's clipboard holds the sources, as after the menu row; the selection is the sources in a model-mode "
@@ -61,7 +61,9 @@ internal static class ObjectDuplicateCommands
         var revision = w.CliEditor.Document.Revision; var depth = w.CliUndoDepth;
         var started = System.Diagnostics.Stopwatch.StartNew();
         var result = await w.CliCloneSelectionAsync(copies, arrange);
-        if (!result.IsSuccess) return CliContext.Failed(result, "duplicate_failed");
+        if (!result.IsSuccess) return CliContext.Failed(new KernelResult(result.ErrorCode, result.Message), "duplicate_failed");
+        // Objects the arrange found no place for: beside the plates, not printed.
+        var missing = (result.Value?.Items ?? []).Where(x => x.Missing).Select(x => (JsonNode)new JsonObject { ["object"] = x.ObjectIndex, ["name"] = x.Name, ["why"] = x.Status }).ToArray();
 
         // The copies are appended: every object after the ones that were there. Each is listed as object.list lists it.
         var listed = WorkspaceCommands.ObjectListOn(w).Data?["objects"] as JsonArray ?? [];
@@ -81,7 +83,7 @@ internal static class ObjectDuplicateCommands
         }
         return CliContext.Ok(new JsonObject
         {
-            ["created"] = created, ["copies"] = copies, ["arranged"] = arrange, ["active_plate"] = w.CliEditor.ActivePlateIndex, ["objects_now"] = after.Length,
+            ["created"] = created, ["copies"] = copies, ["arranged"] = arrange, ["not_placed"] = new JsonArray(missing), ["active_plate"] = w.CliEditor.ActivePlateIndex, ["objects_now"] = after.Length,
             ["undo_steps"] = w.CliUndoDepth - depth, ["revision_before"] = revision, ["revision"] = w.CliEditor.Document.Revision,
             ["transforms_pending"] = w.TransformsPending, ["can_undo"] = w.CliEditor.Document.CanUndo, ["ms"] = started.ElapsedMilliseconds,
         });

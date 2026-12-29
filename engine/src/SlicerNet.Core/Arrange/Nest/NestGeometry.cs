@@ -235,11 +235,11 @@ internal static class NestGeo
         return b;
     }
 
-    /// <summary>libnest2d 自带的单调链凸包（逆时针输出）：点数 ≤ 3 时返回空（原版如此）；首末点相同视为闭合，输出也闭合。</summary>
+    /// <summary>单调链凸包（逆时针输出）：点数 &lt; 3 时返回空；首末点相同视为闭合，输出也闭合。</summary>
     internal static Point2[] ConvexHullPath(List<Point2> input)
     {
         int edges = input.Count;
-        if (edges <= 3)
+        if (edges < 3)
         {
             return [];
         }

@@ -88,9 +88,10 @@ public sealed class SharedCameraState
         var dx=(maxX-minX)*margin; var dy=(maxY-minY)*margin;
         return dx<=0 || dy<=0 ? -1 : Math.Min(Math.Max(10,width)/dx,Math.Max(10,height)/dy);
     }
-    /// <param name="displacement">Null: zoom about the view centre. Else the way from the scene point at the view centre to the one to
-    /// zoom at: the camera moves by the part of it that the zoom takes away (GLCanvas3D::_update_camera_zoom), depth included.</param>
-    public void Wheel(double delta,CameraBounds scene,int width,int height,Vector3? displacement=null)
+    /// <param name="keep">Null: zoom about the view centre. Else the scene point that keeps its place on the screen. The camera moves
+    /// across the view only: a zoom scales the picture about its centre, so that is exact at any depth, and moving in depth as well
+    /// would bring the eye nearer to the scene (or farther) with every notch and change how strong the perspective is.</param>
+    public void Wheel(double delta,CameraBounds scene,int width,int height,Vector3? keep=null)
     {
         if(!double.IsFinite(delta)) throw new ArgumentOutOfRangeException(nameof(delta));
         ValidateBounds(scene);
@@ -98,9 +99,10 @@ public sealed class SharedCameraState
         var requested=Zoom/(1-Math.Clamp(delta,-4,4)*.1);
         var minimum=FitZoom(scene,width,height,1.025)*.2;
         Zoom=Math.Min(250,minimum>0 ? Math.Max(minimum,requested):requested);
-        if(displacement is { } d && CameraBounds.IsFinite(d) && before>0 && Zoom>0)
+        if(keep is { } point && CameraBounds.IsFinite(point) && before>0 && Zoom>0)
         {
-            var target=Target+d*(float)(1-before/Zoom);
+            var across=point-Target; across-=Vector3.Dot(across,backward)*backward;
+            var target=Target+across*(float)(1-before/Zoom);
             if(CameraBounds.IsFinite(target)) Target=settled=target;
         }
     }

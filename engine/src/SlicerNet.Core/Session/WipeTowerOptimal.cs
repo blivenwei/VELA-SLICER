@@ -70,7 +70,7 @@ internal static class WipeTowerOptimal
             return null;
         }
 
-        Arrangement.UpdateSelectedItemsInflation(items, ModelArrangeEdit.BedShape(cfg), new ArrangeParams { MinObjDistance = Arrangement.Scaled(spacing) });
+        Arrangement.UpdateSelectedItemsInflation(items, new ArrangeParams { MinObjDistance = Arrangement.Scaled(spacing) });
         var points = new List<Point2>();
         foreach (ArrangePolygon ap in items)
         {

@@ -170,7 +170,7 @@ internal static class NearestCellPlacement
         return maxX - minX < maxY - minY ? (maxX - minX, 0d) : (0d, maxY - minY);
     }
 
-    /// <summary>对象各实例的世界凸包（排布轮廓转回实例的 Z 转角再平移，同 <see cref="ModelArrangeEdit.InstanceArrangePoly"/> 的投影凸包）；没有模型部件顶点的对象跳过（原版 hull 为空即跳过）。</summary>
+    /// <summary>对象各实例的世界凸包（<see cref="ModelArrangeEdit.InstanceArrangePoly"/> 的投影凸包平移到实例的位置）；没有模型部件顶点的对象跳过（原版 hull 为空即跳过）。</summary>
     private static void AddHulls(SessionConfig cfg, DocumentObject o, List<Point2[]> hulls)
     {
         foreach (DocumentInstance inst in o.Instances)

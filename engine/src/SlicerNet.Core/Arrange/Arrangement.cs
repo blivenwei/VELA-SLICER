@@ -6,24 +6,27 @@ using SlicerNet.Core.Geo;
 namespace SlicerNet.Core.Arrange;
 
 /// <summary>
-/// 自动排样（Lix <c>Slic3r::arrangement</c>〔Lix Arrange.cpp / Arrange.hpp；libnest2d NFP 放置器 + 首次适配选择〕的直译）。
-/// 用法同原版胶水层 model_arrange：<see cref="UpdateArrangeParams"/> → 选中件 <see cref="UpdateSelectedItemsInflation"/>、未选件 <see
-/// cref="UpdateUnselectedItemsInflation"/>、
-/// 需要时 <see cref="UpdateSelectedItemsAxisAlign"/> → 床取 <see cref="GetShrinkBedPoints"/> → <see cref="Arrange(IList{ArrangePolygon},
-/// IReadOnlyList{ArrangePolygon}, IReadOnlyList{Point2}, ArrangeParams)"/>。
-/// 坐标为 nm（Lix 对大幅面机型用 1e-5，本库不支持该档）。结果确定：并行处与原版相同，按下标收集。
+/// 自动排样：NFP 放置器 + 首次适配选择（出处见 D-ARR-002）。
+/// 用法：<see cref="UpdateArrangeParams"/> → 选中件 <see cref="UpdateSelectedItemsInflation"/>、未选件 <see cref="UpdateUnselectedItemsInflation"/>
+/// → 床取 <see cref="GetShrinkBedPoints"/> → <see cref="Arrange(IList{ArrangePolygon}, IReadOnlyList{ArrangePolygon}, IReadOnlyList{Point2}, ArrangeParams)"/>。
+/// 坐标为 nm。结果确定：并行处按下标收集。
 /// </summary>
 public static class Arrangement
 {
     public const int Unarranged = -1;
 
-    public const int BedShrinkSeqPrint = 5;
-
     public const int MaxNumPlates = FirstFitSelection.MaxNumPlates;
 
     public const double LargeCostToReject = FirstFitSelection.LargeCostToReject;
 
-    public const int MaxOuterNozzleDiameter = 4;
+    /// <summary>喷嘴外半径（mm）：逐件打印且所有件都比喷嘴矮时的件距。</summary>
+    public const int MaxOuterNozzleRadius = 4;
+
+    /// <summary>每件的外扩下限（nm）。</summary>
+    public const long MinSeparation = 1_000_000;
+
+    /// <summary>逐件打印时排完的件超出盘边不到这么多（nm）就拉回来：外扩的取整误差有几微米。</summary>
+    private const long EdgeClampMax = 50_000;
 
     internal const double Epsilon = 1e-4;
 
@@ -76,7 +79,7 @@ public static class Arrangement
             itm.Inflate(Scaled(-2.0 * Epsilon));
         }
 
-        ArrangeCore(nitems, fixeditems, bed.ToNestBin(), bed.Kind is ArrangeBedKind.Box or ArrangeBedKind.Infinite, parameters);
+        ArrangeCore(items, nitems, fixeditems, bed.ToNestBin(), bed.Kind is ArrangeBedKind.Box or ArrangeBedKind.Infinite, parameters);
 
         // 原版按 items[i] ↔ arrangables[i] 对位写回，点数 < 3 的件被跳过时会错位；这里按来源下标写回。
         foreach (NItem it in nitems)
@@ -89,6 +92,9 @@ public static class Arrangement
         }
     }
 
+    /// <summary>件与别的件算间距时用的外扩。</summary>
+    private static long SpacingInflation(NItem it) => it.UseRawShape ? it.ExpectedInflation : it.Inflation;
+
     /// <summary>床以顶点给出：种类按 <see cref="ArrangeBed.FromPoints"/> 判定。</summary>
     public static void Arrange(IList<ArrangePolygon> items, IReadOnlyList<ArrangePolygon> excludes, IReadOnlyList<Point2> bed, ArrangeParams parameters)
     {
@@ -99,7 +105,7 @@ public static class Arrangement
     /// <summary>无固定件。</summary>
     public static void Arrange(IList<ArrangePolygon> items, ArrangeBed bed, ArrangeParams parameters) => Arrange(items, [], bed, parameters);
 
-    private static void ArrangeCore(List<NItem> shapes, List<NItem> excludes, NestBin bin, bool isBoxBin, ArrangeParams parameters)
+    private static void ArrangeCore(IList<ArrangePolygon> items, List<NItem> shapes, List<NItem> excludes, NestBin bin, bool isBoxBin, ArrangeParams parameters)
     {
         // 件已按 inflation 外扩，执行器的最小距离置 0。
         ArrangeParams modParams = parameters.Clone();
@@ -107,7 +113,13 @@ public static class Arrangement
 
         var arranger = new AutoArranger(bin, modParams, parameters.ProgressInd, parameters.StopCondition);
 
-        RemoveLargeItems(excludes, bin);
+        if (isBoxBin)
+        {
+            foreach (NItem itm in shapes)
+            {
+                itm.AllowedRotations = CandidateRotations(itm, bin.Box, parameters);
+            }
+        }
 
         if (excludes.Count > 0)
         {
@@ -117,58 +129,133 @@ public static class Arrangement
         var inp = new List<NItem>(shapes.Count + excludes.Count);
         inp.AddRange(shapes);
         inp.AddRange(excludes);
-
-        // 以最小面积外接矩形的方向为初始旋转（只对凸包成立）；盒床上件太大时再找一个能装下的旋转。
-        if (parameters.AllowRotations)
+        arranger.Execute(inp);
+        foreach (NItem itm in shapes)
         {
-            foreach (NItem itm in shapes)
-            {
-                itm.SetRotation(MinAreaBoundingBoxRotation(itm.TransformedShape()));
-
-                if (isBoxBin)
-                {
-                    NBox bb = itm.BoundingBox();
-                    if (bb.Width >= bin.Box.Width || bb.Height >= bin.Box.Height)
-                    {
-                        itm.Rotate(RotCalipers.FitIntoBoxRotation(itm.TransformedShape(), bin.Box));
-                    }
-                }
-            }
+            items[itm.SourceIndex].Inflation = SpacingInflation(itm);
+            itm.SetInflation(0);
         }
 
-        arranger.Execute(inp);
-        foreach (NItem itm in inp)
+        if (isBoxBin && parameters.IsSeqPrint)
         {
-            itm.SetInflation(0);
+            ClampToPlate(shapes, bin.Box, parameters.MinObjDistance / 2);
         }
     }
 
-    /// <summary>已与 X 轴完全对齐时有理数除零，原版捕获后返回 0。</summary>
-    private static double MinAreaBoundingBoxRotation(NShape sh)
+    /// <summary>
+    /// 盒床上每件依次试的角度与外扩。许旋转时：长边斜着的件试 0、摆正角及其后每 45°，已正的件试 0 / 45 / 90 / 135°；不许旋转时只试 0，放不进盘的加摆正角；
+    /// 要求对齐 Y 轴时长边转到 Y。按层打印的件放得下但外扩放不下时减小外扩；逐件打印时盘已按件距放大，外扩不减。都放不进时返回空，件判为放不下。
+    /// </summary>
+    private static (double Angle, long Inflation)[] CandidateRotations(NItem itm, in NBox bin, ArrangeParams parameters)
+    {
+        // 盘与件都按不带外扩的尺寸比。
+        long binWidth = bin.Width + (2 * Scaled(parameters.BedShrinkX));
+        long binHeight = bin.Height + (2 * Scaled(parameters.BedShrinkY));
+        if (parameters.IsSeqPrint)
+        {
+            binWidth -= parameters.MinObjDistance;
+            binHeight -= parameters.MinObjDistance;
+        }
+
+        long original = itm.Inflation;
+        NShape Turned(double angle) => NestGeo.Rotate(itm.RawShape, itm.Rotation + angle);
+        NBox bb = itm.BoundingBox();
+        List<double> angles = [0.0];
+        if (parameters.AllowRotations)
+        {
+            double angle = MinAreaBoundingBox(Turned(0)) is { } box ? box.AngleToX() : 0.0;
+            angles = Math.Abs(angle) < Epsilon
+                ? [0.0, Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75]
+                : [0.0, angle, angle + (Math.PI * 0.25), angle + (Math.PI * 0.5), angle + (Math.PI * 0.75)];
+        }
+        else if (bb.Width - (2 * original) > binWidth || bb.Height - (2 * original) > binHeight)
+        {
+            angles.Add(MinAreaBoundingBox(Turned(0)) is { } box ? box.AngleToX() : 0.0);
+        }
+        else if (parameters.AlignToYAxis && MinAreaBoundingBox(Turned(0)) is { } box && (box.Width > box.Height * 1.1 || box.Height > box.Width * 1.1))
+        {
+            double angle = box.AngleToX() + (Math.PI / 2);
+            angles = Math.Abs(angle) > Epsilon ? [angle, 0.0] : [0.0];
+        }
+
+        var candidates = new List<(double Angle, long Inflation)>(angles.Count);
+        foreach (double angle in angles)
+        {
+            NShape shape = Turned(angle);
+            NBox box = NestGeo.Envelope(shape.Contour);
+            long inflation = original;
+            if (parameters.IsSeqPrint)
+            {
+                if (box.Width > binWidth + 1 || box.Height > binHeight + 1)
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                inflation = Math.Min(original, Math.Min(binWidth - box.Width, binHeight - box.Height) / 2);
+                if (inflation > 0 && inflation < original)
+                {
+                    NBox inflated = NestGeo.Envelope(NestGeo.Offset(shape, inflation).Contour);
+                    long over = Math.Max(inflated.Width - binWidth, inflated.Height - binHeight);
+                    if (over > 1)
+                    {
+                        inflation -= over;
+                    }
+                }
+
+                if (inflation >= 0 && parameters.BedShrinkX < 0)
+                {
+                    inflation = Math.Max(inflation, Scaled(-parameters.BedShrinkX));
+                }
+            }
+
+            if (inflation >= 0)
+            {
+                candidates.Add((angle, inflation));
+            }
+        }
+
+        return [.. candidates];
+    }
+
+    /// <summary>
+    /// 件本身轮廓的最小面积外接矩形；有理数除零时为 null，按已经摆正处理。不能用外扩后的轮廓：外扩取整后几乎共线的点使它不再严格凸，
+    /// 旋转卡壳会给出比件还窄的矩形，圆弧轮廓的件就摆不正。
+    /// </summary>
+    private static RotCalipers.RotatedBox? MinAreaBoundingBox(NShape outline)
     {
         try
         {
-            return RotCalipers.MinAreaBoundingBoxRotation(sh);
+            return RotCalipers.MinAreaBoundingBox(outline);
         }
         catch (DivideByZeroException)
         {
-            return 0.0;
+            return null;
         }
     }
 
-    private static void RemoveLargeItems(List<NItem> items, NestBin bin)
+    /// <summary>逐件打印的盘每边放大了 <paramref name="grown"/>：件贴着放大后的盘边放，外扩的取整误差会让件自己越出真实盘边几微米，这里拉回来。</summary>
+    private static void ClampToPlate(List<NItem> shapes, in NBox bin, long grown)
     {
-        var kept = new List<NItem>(items.Count);
-        foreach (NItem it in items)
+        long minX = bin.MinX + grown, minY = bin.MinY + grown, maxX = bin.MaxX - grown, maxY = bin.MaxY - grown;
+        foreach (NItem itm in shapes)
         {
-            if (it.IsVirtObject || bin.Contains(it.TransformedShape()))
+            if (itm.BinId < 0)
             {
-                kept.Add(it);
+                continue;
+            }
+
+            NBox bb = itm.BoundingBox();
+            var d = new Point2(Correction(bb.MinX, bb.MaxX, minX, maxX), Correction(bb.MinY, bb.MaxY, minY, maxY));
+            if (d != default)
+            {
+                itm.Translate(d);
             }
         }
 
-        items.Clear();
-        items.AddRange(kept);
+        static long Correction(long lo, long hi, long min, long max) =>
+            min - lo is > 0 and <= EdgeClampMax ? min - lo : hi - max is > 0 and <= EdgeClampMax ? max - hi : 0;
     }
 
     /// <summary>只取外轮廓，逆时针则反向；点数 &lt; 3 跳过。热床温度取首层值。</summary>
@@ -200,6 +287,7 @@ public static class Arrangement
             Name = arrpoly.Name,
             IsVirtObject = arrpoly.IsVirtObject,
             IsWipeTower = arrpoly.IsWipeTower,
+            IsExtrusionCaliObject = arrpoly.IsExtrusionCaliObject,
             BedTemp = arrpoly.FirstBedTemp,
             PrintTemp = arrpoly.PrintTemp,
             VitrifyTemp = arrpoly.VitrifyTemp,
@@ -208,7 +296,7 @@ public static class Arrangement
         };
         item.SetRotation(arrpoly.Rotation);
         item.SetTranslation(arrpoly.Translation);
-        item.SetInflation(arrpoly.Inflation);
+        item.SetInflation(Math.Max(arrpoly.Inflation, MinSeparation));
         outp.Add(item);
     }
 
@@ -257,252 +345,156 @@ public static class Arrangement
     }
 
     /// <summary>
-    /// <paramref name="skirtDistance"/> 为 <c>get_real_skirt_dist(config)</c>（mm，由调用方从配置算出）。
-    /// 裙边距离加到床的内缩量上；逐件打印时再减去半个避让半径。
+    /// <paramref name="skirtDistance"/>（mm）为逐件裙边占的宽度，没有逐件裙边时为 0：加到盘的内缩量上。逐件打印时把最小件距抬到避让半径
+    /// （所有件都比喷嘴矮时为喷嘴外半径），有裙边时再加裙边，且相邻两件的裙边不重叠，也不小于切片避让检查要的件距。
+    /// <paramref name="parts"/> 为盘上全部的件（待排的与已有的，真实高度）。
     /// </summary>
-    public static void UpdateArrangeParams(ArrangeParams parameters, float skirtDistance)
+    public static void UpdateArrangeParams(ArrangeParams parameters, float skirtDistance, IEnumerable<ArrangePolygon> parts)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         parameters.BrimSkirtDistance = skirtDistance;
-        parameters.BedShrinkX += parameters.BrimSkirtDistance;
-        parameters.BedShrinkY += parameters.BrimSkirtDistance;
-        if (parameters.IsSeqPrint)
-        {
-            parameters.BedShrinkX -= parameters.ClearanceRadius / 2;
-            parameters.BedShrinkY -= parameters.ClearanceRadius / 2;
-        }
-    }
-
-    /// <summary>
-    /// <paramref name="bedShape"/> 为 <c>get_bed_shape(config)</c>（nm，未内缩）。
-    /// 逐件打印时按避让半径（或全矮件时按喷嘴外径 / 裙边偏移）抬高最小距离；外扩量 = 最小距离 / 2，否则（有树状支撑时）最大裙边宽 / 2，否则各件裙边宽；
-    /// 再不超过"床与件包围盒尺寸差 − 5 nm"的一半。
-    /// </summary>
-    public static void UpdateSelectedItemsInflation(IList<ArrangePolygon> selected, IReadOnlyList<Point2> bedShape, ArrangeParams parameters)
-    {
-        ArgumentNullException.ThrowIfNull(selected);
-        ArgumentNullException.ThrowIfNull(parameters);
-        Point2[] bedpts = GetShrinkBedPoints(bedShape, parameters);
-        (Point2 bedMin, Point2 bedMax) = PointsBoundingBox(bedpts);
-        if (parameters.IsSeqPrint)
-        {
-            bool allObjectsAreShort = true;
-            foreach (ArrangePolygon ap in selected)
-            {
-                if (!(ap.Height < parameters.NozzleHeight))
-                {
-                    allObjectsAreShort = false;
-                    break;
-                }
-            }
-
-            parameters.MinObjDistance = allObjectsAreShort
-                ? Math.Max(parameters.MinObjDistance, Scaled(Math.Max(MaxOuterNozzleDiameter / 2.0f, parameters.ObjectSkirtOffset * 2) + 0.001))
-                : Math.Max(parameters.MinObjDistance, Scaled(parameters.ClearanceRadius + 0.001)); // +0.001 mm 以免舍入使避让检查失败
-        }
-
-        double brimMax = 0;
-        bool plateHasTreeSupport = false;
-        foreach (ArrangePolygon ap in selected)
-        {
-            brimMax = Math.Max(brimMax, ap.BrimWidth);
-            if (ap.HasTreeSupport)
-            {
-                plateHasTreeSupport = true;
-            }
-        }
-
-        foreach (ArrangePolygon ap in selected)
-        {
-            // 1. 用户给了距离就用它；2. 有树状支撑时都用最大枝径；3. 否则各用自己的裙边宽。
-            ap.Inflation = parameters.MinObjDistance != 0 ? parameters.MinObjDistance / 2 :
-                plateHasTreeSupport ? Scaled(brimMax / 2) : Scaled(ap.BrimWidth);
-            (Point2 apMin, Point2 apMax) = PointsBoundingBox(ap.Contour);
-            long diffx = (bedMax.X - bedMin.X) - (apMax.X - apMin.X) - 5;
-            long diffy = (bedMax.Y - bedMin.Y) - (apMax.Y - apMin.Y) - 5;
-            if (diffx > 0 && diffy > 0)
-            {
-                long minDiff = Math.Min(diffx, diffy);
-                ap.Inflation = Math.Min(minDiff / 2, ap.Inflation);
-            }
-        }
-    }
-
-    /// <summary>逐件打印时虚拟区先平移 (bed_shrink_x, bed_shrink_y)；实件外扩同选中件；虚拟区外扩 exclusion_gap（挤出标定区为 0）。</summary>
-    public static void UpdateUnselectedItemsInflation(IList<ArrangePolygon> unselected, ArrangeParams parameters)
-    {
-        ArgumentNullException.ThrowIfNull(unselected);
-        ArgumentNullException.ThrowIfNull(parameters);
-        float exclusionGap = 1.0f;
-        if (parameters.IsSeqPrint)
-        {
-            // 逐件打印时 bed_shrink_x 一般为 (−clearance_radius / 2 + 5)；+1 mm 让排除区别贴得太近。
-            exclusionGap = Math.Max(exclusionGap, parameters.ClearanceRadius / 2 + parameters.BedShrinkX + 1.0f);
-            foreach (ArrangePolygon region in unselected)
-            {
-                if (region.IsVirtObject)
-                {
-                    region.TranslatePoly(Scaled(parameters.BedShrinkX), Scaled(parameters.BedShrinkY));
-                }
-            }
-        }
-
-        // 屏蔽区只需外扩裙边宽，防止裙边长过去；挤出标定区可以被裙边覆盖，不外扩。
-        foreach (ArrangePolygon ap in unselected)
-        {
-            double v = !ap.IsVirtObject
-                ? (parameters.MinObjDistance == 0 ? Scaled(ap.BrimWidth) : parameters.MinObjDistance / 2)
-                : (ap.IsExtrusionCaliObject ? 0 : exclusionGap / ScalingFactor);
-            ap.Inflation = (long)v;
-        }
-    }
-
-    /// <summary>开启"对齐 Y 轴"时，按变换后外轮廓的二阶矩求主轴方向，旋转使主轴对齐；两主轴接近（比值 &gt; 0.66）时不转。</summary>
-    public static void UpdateSelectedItemsAxisAlign(IList<ArrangePolygon> selected, ArrangeParams parameters)
-    {
-        ArgumentNullException.ThrowIfNull(selected);
-        ArgumentNullException.ThrowIfNull(parameters);
-        if (!parameters.AlignToYAxis)
+        parameters.BedShrinkX += skirtDistance;
+        parameters.BedShrinkY += skirtDistance;
+        if (!parameters.IsSeqPrint)
         {
             return;
         }
 
+        bool allShort = AllShort(parameters, parts);
+
+        // +0.001 mm 以免舍入使避让检查失败。
+        parameters.MinObjDistance = Math.Max(parameters.MinObjDistance, Scaled((allShort ? MaxOuterNozzleRadius : parameters.ClearanceRadius) + 0.001));
+        if (skirtDistance > 0)
+        {
+            long skirt = Scaled(skirtDistance + 0.001);
+            parameters.MinObjDistance = Math.Max(parameters.MinObjDistance, skirt) + skirt;
+        }
+
+        if (parameters.ObjectSkirtOffset > 0)
+        {
+            parameters.MinObjDistance = Math.Max(parameters.MinObjDistance,
+                Scaled((allShort ? 0 : parameters.ClearanceRadius) + (2 * parameters.ObjectSkirtOffset) + 0.001));
+        }
+    }
+
+    /// <summary>逐件打印时所有件是否都比喷嘴矮：喷嘴以上的部件碰不到它们，件距只要让开喷嘴。</summary>
+    internal static bool AllShort(ArrangeParams parameters, IEnumerable<ArrangePolygon> parts)
+    {
+        foreach (ArrangePolygon ap in parts)
+        {
+            if (!ap.IsVirtObject && ap.Height >= parameters.NozzleHeight)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 待排件的外扩：指定了件距时为件距的一半；否则有树状支撑时都用最大边宽的一半；否则各用自己的边宽。没有指定件距时不小于
+    /// <see cref="ArrangeParams.MinInflationFloor"/>。同时填 <see cref="ArrangeParams.BrimMax"/>、<see cref="ArrangeParams.PlateHasTreeSupport"/>。
+    /// </summary>
+    public static void UpdateSelectedItemsInflation(IList<ArrangePolygon> selected, ArrangeParams parameters)
+    {
+        ArgumentNullException.ThrowIfNull(selected);
+        ArgumentNullException.ThrowIfNull(parameters);
+        parameters.BrimMax = 0;
+        parameters.PlateHasTreeSupport = false;
         foreach (ArrangePolygon ap in selected)
         {
-            bool validResult = false;
-            double angle = 0.0;
-            Point2[] pts = ap.TransformedContour();
-            int lpt = pts.Length;
-            if (lpt == 0)
+            parameters.BrimMax = Math.Max(parameters.BrimMax, ap.BrimWidth);
+            parameters.PlateHasTreeSupport |= ap.HasTreeSupport;
+        }
+
+        foreach (ArrangePolygon ap in selected)
+        {
+            ap.Inflation = parameters.MinObjDistance != 0 ? parameters.MinObjDistance / 2
+                : Math.Max(parameters.PlateHasTreeSupport ? Scaled(parameters.BrimMax / 2) : Scaled(ap.BrimWidth), parameters.MinInflationFloor);
+        }
+
+        parameters.BrimSkirtDistance = Math.Max(parameters.BrimSkirtDistance, (float)parameters.BrimMax);
+    }
+
+    /// <summary>
+    /// 固定件的外扩：实件同待排件；挤出标定区 0；盘上有树状支撑时擦料塔为最大边宽的一半；其余虚拟区 1 mm，逐件打印时为件距的一半加 1 mm，
+    /// 并随盘的内缩平移。
+    /// </summary>
+    public static void UpdateUnselectedItemsInflation(IList<ArrangePolygon> unselected, ArrangeParams parameters)
+    {
+        ArgumentNullException.ThrowIfNull(unselected);
+        ArgumentNullException.ThrowIfNull(parameters);
+        long gap = Scaled(1.0);
+        if (parameters.IsSeqPrint)
+        {
+            gap = Math.Max(gap, (parameters.MinObjDistance / 2) + Scaled(parameters.BedShrinkX + 1.0f));
+            foreach (ArrangePolygon region in unselected)
             {
-                continue; // 原版对空轮廓取 back() 为未定义行为
-            }
-
-            double a00 = 0, a10 = 0, a01 = 0, a20 = 0, a11 = 0, a02 = 0, a30 = 0, a21 = 0, a12 = 0, a03 = 0;
-            double xi1 = pts[^1].X;
-            double yi1 = pts[^1].Y;
-            double xi12 = xi1 * xi1;
-            double yi12 = yi1 * yi1;
-
-            for (int i = 0; i < lpt; i++)
-            {
-                double xi = pts[i].X;
-                double yi = pts[i].Y;
-                double xi2 = xi * xi;
-                double yi2 = yi * yi;
-                double dxy = xi1 * yi - xi * yi1;
-                double xii1 = xi1 + xi;
-                double yii1 = yi1 + yi;
-
-                a00 += dxy;
-                a10 += dxy * xii1;
-                a01 += dxy * yii1;
-                a20 += dxy * (xi1 * xii1 + xi2);
-                a11 += dxy * (xi1 * (yii1 + yi1) + xi * (yii1 + yi));
-                a02 += dxy * (yi1 * yii1 + yi2);
-                a30 += dxy * xii1 * (xi12 + xi2);
-                a03 += dxy * yii1 * (yi12 + yi2);
-                a21 += dxy * (xi12 * (3 * yi1 + yi) + 2 * xi * xi1 * yii1 + xi2 * (yi1 + 3 * yi));
-                a12 += dxy * (yi12 * (3 * xi1 + xi) + 2 * yi * yi1 * xii1 + yi2 * (xi1 + 3 * xi));
-                xi1 = xi;
-                yi1 = yi;
-                xi12 = xi2;
-                yi12 = yi2;
-            }
-
-            if (Math.Abs(a00) > Epsilon)
-            {
-                double db12, db16, db112, db124;
-                if (a00 > 0)
+                if (region.IsVirtObject)
                 {
-                    db12 = 0.5;
-                    db16 = 0.16666666666666666666666666666667;
-                    db112 = 0.083333333333333333333333333333333;
-                    db124 = 0.041666666666666666666666666666667;
-                }
-                else
-                {
-                    db12 = -0.5;
-                    db16 = -0.16666666666666666666666666666667;
-                    db112 = -0.083333333333333333333333333333333;
-                    db124 = -0.041666666666666666666666666666667;
-                }
-
-                // 原版另算三阶矩 m30、m21、m12、m03，未使用，略去。
-                double m00 = a00 * db12;
-                double m10 = a10 * db16;
-                double m01 = a01 * db16;
-                double m20 = a20 * db112;
-                double m11 = a11 * db124;
-                double m02 = a02 * db112;
-
-                double cx = m10 / m00;
-                double cy = m01 / m00;
-
-                double a = m20 / m00 - cx * cx;
-                double b = m11 / m00 - cx * cy;
-                double c = m02 / m00 - cy * cy;
-
-                // a 与 c 接近时没有主轴，不转；比值不大于 1。
-                double ratio = Math.Abs(a) > Math.Abs(c) ? Math.Abs(c / a) :
-                    Math.Abs(c) > 0 ? Math.Abs(a / c) : 0;
-                if (ratio > 0.66)
-                {
-                    validResult = false;
-                }
-                else
-                {
-                    angle = Math.Atan2(2 * b, a - c) / 2;
-                    angle = Math.PI / 2 - angle;
-
-                    // 角度接近 ±π 即已竖直，不转。
-                    if (Math.Abs(Math.Abs(angle) - Math.PI) < 0.01)
-                    {
-                        angle = 0;
-                    }
-
-                    validResult = true;
+                    region.TranslatePoly(Scaled(parameters.BedShrinkX + 1.0f), Scaled(parameters.BedShrinkY + 1.0f));
                 }
             }
+        }
 
-            if (validResult)
-            {
-                ap.Rotation += angle;
-            }
+        foreach (ArrangePolygon ap in unselected)
+        {
+            ap.Inflation = !ap.IsVirtObject ? (parameters.MinObjDistance == 0 ? Scaled(ap.BrimWidth) : parameters.MinObjDistance / 2)
+                : ap.IsWipeTower && parameters.PlateHasTreeSupport ? Scaled(parameters.BrimMax / 2)
+                : ap.IsExtrusionCaliObject ? 0 : gap;
         }
     }
 
     /// <summary>
-    /// 床顶点各向床包围盒中心移动 bed_shrink_x / bed_shrink_y（先 X 后 Y，Y 用 X 移动后的中心）。
-    /// <paramref name="bedShape"/> 为 <c>get_bed_shape(config)</c>（nm）；空时照原版抛异常（空点集的包围盒）。
+    /// 排样用的床：各顶点向床包围盒中心移动。按层打印时内缩 bed_shrink 与最大边宽 / 裙边一半中的较大者，
+    /// 使支撑首层不出盘；逐件打印时放大件距的一半，件的外扩可以伸出盘边。
+    /// <paramref name="bedShape"/> 为未内缩的床（nm），空时抛异常。
     /// </summary>
     public static Point2[] GetShrinkBedPoints(IReadOnlyList<Point2> bedShape, ArrangeParams parameters)
     {
-        ArgumentNullException.ThrowIfNull(bedShape);
         ArgumentNullException.ThrowIfNull(parameters);
-        var bedpts = new Point2[bedShape.Count];
-        for (int i = 0; i < bedpts.Length; i++)
+        long x = Scaled(parameters.BedShrinkX), y = Scaled(parameters.BedShrinkY);
+        if (parameters.IsSeqPrint)
         {
-            bedpts[i] = bedShape[i];
+            x -= parameters.MinObjDistance / 2;
+            y -= parameters.MinObjDistance / 2;
+        }
+        else
+        {
+            long brim = Scaled(parameters.BrimSkirtDistance / 2);
+            x = Math.Max(x, brim);
+            y = Math.Max(y, brim);
         }
 
-        Shrink(bedpts, Scaled(parameters.BedShrinkX), 0);
-        Shrink(bedpts, Scaled(parameters.BedShrinkY), 1);
-        return bedpts;
+        return ShrinkBed(bedShape, x, y);
+    }
 
-        static void Shrink(Point2[] pts, double dist, int direction)
+    /// <summary>件自己必须落在其中的床：按层打印同 <see cref="GetShrinkBedPoints"/>；逐件打印时只内缩 bed_shrink，不放大。</summary>
+    public static Point2[] GetPlacementBedPoints(IReadOnlyList<Point2> bedShape, ArrangeParams parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        return parameters.IsSeqPrint
+            ? ShrinkBed(bedShape, Scaled(parameters.BedShrinkX), Scaled(parameters.BedShrinkY))
+            : GetShrinkBedPoints(bedShape, parameters);
+    }
+
+    private static Point2[] ShrinkBed(IReadOnlyList<Point2> bedShape, long x, long y)
+    {
+        ArgumentNullException.ThrowIfNull(bedShape);
+        var pts = new Point2[bedShape.Count];
+        for (int i = 0; i < pts.Length; i++)
         {
-            (Point2 mn, Point2 mx) = PointsBoundingBox(pts);
-            long c = direction == 0 ? (mn.X + mx.X) / 2 : (mn.Y + mx.Y) / 2;
-            for (int i = 0; i < pts.Length; i++)
-            {
-                Point2 pt = pts[i];
-                long v = direction == 0 ? pt.X : pt.Y;
-                int sgn = c - v >= 0 ? 1 : -1;
-                long nv = (long)(v + dist * sgn);
-                pts[i] = direction == 0 ? new Point2(nv, pt.Y) : new Point2(pt.X, nv);
-            }
+            pts[i] = bedShape[i];
         }
+
+        (Point2 mn, Point2 mx) = PointsBoundingBox(pts);
+        long cx = (mn.X + mx.X) / 2, cy = (mn.Y + mx.Y) / 2;
+        for (int i = 0; i < pts.Length; i++)
+        {
+            pts[i] = new Point2(pts[i].X + (cx >= pts[i].X ? x : -x), pts[i].Y + (cy >= pts[i].Y ? y : -y));
+        }
+
+        return pts;
     }
 
     internal static (Point2 Min, Point2 Max) PointsBoundingBox(IReadOnlyList<Point2> pts)

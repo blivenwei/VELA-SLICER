@@ -182,51 +182,8 @@ internal static class AppendPlacement
             layerObjects.Add(obj);
         }
 
-        var p = new ArrangeParams
-        {
-            StopCondition = () => cancel.IsCancellationRequested,
-            MinObjDistance = 0,
-            AllowRotations = false,
-            AllowMultiMaterialsOnSamePlate = true,
-            AvoidExtrusionCaliRegion = false,
-        };
-        if (cfg.TryGetDouble("extruder_clearance_height_to_rod", out double rod))
-        {
-            p.ClearanceHeightToRod = (float)rod;
-        }
-
-        if (cfg.TryGetDouble("extruder_clearance_height_to_lid", out double lid))
-        {
-            p.ClearanceHeightToLid = (float)lid;
-        }
-
-        if (cfg.TryGetDouble("extruder_clearance_radius", out double radius))
-        {
-            p.ClearanceRadius = (float)radius;
-        }
-
-        if (cfg.TryGetDouble("printable_height", out double printableHeight))
-        {
-            p.PrintableHeight = (float)printableHeight;
-        }
-
-        if (cfg.TryGetDouble("nozzle_height", out double nozzleHeight))
-        {
-            p.NozzleHeight = (float)nozzleHeight;
-        }
-
-        if (SessionLookup.Text(cfg, "best_object_pos") is not null)
-        {
-            p.AlignCenter = AlignCenter(cfg);
-        }
-
-        p.IsSeqPrint = SessionLookup.Text(cfg, "print_sequence") is string ps && NativeOptionCodec.TrimC(ps) == "by object";
-        if (p.IsSeqPrint)
-        {
-            p.BedShrinkX = Arrangement.BedShrinkSeqPrint;
-            p.BedShrinkY = Arrangement.BedShrinkSeqPrint;
-        }
-
+        ArrangeParams p = ModelArrangeEdit.InitArrangeParams(cfg, 0, false, true, false);
+        p.StopCondition = () => cancel.IsCancellationRequested;
         var usedFilaments = new SortedSet<int>();
         double height = 0;
         foreach (List<ArrangePolygon> list in (ReadOnlySpan<List<ArrangePolygon>>)[selected, fixedList])
@@ -244,45 +201,14 @@ internal static class AppendPlacement
         {
             (long MinX, long MinY, long MaxX, long MaxY) b = Box(ring);
             obstacles.Add(new ArrangeObstacle(name, b.MinX * ScalingFactor, b.MinY * ScalingFactor, b.MaxX * ScalingFactor, b.MaxY * ScalingFactor));
-            fixedList.Add(new ArrangePolygon
-            {
-                Contour = ring,
-                Translation = new Point2(0, 0),
-                Rotation = 0,
-                IsVirtObject = true,
-                IsWipeTower = name == "WipeTower",
-                BedIdx = 0,
-                Height = 1,
-                Name = name,
-                ExtrudeIds = [1],
-            });
+            fixedList.Add(ModelArrangeEdit.ObstacleItem(name, ring, 0));
         }
 
-        // 已有实件不外扩（原版的排布器会丢掉外扩后出床的固定件），其最大外扩量加到新件上；虚拟区（塔、排除区）带 1 mm 间隙作普通障碍。
+        // 新件与已有件之间的件距是两边外扩之和；虚拟区（塔、排除区）带 1 mm 间隙。
         Point2[] bedShape = ModelArrangeEdit.BedShape(cfg);
-        Arrangement.UpdateArrangeParams(p, (float)RealSkirtDistance(cfg));
-        Arrangement.UpdateSelectedItemsInflation(selected, bedShape, p);
+        ModelArrangeEdit.UpdateParams(cfg, p, layerObjects[0], [.. selected, .. fixedList]);
+        Arrangement.UpdateSelectedItemsInflation(selected, p);
         Arrangement.UpdateUnselectedItemsInflation(fixedList, p);
-        long moved = 0;
-        foreach (ArrangePolygon ap in fixedList)
-        {
-            if (!ap.IsVirtObject)
-            {
-                moved = Math.Max(moved, ap.Inflation);
-                ap.Inflation = 0;
-            }
-        }
-
-        foreach (ArrangePolygon ap in selected)
-        {
-            ap.Inflation += moved;
-        }
-
-        foreach (ArrangePolygon ap in fixedList)
-        {
-            ap.IsVirtObject = false;
-        }
-
         Point2[] bed = Arrangement.GetShrinkBedPoints(bedShape, p);
 
         // 没有模型部件顶点的实例不占地，不交排布器、原地不动（原版把空轮廓也交给排布器，我方排布器与核验不收空轮廓）。
@@ -303,10 +229,10 @@ internal static class AppendPlacement
 
         cancel.ThrowIfCancellationRequested();
 
-        var check = new ModelArrangeEdit.PlacementCheck(bed, p.AlignCenter);
+        var check = new ModelArrangeEdit.PlacementCheck(Arrangement.GetPlacementBedPoints(bedShape, p), p.AlignCenter);
         foreach (ArrangePolygon ap in fixedList)
         {
-            check.OccupyFixed(ap);
+            check.Occupy(ap);
         }
 
         bool searched = false;
@@ -329,7 +255,7 @@ internal static class AppendPlacement
 
             if (placed)
             {
-                check.OccupyPlaced(ap);
+                check.Occupy(ap);
                 (int o, int i) = targets[s];
                 DocumentObject obj = appended[o];
                 DocumentInstance inst = obj.Instances[i];
@@ -392,7 +318,7 @@ internal static class AppendPlacement
 
     /// <summary>
     /// 固定障碍区，append 与 arrange-model 共用。<paramref name="height"/> 为场景最高实例的高（塔的占地估算用），
-    /// <paramref name="needTower"/> 不为 null 时代替"用到多于一个耗材或平滑延时摄影"的判断；<paramref name="towerPlaced"/> 收夹取后的塔位与占地估算。
+    /// <paramref name="needTower"/> 不为 null 时代替"用到多于一个耗材或必须有塔（<see cref="TowerMandatory"/>）"的判断；<paramref name="towerPlaced"/> 收夹取后的塔位与占地估算。
     /// </summary>
     internal static void Obstacles(
         SessionConfig cfg,
@@ -406,7 +332,7 @@ internal static class AppendPlacement
         Action<float, float, TowerFootprintEstimate>? towerPlaced = null)
     {
         bool smooth = SessionLookup.Text(cfg, "timelapse_type") is string tl && NativeOptionCodec.TrimC(tl) is "1" or "smooth";
-        if (SessionLookup.Bool(cfg, "enable_prime_tower") && !seq && (needTower ?? (used.Count > 1 || smooth)))
+        if (SessionLookup.Bool(cfg, "enable_prime_tower") && !seq && (needTower ?? (used.Count > 1 || TowerMandatory(cfg))))
         {
             var ids = new List<int>();
             foreach (int id in used)
@@ -493,46 +419,64 @@ internal static class AppendPlacement
         }
     }
 
+    /// <summary>不论用几种耗材都要塔：平滑延时摄影，或有避让区的缠绕检测（<see cref="ToolChangeSettings.WrappingForcesTower"/> 同一条件）。</summary>
+    internal static bool TowerMandatory(SessionConfig cfg) =>
+        SessionLookup.Text(cfg, "timelapse_type") is string timelapse && NativeOptionCodec.TrimC(timelapse) is "1" or "smooth"
+        || (SessionLookup.Bool(cfg, "enable_wrapping_detection") && cfg.TryGetPoints("wrapping_exclude_area", out (double X, double Y)[] area) && area.Length > 2);
+
     /// <summary>
-    /// 原版 get_real_skirt_dist：有裙边（高度与圈数都 &gt; 0，或开了防风罩）时为 裙边距离 + 圈数 × 线宽；
-    /// 线宽依次取首层线宽、线宽（各取第一列的数值）、最大喷嘴直径、0.4。
+    /// 逐件裙边从件往外占的宽度（mm）：裙边距离 + (圈数 − 0.5) × 线距 + 半个线宽，线取支撑耗材与 <paramref name="items"/> 各耗材里线距最大的。
+    /// 没有逐件裙边时为 0：整盘一圈的裙边不占单件的位置。开了防风罩而圈数为 0 时按一圈。
     /// </summary>
-    internal static double RealSkirtDistance(SessionConfig cfg)
+    internal static float ObjectSkirtWidth(SessionConfig cfg, IEnumerable<ArrangePolygon> items)
     {
-        double height = SessionLookup.Number(cfg, "skirt_height", 0), loops = SessionLookup.Number(cfg, "skirt_loops", 0);
-        bool shield = SessionLookup.Text(cfg, "draft_shield") is string ds && NativeOptionCodec.TrimC(ds) is not ("disabled" or "0");
-        if (!((height > 0 && loops > 0) || shield))
+        if (!(SessionLookup.Text(cfg, "skirt_type") is string type && NativeOptionCodec.TrimC(type) == "perobject"))
         {
             return 0;
         }
 
-        double dist = SessionLookup.Number(cfg, "skirt_distance", 0);
+        int loops = (int)SessionLookup.Number(cfg, "skirt_loops", 0);
+        bool shield = SessionLookup.Text(cfg, "draft_shield") is string ds && NativeOptionCodec.TrimC(ds) is not ("disabled" or "0");
         if (shield && loops == 0)
         {
             loops = 1;
         }
 
-        double width = (float)SessionLookup.Number(cfg, "initial_layer_line_width", 0);
-        if (width <= 0)
+        if (loops <= 0 || !(shield || SessionLookup.Number(cfg, "skirt_height", 0) > 0))
         {
-            width = (float)SessionLookup.Number(cfg, "line_width", 0);
+            return 0;
         }
 
-        if (width <= 0)
+        double height = SessionLookup.Number(cfg, "initial_layer_print_height", 0.2);
+        List<double> nozzles = SessionLookup.Numbers(cfg, "nozzle_diameter");
+        double Width(int filament)
         {
-            List<double> nd = SessionLookup.Numbers(cfg, "nozzle_diameter");
-            width = 0.4;
-            if (nd.Count > 0)
+            int head = filament >= 1 && filament <= nozzles.Count ? filament - 1 : 0;
+            double nozzle = nozzles.Count > 0 && nozzles[head] > 0 ? nozzles[head] : 0.4;
+            foreach (string key in (ReadOnlySpan<string>)["initial_layer_line_width", "line_width"])
             {
-                width = nd[0];
-                foreach (double d in nd)
+                (double value, bool percent) = ModelArrangeEdit.WidthAt(cfg, key, head, null);
+                if (value > 0)
                 {
-                    width = Math.Max(width, d);
+                    return percent ? value * nozzle / 100 : value;
                 }
+            }
+
+            return 1.125 * nozzle;
+        }
+
+        // 线距 = 线宽 − 层高 × (1 − π/4)：层高相同，线距最大即线宽最大。
+        double width = Width((int)SessionLookup.Number(cfg, "support_filament", 0));
+        foreach (ArrangePolygon ap in items)
+        {
+            foreach (int filament in ap.IsVirtObject ? [] : ap.ExtrudeIds)
+            {
+                width = Math.Max(width, Width(filament));
             }
         }
 
-        return (float)(dist + (loops * width));
+        double spacing = width - (height * (1.0 - (0.25 * Math.PI)));
+        return (float)(SessionLookup.Number(cfg, "skirt_distance", 0) + ((loops - 0.5) * spacing) + (0.5 * width));
     }
 
     /// <summary>原版 best_object_pos（缺省 0.5x0.5）：排布中心在床包围盒中的相对位置。</summary>

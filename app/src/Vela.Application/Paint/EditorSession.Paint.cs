@@ -7,10 +7,14 @@ public enum PaintTool { Brush, SmartFill, BucketFill, HeightRange, Triangle }
 
 /// <summary>One native paint request on a model part. Points: original triangle + part-local hit. State 0 erases. Brush: Radius
 /// (world mm) and part-local Camera; fills: one point and Angle (degrees; bucket fill -1 = connected same colour). Clip: the
-/// section plane in world coordinates (n.p - w > 0 is clipped). Overhang: brush / smart fill only past that overhang angle.</summary>
+/// section plane in world coordinates (n.p - w > 0 is clipped). Overhang: brush / smart fill only past that overhang angle. Drawn: the
+/// meshes where they were drawn at the press (<see cref="EditorSession.PaintMeshes"/>), null: as they are drawn now.</summary>
 public sealed record PaintStrokeRequest(PaintTool Tool, int ObjectIndex, int VolumeIndex, int InstanceIndex, int State,
     IReadOnlyList<(int Facet, Vector3 Hit)> Points, float Radius = 2f, Vector3 Camera = default, float Angle = 30f, bool Sphere = false, PaintTarget Target = PaintTarget.Color,
-    float Height = 0.2f, float? HeightBottom = null, Vector4? Clip = null, float Overhang = 0f);
+    float Height = 0.2f, float? HeightBottom = null, Vector4? Clip = null, float Overhang = 0f, IReadOnlyList<RenderMesh>? Drawn = null);
+
+/// <summary>The project's paint after a stroke, not committed yet; <paramref name="Step"/> is the engine's number of it, null when it keeps none.</summary>
+internal sealed record PaintStep(PaintMap Paint, string? Step);
 
 /// <summary>Gap fill: the overlays of the target after merging the fragments, and whether any changed.</summary>
 public sealed record GapFillResult(IReadOnlyList<PaintOverlay> Overlays, bool Changed);
@@ -26,7 +30,26 @@ public sealed partial class EditorSession
     private PaintMap? nativePaint;
     private bool nativePaintCurrent = true;
     private long strokeRevision = -1;
-    private PaintMap? strokePaint; // the Document's paint plus the deltas of the running stroke
+    private PaintMap? strokePaint; // the Document's paint plus the deltas of the running strokes
+    // Complete project: the engine's number of strokePaint, "" for the paint of its authority; null when it keeps none (whole paint files).
+    private string? strokeStep;
+    private PaintMap? takenPaint;  // strokePaint at the last step taken
+    private SceneSnapshot? strokeScene; // the Document the strokes started from, or that has their last committed step
+
+    /// <summary>The strokes still fit the Document: unchanged, or only by an edit that left the paint and the meshes as they were (a parameter, a
+    /// move), which the project's strokes then follow.</summary>
+    private bool StrokesFollow(SceneSnapshot now)
+    {
+        if (now.Revision == strokeRevision) return true;
+        if (strokeScene is not { Geometry: { } old } was || now is not { ProjectAuthority: not null, Geometry: { } geometry } || !ReferenceEquals(now.Paint, was.Paint)
+            || geometry.Meshes.Count != old.Meshes.Count) return false;
+        for (var m = 0; m < old.Meshes.Count; m++)
+            if (!ReferenceEquals(geometry.Meshes[m].Mesh, old.Meshes[m].Mesh) || geometry.Meshes[m].ObjectIndex != old.Meshes[m].ObjectIndex
+                || geometry.Meshes[m].VolumeIndex != old.Meshes[m].VolumeIndex) return false;
+        NoteStrokeScene(now);
+        return true;
+    }
+    private void NoteStrokeScene(SceneSnapshot scene) { strokeRevision = scene.Revision; strokeScene = scene; }
 
     private bool PaintSynced(SceneSnapshot snapshot) => nativePaintCurrent && ReferenceEquals(nativePaint, snapshot.Paint);
 
@@ -100,7 +123,8 @@ public sealed partial class EditorSession
 
     /// <summary>One request of a stroke: paints native, applies the returned delta to the stroke's copy of the Document
     /// paint and returns the part's new overlay (decoded locally). <paramref name="begin"/> on the first request of a
-    /// stroke resyncs native with the Document; later requests require an unchanged Document.</summary>
+    /// stroke resyncs native with the Document; later requests require an unchanged Document (the commit of an earlier step of the
+    /// same strokes excepted).</summary>
     public Task<KernelResult<PaintOverlay>> PaintAsync(PaintStrokeRequest request, bool begin, CancellationToken ct = default) =>
         PaintOperation<PaintOverlay>(async (snapshot, token) =>
         {
@@ -108,42 +132,73 @@ public sealed partial class EditorSession
             var mesh = snapshot.Geometry?.Meshes.FirstOrDefault(m => m.ObjectIndex == request.ObjectIndex && m.VolumeIndex == request.VolumeIndex)?.Mesh;
             if (mesh is null) return new(ErrorCode.InvalidArgument, null, "No such model part in the scene.");
             IReadOnlyList<PaintStrokeRequest> requests = [request];
+            var drawn = request.Drawn ?? PaintMeshes?.Invoke();
             if (request.Tool == PaintTool.HeightRange)
             {
                 if (request.Target != PaintTarget.Color || request.Points is not { Count: > 0 and <= 4096 }
                     || !float.IsFinite(request.Height) || request.Height < 0.01f || request.Height > 1000
                     || request.HeightBottom is { } bottom && !float.IsFinite(bottom))
                     return new(ErrorCode.InvalidArgument, null, "Invalid height range painting request.");
-                try { requests = HeightRangeRequests(snapshot, request, PaintMeshes?.Invoke()); }
+                try { requests = HeightRangeRequests(snapshot, request, drawn); }
                 catch (ArgumentException ex) { return new(ErrorCode.InvalidArgument, null, ex.Message); }
             }
             if (begin)
             {
                 var resynced = await ResyncNativeModelAsync(token);
                 if (!resynced.IsSuccess) return new(resynced.ErrorCode, null, resynced.Message);
-                strokeRevision = snapshot.Revision; strokePaint = snapshot.Paint ?? PaintMap.Empty;
+                NoteStrokeScene(snapshot); strokePaint = takenPaint = snapshot.Paint ?? PaintMap.Empty;
+                strokeStep = snapshot.ProjectAuthority is null ? null : "";
             }
-            else if (strokeRevision != snapshot.Revision || strokePaint is null) return new(ErrorCode.Cancelled, null, "Scene changed during the stroke.");
+            else if (strokePaint is null || !StrokesFollow(snapshot)) return new(ErrorCode.Cancelled, null, "Scene changed during the stroke.");
             var next = strokePaint!;
-            requests = requests.Select(r => r.Clip is { } world ? r with { Clip = LocalClip(snapshot, r, world, PaintMeshes?.Invoke()) } : r).ToArray();
+            requests = requests.Select(r => r.Clip is { } world ? r with { Clip = LocalClip(snapshot, r, world, drawn) } : r).ToArray();
             foreach (var part in requests)
             {
                 var applied = await StrokeAsync(StrokeJson(part), next, token);
                 if (!applied.IsSuccess)
                 {
-                    strokeRevision = -1; strokePaint = null;
+                    strokePaint = null;   // steps taken before it can still be committed
                     return new(applied.ErrorCode, null, applied.Message);
                 }
                 next = applied.Value!;
             }
             strokePaint = next;
-            return new(ErrorCode.Success, strokePaint.Get(request.ObjectIndex, request.VolumeIndex, request.Target) is { } painted
-                ? PaintGeometry.Build(painted, mesh) : new PaintOverlay(request.ObjectIndex, request.VolumeIndex, []));
+            PaintOverlay Shown(int volume) => next.Get(request.ObjectIndex, volume, request.Target) is { } painted
+                && snapshot.Geometry!.Meshes.FirstOrDefault(m => m.ObjectIndex == request.ObjectIndex && m.VolumeIndex == volume)?.Mesh is { } part
+                ? PaintGeometry.Build(painted, part) : new PaintOverlay(request.ObjectIndex, volume, []);
+            return new(ErrorCode.Success, Shown(request.VolumeIndex) with { Others = [.. requests.Skip(1).Select(r => Shown(r.VolumeIndex))] });
         }, ct);
 
     /// <summary>Ends a stroke: its paint becomes one undoable Document step (nothing when it changed nothing).</summary>
     public Task<KernelResult> CommitPaintAsync(CancellationToken ct = default) =>
         Document.Snapshot().ProjectAuthority is null ? CommitModelPaintAsync(ct) : CommitProjectPaintStrokeAsync(ct);
+
+    /// <summary>Complete project: what was painted since the last step, to be committed later as one undo step while painting goes on from it;
+    /// null when nothing changed.</summary>
+    internal PaintStep? TakePaintStep()
+    {
+        if (strokePaint is not { } paint || ReferenceEquals(paint, takenPaint)) return null;
+        takenPaint = paint;
+        return new(paint, strokeStep is { Length: > 0 } step ? step : null);
+    }
+
+    /// <summary>Commits the oldest step taken and not committed yet.</summary>
+    internal async Task<KernelResult> CommitPaintStepAsync(PaintStep step, CancellationToken ct = default)
+    {
+        while (true)
+        {
+            var start = Document.Revision;
+            var result = await CommitProjectAnnotationsAsync(StrokesFollow, step.Paint, ct, step.Step, () => NoteStrokeScene(Document.Snapshot()));
+            // An edit that got the scene first: once more on what it left.
+            if (result.ErrorCode != ErrorCode.Cancelled || ct.IsCancellationRequested || Document.Snapshot() is var now && (now.Revision == start || !StrokesFollow(now))) return result;
+        }
+    }
+
+    /// <summary>Completes when the strokes of a <see cref="PaintStrokeQueue"/> are in the Document.</summary>
+    internal Task StrokesSettled { get; set; } = Task.CompletedTask;
+
+    /// <summary>No stroke and no step is left.</summary>
+    internal void EndPaintSteps() { strokeRevision = -1; strokePaint = takenPaint = null; strokeStep = null; strokeScene = null; }
 
     private Task<KernelResult> CommitModelPaintAsync(CancellationToken ct) =>
         Untyped(PaintOperation<bool>(async (snapshot, token) =>
@@ -188,7 +243,7 @@ public sealed partial class EditorSession
             if (!float.IsFinite(area) || area < 0 || area > 5) return new(ErrorCode.InvalidArgument, null, "Gap area outside 0..5.");
             if (IsPlateObjectLocked(snapshot, objectIndex)) return new(ErrorCode.InvalidArgument, null, PlateObjectsLocked);
             var parts = snapshot.Paint?.Volumes.Where(x => x.Target == target && x.ObjectIndex == objectIndex).Select(x => (x.ObjectIndex, x.VolumeIndex)).ToArray() ?? [];
-            if (parts.Length == 0 || area <= 0) return new(ErrorCode.Success, new GapFillResult(BuildPaintOverlays(snapshot, target, false), false));
+            if (parts.Length == 0 || area <= 0) return new(ErrorCode.Success, new GapFillResult(BuildPaintOverlays(snapshot, target), false));
             var resynced = await ResyncNativeModelAsync(token);
             if (!resynced.IsSuccess) return new(resynced.ErrorCode, null, resynced.Message);
             var paint = snapshot.Paint!;
@@ -210,8 +265,7 @@ public sealed partial class EditorSession
 
     /// <summary>Overlays of the Document's paint, decoded locally from its paint strings (no native round trip, so undo
     /// and redo show at once; native follows at its next operation).</summary>
-    public IReadOnlyList<PaintOverlay> PaintOverlays(PaintTarget target = PaintTarget.Color) => BuildPaintOverlays(Document.Snapshot(), target, false);
-    internal IReadOnlyList<PaintOverlay> StrokeOverlays(PaintTarget target) => BuildPaintOverlays(Document.Snapshot(), target, true);
+    public IReadOnlyList<PaintOverlay> PaintOverlays(PaintTarget target = PaintTarget.Color) => BuildPaintOverlays(Document.Snapshot(), target);
     /// <summary>What the overlays of <paramref name="target"/> are decoded from: the paint map shown and, per painted part, the
     /// MeshData. Overlays are part-local, so equal inputs (same references) give equal overlays.</summary>
     internal PaintOverlayInputs PaintOverlayKey(PaintTarget target = PaintTarget.Color)
@@ -224,11 +278,11 @@ public sealed partial class EditorSession
         return new(paint, target, meshes);
     }
 
-    private IReadOnlyList<PaintOverlay> BuildPaintOverlays(SceneSnapshot snapshot, PaintTarget target, bool transient)
+    private IReadOnlyList<PaintOverlay> BuildPaintOverlays(SceneSnapshot snapshot, PaintTarget target)
     {
         // Decal colours live only in the display-only effective paint: it replaces the multi-colour channel outside a stroke; support,
         // seam and fuzzy skin and the stroke overlay keep the base paint.
-        var shown = !transient && target == PaintTarget.Color && snapshot.EffectivePaint is { } effective ? effective : transient ? strokePaint : snapshot.Paint;
+        var shown = target == PaintTarget.Color && snapshot.EffectivePaint is { } effective ? effective : snapshot.Paint;
         return OverlaysOf(snapshot, shown, target);
     }
 
