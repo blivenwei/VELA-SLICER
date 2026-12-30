@@ -416,13 +416,14 @@ public sealed class GcodeWriteStage : StageBody
         IGcStreamObserver? early = parallelChecks && frame.Switches.Count == 0 && !backtrace && !preHeating ? FirstPassFactory?.Invoke() : null;
         HeaterStart? heaterStart = HasSwitch(frame, HeaterPlanner.SwitchKey) ? HeaterStartOf(tp, config, run.MaterialEffects) : null;
         Estimate.BacktraceTiming? backtraceTiming = null;
+        Estimate.BacktraceAhead? ahead = null;
         // 写出遍数：预热第一遍、压力均衡冷却遍、正式写出，80–88 按遍数均分。
         int passes = 1 + (heaterStart is not null && tcPlan is not null && HasPreheat(tcPlan) ? 1 : 0) + (settings.ExtrusionRateSlope > 0 ? 1 : 0);
         var writer = new GcodeWriter(job, templates, LineFamilyTable.Default)
         {
             DeferExitOrderCheck = parallelChecks, StreamObserver = early, OverhangPrefetchParallelism = PrefetchParallelism(run.Options.MaxDegreeOfParallelism), HeaterPlannerStart = heaterStart,
             HeaterToolChangeUs = heaterStart is null ? 0 : ToolChangeUs(),
-            BacktraceTimer = backtrace ? s => BacktraceDurations(s, tp.Initial, out backtraceTiming) : null,
+            BacktraceTimer = backtrace ? s => BacktraceDurations(s, tp.Initial, out backtraceTiming, ahead) : null,
             PreHeatingTimer = preHeating ? s => BacktraceDurations(s, tp.Initial, out _) : null,
             ReportsProgress = true,
             ProgressBand = GcodePassBand(passes, passes - 1),
@@ -493,6 +494,24 @@ public sealed class GcodeWriteStage : StageBody
                     writer.CoolingFanTimes = times;
                 }
 
+                if (backtrace && writer.BacktraceAheadPossible)
+                {
+                    // 预热回扫计时提前（D-PERF-013）：只给正式写出，在它开始前才建（建在本 try 内，任何出口都由下面的 finally 释放）。
+                    // 后台随写出逐层计时，温度解析处汇合并逐行核对；核对不过照原样对全文计时。
+                    try
+                    {
+                        ahead = Estimate.BacktraceAhead.Start(writer.RenderConfigBlock(), tp.Initial);
+                    }
+#pragma warning disable CA1031 // 提前渲染失败只是不提前，照原路径写出，由原位置决定最终错误。
+                    catch (Exception)
+#pragma warning restore CA1031
+                    {
+                        ahead = null;
+                    }
+
+                    writer.BacktraceAhead = ahead;
+                }
+
                 stream = writer.Write(layers, tp.Paths);
             }
             catch (TemplateEvaluationException ex)
@@ -508,6 +527,10 @@ public sealed class GcodeWriteStage : StageBody
                 // R2 安全拒绝（TEMPLATE_ACCEL_OVER_LIMIT）：本阶段写入 R2 原因即以 E-SAFETY-REJECT 结束，不发布写出流。
                 run.SetSupportReasons([ex.Reason]);
                 return;
+            }
+            finally
+            {
+                ahead?.Dispose(); // 已汇合时只是释放；写出失败或取消时让后台计时停下并等它结束
             }
 
             if (markers)
@@ -1170,6 +1193,26 @@ public sealed class GcodeWriteStage : StageBody
         return HeaterPlanner.ForText(text, time, new HeaterPlanner.Config(_heaterPrint, _heaterParked, _heaterHold, table));
     }
 
+    /// <summary>物理行序各行所属的流行下标（与 <see cref="StreamText"/> 同一展开：未舍弃行加附属行），追加到 <paramref name="owner"/>；返回物理行数。</summary>
+    private static int Owners(GcStream s, List<int> owner)
+    {
+        for (int i = 0; i < s.Lines.Count; i++)
+        {
+            GcStreamLine l = s.Lines[i];
+            if (!l.Dropped)
+            {
+                owner.Add(i);
+            }
+
+            for (int a = l.After.Count; a > 0; a--)
+            {
+                owner.Add(i);
+            }
+        }
+
+        return owner.Count;
+    }
+
     /// <summary>写出流的文本（与 P9 同一渲染：未舍弃行加附属行）；<paramref name="owner"/> 非 null 时记下每行文本所属的流行下标。</summary>
     private static List<string> StreamText(GcStream s, List<int>? owner)
     {
@@ -1197,32 +1240,43 @@ public sealed class GcodeWriteStage : StageBody
     /// 预热回扫的逐行估时〔Lix GCodeProcessor.cpp：回扫读 Normal 档的逐行时刻〕：插预热之前的写出流按 P9 的标杆口径计时，各流行的时长 = 其文本行按运动时钟的累计时刻（<see
     /// cref="Estimate.TimeResult.MachineElapsedAfter"/>，µs 取整）之差的和。
     /// 计时失败时返回 null，回扫退回简化估时。<paramref name="timing"/> 为这次计时（物理行引用与结果），P9 换算沿用、不再计时；失败时为 null。
+    /// <paramref name="ahead"/> 非空时先取提前计时的结果（<see cref="Estimate.BacktraceAhead.TryTake"/>：同一口径、同一批行、同一次序），取不到再对全文计时。
     /// </summary>
-    private static long[]? BacktraceDurations(GcStream s, FilamentId initial, out Estimate.BacktraceTiming? timing)
+    private static long[]? BacktraceDurations(GcStream s, FilamentId initial, out Estimate.BacktraceTiming? timing, Estimate.BacktraceAhead? ahead = null)
     {
         timing = null;
         var owner = new List<int>();
-        List<string> text = StreamText(s, owner);
-        Estimate.TimeResult time;
-        try
+        Estimate.TimeResult? time = ahead?.TryTake(s);
+        int physical;
+        if (time is null)
         {
-            Estimate.EstimateConfig ec = Estimate.EstimateConfig.FromKeys(Estimate.EstimateConfig.ReadKeys(text) ?? throw new Estimate.EstimateInputException("the G-code has no config block"));
-            time = Estimate.TimeEstimator.Run(text, Estimate.EstimateAssembler.TimeInputsOf(ec, initial.Value));
-        }
+            List<string> text = StreamText(s, owner);
+            try
+            {
+                Estimate.EstimateConfig ec = Estimate.EstimateConfig.FromKeys(Estimate.EstimateConfig.ReadKeys(text) ?? throw new Estimate.EstimateInputException("the G-code has no config block"));
+                time = Estimate.TimeEstimator.Run(text, Estimate.EstimateAssembler.TimeInputsOf(ec, initial.Value));
+            }
 #pragma warning disable CA1031 // 计时失败只退回简化估时（与 S1 决定的退路同理）。
-        catch (Exception)
+            catch (Exception)
 #pragma warning restore CA1031
+            {
+                return null;
+            }
+
+            physical = text.Count;
+        }
+        else
+        {
+            physical = Owners(s, owner);
+        }
+
+        if (time.MachineElapsedAfter.Length != physical)
         {
             return null;
         }
 
-        if (time.MachineElapsedAfter.Length != text.Count)
-        {
-            return null;
-        }
-
-        var pre = new List<GcLineRef>(text.Count);
-        var neutral = new bool[text.Count];
+        var pre = new List<GcLineRef>(physical);
+        var neutral = new bool[physical];
         foreach (GcStreamLine l in s.Lines)
         {
             if (!l.Dropped)
@@ -1241,7 +1295,7 @@ public sealed class GcodeWriteStage : StageBody
         timing = new Estimate.BacktraceTiming(s, pre, neutral, time, initial.Value);
         var us = new long[s.Lines.Count];
         long prev = 0;
-        for (int k = 0; k < text.Count; k++)
+        for (int k = 0; k < physical; k++)
         {
             long cum = (long)Math.Floor((time.MachineElapsedAfter[k] * 1e6) + 0.5);
             us[owner[k]] += cum - prev;

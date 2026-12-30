@@ -150,7 +150,8 @@ internal sealed class RadiusLadder
 /// 按原版阶段级行为自写，不逐函数对照。P6s 内部中间结果，<see cref="SupportStage.Execute"/> 不调用。
 /// <para>
 /// 碰撞项：本物体各层轮廓（层窗口 L − z_b … L + z_t，外扩 r + xy_min，上方各层按层递减）、阻断区 ⊕ r，以及外部障碍 <see cref="ObstacleField"/>
-/// （本引擎新增，"只多拦"：床外、停靠区、同盘其他物体与本物体其他实例的平移占地 ⊕ xy、其 brim 估计区、P2 塔上界占地 ⊕ 2 mm）。
+/// （本引擎新增，"只多拦"：床外、停靠区、P2 塔上界占地 ⊕ 2 mm；<see cref="ModelVolumeAssembly.TreesAvoidOtherInstances"/> 为真时另含
+/// 同盘其他物体与本物体其他实例的平移占地 ⊕ xy、其 brim 估计区）。
 /// 可落区另减去外部障碍的碰撞，使"到模型的避让"不会因可落区而在外部障碍处开口。
 /// </para>
 /// <para>
@@ -517,7 +518,7 @@ public sealed class ModelVolumes
         return value;
     }
 
-    /// <summary>本层外部障碍（未外扩半径；床外、停靠区、塔上界 ⊕ 2 mm、他实例 ⊕ xy 与 brim 估计区，参照实例坐标；首层法兰扣除与不重叠断言用）。</summary>
+    /// <summary>本层外部障碍（未外扩半径；床外、停靠区、塔上界 ⊕ 2 mm，障碍场带他实例时另含他实例 ⊕ xy 与 brim 估计区；参照实例坐标；首层法兰扣除与不重叠断言用）。</summary>
     internal PolygonSet ExternalObstacle(int layer)
     {
         CheckLayer(layer);
@@ -590,7 +591,7 @@ public sealed class ModelVolumes
     }));
 
     /// <summary>
-    /// 按分辨率简化后再并入未简化的外部障碍碰撞（ExternalOffset）：简化器不保证结果包含原区域，外部障碍（床外、停靠区、塔、他实例）只许多拦，
+    /// 按分辨率简化后再并入未简化的外部障碍碰撞（ExternalOffset）：简化器不保证结果包含原区域，外部障碍（床外、停靠区、塔，障碍场带他实例时含他实例）只许多拦，
     /// 不得因简化被削掉（可打印区边界的浅缺口被简化掉会放行越界的圆心）。
     /// 没有外部障碍时只简化，与原版存简化结果一致（Clipper1 通道下多一次求并会改变结果）。
     /// </summary>

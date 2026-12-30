@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -221,11 +222,11 @@ public static class ModelArrangeEdit
     /// <summary>
     /// 返回排好的对象、报告与排后的盘数。<paramref name="membership"/> 为各实例所在的盘（工程工作流给出，盘外的成员也算在盘上）；为 null 时按位置判定（模型模式）。
     /// <paramref name="retryWithoutTower"/>：塔占了位置而放不下的单耗材件，按耗材分组放到不带塔的新盘上再排一次。<paramref name="maxPlates"/>：盘数上限，
-    /// 排到上限之外的件算放不下。
+    /// 排到上限之外的件算放不下。<paramref name="cancel"/> 在两次排样之间查。
     /// </summary>
     internal static (ImmutableArray<DocumentObject> Objects, string Report, int Plates) ArrangeScene(
         DocumentState state, ArrangeModelRequest request, PlateLayout layout, bool[] locked, bool retryWithoutTower, Action<int, string> progress,
-        int?[][]? membership = null, int maxPlates = ModelPlates.MaxPlates)
+        int?[][]? membership = null, int maxPlates = ModelPlates.MaxPlates, CancellationToken cancel = default)
     {
         SessionConfig cfg = state.Config;
         ImmutableArray<DocumentObject> objects = state.Objects;
@@ -443,84 +444,132 @@ public static class ModelArrangeEdit
         }
 
         Point2[] bedShape = BedShape(cfg);
-        if (selected.Count > 0)
-        {
-            UpdateParams(cfg, p, objects[records[selectedRecords[0]].Object], selected);
-        }
+        double widest = selected.Count > 0 ? selected.Max(ap => ap.BrimWidth) : 0;
 
-        Arrangement.UpdateSelectedItemsInflation(selected, p);
-        Arrangement.UpdateUnselectedItemsInflation(unselected, p);
-        Point2[] bed = Arrangement.GetShrinkBedPoints(bedShape, p);
+        // 边宽不超过 width 排一次并逐件核验（按排放次序 itemid）：不得压到固定区与先放的件，原始轮廓须在床内；有盘时每块盘都核验。
+        // 盘边的留量始终按件自己的边宽：裙边与支撑首层伸出盘会被切片拒绝。
+        Packing Pack(double width, ArrangeParams parameters)
+        {
+            ArrangeParams q = parameters.Clone();
+            List<ArrangePolygon> items = selected.ConvertAll(ap => ap.Clone());
+            List<ArrangePolygon> regions = unselected.ConvertAll(ap => ap.Clone());
+            foreach (ArrangePolygon ap in items)
+            {
+                ap.BrimWidth = Math.Min(ap.BrimWidth, width);
+            }
+
+            UpdateParams(cfg, q, objects[records[selectedRecords[0]].Object], items);
+            Arrangement.UpdateSelectedItemsInflation(items, q);
+            Arrangement.UpdateUnselectedItemsInflation(regions, q);
+            q.BrimSkirtDistance = Math.Max(q.BrimSkirtDistance, (float)widest);
+            Point2[] bed = Arrangement.GetShrinkBedPoints(bedShape, q);
+            Arrangement.Arrange(items, regions, bed, q);
+            if (retryWithoutTower && create && !towerMandatory)
+            {
+                RetryWithoutTower(items, regions, bed, q, cfg.FilamentCount);
+            }
+
+            Point2[] placementBed = Arrangement.GetPlacementBedPoints(bedShape, q);
+            var checks = new SortedDictionary<int, PlacementCheck>();
+            PlacementCheck CheckFor(int bedIndex)
+            {
+                if (!checks.TryGetValue(bedIndex, out PlacementCheck? check))
+                {
+                    check = new PlacementCheck(placementBed, q.AlignCenter);
+                    foreach (ArrangePolygon ap in regions)
+                    {
+                        if (ap.BedIdx == bedIndex)
+                        {
+                            check.Occupy(ap);
+                        }
+                    }
+
+                    checks[bedIndex] = check;
+                }
+
+                return check;
+            }
+
+            var order = new int[items.Count];
+            for (int k = 0; k < order.Length; k++)
+            {
+                order[k] = k;
+            }
+
+            StableSort.SortBy<int, int>(order, k => items[k].ItemId);
+            var statuses = new string[items.Count];
+            var perBed = new List<int>();
+            foreach (int k in order)
+            {
+                ArrangePolygon ap = items[k];
+                if (ap.BedIdx == 0 || (create && ap.BedIdx > 0))
+                {
+                    PlacementCheck check = CheckFor(ap.BedIdx);
+                    if (check.Valid(ap, ap.Translation) || (items.Count <= 500 && check.FindFree(ap, cancel)))
+                    {
+                        check.Occupy(ap);
+                        statuses[k] = "placed";
+                        while (perBed.Count <= ap.BedIdx)
+                        {
+                            perBed.Add(0);
+                        }
+
+                        perBed[ap.BedIdx]++;
+                    }
+                    else
+                    {
+                        ap.BedIdx = Arrangement.Unarranged;
+                        statuses[k] = "unfit";
+                    }
+                }
+                else
+                {
+                    statuses[k] = ap.BedIdx > 0 ? "overflow" : "unfit";
+                }
+            }
+
+            return new Packing(items, statuses, perBed);
+        }
 
         // 回调给的是已完成件数，不是百分比（照 Lix）。
         int progressRange = selected.Count + unprintable.Count + 1;
         p.ProgressInd = (finished, text) => progress(5 + (Math.Min(finished, progressRange) * 75 / progressRange), text);
+        Packing packing = new([], [], []);
         if (selected.Count > 0)
         {
-            Arrangement.Arrange(selected, unselected, bed, p);
-            if (retryWithoutTower && create && !towerMandatory)
+            packing = Pack(double.PositiveInfinity, p);
+
+            // 有件离开第一块盘时收小边宽再排，取第一块盘放得最多的一次；一样多时取边宽最大的（D-ARR-003）。逐件打印的件距是喷头避让，不收。
+            ArrangeParams quiet = p.Clone();
+            quiet.ProgressInd = null;
+            foreach (double width in p.IsSeqPrint ? [] : selected.Count > TightWidthsLimit ? TightWidthsOfMany : TightWidths)
             {
-                RetryWithoutTower(selected, unselected, bed, p, cfg.FilamentCount);
+                if (packing.AllOnFirstBed)
+                {
+                    break;
+                }
+
+                if (width >= widest)
+                {
+                    continue;
+                }
+
+                cancel.ThrowIfCancellationRequested();
+                Packing tighter = Pack(width, quiet);
+                if (tighter.Better(packing))
+                {
+                    packing = tighter;
+                }
+            }
+
+            selected = packing.Items;
+            for (int k = 0; k < selected.Count; k++)
+            {
+                records[selectedRecords[k]].Status = packing.Statuses[k];
             }
         }
 
         progress(80, "Checking arranged placements");
-
-        // 逐件核验（按排放次序 itemid）：不得压到固定区与先放的件，原始轮廓须在床内；有盘时每块盘都核验。
-        var order = new int[selected.Count];
-        for (int k = 0; k < order.Length; k++)
-        {
-            order[k] = k;
-        }
-
-        StableSort.SortBy<int, int>(order, k => selected[k].ItemId);
-        Point2[] placementBed = Arrangement.GetPlacementBedPoints(bedShape, p);
-        var checks = new SortedDictionary<int, PlacementCheck>();
-        PlacementCheck CheckFor(int bedIndex)
-        {
-            if (!checks.TryGetValue(bedIndex, out PlacementCheck? check))
-            {
-                check = new PlacementCheck(placementBed, p.AlignCenter);
-                foreach (ArrangePolygon ap in unselected)
-                {
-                    if (ap.BedIdx == bedIndex)
-                    {
-                        check.Occupy(ap);
-                    }
-                }
-
-                checks[bedIndex] = check;
-            }
-
-            return check;
-        }
-
-        int checkedCount = 0;
-        foreach (int k in order)
-        {
-            ArrangePolygon ap = selected[k];
-            Record record = records[selectedRecords[k]];
-            if (ap.BedIdx == 0 || (create && ap.BedIdx > 0))
-            {
-                PlacementCheck check = CheckFor(ap.BedIdx);
-                if (check.Valid(ap, ap.Translation) || (selected.Count <= 500 && check.FindFree(ap)))
-                {
-                    check.Occupy(ap);
-                    record.Status = "placed";
-                }
-                else
-                {
-                    ap.BedIdx = Arrangement.Unarranged;
-                    record.Status = "unfit";
-                }
-            }
-            else
-            {
-                record.Status = ap.BedIdx > 0 ? "overflow" : "unfit";
-            }
-
-            progress(80 + (++checkedCount * 9 / Math.Max(1, order.Length)), "Checking arranged placements");
-        }
 
         // 放下的件所在的最后一块盘；超出盘数上限的床没有盘，那些件算放不下。
         int last = create ? count - 1 : 0;
@@ -701,6 +750,40 @@ public static class ModelArrangeEdit
         });
 
         return (arranged, report, finalPlates);
+    }
+
+    /// <summary>第一块盘放不下全部的件时依次改用的边宽（mm），不小于件自己的边宽的不用（D-ARR-003）。</summary>
+    private static readonly double[] TightWidths = [20, 16, 14, 12, 10, 8, 6, 4, 2];
+
+    /// <summary>件多于 <see cref="TightWidthsLimit"/> 时每排一次要几秒，只用这一档。</summary>
+    private static readonly double[] TightWidthsOfMany = [4];
+
+    private const int TightWidthsLimit = 50;
+
+    /// <summary>一次排样的结果。<paramref name="PerBed"/>：各床放下的件数。</summary>
+    private sealed record Packing(List<ArrangePolygon> Items, string[] Statuses, List<int> PerBed)
+    {
+        public bool AllOnFirstBed => PerBed.Count == 1 && PerBed[0] == Items.Count;
+
+        /// <summary>放下的件更多；一样多时先比第一床放得多的，再比第二床，依次类推。</summary>
+        public bool Better(Packing other)
+        {
+            int placed = PerBed.Sum(), otherPlaced = other.PerBed.Sum();
+            if (placed != otherPlaced)
+            {
+                return placed > otherPlaced;
+            }
+
+            for (int k = 0; k < Math.Min(PerBed.Count, other.PerBed.Count); k++)
+            {
+                if (PerBed[k] != other.PerBed[k])
+                {
+                    return PerBed[k] > other.PerBed[k];
+                }
+            }
+
+            return false;
+        }
     }
 
     /// <summary>固定障碍区（擦料塔、排除区）作排样的固定件。</summary>

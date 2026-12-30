@@ -1471,10 +1471,6 @@
     "請檢查自訂 G-code，或改用預設的自訂 G-code。"
    ]
   },
-  "E-TC-001.brim": {
-   "en": "wipe tower at ({x}, {y}) overlaps the object brim; move the tower away from the objects",
-   "text": "位於（{x}, {y}）的擦拭塔與物件的 Brim 重疊；請把擦拭塔移開，遠離物件"
-  },
   "E-TC-001.brim_estimate": {
    "en": "upper-bound estimate: wipe tower at ({x}, {y}) overlaps the object brim; move the tower away from the objects",
    "text": "上限估算：位於（{x}, {y}）的擦拭塔與物件的 Brim 重疊；請把擦拭塔移開，遠離物件"
@@ -1482,10 +1478,6 @@
   "E-TC-001.object_estimate": {
    "en": "upper-bound estimate: wipe tower at ({x}, {y}) overlaps object '{object}'; move the tower away from it",
    "text": "上限估算：位於（{x}, {y}）的擦拭塔與物件「{object}」重疊；請把擦拭塔移開"
-  },
-  "E-TC-001.support": {
-   "en": "wipe tower at ({x}, {y}) overlaps the support of object '{object}' at layer {layer} (2 mm clearance); move the tower away from it",
-   "text": "位於（{x}, {y}）的擦拭塔在第 {layer} 層與物件「{object}」的支撐重疊（安全距離 2 mm）；請把擦拭塔移開"
   },
   "E-TC-001.support_estimate": {
    "en": "upper-bound estimate: wipe tower at ({x}, {y}) overlaps the support of object '{object}' at layer {layer} (2 mm clearance); move the tower away from it",
@@ -2556,10 +2548,6 @@
   "SUPPORT.raft_layers": {
    "en": "raft_layers {value} is not supported",
    "text": "不支援 raft_layers {value}"
-  },
-  "SUPPORT_CROSS_INSTANCE_OVERLAP": {
-   "en": "a support would overlap another instance, its brim or its support: {value}",
-   "text": "支撐會和另一個實例、它的 Brim 或它的支撐重疊：{value}"
   },
   "SUPPORT_MT_LAYER_HEIGHT": {
    "en": "support with independent per-head layer heights is not supported",
@@ -4310,10 +4298,6 @@
   "hint.safety_reject.skirt_out_of_bounds": {
    "en": "The skirt goes outside the printable area. Move the model away from the edge, or reduce the skirt distance or the number of skirt loops.",
    "text": "裙邊超出了可列印範圍。請把模型移離邊緣，或減小裙邊距離或裙邊圈數。"
-  },
-  "hint.safety_reject.support_cross_instance_overlap": {
-   "en": "The supports would overlap a neighbouring part. Place the parts further apart.",
-   "text": "支撐會與相鄰零件重疊。請把零件放得更開一些。"
   },
   "hint.safety_reject.template_accel_over_limit": {
    "en": "The {template} G-code sets SET_VELOCITY_LIMIT ACCEL={value}, but the printer's firmware acceleration limit is {limit} mm/s². Change it in that G-code to a number no higher than {limit}.",

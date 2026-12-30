@@ -561,8 +561,8 @@ slicer-cli view render "$PWD\top.png" --from top --size 400x400 --background '#F
 gives the projection (`center`, `right`, `up`, `mm_per_pixel`), so a pixel can be traced back to a point of the model.
 
 `ui screenshot` saves what a person would see: the whole window, or only the 3D view with `--viewport`. In the Preview page
-it waits for the toolpaths to be on screen and answers exit 2 `preview_not_drawn` when there are none (for example when the
-slice is out of date), so slice and wait for the preview first:
+it waits for the toolpaths to be on screen (exit 2 `preview_not_drawn` when they do not come); a plate without a current slice
+shows its translucent models there, and so does the picture. For the toolpaths, slice and wait for the preview first:
 
 ```powershell
 $op = (Invoke-Slicer slice run).op

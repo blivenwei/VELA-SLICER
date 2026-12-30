@@ -244,7 +244,7 @@ internal sealed class BrimStage : StageBody
         List<InstanceBrim> brims = BrimGeometry.Build(instances, new BrimGeometry.Settings(0, w, p, blocked, bed, HeadBands(objects.Translation), combine, resolutionNm), run.Options.Cancellation); // 每个实例都带本物体的 gap（InstanceInput.GapNm）
         if (supportFeet.Count > 0)
         {
-            CheckSupportAgainstBrim(supportFeet, brims, p, objects.Translation, run.Options.Cancellation);
+            CheckSupportAgainstBrim(supportFeet, brims, p, run.Options.Cancellation);
         }
 
         foreach (InstanceBrim b in brims)
@@ -404,16 +404,16 @@ internal sealed class BrimStage : StageBody
     }
 
     /// <summary>
-    /// 支撑首层出线足迹与其他实例的实际 brim 圈足迹（圈 ⊕ p/2）按 5 µm 容差不得相交，命中即 <c>SUPPORT_CROSS_INSTANCE_OVERLAP</c> 拒切（不回退）；
-    /// 与本实例自己的 brim 相交为构造不一致（70：不出 brim 区已含支撑首层）。P6s 那趟不按 brim 估计判，估计值只用于 S3 生成时多避让。
+    /// 支撑首层出线足迹与本实例的实际 brim 圈足迹（圈 ⊕ p/2）按 5 µm 容差不得相交：相交为构造不一致（70：不出 brim 区已含支撑首层）。
+    /// 与其他实例的 brim 圈不判（照原版：没有这项检查）。
     /// </summary>
-    internal static void CheckSupportAgainstBrim(List<(ObjectRef Owner, PolygonSet Foot)> feet, List<InstanceBrim> brims, long p, TaskTranslation tr, System.Threading.CancellationToken ct)
+    internal static void CheckSupportAgainstBrim(List<(ObjectRef Owner, PolygonSet Foot)> feet, List<InstanceBrim> brims, long p, System.Threading.CancellationToken ct)
     {
         var ro = new RegionOptions { CancellationToken = ct };
         var oo = new OffsetOptions { Join = JoinKind.Round, ArcTolerance = 1000, Region = ro, ArcSide = ArcSide.Circumscribed };
         foreach (InstanceBrim b in brims)
         {
-            if (b.Loops.Length == 0)
+            if (b.Loops.Length == 0 || !feet.Exists(f => f.Owner == b.Owner))
             {
                 continue;
             }
@@ -430,28 +430,10 @@ internal sealed class BrimStage : StageBody
             foreach ((ObjectRef owner, PolygonSet foot) in feet)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!RegionChecks.OverlapsBeyondTolerance(foot, band, Support.OrganicSupportSettings.OverlapToleranceNm))
-                {
-                    continue;
-                }
-
-                if (owner == b.Owner)
+                if (owner == b.Owner && RegionChecks.OverlapsBeyondTolerance(foot, band, Support.OrganicSupportSettings.OverlapToleranceNm))
                 {
                     throw new PipelineFailureException("object brim overlaps the first support layer of its own instance (S-BRIM-001 3.2.6; S-SUP-001 3.5.3)");
                 }
-
-                PolygonSet hit = RegionOps.Intersection(RingInput.FromSet(foot), FillRule.NonZero, RingInput.FromSet(band), FillRule.NonZero, ro);
-                BoundingBox2 box = BoundingBox2.Empty;
-                PolygonSet at = hit.Count > 0 ? hit : foot;
-                for (int q = 0; q < at.Count; q++)
-                {
-                    foreach (Point2 v in at[q].Outer)
-                    {
-                        box = box.Include(v);
-                    }
-                }
-
-                throw Support.OrganicSupport.Reject(owner.ObjectIndex, owner.Instance, 0, new Point2((box.Min.X + box.Max.X) / 2, (box.Min.Y + box.Max.Y) / 2), tr);
             }
         }
     }

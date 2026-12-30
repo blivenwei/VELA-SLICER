@@ -1296,6 +1296,7 @@ public sealed partial class MainWindow : Window
         if(e.Key == Key.Escape && TryHandleGizmoKey(e))return;
         if(TryHandleSelectionKey(e))return;
         if(TryHandleDeleteKey(e))return;
+        if(TryHandleRenameKey(e))return;
         if(TryHandleClipboardKey(e))return;
         if(TryHandleArrangeKey(e))return;
         if(TryHandleMoveKey(e))return;

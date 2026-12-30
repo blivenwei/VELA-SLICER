@@ -36,6 +36,7 @@ public sealed partial class MainWindow
     private void UpdatePreviewOutdatedPrompt()
     {
         if (closing || !IsPresentationActive) return;
+        ShowPreviewShells();
         if (!IsPreviewMode) { previewResultWatched = null; ClosePreviewOutdatedPrompt(); return; }
         if (sliceRunning) { ClosePreviewOutdatedPrompt(); return; }
         var plate = editor.ActivePlateIndex;
@@ -52,10 +53,22 @@ public sealed partial class MainWindow
         status.Text = LocalText.Get(PreviewOutdatedText);
         Notifications.Push(new Notification
         {
-            Kind = NotificationKind.SliceOutdated, Level = NotificationLevel.Warning, DurationSeconds = 0,   // the page is empty until the next slice
+            Kind = NotificationKind.SliceOutdated, Level = NotificationLevel.Warning, DurationSeconds = 0,   // no toolpaths until the next slice
             Text = LocalText.Get(PreviewOutdatedText), Hypertext = LocalText.Get(PreviewOutdatedSliceText),
             Action = () => { _ = ResliceOutdatedPreviewPlate(); return true; },
         });
+    }
+
+    /// <summary>What the preview page draws while it has no toolpaths: the printable instances on the shown plate.</summary>
+    private void ShowPreviewShells()
+    {
+        HashSet<(int, int)>? shown = null;
+        if (IsPreviewMode && editor.Plates is var plates && editor.ActivePlateIndex is >= 0 and var active && active < plates.Count)
+        {
+            var scene = editor.SceneJson;
+            shown = [.. plates[active].Members.Select(m => (m.ObjectIndex, m.InstanceIndex)).Where(m => EditorSession.InstancePrintable(scene, m.ObjectIndex, m.InstanceIndex))];
+        }
+        viewport.ShellInstances = shown;
     }
 
     private void ClosePreviewOutdatedPrompt()

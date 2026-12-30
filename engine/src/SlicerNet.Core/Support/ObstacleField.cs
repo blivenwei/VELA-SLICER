@@ -42,7 +42,7 @@ public sealed class ObstacleField
     /// <param name="bottomGapLayers">z_b：层 L 的障碍取 Z 区间 [L − z_b 层底, L + z_t 层顶] 内的全部障碍层（偏保守）。</param>
     /// <param name="topGapLayers">z_t。</param>
     /// <param name="xyNm">他物体的 XY 距（xy，不用 xy_min）。</param>
-    /// <param name="instances">同盘全部可打印实例（含各副本自己）。</param>
+    /// <param name="instances">当作障碍的同盘可打印实例（含各副本自己）；空表示只有静态障碍。</param>
     /// <param name="copies">复用组各副本（含参照实例；可属不同物体）。</param>
     /// <param name="staticBase">静态障碍（任务坐标，未平移）：床外、停靠区、塔上界占地 ⊕ 2 mm。</param>
     public ObstacleField(

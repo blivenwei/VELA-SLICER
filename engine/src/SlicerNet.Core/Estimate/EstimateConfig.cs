@@ -54,29 +54,44 @@ internal sealed record EstimateConfig(
     internal static Dictionary<string, string>? ReadKeys(IEnumerable<string> lines)
     {
         ArgumentNullException.ThrowIfNull(lines);
-        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
-        bool inBlock = false, seen = false;
+        var reader = new KeyReader();
         foreach (string l in lines)
+        {
+            reader.Push(l);
+        }
+
+        return reader.Keys;
+    }
+
+    /// <summary><see cref="ReadKeys"/> 的逐行形式：按文本行序逐行推入，结果与对同一批行调用 <see cref="ReadKeys"/> 相同。</summary>
+    internal sealed class KeyReader
+    {
+        private readonly Dictionary<string, string> _keys = new(StringComparer.Ordinal);
+        private bool _inBlock;
+        private bool _seen;
+
+        /// <summary>到此为止读到的键值；还没见过配置块时为 null。</summary>
+        public Dictionary<string, string>? Keys => _seen ? _keys : null;
+
+        public void Push(string l)
         {
             if (l == BlockStart)
             {
-                inBlock = seen = true;
+                _inBlock = _seen = true;
             }
             else if (l == BlockEnd)
             {
-                inBlock = false;
+                _inBlock = false;
             }
-            else if (inBlock && l.StartsWith("; ", StringComparison.Ordinal))
+            else if (_inBlock && l.StartsWith("; ", StringComparison.Ordinal))
             {
                 int eq = l.IndexOf(" = ", StringComparison.Ordinal);
                 if (eq > 2)
                 {
-                    keys.TryAdd(l[2..eq], l[(eq + 3)..]);
+                    _ = _keys.TryAdd(l[2..eq], l[(eq + 3)..]);
                 }
             }
         }
-
-        return seen ? keys : null;
     }
 
     internal static EstimateConfig FromKeys(Dictionary<string, string> keys)

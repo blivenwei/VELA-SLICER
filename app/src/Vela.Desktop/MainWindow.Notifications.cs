@@ -28,6 +28,8 @@ public sealed partial class MainWindow
     {
         Tips = new DailyTips(LoadHints(), HintStore);
         NotificationStack = new NotificationStackView(Notifications, SlicingProgressCard, Tips, CancelSlice, seriousWarnings ?? (Control?)sliceConflictBanner, CreatePlateProgressPanel());
+        if (sliceConflictLife is not null && sliceConflictBanner is not null) NotificationStack.AttachTimed(sliceConflictLife, sliceConflictBanner);
+        NotificationStack.Covered = () => IsDevicePageShown || IsCalibrationPageShown || homeHost?.IsVisible == true || projectInfoHost?.IsVisible == true;
         LayoutNotificationStack();
         return NotificationStack;
     }

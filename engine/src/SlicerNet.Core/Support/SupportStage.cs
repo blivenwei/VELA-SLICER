@@ -1531,7 +1531,7 @@ internal sealed class SupportStage : StageBody
     /// <summary>
     /// 模型体积的内部 / 测试入口：本物体的一个复用组（<see cref="ModelVolumeAssembly.ReuseGroups"/>）在参照实例处生成一次、组内各实例平移复用
     /// （非平移部分不同的实例分属不同组）。外部障碍由 <see cref="ModelVolumeAssembly.Obstacles"/> 组装
-    /// （床外、停靠区、塔上界、他实例与本物体其他组实例的平移占地与 brim 估计）。参照实例没有可打印层时 null。
+    /// （床外、停靠区、塔上界；<see cref="ModelVolumeAssembly.TreesAvoidOtherInstances"/> 为真时另含他实例与本物体其他组实例的平移占地与 brim 估计）。参照实例没有可打印层时 null。
     /// </summary>
     internal static ModelVolumes? BuildModelVolumes(
         SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, SupportReuseGroup group, ModelVolumeSettings settings, ModelVolumeEnvironment environment,
@@ -1555,7 +1555,7 @@ internal sealed class SupportStage : StageBody
             own = OrganicRaft.Shift(outlines, lo, PolygonSet.Empty);
         }
 
-        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, layers, settings, environment, cancellation);
+        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, layers, settings, environment, ModelVolumeAssembly.TreesAvoidOtherInstances, cancellation);
         if (raft is not null)
         {
             // 有筏的物体不计他实例的 brim 估计区：估计区落在筏层的 Z 里，会把筏接触区削掉而物体悬空；
@@ -1861,8 +1861,8 @@ internal sealed class SupportStage : StageBody
 
     /// <summary>
     /// 有机树支撑整盘的内部 / 测试入口：逐物体逐复用组做检测、体积、生长、平滑与避碰、扫管切片、根部（底部接触 / 向下补层）、
-    /// 逐层组装（基体、接触 / 界面、过渡、底部接触、首层法兰、brim 区、碰撞与床外扣除）与断言（照原版不做悬空删除），平移复用后做跨实例检查（命中按
-    /// <c>SUPPORT_CROSS_INSTANCE_OVERLAP</c> 拒切）。结果为"支撑层集合"契约（<see cref="SupportPlan"/>）与各组报告。
+    /// 逐层组装（基体、接触 / 界面、过渡、底部接触、首层法兰、brim 区、碰撞与床外扣除）与断言（照原版不做悬空删除），平移复用后记下两个实例的支撑 / 筏压叠的第一处
+    /// （不拒切）。结果为"支撑层集合"契约（<see cref="SupportPlan"/>）与各组报告。
     /// </summary>
     internal static OrganicSupportResult BuildOrganicSupport(
         SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, Func<ObjectIndex, OrganicSupport.ObjectSettings?> settingsFor,

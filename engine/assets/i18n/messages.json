@@ -8892,28 +8892,6 @@
    ]
   },
   {
-   "code": "E-TC-001.brim",
-   "channel": "error",
-   "severity": "error",
-   "syntax": "named",
-   "template": "wipe tower at ({x}, {y}) overlaps the object brim; move the tower away from the objects",
-   "params": [
-    {
-     "name": "x",
-     "type": "length_mm"
-    },
-    {
-     "name": "y",
-     "type": "length_mm"
-    }
-   ],
-   "spec": "S-TC-001 3.10.1",
-   "blocks_print": false,
-   "origin": {
-    "kind": "slicernet"
-   }
-  },
-  {
    "code": "E-TC-001.brim_estimate",
    "channel": "error",
    "severity": "error",
@@ -8953,36 +8931,6 @@
     {
      "name": "object",
      "type": "object"
-    }
-   ],
-   "spec": "S-TC-001 3.10.1",
-   "blocks_print": false,
-   "origin": {
-    "kind": "slicernet"
-   }
-  },
-  {
-   "code": "E-TC-001.support",
-   "channel": "error",
-   "severity": "error",
-   "syntax": "named",
-   "template": "wipe tower at ({x}, {y}) overlaps the support of object '{object}' at layer {layer} (2 mm clearance); move the tower away from it",
-   "params": [
-    {
-     "name": "x",
-     "type": "length_mm"
-    },
-    {
-     "name": "y",
-     "type": "length_mm"
-    },
-    {
-     "name": "object",
-     "type": "object"
-    },
-    {
-     "name": "layer",
-     "type": "int"
     }
    ],
    "spec": "S-TC-001 3.10.1",
@@ -14884,24 +14832,6 @@
    "origin": {
     "kind": "slicernet"
    }
-  },
-  {
-   "code": "SUPPORT_CROSS_INSTANCE_OVERLAP",
-   "channel": "support_reason",
-   "severity": "safety_reject",
-   "syntax": "named",
-   "template": "a support would overlap another instance, its brim or its support: {value}",
-   "params": [
-    {
-     "name": "value",
-     "type": "text"
-    }
-   ],
-   "origin": {
-    "kind": "slicernet"
-   },
-   "spec": "S-SLC-001 9.4",
-   "blocks_print": false
   },
   {
    "code": "SUPPORT_MT_LAYER_HEIGHT",
@@ -24648,20 +24578,6 @@
    "template": "The skirt goes outside the printable area. Move the model away from the edge, or reduce the skirt distance or the number of skirt loops.",
    "params": [],
    "fallback": "The skirt goes outside the printable area. Move the model away from the edge, or reduce the skirt distance or the number of skirt loops.",
-   "origin": {
-    "kind": "slicernet"
-   },
-   "spec": "S-CLI-001 3.2.9",
-   "blocks_print": false
-  },
-  {
-   "code": "hint.safety_reject.support_cross_instance_overlap",
-   "channel": "hint",
-   "severity": "safety_reject",
-   "syntax": "named",
-   "template": "The supports would overlap a neighbouring part. Place the parts further apart.",
-   "params": [],
-   "fallback": "The supports would overlap a neighbouring part. Place the parts further apart.",
    "origin": {
     "kind": "slicernet"
    },

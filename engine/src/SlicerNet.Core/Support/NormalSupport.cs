@@ -14,7 +14,7 @@ namespace SlicerNet.Core.Support;
 /// <summary>
 /// 普通支撑（grid，同步层高）的整盘生成与组装。P2 只放行 normal(auto) + grid、同步层高。
 /// 每个复用组：顶部接触、底部接触、中间层与基体（<see cref="SupportStage.BuildNormalLayers"/>）→ 按原版 generate_interface_layers 的普通支撑窗口投影界面 / 过渡
-/// 〔Lix SupportCommon.cpp〕→ 外部障碍裁剪 → 首层法兰 → 不重叠断言（失败 70）→ 输出 → 出线；再按组内实例平移、跨实例检查（<c>E-SAFETY-REJECT</c>）。
+/// 〔Lix SupportCommon.cpp〕→ 外部障碍裁剪 → 首层法兰 → 不重叠断言（失败 70）→ 输出 → 出线；再按组内实例平移，记下两个实例的支撑 / 筏压叠的第一处（不拒切）。
 /// 按原版阶段级行为自写，不翻译代码。
 /// </summary>
 internal static partial class NormalSupport
@@ -116,7 +116,7 @@ internal static partial class NormalSupport
     /// <summary>整盘结果：支撑计划与各组的丢弃悬垂（告警由调用方写）。</summary>
     internal sealed record PlateResult(SupportPlan Plan, List<GroupResult> Groups);
 
-    /// <summary>整盘：<paramref name="settingsFor"/> 给出各物体的设置（不开支撑为 null）。失败或取消时抛出、不返回部分结果；断言失败为内部错误（70），跨实例重叠为 <c>E-SAFETY-REJECT</c>。</summary>
+    /// <summary>整盘：<paramref name="settingsFor"/> 给出各物体的设置（不开支撑为 null）。失败或取消时抛出、不返回部分结果；断言失败为内部错误（70）；跨实例压叠不拒切。</summary>
     internal static PlateResult BuildPlate(
         SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, Upstream up, Func<ObjectIndex, ObjectSettings?> settingsFor, ModelVolumeEnvironment env,
         ParallelOptions parallel)
@@ -156,7 +156,7 @@ internal static partial class NormalSupport
             }
         }
 
-        return new PlateResult(OrganicSupport.Place(p3, p4, env, instances, footprints, parallel.CancellationToken), groups);
+        return new PlateResult(OrganicSupport.Place(instances, footprints, parallel.CancellationToken), groups);
     }
 
     /// <summary>一个复用组（参照实例坐标）。参照实例没有层时 null；没有顶部接触时为空层表。</summary>
@@ -199,7 +199,7 @@ internal static partial class NormalSupport
         var vs = new ModelVolumeSettings(
             0, 0, Math.Max(c.XyDistanceNm, os.AssertXyNm), os.AssertXyNm, c.TopGapLayers, c.BottomGapLayers, 0, 0, Math.Max(0, os.Paths.ResolutionNm),
             RestsOnModel: !os.Layers.BuildPlateOnly, TipRadii: [0]);
-        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, grid, vs, env, ct);
+        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, grid, vs, env, otherInstances: true, ct);
         var v = new ModelVolumes(slices, volumes.Blockers, field, vs, ct);
 
         List<SupportLayer> assembled;

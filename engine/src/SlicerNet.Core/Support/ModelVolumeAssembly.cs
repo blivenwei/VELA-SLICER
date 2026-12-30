@@ -183,15 +183,22 @@ internal static class ModelVolumeAssembly
     }
 
     /// <summary>
+    /// 树支撑（有机树、经典树）是否把同盘其他实例当障碍。否：照原版只避让本物体，外部障碍只剩静态部分（床外、停靠区、塔上界）；
+    /// 支撑压到别的物体由写出前的路径冲突检查报出。是为此前的做法，留作对照，打印验证后连同只为它服务的代码删去。
+    /// </summary>
+    internal const bool TreesAvoidOtherInstances = false;
+
+    /// <summary>
     /// 外部障碍：副本为复用组 <paramref name="group"/> 的各实例（<see cref="ReuseGroups"/>，组内为参照实例的纯 XY 平移、层网格相同）；
-    /// 同盘全部有层实例（含本物体其他组的实例）的各组各层区域（补偿前、XY 补偿、最终补偿三者，偏保守），brim 估计区（第 0 层轮廓外扩），静态障碍（床外、停靠区、塔上界 ⊕ 2 mm）。
+    /// 静态障碍（床外、停靠区、塔上界 ⊕ 2 mm）；<paramref name="otherInstances"/> 为真时另含同盘全部有层实例（含本物体其他组的实例）的
+    /// 各组各层区域（补偿前、XY 补偿、最终补偿三者，偏保守）与 brim 估计区（第 0 层轮廓外扩）。普通支撑传真，树支撑按 <see cref="TreesAvoidOtherInstances"/>。
     /// </summary>
     internal static ObstacleField Obstacles(
         SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, SupportReuseGroup group, LayerSet grid,
-        ModelVolumeSettings settings, ModelVolumeEnvironment env, CancellationToken cancellation)
+        ModelVolumeSettings settings, ModelVolumeEnvironment env, bool otherInstances, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(group);
-        List<ObstacleInstance> instances = AllInstances(p3, p4, env, cancellation);
+        List<ObstacleInstance> instances = otherInstances ? AllInstances(p3, p4, env, cancellation) : [];
 
         PolygonSet fixedObstacles = ObstacleField.StaticObstacles(env.BedPolygonBed, env.DockZoneYMinBedNm, env.TowerEdge, TowerChecks.TowerClearanceNm, env.Objects.Translation);
         var specs = new LayerSpec[grid.Count];
@@ -203,7 +210,7 @@ internal static class ModelVolumeAssembly
         return new ObstacleField(specs, settings.BottomGapLayers, settings.TopGapLayers, settings.XyNm, instances, group.Copies, fixedObstacles);
     }
 
-    /// <summary>同盘全部有层实例作为障碍（任务坐标，按（物体，实例）升序）：各组各层区域（补偿前、XY 补偿、最终补偿三者）与 brim 估计区。外部障碍与跨实例检查共用同一份口径。</summary>
+    /// <summary>同盘全部有层实例作为障碍（任务坐标，按（物体，实例）升序）：各组各层区域（补偿前、XY 补偿、最终补偿三者）与 brim 估计区。只由 <see cref="Obstacles"/> 使用。</summary>
     internal static List<ObstacleInstance> AllInstances(
         SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, ModelVolumeEnvironment env, CancellationToken cancellation)
     {

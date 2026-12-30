@@ -454,7 +454,35 @@ public sealed partial class MainWindow
     internal Task? ObjectTreeRenameOperation { get; private set; }
     internal Func<string, Task>? InvalidNameNotice { get; set; }
 
-    /// <summary>Double-click on a row's name: a text box over the name, all selected; Enter or leaving it commits, Esc cancels.
+    /// <summary>What starts the rename of a row by its name: a double-click, a click on the row that was already the only one selected
+    /// (<paramref name="selected"/>, asked before the press changes the selection), or F2 on it.</summary>
+    private void RenamedByClick(TextBlock name, Func<bool> selected, Action rename)
+    {
+        var again = false;
+        name.Tag = new RowRename(selected, rename);
+        name.PointerPressed += (_, e) => again = e.KeyModifiers == KeyModifiers.None && e.GetCurrentPoint(null).Properties.IsLeftButtonPressed && selected();
+        name.Tapped += (_, _) => { if (again && !IsPreviewMode) rename(); again = false; };
+        name.DoubleTapped += (_, e) =>
+        {
+            if (IsPreviewMode) return;
+            e.Handled = true;
+            rename();
+        };
+    }
+
+    private sealed record RowRename(Func<bool> Selected, Action Rename);
+
+    /// <summary>F2 edits the name of the one selected row of the object list.</summary>
+    private bool TryHandleRenameKey(KeyEventArgs e)
+    {
+        if (e.Key != Key.F2 || e.KeyModifiers != KeyModifiers.None || IsPreviewMode || busy || closing || TextInputHasKeyboard(e)) return false;
+        if (processObjectTree?.GetVisualDescendants().OfType<TextBlock>().Select(x => x.Tag).OfType<RowRename>().FirstOrDefault(x => x.Selected()) is not { } row) return false;
+        e.Handled = true;
+        row.Rename();
+        return true;
+    }
+
+    /// <summary>A text box over the name, all selected; Enter or leaving it commits, Esc cancels.
     /// <paramref name="commit"/> runs with the new text when it changed.</summary>
     private void BeginObjectTreeRename(Grid row, string current, bool allowEmpty, Func<string, Task> commit)
     {
@@ -483,8 +511,10 @@ public sealed partial class MainWindow
         }
         box.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter) { e.Handled = true; Finish(true); }
-            else if (e.Key == Key.Escape) { e.Handled = true; Finish(false); }
+            if (e.Key is not (Key.Enter or Key.Escape)) return;
+            e.Handled = true;
+            Finish(e.Key == Key.Enter);
+            processObjectTree?.Focus(NavigationMethod.Pointer);   // the list keeps the keyboard: Delete, F2, digits
         };
         box.LostFocus += (_, _) => Finish(true);
         Avalonia.Threading.Dispatcher.UIThread.Post(() => { box.Focus(); box.SelectAll(); });
@@ -633,12 +663,10 @@ public sealed partial class MainWindow
             if (IsPreviewMode || !e.GetCurrentPoint(null).Properties.IsLeftButtonPressed || e.Source is Visual source && (source.FindAncestorOfType<Button>(true) is not null || source.FindAncestorOfType<TextBox>(true) is not null)) return;
             QueueProcessObjectSelection(async () => { await SelectPlate(index); editor.ClearSelection(); objectListAnchor = new(ListRowKind.Plate, index); RefreshProcessObjectDetails(); });
         };
-        text.DoubleTapped += (_, e) =>
+        RenamedByClick(text, () => PlateRowSelected(index), () =>
         {
-            if (!PlateEditingAvailable) return;
-            e.Handled = true;
-            BeginObjectTreeRename(grid, plate.Name, allowEmpty: true, newName => RunPlateEditAsync(() => RenamePlate(index, newName)));
-        };
+            if (PlateEditingAvailable) BeginObjectTreeRename(grid, plate.Name, allowEmpty: true, newName => RunPlateEditAsync(() => RenamePlate(index, newName)));
+        });
         return grid;
     }
 

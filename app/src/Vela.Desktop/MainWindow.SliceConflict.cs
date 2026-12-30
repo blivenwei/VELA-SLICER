@@ -5,15 +5,22 @@ using Avalonia.Media;
 using Vela.Contracts;
 namespace Vela.Desktop;
 
-// Path conflict warning as the original: a serious warning over the preview, the slice is still exported. Shown while the
-// preview of the conflicting slice is shown; closing hides it for that slice. "Jump to" goes to Prepare and selects the second object.
+// Path conflict warning as the original: a serious warning over the preview, the slice is still exported. Shown when the
+// preview of the conflicting slice is shown; it goes by itself after SliceConflictSeconds (owner 2026-12-30) under the cards' rules
+// (a hover, an inactive window or a page over the scene restarts the countdown). Closed or gone, it stays away for that slice; each
+// plate's slice is remembered. "Jump to" goes to Prepare and selects the second object.
 public sealed partial class MainWindow
 {
     private const string SliceConflictTemplate =
         "Conflicts of G-code paths have been found at layer %d, Z = %.2lfmm. Please separate the conflicted objects farther (%s <-> %s).";
     private Border? sliceConflictBanner;
     private TextBlock? sliceConflictText;
-    private Guid? sliceConflictDismissedJob, shownConflictJob;
+    internal const int SliceConflictSeconds = 10;
+    private readonly HashSet<Guid?> sliceConflictDismissedJobs = [];
+    private Guid? shownConflictJob;
+    private Vela.Desktop.Notifications.TimedSlot? sliceConflictLife;
+    /// <summary>Test seam: the clock of the banner's countdown; null is the system clock.</summary>
+    internal Func<DateTime>? SliceConflictClock { get; set; }
     internal Border? SliceConflictBanner => sliceConflictBanner;
     internal TextBlock? SliceConflictBannerText => sliceConflictText;
     internal Button? SliceConflictDismissButton { get; private set; }
@@ -31,7 +38,7 @@ public sealed partial class MainWindow
         var dismiss = new Button { Name = "SliceConflictDismiss", Content = "×", FontSize = 18, Foreground = white, VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(6, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
         ToolTip.SetTip(dismiss, LocalText.Get("Close"));
-        dismiss.Click += (_, _) => { sliceConflictDismissedJob = shownConflictJob; if (sliceConflictBanner is not null) sliceConflictBanner.IsVisible = false; };
+        dismiss.Click += (_, _) => DismissSliceConflict();
         SliceConflictDismissButton = dismiss;
         var jump = new Button { Name = "SliceConflictJump", Content = LocalText.Get("Jump to"), IsVisible = false, FontSize = 14,
             HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
@@ -49,7 +56,17 @@ public sealed partial class MainWindow
         sliceConflictBanner = new Border { Name = "SliceConflictBanner", Child = row, IsVisible = false, BorderThickness = new Thickness(1),
             Background = orange, BorderBrush = orange, CornerRadius = new CornerRadius(4), Width = Vela.Desktop.Notifications.NotificationStackView.CardWidth,
             BoxShadow = BoxShadows.Parse("0 1 4 0 #33000000") };
+        sliceConflictLife = new Vela.Desktop.Notifications.TimedSlot(SliceConflictSeconds, () => SliceConflictClock?.Invoke() ?? DateTime.UtcNow);
+        sliceConflictLife.Expired += DismissSliceConflict;
         return sliceConflictBanner;
+    }
+
+    // Closed with the button or faded out: hidden for that slice.
+    private void DismissSliceConflict()
+    {
+        sliceConflictDismissedJobs.Add(shownConflictJob);
+        sliceConflictLife?.Stop();
+        if (sliceConflictBanner is not null) { sliceConflictBanner.IsVisible = false; sliceConflictBanner.Opacity = 1; }
     }
 
     // Prepare tab, then the object's row is selected (every instance).
@@ -87,7 +104,7 @@ public sealed partial class MainWindow
     internal void ApplySliceConflict(bool previewMode, Guid? job, SliceConflict? conflict)
     {
         if (sliceConflictBanner is null || sliceConflictText is null) return;
-        var show = !closing && previewMode && conflict is not null && sliceConflictDismissedJob != job;
+        var show = !closing && previewMode && conflict is not null && !sliceConflictDismissedJobs.Contains(job);
         if (show) sliceConflictText.Text = FormatSliceConflict(conflict!);
         sliceConflictObject = show && conflict!.Object2Index is { } index && index < ObjectListRows(editor.Document.Snapshot().Geometry?.Json).Count(x => x.VolumeIndex < 0)
             ? index : -1;
@@ -99,7 +116,11 @@ public sealed partial class MainWindow
         }
         // A serious warning hides the slicing progress card.
         if (show && !sliceConflictBanner.IsVisible) SlicingProgressCard.Hide();
+        var appears = show && (!sliceConflictBanner.IsVisible || shownConflictJob != job);
         sliceConflictBanner.IsVisible = show;
         shownConflictJob = show ? job : null;
+        // Each time it appears it gets its full time; this runs on every refresh, so a banner that is already up keeps counting.
+        if (appears) { sliceConflictBanner.Opacity = 1; sliceConflictLife?.Start(); }
+        else if (!show) sliceConflictLife?.Stop();
     }
 }

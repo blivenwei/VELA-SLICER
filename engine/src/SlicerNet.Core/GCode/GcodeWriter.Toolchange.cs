@@ -996,10 +996,18 @@ internal sealed partial class GcodeWriter
     }
 
     /// <summary>
+    /// P8 回抽重叠兜底（<see cref="CheckRetractAdvance"/>）是否运行：只在严格模式（测试 / CI）。原版没有这项检查，生产不跑（负责人 2026-12-30，D-PERF-013）：
+    /// 它只读写出流、不改任何产物；生产中查出规划与写出不一致也只是出黄色提示后继续，而每次切片要为它把全文再解析一遍。
+    /// 不跑时本项的各条"不支持"（模板造成的不足、换刀窗口与对象片段内无法核算的写法）也随之不判，同原版。
+    /// </summary>
+    private static bool RetractAdvanceChecked => Pipeline.Warnings.SelfCheckWarnings.Strict;
+
+    /// <summary>
     /// P8 兜底：按写出文本逐行累计各耗材的全部 E 增量（M82 / M83 与 G92 E 跟踪，见 <see cref="EAdvanceScan"/>；行的耗材取 <see cref="GcStreamLine.Tool"/>；料架起挤不带 E
     /// 字、不计），第 k 次换出（第 3 步之前）时取 c_k。
     /// Δ_k = c_k − c_{k−1} &lt; r_tc 时：扣掉模板行的 E 后满足 → 不支持 <c>TOOLCHANGE_RETRACT_OVERLAP</c>（退出码 3）；否则 P7t 规划与写出不一致：严格模式（测试 /
     /// CI）内部错误（70），生产出黄色 <c>E-SELFCHECK.retract_overlap</c> 后继续。
+    /// 只在 <see cref="RetractAdvanceChecked"/> 为真时运行；因此其中"生产"一支眼下走不到，留到本项去留定案时一并处理。
     /// </summary>
     private void CheckRetractAdvance()
     {
@@ -2517,6 +2525,11 @@ internal sealed partial class GcodeWriter
     /// <summary>流水时每写完一层调用：按计划顺序解析可解析的预热，再交出新定稿的行。</summary>
     private void StreamLayerDone()
     {
+        if (BacktraceAhead is { } ahead && BacktraceAheadPossible)
+        {
+            ahead.Publish(Stream, Stream.Lines.Count); // 预热回扫计时提前：到此为止的行在温度解析之前不再改写（改了汇合时核对得出）
+        }
+
         if (!Streaming || _streamBroken)
         {
             return;

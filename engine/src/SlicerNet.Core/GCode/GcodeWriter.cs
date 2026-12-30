@@ -841,8 +841,12 @@ internal sealed partial class GcodeWriter
         }
 
         ResolveTemperatures();
-        tail?.At(TailMidpoint);
-        CheckRetractAdvance();
+        if (RetractAdvanceChecked)
+        {
+            tail?.At(TailMidpoint);
+            CheckRetractAdvance();
+        }
+
         CheckExtruderAreas();
         if (!DeferExitOrderCheck)
         {
@@ -871,6 +875,12 @@ internal sealed partial class GcodeWriter
     /// 流水是否生效：挂了观察者，且全局与各物体设置都不做风扇提前、不做压力均衡、不做自适应压力提前（三者都在写完全部层之后整体改行，并须在温度解析之前看到流）。
     /// 生效时温度解析在写出过程中按计划顺序增量进行（ResolvePending），结果与写完后统一解析相同。
     /// </summary>
+    /// <summary>预热回扫计时的提前（<see cref="Estimate.BacktraceAhead"/>）：每写完一层交出到此为止的行，温度解析处由 <see cref="BacktraceTimer"/> 汇合。</summary>
+    internal Estimate.BacktraceAhead? BacktraceAhead { get; set; }
+
+    /// <summary>写完全部层之后是否不再回头改行：风扇提前、压力均衡、自适应压力提前都会改，打开任何一项时不提前计时（汇合时核对不过，白算一遍）。</summary>
+    internal bool BacktraceAheadPossible => !FanMoverPossible && !(_s.ExtrusionRateSlope > 0) && !AdaptivePaPossible;
+
     internal bool Streaming => StreamObserver is not null && !FanMoverPossible && !(_s.ExtrusionRateSlope > 0) && !AdaptivePaPossible;
 
     private bool FanMoverPossible =>

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using SlicerNet.Core.Geo;
@@ -11,14 +10,12 @@ using SlicerNet.Core.Slicing;
 namespace SlicerNet.Core.Support;
 
 /// <summary>
-/// 有机树支撑的整盘装配：逐物体逐复用组做检测、体积、生长、成形与组装（参照实例坐标），平移到组内各实例，再做跨实例检查
-/// （命中按 <c>SUPPORT_CROSS_INSTANCE_OVERLAP</c> 拒切，不回退）。<see cref="SupportStage.Execute"/>
+/// 有机树支撑的整盘装配：逐物体逐复用组做检测、体积、生长、成形与组装（参照实例坐标），平移到组内各实例，再记下两个实例的支撑 / 筏
+/// 压叠的第一处（不拒切，由写出前的路径冲突检查按严重警告报出）。<see cref="SupportStage.Execute"/>
 /// 不调用本类（<see cref="SupportStage.GenerationReleased"/> 为 false），生产作业的输出不变。
 /// </summary>
 internal static class OrganicSupport
 {
-    internal const string CrossInstanceCode = "SUPPORT_CROSS_INSTANCE_OVERLAP";
-
     /// <summary>一个物体的设置（物体不开支撑时调用方返回 null）。<see cref="Paths"/> 为出线设置（null 时不出线、只做 S5）。</summary>
     internal sealed record ObjectSettings(OverhangDetectionSettings Detection, OrganicSupportSettings Support)
     {
@@ -30,7 +27,7 @@ internal static class OrganicSupport
         public long RaftGapStepNm { get; init; }
     }
 
-    /// <summary>整盘：<paramref name="settingsFor"/> 给出各物体的设置（不开支撑为 null）。失败或取消时抛出、不返回部分结果；断言失败为内部错误（70）；跨实例重叠为 <c>E-SAFETY-REJECT</c>。
+    /// <summary>整盘：<paramref name="settingsFor"/> 给出各物体的设置（不开支撑为 null）。失败或取消时抛出、不返回部分结果；断言失败为内部错误（70）；跨实例压叠不拒切。
     /// </summary>
     internal static OrganicSupportResult BuildPlate(
         SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, Func<ObjectIndex, ObjectSettings?> settingsFor, ModelVolumeEnvironment env, ParallelOptions parallel,
@@ -78,7 +75,7 @@ internal static class OrganicSupport
             AddCopies(b.Group, gs.Layers, feet, instances, footprints);
         }
 
-        SupportPlan placed = Place(p3, p4, env, instances, footprints, parallel.CancellationToken);
+        SupportPlan placed = Place(instances, footprints, parallel.CancellationToken);
         var reports = new List<OrganicSupportReport>(groups.Count);
         foreach ((ObjectIndex o, InstanceIndex i, GroupSupport g) in ModelVolumeAssembly.PerObject(groups, static g => g.Group))
         {
@@ -123,8 +120,7 @@ internal static class OrganicSupport
     }
 
     internal static SupportPlan Place(
-        SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, ModelVolumeEnvironment env, List<InstanceSupport> instances,
-        Dictionary<(int Obj, int Inst), List<(SupportLayer Layer, PolygonSet Foot)>> footprints, CancellationToken ct)
+        List<InstanceSupport> instances, Dictionary<(int Obj, int Inst), List<(SupportLayer Layer, PolygonSet Foot)>> footprints, CancellationToken ct)
     {
         Collections.StableSort.Sort(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(instances), Comparer<InstanceSupport>.Create(static (a, b) =>
         {
@@ -132,8 +128,7 @@ internal static class OrganicSupport
             return c != 0 ? c : a.Instance.CompareTo(b.Instance);
         }));
 
-        CrossSupportOverlapAt? overlap = CrossInstanceCheck(p3, p4, env, footprints, ct);
-        return new SupportPlan(instances) { CrossSupportOverlap = overlap };
+        return new SupportPlan(instances) { CrossSupportOverlap = FirstSupportOverlap(footprints, ct) };
     }
 
     /// <summary>一个复用组：S2 检测、S3 体积、S4 生长（含 (b) 不满足时改落床）、S5 成形与组装。参照实例没有可打印层或没有悬垂时 null。</summary>
@@ -455,32 +450,29 @@ internal static class OrganicSupport
     }
 
     /// <summary>
-    /// 跨实例检查（独立兜底，<c>SUPPORT_CROSS_INSTANCE_OVERLAP</c>）：逐层，每个实例 i 的支撑出线足迹与同盘其他每个实例 j 的物体截面（补偿前 / XY 补偿 / 最终补偿之并，偏严）
-    /// 与支撑出线足迹（Z 重叠的层）按 5 µm 容差判相交，两个方向都查。压到物体截面：取第一处命中，拒切、不回退。
-    /// 只压到对方的支撑或筏（S-SUP-002 0.2p 6.6，Q-0361 负责人 12-15 选 A，照原版）：不拒切，返回第一处，由 P7c 发原版的路径冲突严重警告；
-    /// 原版的支撑与筏按物体各自生成、互不避让〔OrcaSlicer 2.5.2 Support/TreeModelVolumes.cpp 68–140、TreeSupport3D.cpp 3669〕，照样出件，只报冲突〔GCode/ConflictChecker.cpp〕。
-    /// 物体 brim 本趟不查（由 <see cref="Brim.BrimStage"/> 按实际 brim 圈足迹复查）。S5 的足迹为出线前的估计；S6 须在 P8 写出前按实际路径重做本检查。
+    /// 两个实例的支撑 / 筏压叠的第一处：逐层（按 Z 升序，同 Z 按实例升序），每个实例 i 的支撑出线足迹与同盘其他每个实例 j（升序）的支撑出线足迹
+    /// （Z 重叠的层）按 5 µm 容差判相交。不拒切，返回第一处，由 P7c 发路径冲突严重警告；没有时 null。
+    /// 支撑压到其他实例的物体截面不在这里判：写出前的路径冲突检查按实际路径报出，照常出件。
     /// </summary>
-    private static CrossSupportOverlapAt? CrossInstanceCheck(
-        SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, ModelVolumeEnvironment env,
-        Dictionary<(int Obj, int Inst), List<(SupportLayer Layer, PolygonSet Foot)>> footprints, CancellationToken ct)
+    private static CrossSupportOverlapAt? FirstSupportOverlap(Dictionary<(int Obj, int Inst), List<(SupportLayer Layer, PolygonSet Foot)>> footprints, CancellationToken ct)
     {
-        if (footprints.Count == 0)
+        if (footprints.Count < 2)
         {
             return null;
         }
 
-        CrossSupportOverlapAt? supportOverlap = null;
-        List<ObstacleInstance> others = ModelVolumeAssembly.AllInstances(p3, p4, env, ct);
+        var owners = new List<(int Obj, int Inst)>(footprints.Count);
         var order = new List<(long Z, int Obj, int Inst, int Index)>();
         foreach (((int o, int i), List<(SupportLayer Layer, PolygonSet Foot)> feet) in footprints)
         {
+            owners.Add((o, i));
             for (int k = 0; k < feet.Count; k++)
             {
                 order.Add((feet[k].Layer.PrintZNm, o, i, k));
             }
         }
 
+        Collections.StableSort.Sort(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(owners));
         Collections.StableSort.Sort(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(order));
         foreach ((long _, int o, int i, int k) in order)
         {
@@ -493,79 +485,48 @@ internal static class OrganicSupport
 
             long top = layer.PrintZNm, bottom = layer.PrintZNm - layer.ZSpanNm;
             BoundingBox2 fb = TreeGeometry.Box(foot);
-            foreach (ObstacleInstance m in others)
+            foreach ((int mo, int mi) in owners)
             {
-                if (m.ObjectIndex.Value == o && m.Instance.Value == i)
+                if (mo == o && mi == i)
                 {
                     continue;
                 }
 
-                var sections = new List<PolygonSet>();
-                foreach (ObstacleLayer ol in m.Layers)
-                {
-                    if (ol.BottomNm < top && ol.TopNm > bottom)
-                    {
-                        sections.AddRange(ol.Areas);
-                    }
-                }
-
                 var supports = new List<PolygonSet>();
-                if (footprints.TryGetValue((m.ObjectIndex.Value, m.Instance.Value), out List<(SupportLayer Layer, PolygonSet Foot)>? theirs))
+                foreach ((SupportLayer tl, PolygonSet tf) in footprints[(mo, mi)])
                 {
-                    foreach ((SupportLayer tl, PolygonSet tf) in theirs)
+                    if (tl.PrintZNm - tl.ZSpanNm < top && tl.PrintZNm > bottom && tf.Count > 0)
                     {
-                        if (tl.PrintZNm - tl.ZSpanNm < top && tl.PrintZNm > bottom && tf.Count > 0)
-                        {
-                            supports.Add(tf);
-                        }
+                        supports.Add(tf);
                     }
                 }
 
-                // 压到对方物体截面：拒切（不变）。
-                if (Hits(foot, fb, sections, ct) is { } hit)
+                if (Overlaps(foot, fb, supports, ct))
                 {
-                    BoundingBox2 hb = TreeGeometry.Box(hit.Count > 0 ? hit : foot);
-                    var center = new Point2((hb.Min.X + hb.Max.X) / 2, (hb.Min.Y + hb.Max.Y) / 2);
-                    throw Reject(new ObjectIndex(o), new InstanceIndex(i), layer.ObjectLayer, center, env.Objects.Translation);
-                }
-
-                // 只压到对方的支撑或筏：照原版照切，记第一处（按 Z 升序检查，先查到的即最低），由 P7c 发严重警告。
-                if (supportOverlap is null && Hits(foot, fb, supports, ct) is not null)
-                {
-                    supportOverlap = new CrossSupportOverlapAt(o, i, m.ObjectIndex.Value, m.Instance.Value, bottom, top);
+                    return new CrossSupportOverlapAt(o, i, mo, mi, bottom, top);
                 }
             }
         }
 
-        return supportOverlap;
+        return null;
     }
 
-    /// <summary><paramref name="foot"/> 与 <paramref name="parts"/> 之并超出 5 µm 容差相交时返回交集（可能为空集，调用方取足迹框），否则 null。</summary>
-    private static PolygonSet? Hits(PolygonSet foot, BoundingBox2 fb, List<PolygonSet> parts, CancellationToken ct)
+    /// <summary><paramref name="foot"/> 与 <paramref name="parts"/> 之并是否超出 5 µm 容差相交。</summary>
+    private static bool Overlaps(PolygonSet foot, BoundingBox2 fb, List<PolygonSet> parts, CancellationToken ct)
     {
         if (parts.Count == 0)
         {
-            return null;
+            return false;
         }
 
         PolygonSet x = new SupportGeo(null, ct).Union(parts);
         BoundingBox2 xb = TreeGeometry.Box(x);
         if (xb.IsEmpty || fb.Max.X < xb.Min.X || xb.Max.X < fb.Min.X || fb.Max.Y < xb.Min.Y || xb.Max.Y < fb.Min.Y)
         {
-            return null;
+            return false;
         }
 
-        return RegionChecks.OverlapsBeyondTolerance(foot, x, OrganicSupportSettings.OverlapToleranceNm) ? new SupportGeo(null, ct).Intersect(foot, x) : null;
-    }
-
-    /// <summary>跨实例重叠的安全拒绝（值写作 <c>layer &lt;n&gt; at (&lt;x&gt;, &lt;y&gt;)</c>：n 为物体层号 + 1，x、y 为命中处包围盒中心的盘面坐标，mm 两位小数；提示无参数）。</summary>
-    internal static PipelineFailureException Reject(ObjectIndex obj, InstanceIndex inst, int objectLayer, Point2 center, TaskTranslation translation)
-    {
-        Point2 bed = translation.ToBed(center);
-        string value = "layer " + (objectLayer + 1).ToString(CultureInfo.InvariantCulture) + " at (" + Walls.WallFootprint.Mm(bed.X) + ", " + Walls.WallFootprint.Mm(bed.Y) + ")";
-        SafetyHint hint = SafetyHints.Build(SafetyHints.SupportCrossInstanceOverlap, new Dictionary<string, string>(StringComparer.Ordinal));
-        SupportReason reason = SupportReason.Of("dynamic", CrossInstanceCode, value, CrossInstanceCode) with { Hint = hint };
-        return PipelineFailureException.Unsupported(PipelineRun.SafetyRejectCode, reason, new Pipeline.Warnings.WarningLocation(obj, null, inst));
+        return RegionChecks.OverlapsBeyondTolerance(foot, x, OrganicSupportSettings.OverlapToleranceNm);
     }
 
     /// <summary>区域平移（规范形式在平移下不变：各环起点仍为字典序最小顶点）。</summary>

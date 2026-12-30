@@ -113,14 +113,7 @@ public sealed partial class SceneViewport
             {
                 if (layers[m] != 1 || first[m + 1] <= first[m]) continue;
                 if (PreviewHides(preview, m)) continue;
-                // volumes_to_render: the box's farthest-forward view z (larger is nearer the eye); far ones first.
-                var depth = float.NegativeInfinity;
-                if (ShownBounds(m, withOffset: true) is { } box)
-                    foreach (var x in new[] { box.Minimum.X, box.Maximum.X })
-                    foreach (var y in new[] { box.Minimum.Y, box.Maximum.Y })
-                    foreach (var z in new[] { box.Minimum.Z, box.Maximum.Z })
-                        depth = MathF.Max(depth, Vector3.Transform(new Vector3(x, y, z), view).Z);
-                order.Add((m, depth));
+                order.Add((m, NearestDepth(m, view)));   // far ones first
             }
         }
         if (order.Count == 0) return;

@@ -52,12 +52,52 @@ internal static class WorkerCustomGcodes
         w.WriteEndArray();
     }
 
+    /// <summary>
+    /// 流中是否出现 <c>;PAUSE_PRINT</c> 或 <c>;CUSTOM_GCODE</c> 的字节序列（不论在行内何处；标记行是它的特例，所以不出现即没有标记行）。
+    /// 出件按 UTF-8 读，ASCII 字节不会出现在多字节序列里，按字节找与按字符找等价。每次读 <paramref name="bufferSize"/> 字节，相邻两块之间留"最长标记减一"的重叠。
+    /// </summary>
+    internal static bool HasMarker(Stream stream, int bufferSize)
+    {
+        ReadOnlySpan<byte> pause = ";PAUSE_PRINT"u8;
+        ReadOnlySpan<byte> custom = ";CUSTOM_GCODE"u8;
+        int keep = Math.Max(pause.Length, custom.Length) - 1;
+        byte[] buffer = new byte[Math.Max(bufferSize, 1) + keep];
+        int have = 0;
+        while (true)
+        {
+            int n = stream.Read(buffer, have, buffer.Length - have);
+            if (n <= 0)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<byte> window = buffer.AsSpan(0, have + n);
+            if (window.IndexOf(pause) >= 0 || window.IndexOf(custom) >= 0)
+            {
+                return true;
+            }
+
+            int tail = Math.Min(keep, window.Length);
+            window[^tail..].CopyTo(buffer);
+            have = tail;
+        }
+    }
+
     internal static List<(int Type, int Extruder, double PrintZ)> Read(string gcodePath, int filamentCount, double zOffset)
     {
         var items = new List<(int Type, int Extruder, double PrintZ)>();
         if (!File.Exists(gcodePath))
         {
             return items;
+        }
+
+        // 条目只在标记行产生。两个标记的字节序列在全文都不出现时（绝大多数出件）结果必为空，不必逐行读位置（D-PERF-014）。
+        using (var probe = new FileStream(gcodePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan))
+        {
+            if (!HasMarker(probe, 1 << 20))
+            {
+                return items;
+            }
         }
 
         bool relative = false, relativeE = false, wiping = false;

@@ -30,6 +30,10 @@ public sealed class NotificationStackView : StackPanel
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private bool preview;
     private bool presentationActive = true;
+    private TimedSlot? timedLife;
+    private Control? timedControl;
+    /// <summary>True while another page of the window covers the scene: nothing counts down behind it.</summary>
+    public Func<bool>? Covered { get; set; }
     public bool PresentationActive
     {
         get => presentationActive;
@@ -38,7 +42,7 @@ public sealed class NotificationStackView : StackPanel
             if (presentationActive == value) return;
             presentationActive = value;
             if (!value) timer.Stop();
-            else { center.Hovered(); Refresh(); RefreshProgress(); }   // nothing was drawn meanwhile: every countdown starts now
+            else { center.Hovered(); timedLife?.Hovered(); Refresh(); RefreshProgress(); }   // nothing was drawn meanwhile: every countdown starts now
         }
     }
 
@@ -59,9 +63,17 @@ public sealed class NotificationStackView : StackPanel
         tips.Changed += RefreshProgress;
         timer.Tick += (_, _) => Tick();
         // A hovered notification restarts every countdown.
-        PointerEntered += (_, _) => { center.Hovered(); progress.Hovered(); UpdateOpacities(); StartTimer(); };
+        PointerEntered += (_, _) => { center.Hovered(); progress.Hovered(); timedLife?.Hovered(); UpdateOpacities(); StartTimer(); };
         DetachedFromVisualTree += (_, _) => timer.Stop();
         Refresh(); RefreshProgress();
+    }
+
+    /// <summary>A control inside the serious-warning slot that goes by itself (the path-conflict warning): the stack's timer counts
+    /// <paramref name="life"/> down under the cards' rules and fades <paramref name="control"/> out.</summary>
+    public void AttachTimed(TimedSlot life, Control control)
+    {
+        timedLife = life; timedControl = control;
+        life.Started += () => { UpdateOpacities(); StartTimer(); };
     }
 
     public bool PreviewMode
@@ -83,15 +95,16 @@ public sealed class NotificationStackView : StackPanel
     private void StartTimer()
     {
         if (!presentationActive) return;
-        if (center.Counting(preview) || progress.State is SlicingProgressState.Cancelled or SlicingProgressState.Completed) timer.Start();
+        if (center.Counting(preview) || timedLife is { Counting: true } || progress.State is SlicingProgressState.Cancelled or SlicingProgressState.Completed) timer.Start();
     }
 
     private void Tick()
     {
         if (!presentationActive) { timer.Stop(); return; }
-        if (IsPointerOver) { center.Hovered(); progress.Hovered(); }   // a card is not taken away while it is read
-        else if (TopLevel.GetTopLevel(this) is Window { IsActive: false }) center.Hovered();   // nor while the user is elsewhere: a slice takes minutes
-        var counting = center.Tick(preview) | progress.Tick();
+        if (IsPointerOver) { center.Hovered(); progress.Hovered(); timedLife?.Hovered(); }   // a card is not taken away while it is read
+        // nor while the user is elsewhere (a slice takes minutes) or another page covers the scene
+        else if (Covered?.Invoke() == true || TopLevel.GetTopLevel(this) is Window { IsActive: false }) { center.Hovered(); timedLife?.Hovered(); }
+        var counting = center.Tick(preview) | progress.Tick() | (timedLife?.Tick() ?? false);
         UpdateOpacities();
         if (!counting) timer.Stop();
     }
@@ -102,6 +115,7 @@ public sealed class NotificationStackView : StackPanel
         foreach (var card in errors.Children.Concat(cards.Children).OfType<Border>())
             if (card.Tag is Notification n) card.Opacity = center.Opacity(n);
         progressCard.Opacity = progress.Opacity;
+        if (timedLife is not null && timedControl is not null) timedControl.Opacity = timedLife.Opacity;
     }
 
     private Control Card(Notification notification)

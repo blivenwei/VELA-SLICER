@@ -258,7 +258,7 @@ internal static class WorkspaceCommands
         if (!window!.IsPresentationActive) return CliContext.Refused(ErrorCode.Cancelled, "session_inactive", "The session is not the tab in front; the window shows another project.");
         var deadline = DateTime.UtcNow + wait;
         var state = window.CliViewState;
-        while (window.IsPreviewMode && !window.CliToolpathsDrawn)
+        while (window.IsPreviewMode && !window.CliPreviewDrawn)
         {
             if (DateTime.UtcNow > deadline || CliHost.Stopping.IsCompleted) return CliReply.Failure(CliExit.Busy, ErrorCode.Busy, "preview_not_drawn", "The toolpaths are not on screen yet.");
             await Task.Delay(50);

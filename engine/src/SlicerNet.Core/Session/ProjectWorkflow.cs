@@ -527,7 +527,7 @@ public static class ProjectWorkflow
                 (done, _) => progress(5 + (((v * 80) + (Math.Clamp(done, 0, 98) * 80 / 100)) / Math.Max(1, visits))),
                 // 本盘存储的成员都参加，盘外的也算。
                 [.. local.Objects.Select(o => new int?[o.Instances.Length].Select(_ => (int?)0).ToArray())],
-                PlateLayout.MaxPlates - plates.Count + 1);
+                PlateLayout.MaxPlates - plates.Count + 1, cancel);
             cancel.ThrowIfCancellationRequested();
             JsonObject report = JsonNode.Parse(localReport)!.AsObject();
             JsonArray localItems = report["items"]!.AsArray();

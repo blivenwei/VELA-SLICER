@@ -13,9 +13,6 @@ public static class SafetyHints
     /// <summary>裙边越出可打印区或进入停靠区（<c>SKIRT_OUT_OF_BOUNDS</c>）：无参数。</summary>
     public const string SkirtOutOfBounds = "hint.safety_reject.skirt_out_of_bounds";
 
-    /// <summary>支撑与同盘其他实例重叠（<c>SUPPORT_CROSS_INSTANCE_OVERLAP</c>）：无参数。</summary>
-    public const string SupportCrossInstanceOverlap = "hint.safety_reject.support_cross_instance_overlap";
-
     /// <summary>
     /// 模板写的加速度高于固件上限或不能核实（<c>TEMPLATE_ACCEL_OVER_LIMIT</c>）：
     /// 参数 <c>template</c>（模板键）、<c>value</c>（<c>ACCEL</c> 原文）、<c>limit</c>（K_a，mm/s²）。
@@ -52,7 +49,7 @@ public static class SafetyHints
     /// <summary>逐件打印、物体层网格不同且开防风墙（<c>SEQ_DRAFT_SHIELD_ENCLOSED</c>）：无参数。</summary>
     public const string SeqDraftShieldEnclosed = "hint.safety_reject.seq_draft_shield_enclosed";
 
-    public static IReadOnlyList<string> Keys { get; } = [SkirtOutOfBounds, SupportCrossInstanceOverlap, TemplateAccelOverLimit, SeqPrintClearance, WrappingAreaClearance, ExtruderAreaPart, ExtruderAreaGcode, NozzleCountManualRemap, RaftSublayerInterfaceSlot, RaftClassicOneLayerZeroGap, SingleExtruderMultiMaterial, TimelapseInlineMotion, SeqDraftShieldEnclosed];
+    public static IReadOnlyList<string> Keys { get; } = [SkirtOutOfBounds, TemplateAccelOverLimit, SeqPrintClearance, WrappingAreaClearance, ExtruderAreaPart, ExtruderAreaGcode, NozzleCountManualRemap, RaftSublayerInterfaceSlot, RaftClassicOneLayerZeroGap, SingleExtruderMultiMaterial, TimelapseInlineMotion, SeqDraftShieldEnclosed];
 
     public static SafetyHint Build(string key, IReadOnlyDictionary<string, string> parameters)
     {

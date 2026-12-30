@@ -116,7 +116,7 @@ public sealed class PathConflictStage : StageBody
     }
 
     /// <summary>
-    /// 顺序归并：安全类失败（E-SAFETY-REJECT，预留给 SUPPORT_CROSS_INSTANCE_OVERLAP；现为单元捕获到的同类别异常）取最小键；
+    /// 顺序归并：安全类失败（E-SAFETY-REJECT：单元捕获到的同类别异常）取最小键；
     /// 其余捕获的失败按（键，类别）取一条，保留原类别与代码；都没有时返回第一处冲突（不再抛错），没有冲突返回 null。
     /// </summary>
     internal static ConflictFound? Merge(IReadOnlyList<LayerCheckResult> results, ObjectTable objects, OutputLayerPlan output)
@@ -279,7 +279,7 @@ public sealed class PathConflictStage : StageBody
             boxes.Add(b);
         }
 
-        // 安全成员 SUPPORT_CROSS_INSTANCE_OVERLAP 预留（随有机树实现）；之后本检查：按（A，B）升序取第一处。
+        // 按（A，B）升序取第一处。
         PathOwner[] all = [.. owners];
         for (int i = 0; i < all.Length; i++)
         {

@@ -785,9 +785,10 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
             gl.FramebufferRenderbuffer(0x8D40, 0x8D00, 0x8D41, depthBuffer);
             depthWidth = width; depthHeight = height;
         }
-        // the prepare view draws multisampled (Lix's 4 samples) and resolves into fb at the end; the toolpath preview and
-        // the blank self-check draw into fb directly
-        var target = showToolpaths || SelfCheckBlank ? fb : BeginMsaa(gl, fb, width, height);
+        // the prepare view and the preview's shells draw multisampled (Lix's 4 samples) and resolve into fb at the end; the toolpath
+        // preview (one that is loading included) and the blank self-check draw into fb directly
+        var shells = ShellsShown;
+        var target = showToolpaths && !(shells && previewRequest is null) || SelfCheckBlank ? fb : BeginMsaa(gl, fb, width, height);
         gl.ClearDepth(1);
         gl.Clear(0x4000 | 0x0100);
         gl.Enable(0x0B71);
@@ -837,24 +838,21 @@ public sealed partial class SceneViewport : OpenGlControlBase, Avalonia.Renderin
         if (!bedView.AfterOpaqueScene || showToolpaths) RenderBed(gl, back * pathCamera, back * pathView, bedView);
         if (showToolpaths)
         {
+            if (shells)
+            {
+                try { RenderShells(gl, view * projection, view); }
+                catch (Exception ex) { RenderError?.Invoke(ex.Message); }
+            }
             try { RenderPreview(gl, pathFrame.View, projection, !presenting); }
             catch (Exception ex) { RenderError?.Invoke(ex.Message); }
             try { RenderToolhead(gl, pathCamera, pathView, presenting); }
             catch (Exception ex) { RenderError?.Invoke(ex.Message); }
             gl.BindVertexArray(0); gl.UseProgram(0); gl.Disable(0x0B71); gl.BindBuffer(0x8892, 0);
+            if (shells) OpaqueFrame(gl);
+            EndMsaa(gl, target, fb, width, height);
             return;
         }
-        gl.BindVertexArray(vertexArray);
-        if (dirty)
-        {
-            var ranges = new int[scene.Count + 1];
-            var vertices = SceneVertices(ranges);
-            UploadSceneVertices(gl, vertices, ranges);
-            dirty = false;
-        }
-        else ContinueSceneUpload(gl);   // a large buffer is written over frames
-        gl.BindBuffer(0x8892, vertexBuffer);
-        BindPackedSceneLayout(gl);
+        PrepareSceneBuffer(gl);
         // the occlusion maps are drawn once per scene: not from a buffer still being written
         if (sceneUpload is null) RenderDecalOcclusion(gl, shaderPrefix, width, height);   // the stale occlusion maps, before the scene program draws
         var matrix = view * projection;

@@ -6,7 +6,8 @@
     <RootNamespace>SlicerNet.Cli</RootNamespace>
     <PublishAot>true</PublishAot>
     <ServerGarbageCollection>true</ServerGarbageCollection>
-    <!-- 并发 GC / DATAS 开关待 X-SYS-003 E3 实验后以 ADR 决定，此处保持默认。 -->
+    <!-- 服务器 GC 的"按应用大小自适应"保持运行时默认（开）：关掉后空闲机器上切片时间没有可测的差别，峰值内存却接近翻倍
+         （负责人 2026-12-30"自适应开开省内存"，ADR-005 0.4 决定第 2 条）。并发 GC 同样保持默认。 -->
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
     <StackTraceSupport>true</StackTraceSupport>

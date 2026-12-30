@@ -115,6 +115,9 @@ public sealed partial class MainWindow
     /// <summary>The preview's toolpaths are on screen: the WebGPU layer shows a frame of the current load (when that layer is in use).</summary>
     internal bool CliToolpathsDrawn => webGpuLayer is not { Available: true } || webGpuLayer.Presenting;
 
+    /// <summary>The preview page shows what it has: the toolpaths, or the models of a plate that has none.</summary>
+    internal bool CliPreviewDrawn => CliToolpathsDrawn || !busy && editor.CurrentPreview is null && viewport.ShellMeshCount > 0;
+
     internal Avalonia.Controls.Window CliShownWindow => presentationOwner ?? this;   // the tab window, also while a dialog it owns is open
     internal int SlotCountForCli => FilamentSlots.Count(editor.Document.Snapshot().ConfigurationJson);
 
@@ -130,7 +133,7 @@ public sealed partial class MainWindow
         var deadline = DateTime.UtcNow + timeout;
         var state = CliViewState;
         if (IsPreviewMode)
-            while (!CliToolpathsDrawn)
+            while (!CliPreviewDrawn)
             {
                 if (DateTime.UtcNow > deadline || Cli.CliHost.Stopping.IsCompleted) return new(ErrorCode.Busy, null, "preview_not_drawn");
                 await Task.Delay(50);

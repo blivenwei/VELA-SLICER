@@ -183,13 +183,9 @@ public sealed partial class MainWindow
         ToolTip.SetTip(name, row.Name);
         nameCell.Children.Add(name);
         AddAt(grid, new Panel { Children = { nameCell }, ClipToBounds = true }, column: 1);
-        // a double-click on the name edits it in place (as the generic wxDataViewCtrl; Bambu does not frame the object)
-        name.DoubleTapped += (_, e) =>
-        {
-            if (IsPreviewMode || row.TextPart is not null) return;
-            e.Handled = true;
-            BeginObjectTreeRename(grid, row.Name, allowEmpty: false, text => RenameObjectFromListAsync(row.ObjectIndex, row.VolumeIndex, text));
-        };
+        if (row.TextPart is null)
+            RenamedByClick(name, () => TreeRowSelected(editor.Selection, grid.Name!) && (part ? editor.Selection.Items.Length : editor.Selection.Objects.Count) == 1,
+                () => BeginObjectTreeRename(grid, row.Name, allowEmpty: false, text => RenameObjectFromListAsync(row.ObjectIndex, row.VolumeIndex, text)));
         var snapshot = editor.Document.Snapshot();
         if (!part)
         {
