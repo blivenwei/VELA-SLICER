@@ -22,6 +22,10 @@ internal sealed class DesktopDeviceRuntime : IAsyncDisposable
         internal Dictionary<Guid, TimeSpan> PollDemands { get; } = new();
         /// <summary>Follows the printer for the local print history (D-HOME-004).</summary>
         internal PrintHistoryFollower? History { get; set; }
+        /// <summary>Changes the head when one runs out, for a print sent with a chosen refill (D-DEV-007).</summary>
+        internal Vela.Application.Device.Control.HeadRefillFollower? Refill { get; set; }
+        /// <summary>Makes the head changes planned for the running print.</summary>
+        internal Vela.Application.Device.Control.HeadChangeRunner? Changes { get; set; }
     }
 
     internal Connection Acquire(PrinterAddress address, Func<PrinterAddress, IPrinterMonitor> monitors,
@@ -47,8 +51,28 @@ internal sealed class DesktopDeviceRuntime : IAsyncDisposable
             connections.Add(address.PrinterKey, connection);
             connection.History = new PrintHistoryFollower(monitor, MainWindow.PrintHistory,
                 MainWindow.PrinterAgents.For(address) is Vela.Application.Device.Agents.MoonrakerPrinterAgent);
+            connection.Refill = new(monitor, controller, MainWindow.HeadRefills, new RunningFile(address).SizeAsync);
+            var changes = connection.Changes = new(monitor, controller, MainWindow.HeadChanges, new RunningFile(address), connection.Refill);
+            // While something is planned the printer is watched closely, whatever the windows show.
+            var demand = Guid.NewGuid();
+            changes.Changed += () => SetPollDemand(connection, demand, changes.State is null ? null : TimeSpan.FromSeconds(1));
             monitor.Start();
             return connection;
+        }
+    }
+
+    private sealed class RunningFile(PrinterAddress address) : Vela.Application.Device.Control.IHeadChangeFiles
+    {
+        public async Task<long?> SizeAsync(string file, CancellationToken ct)
+        {
+            using var printer = MainWindow.PrinterAgents.For(address).CreateFileLookup(address);
+            return (await printer.FindFileAsync(file, ct).ConfigureAwait(false))?.Size;
+        }
+
+        public async Task<byte[]?> ReadAsync(string file, long offset, int count, CancellationToken ct)
+        {
+            using var printer = MainWindow.PrinterAgents.For(address).CreateFileLookup(address);
+            return await printer.ReadPieceAsync(file, offset, count, ct).ConfigureAwait(false);
         }
     }
 
@@ -92,6 +116,8 @@ internal sealed class DesktopDeviceRuntime : IAsyncDisposable
         foreach (var connection in connections.Values)
         {
             connection.History?.Dispose();
+            connection.Changes?.Dispose();
+            connection.Refill?.Dispose();
             try { connection.Controller.Dispose(); } catch (Exception ex) { failures.Add(ex); }
             try { await connection.Monitor.DisposeAsync().ConfigureAwait(false); } catch (Exception ex) { failures.Add(ex); }
         }

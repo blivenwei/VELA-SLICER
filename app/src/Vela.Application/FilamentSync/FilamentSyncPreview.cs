@@ -7,12 +7,14 @@ namespace Vela.Application.FilamentSync;
 /// 原模型 / 匹配后模型 pair and every mapping change reuse one render.</summary>
 public sealed class FilamentSlotRaster
 {
-    internal FilamentSlotRaster(int size, int supersample, short[] slots, float[] shades)
-    { Size = size; Supersample = supersample; Slots = slots; Shades = shades; }
+    internal FilamentSlotRaster(int size, int supersample, short[] slots, float[] shades, float[] heights)
+    { Size = size; Supersample = supersample; Slots = slots; Shades = shades; Heights = heights; }
     public int Size { get; }
     public int Supersample { get; }
     internal short[] Slots { get; }
     internal float[] Shades { get; }
+    /// <summary>Height above the bed of what a pixel shows, in mm.</summary>
+    internal float[] Heights { get; }
     public IReadOnlySet<int> VisibleSlots => Slots.Where(s => s >= 0).Select(s => (int)s).ToHashSet();
 }
 
@@ -33,6 +35,7 @@ public static class FilamentSyncPreview
         var n = checked(size * supersample);
         var slots = new short[n * n]; Array.Fill(slots, (short)-1);
         var shades = new float[n * n];
+        var heights = new float[n * n];
         var depth = new float[n * n]; Array.Fill(depth, float.PositiveInfinity);
         var forward = -ViewFrom;
         var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitZ));
@@ -48,7 +51,7 @@ public static class FilamentSyncPreview
                 minX = Math.Min(minX, x); maxX = Math.Max(maxX, x); minY = Math.Min(minY, y); maxY = Math.Max(maxY, y); minZ = Math.Min(minZ, z); maxZ = Math.Max(maxZ, z);
             }
         }
-        if (minX > maxX) return new(size, supersample, slots, shades);
+        if (minX > maxX) return new(size, supersample, slots, shades, heights);
         var extent = Math.Max(maxX - minX, maxY - minY);
         if (extent <= 0) extent = 1;
         var scale = n * 0.84f / extent;
@@ -77,7 +80,7 @@ public static class FilamentSyncPreview
                     var z = w0 * p0.Z + w1 * p1.Z + w2 * p2.Z - zBias;
                     var k = y * n + x;
                     if (z >= depth[k]) continue;
-                    depth[k] = z; slots[k] = (short)slot; shades[k] = shade;
+                    depth[k] = z; slots[k] = (short)slot; shades[k] = shade; heights[k] = w0 * a.Z + w1 * b.Z + w2 * c.Z;
                 }
         }
 
@@ -107,22 +110,18 @@ public static class FilamentSyncPreview
                             World(mesh.Transform, v[i2 * 3], v[i2 * 3 + 1], v[i2 * 3 + 2]), group.State - 1, bias);
                     }
                 }
-        return new(size, supersample, slots, shades);
+        return new(size, supersample, slots, shades, heights);
     }
 
     /// <summary>The raster in <paramref name="slotColours"/> (index = 0-based slot, "#RRGGBB"): straight-alpha BGRA, transparent
-    /// background. A slot without a colour keeps <paramref name="fallback"/>'s colour for it.</summary>
-    public static byte[] Colourize(FilamentSlotRaster raster, IReadOnlyList<string> slotColours, IReadOnlyList<string>? fallback = null)
+    /// background. A slot without a colour keeps <paramref name="fallback"/>'s colour for it. <paramref name="bands"/> (a print that
+    /// changes heads on the way): below each height in mm, from the bottom up, the colours it is printed with there.</summary>
+    public static byte[] Colourize(FilamentSlotRaster raster, IReadOnlyList<string> slotColours, IReadOnlyList<string>? fallback = null,
+        IReadOnlyList<(double Below, IReadOnlyList<string> Colours)>? bands = null)
     {
         var size = raster.Size; var s = raster.Supersample; var n = size * s;
-        var palette = new Vector3[Math.Max(slotColours.Count, fallback?.Count ?? 0) + 1];
-        for (var i = 0; i < palette.Length - 1; i++)
-        {
-            var hex = i < slotColours.Count && FilamentSlots.IsColour(slotColours[i]) ? slotColours[i] : fallback is not null && i < fallback.Count ? fallback[i] : FilamentSyncAlgorithm.DefaultColour;
-            var (r, g, b) = FilamentSyncAlgorithm.MainColour(hex);
-            palette[i] = new(r, g, b);
-        }
-        palette[^1] = new(0x26, 0xA6, 0x9A);
+        var palette = Palette(slotColours, fallback);
+        var below = (bands ?? []).Select(b => (b.Below, Colours: Palette(b.Colours, fallback))).ToArray();
         var output = new byte[size * size * 4];
         for (var y = 0; y < size; y++)
             for (var x = 0; x < size; x++)
@@ -134,7 +133,9 @@ public static class FilamentSyncPreview
                         var k = (y * s + sy) * n + x * s + sx;
                         var slot = raster.Slots[k];
                         if (slot < 0) continue;
-                        var c = palette[Math.Min(slot, palette.Length - 1)];
+                        var colours = palette;
+                        foreach (var band in below) if (raster.Heights[k] < band.Below) { colours = band.Colours; break; }
+                        var c = colours[Math.Min(slot, colours.Length - 1)];
                         var shade = raster.Shades[k];
                         var lit = c * shade + (new Vector3(255) - c) * MathF.Pow(Math.Max(0, shade - 0.8f) / 0.2f, 2) * 0.18f;
                         sum += lit; covered++;
@@ -146,6 +147,19 @@ public static class FilamentSyncPreview
                 output[o + 3] = (byte)(255 * covered / (s * s));
             }
         return output;
+    }
+
+    private static Vector3[] Palette(IReadOnlyList<string> slotColours, IReadOnlyList<string>? fallback)
+    {
+        var palette = new Vector3[Math.Max(slotColours.Count, fallback?.Count ?? 0) + 1];
+        for (var i = 0; i < palette.Length - 1; i++)
+        {
+            var hex = i < slotColours.Count && FilamentSlots.IsColour(slotColours[i]) ? slotColours[i] : fallback is not null && i < fallback.Count ? fallback[i] : FilamentSyncAlgorithm.DefaultColour;
+            var (r, g, b) = FilamentSyncAlgorithm.MainColour(hex);
+            palette[i] = new(r, g, b);
+        }
+        palette[^1] = new(0x26, 0xA6, 0x9A);
+        return palette;
     }
 
     // Row-major 3x4 part transform (MeshPicker.Transform).

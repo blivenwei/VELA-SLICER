@@ -281,6 +281,9 @@ public sealed record PrintPreferences(bool BedLevel, bool FlowCalibrate, bool Ti
     /// head the mapping starts to use later is calibrated too.</summary>
     public int SkippedCalibrationHeads { get; init; }
 
+    /// <summary>Which head goes on when one runs out; the default leaves it to the printer and changes none of its settings.</summary>
+    public Device.Control.RefillChoices Refill { get; init; }
+
     /// <summary>The heads to calibrate, of those the print uses (0-based).</summary>
     public int[] CalibratedHeads(IEnumerable<int> usedHeads) =>
         FlowCalibrate ? [.. usedHeads.Distinct().Where(h => (SkippedCalibrationHeads >> h & 1) == 0).Order()] : [];
@@ -398,7 +401,8 @@ public static class PrintStartCommands
 {
     /// <summary>Sent with printer.gcode.script before the upload: one <c>SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=f MAP_EXTRUDER=h</c>
     /// per mapped filament, <c>SET_PRINT_USED_EXTRUDERS EXTRUDERS=</c> the distinct heads, then <c>SET_PRINT_PREFERENCE KEY=k VALUE=0|1</c>
-    /// per switch. The U1 2.0 Klipper has no SET_PRINT_PREFERENCE and only answers "Unknown command"; the switches take effect
+    /// per switch, and only when the user chose the head that goes on after one ran out,
+    /// <c>SET_PRINT_PREFERENCES AUTO_REPLENISH_FILAMENT=0</c>: the app does that refill then. The U1 2.0 Klipper has no SET_PRINT_PREFERENCE and only answers "Unknown command"; the switches take effect
     /// through the start request.</summary>
     public static string PrePrintScript(IReadOnlyList<FilamentHead> map, PrintPreferences preferences)
     {
@@ -407,6 +411,7 @@ public static class PrintStartCommands
         foreach (var m in map) text.Append("SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=").Append(m.Filament.ToString(c)).Append(" MAP_EXTRUDER=").Append(m.Head.ToString(c)).Append('\n');
         if (map.Count > 0) text.Append("SET_PRINT_USED_EXTRUDERS EXTRUDERS=").Append(string.Join(",", map.Select(m => m.Head).Distinct().Select(h => h.ToString(c)))).Append('\n');
         text.Append(string.Join("\n", Switches(preferences).Select(s => "SET_PRINT_PREFERENCE KEY=" + s.Key + " VALUE=" + s.Value.ToString(c))));
+        if (preferences.Refill.AnyFor(map.Select(m => m.Head))) text.Append("\nSET_PRINT_PREFERENCES AUTO_REPLENISH_FILAMENT=0");
         return text.ToString();
     }
 

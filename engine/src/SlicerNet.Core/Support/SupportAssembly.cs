@@ -349,7 +349,7 @@ internal static partial class SupportAssembly
         /// <summary>
         /// 第 0 层（法兰外扩之后）：各用途减去物体 brim 区（原版对本物体〔Lix：SupportCommon.cpp〕）；基体按 <c>raft_first_layer_expansion</c> 分 max(5, ⌈外扩 / 首层线宽⌉)
         /// 步外扩（斜接），每步减去 物体首层 ⊕ 首层间隙（方接）；
-        /// 本引擎另减外部障碍（他实例 ⊕ xy、其 brim 估计、床外、停靠区、塔）与阻断区；法兰离本物体取首层间隙（可小于 xy_min），不再按碰撞区扣。
+        /// 本引擎另减外部障碍（床外、停靠区、塔）与阻断区；法兰离本物体取首层间隙（可小于 xy_min），不再按碰撞区扣。
         /// </summary>
         internal void Flange()
         {

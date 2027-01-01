@@ -30,6 +30,7 @@ internal sealed class AutoArranger
     private readonly List<(NBox Box, int Index)> _smallIndex = [];
     private NBox _bigBounds;
     private int[] _packedExtruders = [];
+    private readonly HashSet<string> _packedMaterials = new(StringComparer.Ordinal);
     private int _itemCount;
 
     internal AutoArranger(NestBin bin, ArrangeParams parameters, Action<int, string>? progressind, Func<bool>? stopcond)
@@ -150,6 +151,7 @@ internal sealed class AutoArranger
 
         _bigIndex.Clear();
         _smallIndex.Clear();
+        _packedMaterials.Clear();
         _bigBounds = default;
         var extruders = new SortedSet<int>();
         for (int idx = 0; idx < _items.Count; ++idx)
@@ -175,6 +177,8 @@ internal sealed class AutoArranger
             {
                 extruders.Add(e);
             }
+
+            _packedMaterials.UnionWith(itm.MaterialSet);
         }
 
         _packedExtruders = [.. extruders];
@@ -407,11 +411,11 @@ internal sealed class AutoArranger
         int[] packed = _packedExtruders;
         int[] mine = item.ExtruderSet;
 
-        // 不允许同盘多色时：本件的颜色须都已在盘上（第一件可多色）。
+        // 不允许同盘多材料时：本件的材料种类须都已在盘上（第一件可用几种）。只看种类，不看颜色（K-ARR-16）。
         if (!_params.AllowMultiMaterialsOnSamePlate)
         {
             bool firstObject = packed.Length == 0;
-            if (!(firstObject || Includes(packed, mine)))
+            if (!(firstObject || _packedMaterials.IsSupersetOf(item.MaterialSet)))
             {
                 score += FirstFitSelection.LargeCostToReject * 1.3;
             }
@@ -429,28 +433,6 @@ internal sealed class AutoArranger
     /// <summary>boost intersects（盒，闭区间）。</summary>
     private static bool Intersects(in NBox a, in NBox b) =>
         a.MinX <= b.MaxX && b.MinX <= a.MaxX && a.MinY <= b.MaxY && b.MinY <= a.MaxY;
-
-    /// <summary>std::includes：升序 b 是升序 a 的子集。</summary>
-    private static bool Includes(int[] a, int[] b)
-    {
-        int i = 0;
-        foreach (int v in b)
-        {
-            while (i < a.Length && a[i] < v)
-            {
-                i++;
-            }
-
-            if (i == a.Length || a[i] != v)
-            {
-                return false;
-            }
-
-            i++;
-        }
-
-        return true;
-    }
 
     private static int UnionCount(int[] a, int[] b)
     {

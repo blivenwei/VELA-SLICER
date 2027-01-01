@@ -931,11 +931,17 @@ public sealed partial class EditorSession : IAsyncDisposable
     /// only: thumbnails skip modifier-like volumes.</summary>
     internal IReadOnlyList<RenderMesh> SlicedPlateMeshes(SceneSnapshot snapshot, ulong? plateEntityId = null)
     {
+        var plates = ReadPlates(snapshot);
+        return PlateMeshes(snapshot, plateEntityId is { } entity ? plates.FirstOrDefault(p => p.EntityId == entity)?.Index : null);
+    }
+
+    /// <summary>The model parts on plate <paramref name="plate"/> (0-based; null: the active one).</summary>
+    internal IReadOnlyList<RenderMesh> PlateMeshes(SceneSnapshot snapshot, int? plate)
+    {
         var meshes = (snapshot.Geometry?.Meshes ?? []).Where(m => m.IsModelPart).ToArray();
         var plates = ReadPlates(snapshot);
         if (plates.Count <= 1) return meshes;
-        var index = plateEntityId is { } entity && plates.FirstOrDefault(p => p.EntityId == entity) is { } chosen ? chosen.Index : ActiveIndex(snapshot);
-        var members = plates[Math.Clamp(index, 0, plates.Count - 1)].Members;
+        var members = plates[Math.Clamp(plate ?? ActiveIndex(snapshot), 0, plates.Count - 1)].Members;
         return meshes.Where(m => members.Contains(new PlateMember(m.ObjectIndex, m.InstanceIndex))).ToArray();
     }
 

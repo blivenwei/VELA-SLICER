@@ -335,7 +335,7 @@ public static class ModelArrangeEdit
             }
         }
 
-        // 要塔：平滑延时摄影、缠绕检测，或某件用多于一个耗材，或（允许同盘多材料时）同一热床温度下有多于一个耗材。混色（虚拟）耗材不展开成物理耗材（已知差异）。
+        // 要塔：平滑延时摄影、缠绕检测，或某件用多于一个耗材，或同一热床温度下有多于一个耗材（不允许同盘多材料时：其中同一种材料的）。混色（虚拟）耗材不展开成物理耗材（已知差异）。
         bool towerMandatory = AppendPlacement.TowerMandatory(cfg);
         bool needTower = towerMandatory;
         foreach (ArrangePolygon ap in selected)
@@ -347,26 +347,18 @@ public static class ModelArrangeEdit
             }
         }
 
-        if (p.AllowMultiMaterialsOnSamePlate)
+        // 一件用几个耗材时上面已定要塔，所以这里每件只有一种材料。
+        var together = new Dictionary<(int BedTemp, string Material), SortedSet<int>>();
+        foreach (ArrangePolygon ap in selected)
         {
-            var byBedTemp = new SortedDictionary<int, SortedSet<int>>();
-            foreach (ArrangePolygon ap in selected)
+            (int, string) key = (ap.BedTemp, p.AllowMultiMaterialsOnSamePlate ? "" : string.Join('+', ap.MaterialSet()));
+            if (!together.TryGetValue(key, out SortedSet<int>? ids))
             {
-                if (!byBedTemp.TryGetValue(ap.BedTemp, out SortedSet<int>? ids))
-                {
-                    byBedTemp[ap.BedTemp] = ids = [];
-                }
-
-                ids.UnionWith(ap.ExtrudeIds);
+                together[key] = ids = [];
             }
 
-            foreach (SortedSet<int> ids in byBedTemp.Values)
-            {
-                if (ids.Count > 1)
-                {
-                    needTower = true;
-                }
-            }
+            ids.UnionWith(ap.ExtrudeIds);
+            needTower |= ids.Count > 1;
         }
 
         // 固定障碍区（arrange_obstacles）：塔高取场景全部实例的最高者，层高取全部对象的最薄者。
@@ -1079,12 +1071,16 @@ public static class ModelArrangeEdit
         if (Items(cfg, "filament_type") is { Length: > 0 } types)
         {
             var tempTypes = new SortedSet<int>();
+            var materials = new List<string>();
             foreach (int id in ap.ExtrudeIds)
             {
                 int idx = id - 1;
                 string type = NativeOptionCodec.TrimC(idx >= 0 && idx < types.Length ? types[idx] : types[0]);
                 tempTypes.Add(FilamentTempType(type));
+                materials.Add(type);
             }
+
+            ap.Materials = [.. materials];
 
             ap.FilamentTempType = Arrangement.GetCompatibleFilamentType(tempTypes);
         }

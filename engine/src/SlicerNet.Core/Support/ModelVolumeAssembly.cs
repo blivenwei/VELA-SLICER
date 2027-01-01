@@ -183,15 +183,15 @@ internal static class ModelVolumeAssembly
     }
 
     /// <summary>
-    /// 树支撑（有机树、经典树）是否把同盘其他实例当障碍。否：照原版只避让本物体，外部障碍只剩静态部分（床外、停靠区、塔上界）；
+    /// 支撑（有机树、经典树、普通支撑，含各自的筏）是否把同盘其他实例当障碍。否：照原版只避让本物体，外部障碍只剩静态部分（床外、停靠区、塔上界）；
     /// 支撑压到别的物体由写出前的路径冲突检查报出。是为此前的做法，留作对照，打印验证后连同只为它服务的代码删去。
     /// </summary>
-    internal const bool TreesAvoidOtherInstances = false;
+    internal const bool SupportsAvoidOtherInstances = false;
 
     /// <summary>
     /// 外部障碍：副本为复用组 <paramref name="group"/> 的各实例（<see cref="ReuseGroups"/>，组内为参照实例的纯 XY 平移、层网格相同）；
     /// 静态障碍（床外、停靠区、塔上界 ⊕ 2 mm）；<paramref name="otherInstances"/> 为真时另含同盘全部有层实例（含本物体其他组的实例）的
-    /// 各组各层区域（补偿前、XY 补偿、最终补偿三者，偏保守）与 brim 估计区（第 0 层轮廓外扩）。普通支撑传真，树支撑按 <see cref="TreesAvoidOtherInstances"/>。
+    /// 各组各层区域（补偿前、XY 补偿、最终补偿三者，偏保守）与 brim 估计区（第 0 层轮廓外扩）。取 <see cref="SupportsAvoidOtherInstances"/>。
     /// </summary>
     internal static ObstacleField Obstacles(
         SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, SupportReuseGroup group, LayerSet grid,

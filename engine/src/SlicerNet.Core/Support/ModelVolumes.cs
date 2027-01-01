@@ -150,7 +150,7 @@ internal sealed class RadiusLadder
 /// 按原版阶段级行为自写，不逐函数对照。P6s 内部中间结果，<see cref="SupportStage.Execute"/> 不调用。
 /// <para>
 /// 碰撞项：本物体各层轮廓（层窗口 L − z_b … L + z_t，外扩 r + xy_min，上方各层按层递减）、阻断区 ⊕ r，以及外部障碍 <see cref="ObstacleField"/>
-/// （本引擎新增，"只多拦"：床外、停靠区、P2 塔上界占地 ⊕ 2 mm；<see cref="ModelVolumeAssembly.TreesAvoidOtherInstances"/> 为真时另含
+/// （本引擎新增，"只多拦"：床外、停靠区、P2 塔上界占地 ⊕ 2 mm；<see cref="ModelVolumeAssembly.SupportsAvoidOtherInstances"/> 为真时另含
 /// 同盘其他物体与本物体其他实例的平移占地 ⊕ xy、其 brim 估计区）。
 /// 可落区另减去外部障碍的碰撞，使"到模型的避让"不会因可落区而在外部障碍处开口。
 /// </para>

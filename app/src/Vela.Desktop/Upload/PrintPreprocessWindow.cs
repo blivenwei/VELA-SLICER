@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Vela.Application.Device;
+using Vela.Application.Device.Control;
 using Vela.Application.Upload;
 namespace Vela.Desktop.Upload;
 
@@ -55,6 +56,12 @@ internal sealed class PrintPreprocessWindow : Window
         Margin = new Thickness(12, 0, 16, 0), IsVisible = false };
     private readonly (CheckBox Box, Border Colour, TextBlock State)[] flowHeadParts;
     private int skippedHeads;
+    private readonly WrapPanel refillHeads = new() { Name = "PrintRefillHeads", ItemSpacing = 12, LineSpacing = 4, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12, 2, 0, 2) };
+    private readonly TextBlock refillNote = new() { Name = "PrintRefillNote", FontSize = 11, Foreground = Muted, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 0, 0, 4) };
+    private readonly (StackPanel Cell, Border Colour, ComboBox Box)[] refillParts;
+    private readonly string[] refillKeys = new string[PrinterStatusSnapshot.MaximumHeads];
+    private StackPanel? refillRow;
+    private RefillChoices refill;
     private bool showingFlowHeads;
     private readonly Avalonia.Threading.DispatcherTimer timer;
     private string headsKey = "";
@@ -72,7 +79,7 @@ internal sealed class PrintPreprocessWindow : Window
     public PrintSendCheck LastCheck { get; private set; } = PrintSendCheck.Ok;
     public IReadOnlyDictionary<int, int?> Mapping => map;
     public PrintJobSummary Summary => input.Summary;
-    public PrintPreferences Preferences => new(bedLevel.IsChecked == true, flow.IsChecked == true, timeLapse.IsChecked == true) { SkippedCalibrationHeads = skippedHeads };
+    public PrintPreferences Preferences => new(bedLevel.IsChecked == true, flow.IsChecked == true, timeLapse.IsChecked == true) { SkippedCalibrationHeads = skippedHeads, Refill = refill };
 
     public PrintPreprocessWindow(PrintPreprocessInput input, Func<DeviceSnapshot?> snapshot, Func<(bool Current, bool Blocked)> slice, Func<DateTimeOffset>? clock = null)
     {
@@ -87,6 +94,7 @@ internal sealed class PrintPreprocessWindow : Window
         // Turned off, the choice of heads goes: on again calibrates every head the print uses.
         flow.IsCheckedChanged += (_, _) => { if (flow.IsChecked != true) skippedHeads = 0; ShowFlowHeads(snapshot()); };
         flowHeadParts = [.. Enumerable.Range(0, PrinterStatusSnapshot.MaximumHeads).Select(FlowHead)];
+        refillParts = [.. Enumerable.Range(0, PrinterStatusSnapshot.MaximumHeads).Select(RefillHead)];
         SendButton.Content = LocalText.Get("Send");
         CancelButton.Content = LocalText.Get("Cancel");
         AddressButton.Content = LocalText.Get("Printer address…");
@@ -168,6 +176,68 @@ internal sealed class PrintPreprocessWindow : Window
         showingFlowHeads = false;
     }
 
+    /// <summary>One head of the refill row: its filament colour, name and what goes on when it runs out.</summary>
+    private (StackPanel, Border, ComboBox) RefillHead(int head)
+    {
+        var colour = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center };
+        var box = new ComboBox { Name = "PrintRefill_" + head, MinWidth = 92, MinHeight = 28, Padding = new Thickness(8, 2), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        var cell = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, IsVisible = false, Children = { colour,
+            new TextBlock { Text = Device.DeviceVisuals.HeadLabel(head), VerticalAlignment = VerticalAlignment.Center }, box } };
+        box.SelectionChanged += (_, _) =>
+        {
+            if (box.SelectedItem is not ComboBoxItem { Tag: int choice } || choice == refill[head]) return;
+            refill = refill.With(head, choice);
+            ShowRefill(snapshot());
+            PreferencesChanged?.Invoke(Preferences);
+        };
+        refillHeads.Children.Add(cell);
+        return (cell, colour, box);
+    }
+
+    /// <summary>What goes on when a head of this print runs out: by itself the printer decides (its answer for the filaments loaded now
+    /// is named), else a head with the same material and nozzle, or nothing. Only on a printer that reports its own refill.</summary>
+    private void ShowRefill(DeviceSnapshot? snap)
+    {
+        if (refillRow is null) return;
+        var status = snap?.Status;
+        refillRow.IsVisible = status?.AutoRefill is not null;
+        if (status is null || !refillRow.IsVisible) return;
+        var used = UsedHeads();
+        for (int head = 0; head < refillParts.Length; head++)
+        {
+            var (cell, colour, box) = refillParts[head];
+            cell.IsVisible = used.Contains(head) && status.Filament(head) is not null;
+            if (!cell.IsVisible) { refill = refill.With(head, RefillChoices.Automatic); continue; }
+            var held = status.Filament(head)!;
+            colour.Background = held.Present != false && Device.DeviceVisuals.Rgba(held.ColorRgba) is { } c ? new SolidColorBrush(c) : Brushes.Transparent;
+            var type = input.Summary.UsedFilaments.FirstOrDefault(f => map.GetValueOrDefault(f.Index) == head)?.Type ?? "";
+            var others = Enumerable.Range(0, PrinterStatusSnapshot.MaximumHeads).Where(h => h != head).Select(h => (Head: h, Why: HeadRefill.Check(status, type, head, h))).ToArray();
+            // A chosen head that emptied or got another material meanwhile: back to automatic.
+            if (refill[head] is >= 1 and <= PrinterStatusSnapshot.MaximumHeads and var chosen && others.Any(o => o.Head == chosen - 1 && o.Why != GateRefusal.None))
+                refill = refill.With(head, RefillChoices.Automatic);
+            // The printer's own refill is only asked when nothing was chosen for any head; the app then follows the same rule.
+            int? automatic = status.AutoRefill == true || refill.AnyFor(used) ? HeadRefill.Automatic(status, held) : null;
+            var key = automatic + "|" + string.Join(",", others.Select(o => o.Head + ":" + o.Why));
+            if (refillKeys[head] != key)
+            {
+                refillKeys[head] = key;
+                ComboBoxItem Item(int choice, string text, bool enabled = true) => new() { Tag = choice, Content = text, IsEnabled = enabled, FontSize = 12 };
+                box.ItemsSource = new List<ComboBoxItem>
+                {
+                    Item(RefillChoices.Automatic, automatic is { } to ? string.Format(CultureInfo.CurrentCulture, LocalText.Get("Auto: {0}", Context), Device.DeviceVisuals.HeadLabel(to)) : LocalText.Get("Auto: pause", Context)),
+                }.Concat(others.Select(o => Item(o.Head + 1, Device.DeviceVisuals.HeadLabel(o.Head) + (o.Why switch
+                {
+                    GateRefusal.None => "", GateRefusal.OtherMaterial => " · " + LocalText.Get("other material", Context),
+                    GateRefusal.OtherNozzle => " · " + LocalText.Get("other nozzle size", Context), _ => " · " + LocalText.Get("empty", Context),
+                }), o.Why == GateRefusal.None))).Append(Item(RefillChoices.Wait, LocalText.Get("Pause", Context))).ToList();
+            }
+            var selected = box.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag is int choice && choice == refill[head]);
+            if (!ReferenceEquals(box.SelectedItem, selected)) box.SelectedItem = selected;
+            box.IsEnabled = !sending && !finished;
+        }
+        refillNote.IsVisible = refill.AnyFor(used);
+    }
+
     private static TextBlock Title2(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold, FontSize = 14, Foreground = Ink };
     private static TextBlock Text(string text, string? name = null, IBrush? brush = null) => new() { Text = text, Name = name, Foreground = brush ?? Ink, VerticalAlignment = VerticalAlignment.Center };
     private static Border Block(Control child) => new() { Background = Section, CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 10), Child = child };
@@ -204,7 +274,10 @@ internal sealed class PrintPreprocessWindow : Window
 
         var help = new TextBlock { Text = "?", Name = "PrintFlowHelp", Foreground = Muted, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(help, LocalText.Get("When enabled, the printer will automatically calibrate flow compensation before printing. Recommended after each filament change.", Context));
-        Control Row(string text, Control extra, ToggleSwitch toggle, Control? middle = null)
+        var refillHelp = new TextBlock { Text = "?", Name = "PrintRefillHelp", Foreground = Muted, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(refillHelp, LocalText.Get("Which head goes on when one runs out. Auto leaves it to the printer: the same brand and material, the same colour first, otherwise the nearest one.", Context));
+        refillNote.Text = LocalText.Get("With a chosen head this software changes the heads: keep it open and connected to the printer, otherwise the print just waits, paused.", Context);
+        Control Row(string text, Control extra, Control toggle, Control? middle = null)
         {
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), MinHeight = 32 };
             var name = Text(text);
@@ -221,6 +294,7 @@ internal sealed class PrintPreprocessWindow : Window
             Children =
             {
                 Row(LocalText.Get("Extrusion Flow Calibration", Context), help, flow, flowHeads),
+                (refillRow = new StackPanel { Name = "PrintRefillRow", IsVisible = false, Children = { Row(LocalText.Get("When filament runs out", Context), refillHelp, new Panel(), refillHeads), refillNote } }),
                 Row(LocalText.Get("Time-lapse Camera", Context), new Panel(), timeLapse),
                 Row(LocalText.Get("Auto Leveling", Context), new Panel(), bedLevel),
             }
@@ -301,6 +375,7 @@ internal sealed class PrintPreprocessWindow : Window
         }
         printerState.Text = StateText(snap);
         ShowFlowHeads(snap);
+        ShowRefill(snap);
         ShowEstimate(snap);
         var (current, blocked) = slice();
         LastCheck = PrintSendGate.Evaluate(input.Summary, map, snap, input.Printer, clock(), current, blocked, sending);

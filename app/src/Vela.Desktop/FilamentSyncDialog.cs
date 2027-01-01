@@ -24,7 +24,11 @@ internal sealed record FilamentSyncPlate(int Number, Func<Task<FilamentSlotRaste
 internal sealed record FilamentSyncRequest(IReadOnlyList<FilamentSyncEntry> Design, IReadOnlyList<FilamentSyncEntry> Machine,
     IReadOnlyList<FilamentSyncPlate> Plates, int CurrentPlate = 0,
     IReadOnlyList<MixedFilamentRecipe>? MixedRecipes = null, IReadOnlyList<MixedFilamentRecipe>? ProjectRecipes = null,
-    Func<IReadOnlyList<string>, IReadOnlyList<string>, Task<IReadOnlyDictionary<int, string>?>>? MixedPreview = null);
+    Func<IReadOnlyList<string>, IReadOnlyList<string>, Task<IReadOnlyDictionary<int, string>?>>? MixedPreview = null)
+{
+    /// <summary>Set: the window changes the heads of the print running on the printer instead of the project's filaments.</summary>
+    public HeadChangeUse? HeadChange { get; init; }
+}
 
 /// <summary>立即同步: the mode, the machine filament chosen for every slot (匹配映射) and the check box.</summary>
 internal sealed record FilamentSyncChoice(FilamentSyncMode Mode, IReadOnlyList<FilamentSyncEntry> Chosen, bool AddUnused, IReadOnlyDictionary<int, int>? RecipeAssignments = null);
@@ -33,7 +37,7 @@ internal sealed record FilamentSyncChoice(FilamentSyncMode Mode, IReadOnlyList<F
 /// slot with the chosen head, before / after previews with the plate selector, the note and the "add the other heads" check box, 重置 /
 /// 立即同步. Sizes and colours are Lix's Figma values.</summary>
 // User extension: nozzle cards replace the original dropdown picker; the physical nozzle library keeps a fixed order.
-internal sealed class FilamentSyncDialog
+internal sealed partial class FilamentSyncDialog
 {
     private static readonly IBrush DialogBg = ThemePalette.Brush("#F3F4F6"), BlockBg = ShellStyles.Surface, LabelInk = ThemePalette.Brush("#242424"),
         BlockBorder = ThemePalette.Brush("#F0F0F0"), Separator = ThemePalette.Brush("#F3F4F6"), CardBorder = ThemePalette.Brush("#DBDBDA"), CardInk = ThemePalette.Brush("#333333"),
@@ -46,6 +50,9 @@ internal sealed class FilamentSyncDialog
     private readonly Dictionary<int, int> recipeAssignments = new();
     private static readonly DataFormat<string> RecipeDragFormat = DataFormat.CreateStringApplicationFormat("Vela.FilamentSync.Recipe");
     private readonly FilamentSyncRequest request;
+    private readonly HeadChangeUse? change;
+    /// <summary>The printer's nozzles as last reported (a head change follows a filament loaded while the window is open).</summary>
+    private IReadOnlyList<FilamentSyncEntry> machine;
     private readonly TaskCompletionSource<FilamentSyncChoice?> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly FilamentSyncEntry[] chosen;
     private readonly int[] availableHeads;
@@ -110,7 +117,7 @@ internal sealed class FilamentSyncDialog
     public Window Window { get; }
     public Task<FilamentSyncChoice?> Result => result.Task;
     public FilamentSyncMode Mode { get; private set; } = FilamentSyncMode.Mapping;
-    public IReadOnlyList<FilamentSyncEntry> Boxes => Mode == FilamentSyncMode.Mapping ? chosen : FilamentSyncService.CoverDisplay(request.Design.Count, request.Machine);
+    public IReadOnlyList<FilamentSyncEntry> Boxes => Mode == FilamentSyncMode.Mapping ? chosen : FilamentSyncService.CoverDisplay(request.Design.Count, machine);
     /// <summary>The latest preview render (tests wait for it).</summary>
     public Task PreviewTask { get; private set; } = Task.CompletedTask;
     /// <summary>Colours of the right preview per project slot (index = slot).</summary>
@@ -121,18 +128,21 @@ internal sealed class FilamentSyncDialog
     public FilamentSyncDialog(FilamentSyncRequest request)
     {
         this.request = request;
-        availableHeads = Enumerable.Range(0, request.Machine.Count).OrderBy(h => request.Machine[h].Index).ToArray();
+        machine = request.Machine;
+        change = request.HeadChange;
+        if (change is not null) StartHeadChange(change);
+        availableHeads = Enumerable.Range(0, machine.Count).OrderBy(h => machine[h].Index).ToArray();
         dragGhost = new FilamentDragGhost(dragOverlay);
-        chosen = FilamentSyncService.AutoMatch(request.Design, request.Machine).ToArray();
+        chosen = StartMapping();
         plate = Math.Clamp(request.CurrentPlate, 0, Math.Max(0, request.Plates.Count - 1));
-        Window = new Window { Title = LocalText.Get("Sync Filament Information"), Name = "FilamentSyncDialog", Width = 900, SizeToContent = SizeToContent.Height,
-            CanResize = false, MaxHeight = 640, WindowStartupLocation = WindowStartupLocation.CenterOwner, FontFamily = ShellStyles.SourceFont, FontSize = 12, Background = DialogBg };
+        Window = new Window { Title = LocalText.Get(change is null ? "Sync Filament Information" : "Change Heads"), Name = "FilamentSyncDialog", Width = 900, SizeToContent = SizeToContent.Height,
+            CanResize = false, MaxHeight = change is null ? 640 : 760, WindowStartupLocation = WindowStartupLocation.CenterOwner, FontFamily = ShellStyles.SourceFont, FontSize = 12, Background = DialogBg };
         DragReleasedOutsideWindow = () => NativeDragEnd.ReleasedOutside(Window);
         Window.Opened += (_, _) =>
         {
             if (Window.Screens.ScreenFromWindow(Window) is not { } screen) return;
             // Card limits plus the shadow margin of the shared frame (DialogChrome.Frame).
-            Window.MaxHeight = Math.Min(640, Math.Max(300, screen.WorkingArea.Height / screen.Scaling - 64)) + DialogChrome.Grow;
+            Window.MaxHeight = Math.Min(change is null ? 640 : 760, Math.Max(300, screen.WorkingArea.Height / screen.Scaling - 64)) + DialogChrome.Grow;
             Window.MaxWidth = Math.Min(900, screen.WorkingArea.Width / screen.Scaling - 48) + DialogChrome.Grow;
         };
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
@@ -147,14 +157,15 @@ internal sealed class FilamentSyncDialog
             Background = DialogBg, CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { mappingTab, overwriteTab } },
         } };
-        Grid.SetRow(modeBar, 1); root.Children.Add(modeBar);
+        Control bar = change is null ? modeBar : HeadChangeBar();
+        Grid.SetRow(bar, 1); root.Children.Add(bar);
 
         // reserve a label column; cards wrap only when the available space is exhausted, in every language
         cards = new WrapPanel { Name = "FilamentSyncBoxes", ItemSpacing = CardGap, LineSpacing = CardGap };
         var labels = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
-        labels.Children.Add(new TextBlock { Text = LocalText.Get("Source Filament"), FontSize = 14, Foreground = LabelInk,
+        labels.Children.Add(new TextBlock { Text = LocalText.Get(change is null ? "Source Filament" : "Sliced color"), FontSize = 14, Foreground = LabelInk,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
-        labels.Children.Add(new TextBlock { Text = LocalText.Get("Printer Filament"), FontSize = 14, Foreground = LabelInk,
+        labels.Children.Add(new TextBlock { Text = LocalText.Get(change is null ? "Printer Filament" : "Printed with"), FontSize = 14, Foreground = LabelInk,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 24, 0, 0) });
         var group = new Grid { ColumnDefinitions = new ColumnDefinitions("96,*") };
         group.Children.Add(labels);
@@ -180,6 +191,8 @@ internal sealed class FilamentSyncDialog
             body.Children.Add(virtualLibrary);
         }
 
+        if (change is not null) { body.Children.Add(TimingRow()); body.Children.Add(TaskList()); }
+
         originalImage = new Image { Name = "FilamentSyncOriginal", Stretch = Stretch.Uniform };
         mappedImage = new Image { Name = "FilamentSyncMapped", Stretch = Stretch.Uniform };
         mappedLabel = new TextBlock { Text = LocalText.Get("After sync (preview)"), FontSize = 14, FontWeight = FontWeight.Medium, Foreground = LabelInk,
@@ -198,7 +211,7 @@ internal sealed class FilamentSyncDialog
         Grid.SetColumn(middle, 1); nav.Children.Add(middle);
         Grid.SetColumn(next, 2); nav.Children.Add(next);
         var left = new StackPanel { Width = LeftPreview };
-        left.Children.Add(new TextBlock { Text = LocalText.Get("Before sync"), FontSize = 14, FontWeight = FontWeight.Medium, Foreground = LabelInk,
+        left.Children.Add(new TextBlock { Text = LocalText.Get(change is null ? "Before sync" : "As planned now"), FontSize = 14, FontWeight = FontWeight.Medium, Foreground = LabelInk,
             Height = 38, TextWrapping = TextWrapping.Wrap });
         left.Children.Add(PreviewFrame(originalImage, LeftPreview));
         var right = new StackPanel { Width = RightPreview, Margin = new Thickness(12, 0, 0, 0) };
@@ -215,7 +228,7 @@ internal sealed class FilamentSyncDialog
         hint.Children.Add(new Border { Padding = new Thickness(0, 10, 0, 0), Child = addUnused });
         hintPanel = new Border { Name = "FilamentSyncHintPanel", Child = hint };
         var previewBlock = new StackPanel { Children = {
-            new TextBlock { Text = LocalText.Get("Changes apply to every plate. Switching plates only changes the preview."),
+            new TextBlock { Text = LocalText.Get(change is null ? "Changes apply to every plate. Switching plates only changes the preview." : "What is printed already keeps its color. The planned changes start at their layers."),
                 FontSize = ShellStyles.SmallFontSize, Foreground = HintInk, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) }, previews, nav, hintPanel } };
         // Independent scroll areas keep a long source palette from pushing the preview or actions away.
         var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("*,330"), ColumnSpacing = 12, Margin = new Thickness(12) };
@@ -225,12 +238,18 @@ internal sealed class FilamentSyncDialog
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(12), Child = previewBlock },
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid.SetColumn(previewScroll, 1); workspace.Children.Add(previewScroll);
+        if (change is not null)
+        {
+            nav.IsVisible = false;
+            // A file that is not from the open project has nothing to show.
+            if (request.Plates.Count == 0) { previewScroll.IsVisible = false; workspace.ColumnDefinitions = new ColumnDefinitions("*,0"); workspace.ColumnSpacing = 0; Window.Width = 640; }
+        }
         Grid.SetRow(workspace, 2); root.Children.Add(workspace);
 
         resetButton = new Button { Name = "FilamentSyncReset", Content = LocalText.Get("Reset"), Height = 36, MinHeight = 36, Background = BlockBg,
             BorderBrush = ThemePalette.Brush("#D1D5DC"), Foreground = LabelInk, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
         resetButton.Click += (_, _) => Reset();
-        syncButton = new Button { Name = "FilamentSyncNow", Content = LocalText.Get("Sync Now"), Height = 36, MinHeight = 36, IsDefault = true,
+        syncButton = new Button { Name = change is null ? "FilamentSyncNow" : "HeadChangeApply", Content = LocalText.Get("Sync Now"), Height = 36, MinHeight = 36, IsDefault = true,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
         syncButton.Click += (_, _) => Sync();
         var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,*"), Margin = new Thickness(12, 10) };
@@ -283,7 +302,7 @@ internal sealed class FilamentSyncDialog
             RenderAvailableItems();
         }
         Style(mappingTab, mode == FilamentSyncMode.Mapping); Style(overwriteTab, mode == FilamentSyncMode.Overwrite);
-        hintPanel.IsVisible = mode == FilamentSyncMode.Mapping;
+        hintPanel.IsVisible = mode == FilamentSyncMode.Mapping && change is null;
         availablePanel.IsVisible = mode == FilamentSyncMode.Mapping;
         HighlightDropTarget(null);
         resetButton.IsVisible = mode == FilamentSyncMode.Mapping;
@@ -292,8 +311,13 @@ internal sealed class FilamentSyncDialog
         mappedLabel.Text = LocalText.Get(mode == FilamentSyncMode.Mapping ? "After sync (preview)" : "After overwrite (preview)");
         modeHint.Text = mode == FilamentSyncMode.Mapping ? LocalText.Get("Colors are matched automatically. Drag to adjust the plan before applying.")
             : LocalText.Get("Overwrite in device order: %1% project slots become %2% slots.").Replace("%1%", request.Design.Count.ToString(CultureInfo.InvariantCulture))
-                .Replace("%2%", FilamentSyncService.OverwriteSlots(request.Design.Count, request.Machine).Count.ToString(CultureInfo.InvariantCulture));
+                .Replace("%2%", FilamentSyncService.OverwriteSlots(request.Design.Count, machine).Count.ToString(CultureInfo.InvariantCulture));
         syncButton.Content = LocalText.Get(mode == FilamentSyncMode.Mapping ? "Sync Now" : "Apply overwrite");
+        if (change is not null)
+        {
+            mappedLabel.Text = LocalText.Get("With this change");
+            modeHint.Text = LocalText.Get("Drag a nozzle onto a color, choose when, then add it. The software pauses the print, changes the nozzle and goes on by itself.");
+        }
         RenderCards();
         Recolour();
     }
@@ -302,16 +326,25 @@ internal sealed class FilamentSyncDialog
     {
         if (Mode != FilamentSyncMode.Mapping) return;
         recipeAssignments.Clear(); availablePanel.IsEnabled = true; addUnused.IsEnabled = true; overwriteTab.IsEnabled = true;
-        Array.Copy(FilamentSyncService.AutoMatch(request.Design, request.Machine).ToArray(), chosen, chosen.Length);
+        Array.Copy(StartMapping(), chosen, chosen.Length);
         SetMode(FilamentSyncMode.Mapping);
     }
+
+    /// <summary>The mapping the window starts with and Reset returns to: the automatic match, or for a head change the heads in use.</summary>
+    private FilamentSyncEntry[] StartMapping() => change is null ? [.. FilamentSyncService.AutoMatch(request.Design, machine)]
+        : [.. Enumerable.Range(0, request.Design.Count).Select(WithoutChoice)];
+
+    /// <summary>What a slot holds when its choice is taken away: nothing, or for a head change the head it prints with now (every colour
+    /// of a running print needs one).</summary>
+    private FilamentSyncEntry WithoutChoice(int slot) =>
+        change is not null && machine.FirstOrDefault(m => m.Index == baseline[slot]) is { } head ? head : FilamentSyncService.Placeholder(slot);
 
     /// <summary>Maps box <paramref name="slot"/> to head <paramref name="head"/>; an empty head cannot be chosen. Assignments borrow
     /// entries without reordering the physical library.</summary>
     public bool Choose(int slot, int head)
     {
-        if (Mode != FilamentSyncMode.Mapping || slot < 0 || slot >= chosen.Length || head < 0 || head >= request.Machine.Count || request.Machine[head].IsNone) return false;
-        chosen[slot] = request.Machine[head];
+        if (Mode != FilamentSyncMode.Mapping || slot < 0 || slot >= chosen.Length || head < 0 || head >= machine.Count || machine[head].IsNone) return false;
+        chosen[slot] = machine[head];
         recipeAssignments.Remove(slot + 1);
         RenderCards();
         Recolour();
@@ -325,6 +358,7 @@ internal sealed class FilamentSyncDialog
     private bool confirming;
     private async Task SyncAsync()
     {
+        if (change is not null) { AddHeadChange(change); return; }
         if (Mode == FilamentSyncMode.Mapping && Enumerable.Range(0, chosen.Length).Any(i => !recipeAssignments.ContainsKey(i + 1) && chosen[i].IsNone)) return;
         // As the original (SyncFilamentColorDialog.cpp onSync): a project with mixed recipes asks first; No keeps the dialog open.
         if (request.ProjectRecipes is { Count: > 0 } && ConfirmMixedChange is { } confirm)
@@ -344,10 +378,11 @@ internal sealed class FilamentSyncDialog
         HighlightDropTarget(null);
         cards.Children.Clear();
         var boxes = Boxes;
-        var visible = Mode == FilamentSyncMode.Mapping ? request.Design.Count : Math.Min(request.Design.Count, request.Machine.Count);
+        var visible = Mode == FilamentSyncMode.Mapping ? request.Design.Count : Math.Min(request.Design.Count, machine.Count);
         for (var i = 0; i < visible; i++) cards.Children.Add(Card(i, request.Design[i], boxes[i], Mode == FilamentSyncMode.Mapping));
-        syncButton.IsEnabled = Mode != FilamentSyncMode.Mapping || Enumerable.Range(0, chosen.Length).All(i => recipeAssignments.ContainsKey(i + 1) || !chosen[i].IsNone);
-        ToolTip.SetTip(syncButton, syncButton.IsEnabled ? null : LocalText.Get("Assign a filament to every source slot before syncing."));
+        if (change is not null) UpdateHeadChange();
+        else syncButton.IsEnabled = Mode != FilamentSyncMode.Mapping || Enumerable.Range(0, chosen.Length).All(i => recipeAssignments.ContainsKey(i + 1) || !chosen[i].IsNone);
+        if (change is null) ToolTip.SetTip(syncButton, syncButton.IsEnabled ? null : LocalText.Get("Assign a filament to every source slot before syncing."));
         if (dragToken is null) IdleDragHint();
     }
 
@@ -357,12 +392,12 @@ internal sealed class FilamentSyncDialog
         var number = (slot + 1).ToString(CultureInfo.InvariantCulture);
         var colour = Colour(design.Colour);
         var bar = new Border { Height = TopBar, Background = new SolidColorBrush(colour), CornerRadius = new CornerRadius(6, 6, 0, 0),
-            Child = new TextBlock { Text = number + " " + (design.Type.Length == 0 ? "NONE" : design.Type), FontSize = 10,
+            Child = new TextBlock { Text = (change is null ? number : (change.Filaments[slot].Filament + 1).ToString(CultureInfo.InvariantCulture)) + " " + (design.Type.Length == 0 ? "NONE" : design.Type), FontSize = 10,
                 Foreground = ShellStyles.BadgeText(colour), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                 Name = "FilamentSyncDesign_" + number } };
         var recipe = Mode == FilamentSyncMode.Mapping && recipeAssignments.TryGetValue(slot + 1, out var virtualId)
             ? request.MixedRecipes?.FirstOrDefault(r => r.VirtualId == virtualId) : null;
-        var nozzle = recipe is null ? NozzleCard(below) : RecipeTile(recipe);
+        var nozzle = recipe is null ? NozzleCard(below, physical: change is not null) : RecipeTile(recipe);
         nozzle.IsHitTestVisible = enabled;
         nozzle.Name = "FilamentSyncBox_" + number;
         if (enabled) EnableKeyboardMapping(nozzle, slot: slot);
@@ -371,7 +406,7 @@ internal sealed class FilamentSyncDialog
         // A placed recipe drags like a placed nozzle: onto another slot (swap), a loaded nozzle (replace),
         // or anywhere outside the source row (unassign).
         if (enabled && recipe is not null) EnableFilamentDrag(nozzle, -1, fromSlot: slot, ghost: () => RecipeTile(recipe));
-        var frame = new Border { Width = CardWidth, BorderBrush = enabled && below.IsNone ? ThemePalette.Brush("#C06000") : CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
+        var frame = new Border { Width = CardWidth, BorderBrush = enabled && (change is null ? below.IsNone : HeadProblem(slot) is not null) ? ThemePalette.Brush("#C06000") : CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
             Background = enabled ? ShellStyles.Surface : DisabledBody, ClipToBounds = true,
             Child = new StackPanel { Children = { bar, nozzle } }, Name = "FilamentSyncCard_" + number };
         if (enabled) { EnableFilamentDrop(frame, slot); EnableRecipeDrop(frame, slot); }
@@ -507,7 +542,7 @@ internal sealed class FilamentSyncDialog
         Grid.SetRow(dragHint, 1); Grid.SetColumnSpan(dragHint, 2); panel.Children.Add(dragHint);
         var frame = new Border { Name = "FilamentSyncAvailablePanel", Child = panel, Background = BlockBg, BorderBrush = BlockBorder,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 8), Margin = new Thickness(0, 12, 0, 0) };
-        ToolTip.SetTip(frame, LocalText.Get("The nozzle library stays in physical order. Drop a slot on a loaded nozzle to select it; release it anywhere outside the source row to unassign."));
+        if (change is null) ToolTip.SetTip(frame, LocalText.Get("The nozzle library stays in physical order. Drop a slot on a loaded nozzle to select it; release it anywhere outside the source row to unassign."));
         return frame;
     }
 
@@ -517,7 +552,7 @@ internal sealed class FilamentSyncDialog
         for (var position = 0; position < availableHeads.Length; position++)
         {
             var at = position; var head = availableHeads[position];
-            var filament = request.Machine[head];
+            var filament = machine[head];
             var item = NozzleCard(filament, physical: true);
             EnableKeyboardMapping(item, position: at);
             item.Name = "FilamentSyncAvailable_" + at.ToString(CultureInfo.InvariantCulture);
@@ -531,7 +566,7 @@ internal sealed class FilamentSyncDialog
     private int MachineIndex(FilamentSyncEntry entry)
     {
         if (entry.IsNone) return -1;
-        for (var i = 0; i < request.Machine.Count; i++) if (request.Machine[i].Index == entry.Index) return i;
+        for (var i = 0; i < machine.Count; i++) if (machine[i].Index == entry.Index) return i;
         return -1;
     }
 
@@ -539,8 +574,8 @@ internal sealed class FilamentSyncDialog
     {
         if (Mode != FilamentSyncMode.Mapping || position < 0 || position >= availableHeads.Length || slot < 0 || slot >= chosen.Length) return false;
         var head = availableHeads[position];
-        if (request.Machine[head].IsNone) return false;
-        chosen[slot] = request.Machine[head];
+        if (machine[head].IsNone) return false;
+        chosen[slot] = machine[head];
         recipeAssignments.Remove(slot + 1);
         RefreshMappings();
         return true;
@@ -568,7 +603,7 @@ internal sealed class FilamentSyncDialog
         {
             if (position >= 0) return AssignAvailableToSlot(position, draggedSlot);
             // Only the mapping changes; every physical nozzle keeps its permanent library position.
-            chosen[draggedSlot] = FilamentSyncService.Placeholder(draggedSlot);
+            chosen[draggedSlot] = WithoutChoice(draggedSlot);
             recipeAssignments.Remove(draggedSlot + 1);
             RefreshMappings();
             return true;
@@ -580,7 +615,7 @@ internal sealed class FilamentSyncDialog
     private void EnableKeyboardMapping(Border item, int slot = -1, int position = -1)
     {
         item.Focusable = true;
-        ToolTip.SetTip(item, ToolTip.GetTip(item) + "\n" + LocalText.Get("Space: pick up. Enter: place. Delete: unassign. Escape: cancel."));
+        ToolTip.SetTip(item, ToolTip.GetTip(item) + "\n" + LocalText.Get(change is null ? "Space: pick up. Enter: place. Delete: unassign. Escape: cancel." : "Space: pick up. Enter: place. Delete: back to its nozzle. Escape: cancel."));
         item.KeyDown += (_, e) =>
         {
             if (Mode != FilamentSyncMode.Mapping || dragToken is not null) return;
@@ -588,7 +623,7 @@ internal sealed class FilamentSyncDialog
             { keyboardSlot = keyboardAvailable = -1; HighlightDropTarget(null); e.Handled = true; return; }
             if (e.Key is Key.Delete or Key.Back && slot >= 0)
             {
-                chosen[slot] = FilamentSyncService.Placeholder(slot);
+                chosen[slot] = WithoutChoice(slot);
                 recipeAssignments.Remove(slot + 1);
                 keyboardSlot = keyboardAvailable = -1; RefreshMappings(); e.Handled = true; return;
             }
@@ -596,7 +631,7 @@ internal sealed class FilamentSyncDialog
             if (keyboardSlot < 0 && keyboardAvailable < 0)
             {
                 var head = slot >= 0 ? MachineIndex(chosen[slot]) : availableHeads[position];
-                if (head < 0 || request.Machine[head].IsNone) { e.Handled = true; return; }
+                if (head < 0 || machine[head].IsNone) { e.Handled = true; return; }
                 keyboardSlot = slot; keyboardAvailable = position; HighlightDropTarget(item);
             }
             else
@@ -636,7 +671,7 @@ internal sealed class FilamentSyncDialog
     /// <summary>This dialog's drag of an assigned slot (nozzle or recipe): released off the source row it unassigns.</summary>
     private bool TakingOffSlot(DragEventArgs e) => draggedSlot >= 0 && TryDraggedHead(e, out _);
 
-    private const string UnassignHint = "Drop to unassign";
+    private string UnassignHint => change is null ? "Drop to unassign" : "Drop to go back to its nozzle";
 
     /// <summary>Inside the source row but not on a slot (the gaps, the labels): nothing changes, the drag flies back.</summary>
     private void EnableSourceRowDrop(Border row)
@@ -656,7 +691,7 @@ internal sealed class FilamentSyncDialog
     }
 
     private bool CanDropOnAvailable(int position) => draggedSlot >= 0
-        && (position < 0 || position < availableHeads.Length && !request.Machine[availableHeads[position]].IsNone);
+        && (position < 0 || position < availableHeads.Length && !machine[availableHeads[position]].IsNone);
 
     /// <summary><paramref name="head"/> &lt; 0 with <paramref name="ghost"/>: a placed virtual recipe (only from a slot).</summary>
     private void EnableFilamentDrag(Border source, int head, int fromSlot = -1, int fromAvailable = -1, Func<Control>? ghost = null)
@@ -691,7 +726,7 @@ internal sealed class FilamentSyncDialog
             ActionDragHint("Drag to a highlighted target");
             source.Opacity = 0.6;
             // the ghost is the same print-head icon as the dragged card, semi-transparent, under the pointer
-            dragGhost.Show(source, e.GetPosition(dragOverlay), head >= 0 ? NozzleCard(request.Machine[head], physical: true) : ghost!());
+            dragGhost.Show(source, e.GetPosition(dragOverlay), head >= 0 ? NozzleCard(machine[head], physical: true) : ghost!());
             e.Pointer.Capture(null);
             e.Handled = true;
             var effect = DragDropEffects.None;
@@ -747,7 +782,7 @@ internal sealed class FilamentSyncDialog
         head = draggedHead;
         // Only this dialog's active drag is accepted; an external payload cannot supply a colour or a head index.
         return Mode == FilamentSyncMode.Mapping && dragToken is not null
-            && (DraggingRecipe || head >= 0 && head < request.Machine.Count && !request.Machine[head].IsNone)
+            && (DraggingRecipe || head >= 0 && head < machine.Count && !machine[head].IsNone)
             && e.DataTransfer.TryGetValue(FilamentDragFormat) == dragToken;
     }
 
@@ -791,7 +826,7 @@ internal sealed class FilamentSyncDialog
     private void IndicateDragTargets()
     {
         foreach (var target in cards.Children.OfType<Border>().Concat(draggedSlot >= 0
-                ? availableItems.Children.OfType<Border>().Where((_, p) => !request.Machine[availableHeads[p]].IsNone) : Enumerable.Empty<Border>())
+                ? availableItems.Children.OfType<Border>().Where((_, p) => !machine[availableHeads[p]].IsNone) : Enumerable.Empty<Border>())
             .Concat(draggedSlot >= 0 ? new[] { availablePanel } : Array.Empty<Border>())
             .Concat(DraggingRecipe && virtualLibrary is not null ? new[] { virtualLibrary } : Array.Empty<Border>()))
         { dragTargetBrushes[target] = target.BorderBrush; target.BorderBrush = ShellStyles.Accent; }
@@ -809,6 +844,13 @@ internal sealed class FilamentSyncDialog
     }
     private void IdleDragHint()
     {
+        if (change is not null)
+        {
+            var problem = Enumerable.Range(0, chosen.Length).Select(HeadProblem).FirstOrDefault(p => p is not null);
+            dragHint.Text = problem ?? LocalText.Get("Drag a nozzle onto a color. Drag a color out of its row to go back to the nozzle it prints with.");
+            dragHint.Foreground = problem is null ? HintInk : ThemePalette.Brush("#C06000");
+            return;
+        }
         var missing = Enumerable.Range(0, chosen.Length).Count(i => !recipeAssignments.ContainsKey(i + 1) && chosen[i].IsNone);
         dragHint.Text = missing > 0 ? LocalText.Get("Unassigned slots: %1%. Assign every slot before syncing.").Replace("%1%", missing.ToString(CultureInfo.InvariantCulture))
             : LocalText.Get("Drag a filament onto a slot to assign it. Drag a slot out of the source row to unassign.");
@@ -860,7 +902,8 @@ internal sealed class FilamentSyncDialog
             if (plate != index) return;
             raster = next;
             var design = BeforePalette();
-            var original = next is null ? null : await Task.Run(() => FilamentSyncPreview.Colourize(next, design));
+            (IReadOnlyList<(double Below, IReadOnlyList<string> Colours)> Below, IReadOnlyList<string> Above)? bands = change is null ? null : Bands(withEdit: false);
+            var original = next is null ? null : await Task.Run(() => FilamentSyncPreview.Colourize(next, bands?.Above ?? design, design, bands?.Below));
             if (plate != index || !ReferenceEquals(raster, next)) return;
             originalImage.Source = next is null || original is null ? null : Bitmap(original, next.Size);
             await Recolour();
@@ -886,7 +929,8 @@ internal sealed class FilamentSyncDialog
             if (version != recolourVersion) return;
             if (mixedPreviewKey != key) { palette = MappedPalette(); MappedColoursChanged?.Invoke(palette); }
             if (raster is not { } source) { mappedImage.Source = null; return; }
-            var bgra = await Task.Run(() => FilamentSyncPreview.Colourize(source, palette, fallback));
+            (IReadOnlyList<(double Below, IReadOnlyList<string> Colours)> Below, IReadOnlyList<string> Above)? bands = change is null ? null : Bands(withEdit: true);
+            var bgra = await Task.Run(() => FilamentSyncPreview.Colourize(source, bands?.Above ?? palette, fallback, bands?.Below));
             if (version != recolourVersion || !ReferenceEquals(source, raster)) return;
             mappedImage.Source = Bitmap(bgra, source.Size);
         }
@@ -899,18 +943,19 @@ internal sealed class FilamentSyncDialog
 
     private IReadOnlyList<string> PhysicalPalette()
     {
+        if (change is not null) return HeadPalette(chosen);
         if (Mode == FilamentSyncMode.Mapping && recipeAssignments.Count > 0)
             return request.Design.Select((d, i) => recipeAssignments.TryGetValue(i + 1, out var id)
                 ? request.MixedRecipes?.FirstOrDefault(r => r.VirtualId == id)?.DisplayColor ?? d.Colour : chosen[i].Colour).ToArray();
         if (Mode == FilamentSyncMode.Mapping) return chosen.Select(c => c.Colour).ToArray();
-        var slots = FilamentSyncService.OverwriteSlots(request.Design.Count, request.Machine);
-        var remap = FilamentSyncService.OverwriteRemap(request.Design.Count, request.Machine);
+        var slots = FilamentSyncService.OverwriteSlots(request.Design.Count, machine);
+        var remap = FilamentSyncService.OverwriteRemap(request.Design.Count, machine);
         if (remap is null) return request.Design.Select(d => d.Colour).ToArray();
         return Enumerable.Range(1, request.Design.Count).Select(k => remap[k] >= 1 && remap[k] <= slots.Count ? slots[remap[k] - 1].Colour : request.Design[k - 1].Colour).ToArray();
     }
 
     /// <summary>The "before" colours: the project slots, then each project recipe at its virtual number (index = number - 1).</summary>
-    private string[] BeforePalette() => WithProjectRecipes(request.Design.Select(d => d.Colour).ToArray(), null).ToArray();
+    private string[] BeforePalette() => change is not null ? HeadPalette(StartMapping()) : WithProjectRecipes(request.Design.Select(d => d.Colour).ToArray(), null).ToArray();
 
     /// <summary><paramref name="physical"/> extended to the project's recipe numbers: a recipe takes <paramref name="mixed"/>'s colour when
     /// given, else its own; gaps stay empty (no colour).</summary>

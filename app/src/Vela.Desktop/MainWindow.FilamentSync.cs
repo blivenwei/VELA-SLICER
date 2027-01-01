@@ -257,7 +257,6 @@ public sealed partial class MainWindow
     private IReadOnlyList<FilamentSyncPlate> SyncPlates(SceneSnapshot snapshot)
     {
         var meshes = (snapshot.Geometry?.Meshes ?? []).Where(m => m.IsModelPart).ToArray();   // printed parts only
-        var overlays = editor.PaintOverlays();
         var number = 1;
         if (snapshot.ProjectAuthority is { } authority && authority.Summary.TryGetProperty("plates", out var plates) && plates.ValueKind == JsonValueKind.Array)
         {
@@ -268,7 +267,13 @@ public sealed partial class MainWindow
                 if (p.TryGetProperty("id", out var id) && id.TryGetUInt64(out var value) && value == authority.ActivePlateId) { number = i; break; }
             }
         }
-        return [new(number, () => Task.Run<FilamentSlotRaster?>(() => FilamentSyncPreview.Rasterize(meshes, overlays, FilamentSyncDialog.RightPreview)))];
+        return [SyncPlate(number, meshes)];
+    }
+
+    private FilamentSyncPlate SyncPlate(int number, IReadOnlyList<RenderMesh> parts)
+    {
+        var overlays = editor.PaintOverlays();
+        return new(number, () => Task.Run<FilamentSlotRaster?>(() => FilamentSyncPreview.Rasterize(parts, overlays, FilamentSyncDialog.RightPreview)));
     }
 
     /// <summary>The monitor's status once connected; starts the monitor of the saved address when it is not running (the same read-only

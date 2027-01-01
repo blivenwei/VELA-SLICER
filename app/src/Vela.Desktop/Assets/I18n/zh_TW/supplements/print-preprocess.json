@@ -42,7 +42,16 @@
       "Includes flow calibration of {0} head(s), about {1}": "含 {0} 個頭的流量校準，約 {1}",
       "Includes auto leveling of {0} points, about {1}": "含 {0} 點自動調平，約 {1}",
       "Machine values from printer {0} (read {1})": "機器參數來自印表機 {0}（{1} 讀取）",
-      "Machine values: U1 factory settings": "機器參數：U1 出廠參數"
+      "Machine values: U1 factory settings": "機器參數：U1 出廠參數",
+      "When filament runs out": "用完後續",
+      "Auto: {0}": "自動：{0}",
+      "Auto: pause": "自動：暫停",
+      "Pause": "暫停等我",
+      "other material": "材料不同",
+      "other nozzle size": "口徑不同",
+      "empty": "沒料",
+      "Which head goes on when one runs out. Auto leaves it to the printer: the same brand and material, the same colour first, otherwise the nearest one.": "一個料頭用完時，接著用哪個。自動由印表機決定：品牌和材料相同的裡面，先找同色的，沒有就用顏色最接近的。",
+      "With a chosen head this software changes the heads: keep it open and connected to the printer, otherwise the print just waits, paused.": "指定了料頭時由本軟體來換：列印期間請保持軟體開著並連著印表機，否則料用完只會暫停等待。"
     }
   }
 }

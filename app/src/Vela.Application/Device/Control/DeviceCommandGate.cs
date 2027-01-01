@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace Vela.Application.Device.Control;
 
-public enum DeviceCommandKind { Pause, Resume, Cancel, SetTemperature, SetFan, SetSpeedFactor, SetLed, Home, Jog, Extrude, LoadFilament, UnloadFilament, SetFilament, SkipParts }
+public enum DeviceCommandKind { Pause, Resume, Cancel, SetTemperature, SetFan, SetSpeedFactor, SetLed, Home, Jog, Extrude, LoadFilament, UnloadFilament, SetFilament, SkipParts, ChangeHeads, PauseAtLayer, SetAutoRefill }
 
 /// <summary>Filament settings of one head as Snapmaker Orca writes them (colour RRGGBBAA).</summary>
 public sealed record FilamentSetting(string Vendor, string Type, string SubType, string ColorRgba);
@@ -13,10 +13,28 @@ public sealed record DeviceCommand(DeviceCommandKind Kind, string? Target = null
     public FilamentSetting? Filament { get; init; }
     /// <summary>The printer's names of the parts to skip (<see cref="SkipParts"/>).</summary>
     public ImmutableArray<string> Parts { get; init; } = [];
+    /// <summary>The new heads of a paused print (<see cref="ChangeHeads"/>).</summary>
+    public HeadChangePlan? Heads { get; init; }
+    /// <summary>Gives the filaments of the paused print other heads. <paramref name="again"/>: the same plan once more after it failed
+    /// half-way (the printer then reports no paused print).</summary>
+    public static DeviceCommand ChangeHeads(HeadChangePlan plan, bool again = false) => new(DeviceCommandKind.ChangeHeads, plan.File, Confirmed: again) { Heads = plan };
+    /// <summary>The printer pauses by itself before it prints <paramref name="layer"/> (1-based); 0 takes that back. It keeps one layer.</summary>
+    public static DeviceCommand PauseAtLayer(int layer) => new(DeviceCommandKind.PauseAtLayer, Value: layer);
+    /// <summary>The printer's own refill from another head on or off (the whole printer; it keeps the setting).</summary>
+    public static DeviceCommand SetAutoRefill(bool on) => new(DeviceCommandKind.SetAutoRefill, Value: on ? 1 : 0);
     public static DeviceCommand SetFilament(int head, FilamentSetting setting) =>
         new(DeviceCommandKind.SetFilament, head.ToString(CultureInfo.InvariantCulture), head) { Filament = setting };
     public static DeviceCommand Pause() => new(DeviceCommandKind.Pause);
     public static DeviceCommand Resume() => new(DeviceCommandKind.Resume);
+    /// <summary>Lets the print go on after its head was changed: the purge is cooled before it is cut off (<see cref="CoolingResume"/>)
+    /// where the printer's own routine is known, else as <see cref="Resume"/>.</summary>
+    public static DeviceCommand ResumeCooled() => new(DeviceCommandKind.Resume) { Cools = true };
+    public bool Cools { get; init; }
+    /// <summary>The printer's own resume after <see cref="ResumeCooled"/> failed.</summary>
+    public static DeviceCommand ResumeAfterFailure() => new(DeviceCommandKind.Resume) { AfterFailure = true };
+    public bool AfterFailure { get; init; }
+    /// <summary>What the printer answers in the end counts, however long it takes.</summary>
+    public bool WaitsForAnswer => Cools || AfterFailure;
     public static DeviceCommand Cancel(bool confirmed) => new(DeviceCommandKind.Cancel, Confirmed: confirmed);
     /// <summary>Heater object (extruder, extruder1..3, heater_bed) and target °C (0 = off).</summary>
     public static DeviceCommand SetTemperature(string heater, double celsius) => new(DeviceCommandKind.SetTemperature, heater, celsius);
@@ -36,7 +54,7 @@ public sealed record DeviceCommand(DeviceCommandKind Kind, string? Target = null
     public static DeviceCommand Unload(int head, bool confirmed) => new(DeviceCommandKind.UnloadFilament, head.ToString(CultureInfo.InvariantCulture), head, Confirmed: confirmed);
 
     public override string ToString() => Kind + (Target is null ? "" : " " + Target) + (Axis == '\0' ? "" : " " + Axis)
-        + (Kind is DeviceCommandKind.Pause or DeviceCommandKind.Resume or DeviceCommandKind.Home or DeviceCommandKind.Cancel ? "" : " " + Value.ToString("0.###", CultureInfo.InvariantCulture));
+        + (Kind is DeviceCommandKind.Pause or DeviceCommandKind.ChangeHeads or DeviceCommandKind.Resume or DeviceCommandKind.Home or DeviceCommandKind.Cancel ? "" : " " + Value.ToString("0.###", CultureInfo.InvariantCulture));
 }
 
 public enum GateRefusal
@@ -44,6 +62,7 @@ public enum GateRefusal
     None, Disconnected, Stale, NotReady, Busy, PrintActive, NotPrinting, NotPaused, NeedsConfirmation, UnknownTarget, LimitUnknown,
     OutOfRange, NotHomed, AxisLimitUnknown, AtAxisLimit, TooCold, InvalidValue, NotSupported, ActiveHeadOff, NotActiveHead,
     FilamentNotLoaded, OfficialFilament, NoPartInformation, LastPart, SkipUnconfirmed, JobChanged,
+    OtherMaterial, OtherNozzle, InSkippedPart, NothingChanged, ActiveFilamentUnknown, NoHeldPause, FileGone,
 }
 
 /// <summary>What is sent: a POST to <see cref="Path"/> with <see cref="Script"/> as G-code, or, when <see cref="Path"/> is
@@ -67,7 +86,9 @@ public sealed record GateDecision(bool Allowed, GateRefusal Refusal, string Reas
 /// Klipper "ready". Pause / resume / cancel follow the print state (cancel only when confirmed). Speed, fans, light and temperature
 /// setpoints are allowed while printing, but the active head is never switched off mid-print. Homing, jogging, extruding and
 /// load/unload only on an idle printer with a known print state; extrude / load also need min_extrude_temp, can_extrude and the
-/// active head. Parts are skipped only in the running file they were chosen from, and never the last one. Jogs stay inside the reported axis limits, at most 50 mm per step. Pure: same command + snapshot + time = same
+/// active head. Other heads are given to a print only while it is paused and homed, at the very place the change was made for, and only
+/// heads with the same material and nozzle; that script holds no move, no heating and no extrusion. The resume after it does what the printer's
+/// own resume does, and only on a printer whose own routine is known. Parts are skipped only in the running file they were chosen from, and never the last one. Jogs stay inside the reported axis limits, at most 50 mm per step. Pure: same command + snapshot + time = same
 /// decision.</summary>
 public static partial class DeviceCommandGate
 {
@@ -97,10 +118,25 @@ public static partial class DeviceCommandGate
             case DeviceCommandKind.Pause:
                 return printing ? Allow(DeviceRequest.PausePath, null) : GateDecision.Refuse(GateRefusal.NotPrinting, "no print is running");
             case DeviceCommandKind.Resume:
-                return paused ? Allow(DeviceRequest.ResumePath, null) : GateDecision.Refuse(GateRefusal.NotPaused, "the print is not paused");
+                if (!paused) return GateDecision.Refuse(GateRefusal.NotPaused, "the print is not paused");
+                return snapshot.Limits is { Resume: { } resume } known && (command.Cools ? resume.Script(status, known) : command.AfterFailure && status is { HoldsPause: true, MachineMainState: MachinePrinting } ? CoolingResume.OwnResumeAfterFailure : null) is { } text
+                    ? Script(text) : Allow(DeviceRequest.ResumePath, null);
             case DeviceCommandKind.Cancel:
                 if (!printing && !paused) return GateDecision.Refuse(GateRefusal.NotPrinting, "no print to stop");
                 return command.Confirmed ? Allow(DeviceRequest.CancelPath, null) : GateDecision.Refuse(GateRefusal.NeedsConfirmation, "stopping needs a confirmation");
+            case DeviceCommandKind.PauseAtLayer:
+                if (status.PausesAtLayer is null) return GateDecision.Refuse(GateRefusal.NotSupported, "the printer has no pause at a layer");
+                if (!printing && !paused) return GateDecision.Refuse(GateRefusal.NotPrinting, "no print is running");
+                if (command.Value == 0) return Script("SET_PAUSE_AT_LAYER ENABLE=0 LAYER=0");
+                // It stops at the line that begins the layer: one already begun would never come.
+                if (command.Value != Math.Floor(command.Value) || command.Value <= (status.CurrentLayer ?? 0) || command.Value > (status.TotalLayers ?? 0))
+                    return GateDecision.Refuse(GateRefusal.OutOfRange, "the layer is not ahead");
+                return Script("SET_PAUSE_AT_LAYER ENABLE=1 LAYER=" + Number(command.Value, "0"));
+            case DeviceCommandKind.ChangeHeads:
+                return ChangeHeads(command, status);
+            case DeviceCommandKind.SetAutoRefill:
+                return status.AutoRefill is null ? GateDecision.Refuse(GateRefusal.NotSupported, "the printer reports no automatic refill")
+                    : Script("SET_PRINT_PREFERENCES AUTO_REPLENISH_FILAMENT=" + (command.Value != 0 ? "1" : "0"));
             case DeviceCommandKind.SkipParts:
                 return printing || paused ? SkipParts(command, status) : GateDecision.Refuse(GateRefusal.NotPrinting, "no print is running");
             case DeviceCommandKind.SetSpeedFactor:
@@ -223,6 +259,45 @@ public static partial class DeviceCommandGate
         if (!command.Confirmed) return GateDecision.Refuse(GateRefusal.NeedsConfirmation, "skipping needs a confirmation");
         return Script(string.Join('\n', names.Select(n => "EXCLUDE_OBJECT NAME=\"" + n + "\"")));
     }
+
+    private const int MachinePrinting = 1;
+
+    private static GateDecision ChangeHeads(DeviceCommand command, PrinterStatusSnapshot status)
+    {
+        if (command.Heads is not { Heads.IsDefaultOrEmpty: false } plan) return GateDecision.Refuse(GateRefusal.InvalidValue, "no heads given");
+        if (status.MachineMainState is null || status.ExtruderMap.IsDefaultOrEmpty) return GateDecision.Refuse(GateRefusal.NotSupported, "changing heads needs the U1");
+        // After a plan that failed half-way the file is selected (or none is) and nothing runs; the printer kept the pause.
+        bool again = command.Confirmed && status.State == PrintJobState.Standby && (status.Filename is null || status.Filename == plan.File);
+        if (!again)
+        {
+            if (status.State != PrintJobState.Paused) return GateDecision.Refuse(GateRefusal.NotPaused, "the print is not paused");
+            if (status.Filename != plan.File || status.FileSize != plan.FileSize || status.FilePosition != plan.Position)
+                return GateDecision.Refuse(GateRefusal.JobChanged, "the print is not where the change was made for");
+            // Another window, the printer itself or its screen changed the heads meanwhile: the plan was made for the state before.
+            if (!plan.Paused.Same(status.PausedHeads) || plan.Heads.Any(a => a.Filament < plan.Before.Length && a.Filament < status.ExtruderMap.Length && plan.Before[a.Filament] != status.ExtruderMap[a.Filament]))
+                return GateDecision.Refuse(GateRefusal.JobChanged, "the heads changed since the plan was made");
+            if (status.MachineMainState != MachinePrinting) return GateDecision.Refuse(GateRefusal.Busy, "the printer is busy");
+            if (status.InSkippedPart) return GateDecision.Refuse(GateRefusal.InSkippedPart, "paused inside a skipped part");
+        }
+        // Without the pause the printer keeps (position, fans, speed) it could never go on; a plain M25 or a cleared pause has none.
+        if (!status.HoldsPause) return GateDecision.Refuse(GateRefusal.NoHeldPause, "the printer holds no pause to resume from");
+        if (status.MachineAction is { } action && action != 0) return GateDecision.Refuse(GateRefusal.Busy, "the printer is busy");
+        if (status.Toolhead is not { } toolhead || !"XYZ".All(toolhead.IsHomed)) return GateDecision.Refuse(GateRefusal.NotHomed, "not homed");
+        if (!plan.Changes) return GateDecision.Refuse(GateRefusal.NothingChanged, "every filament keeps its head");
+        if (!IsSendableFileName(plan.File) || plan.Parts.Any(p => !IsSendablePartName(p.Name)) || plan.CurrentPart is { } current && !IsSendablePartName(current))
+            return GateDecision.Refuse(GateRefusal.NotSupported, "a name cannot be sent");
+        if (plan.Heads.Any(a => a.Filament is < 0 or > 31 || a.Head is < 0 or >= PrinterStatusSnapshot.MaximumHeads) || plan.Heads.Select(a => a.Filament).Distinct().Count() != plan.Heads.Length)
+            return GateDecision.Refuse(GateRefusal.UnknownTarget, "unknown filament or head");
+        foreach (var a in plan.Changed)
+            if (HeadRefill.Check(status, a.Type, a.Filament < plan.Before.Length ? plan.Before[a.Filament] : a.Filament, a.Head) is not GateRefusal.None and var refusal)
+                return GateDecision.Refuse(refusal, "head " + (a.Head + 1).ToString(CultureInfo.InvariantCulture) + " cannot print this filament");
+        if (plan.NeedsActiveFilament) return GateDecision.Refuse(GateRefusal.ActiveFilamentUnknown, "the filament in use is unknown");
+        return Script(plan.Script());
+    }
+
+    /// <summary>False for a file name M23 would cut or misread, and for a file in a folder: M23 closes the printing file first and then
+    /// looks for the name only at the top.</summary>
+    private static bool IsSendableFileName(string name) => name.Length > 0 && name.Trim() == name && !name.Contains('/') && IsSendablePartName(name);
 
     private static GateDecision Jog(DeviceCommand command, PrinterStatusSnapshot status, PrinterLimits? limits)
     {

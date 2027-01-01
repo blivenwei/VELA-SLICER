@@ -28,6 +28,11 @@ internal sealed class DevicePage : UserControl
     private readonly Border banner;
     private readonly TextBlock bannerText = new() { Name = "DeviceBannerText", TextWrapping = TextWrapping.Wrap, Foreground = Ink, FontWeight = FontWeight.SemiBold };
     private readonly TextBlock bannerDetail = new() { Name = "DeviceBannerDetail", TextWrapping = TextWrapping.Wrap, Foreground = Muted, FontSize = 11 };
+    private readonly TextBlock headPlan = new() { Name = "DeviceHeadPlan", TextWrapping = TextWrapping.Wrap, Foreground = Muted, FontSize = 11, IsVisible = false };
+    private readonly Border refilledBar;
+    private readonly TextBlock refilledText = new() { Name = "DeviceHeadRefilledText", TextWrapping = TextWrapping.Wrap, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button refilledChange = new() { Name = "DeviceHeadRefilledChange", Padding = new Thickness(12, 4), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button refilledClose = new() { Name = "DeviceHeadRefilledClose", Content = "✕", Padding = new Thickness(8, 4), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
     private readonly Image thumbnail = new() { Name = "DeviceThumbnail", Stretch = Stretch.Uniform, Width = 108, Height = 108 };
     private readonly TextBlock thumbnailPlaceholder = new() { Text = "—", FontSize = 28, Foreground = ThemePalette.Brush("#C4C8C8"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock file = new() { Name = "DeviceFile", FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Ink, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -71,6 +76,7 @@ internal sealed class DevicePage : UserControl
     public Button PauseButton { get; } = PrintButton("DevicePause", "print_control_pause");
     public Button StopButton { get; } = PrintButton("DeviceStop", "print_control_stop");
     public Button SkipPartsButton { get; } = PrintButton("DeviceSkipParts", "print_control_partskip");
+    public Button ChangeHeadsButton { get; } = PrintButton("DeviceChangeHeads", "sync_filament");
     public TextBox HeadTarget => ControlCard.HeadTarget;
     public Button LoadButton => ControlCard.LoadButton;
     public Button UnloadButton => ControlCard.UnloadButton;
@@ -83,6 +89,10 @@ internal sealed class DevicePage : UserControl
     public event Action<int>? FilamentSlotRequested;
     /// <summary>The skip parts button: the main window opens the dialog.</summary>
     public event Action? SkipPartsRequested;
+    /// <summary>The change heads button (or the notice that the printer took another head by itself): the main window opens the dialog.</summary>
+    public event Action? ChangeHeadsRequested;
+    /// <summary>The user closed that notice.</summary>
+    public event Action? HeadRefilledClosed;
     public DeviceSection Section { get; private set; } = DeviceSection.Status;
     /// <summary>The printer selector of the header (arrow + printer name; the list drops down on a click).</summary>
     internal DeviceSelector Selector { get; } = new();
@@ -135,6 +145,18 @@ internal sealed class DevicePage : UserControl
             Child = new StackPanel { Spacing = 3, Children = { bannerText, bannerDetail } },
         };
 
+        refilledChange.Content = LocalText.Get("Change Heads");
+        refilledChange.Click += (_, _) => ChangeHeadsRequested?.Invoke();
+        refilledClose.Click += (_, _) => HeadRefilledClosed?.Invoke();
+        ToolTip.SetTip(refilledClose, LocalText.Get("Close"));
+        var refilled = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8, Children = { refilledText, refilledChange, refilledClose } };
+        Grid.SetColumn(refilledChange, 1); Grid.SetColumn(refilledClose, 2);
+        refilledBar = new Border
+        {
+            Name = "DeviceHeadRefilled", IsVisible = false, Background = AmberBackground, BorderBrush = AmberBorder, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4), Padding = new Thickness(14, 6), Margin = new Thickness(0, 0, 0, 10), Child = refilled,
+        };
+
         progressCard = BuildProgressCard();
         centre = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
         centre.Children.Add(Camera);
@@ -142,6 +164,7 @@ internal sealed class DevicePage : UserControl
         PauseButton.Click += (_, _) => CommandRequested?.Invoke(lastStatus?.State == PrintJobState.Paused ? DeviceCommand.Resume() : DeviceCommand.Pause());
         StopButton.Click += (_, _) => CommandRequested?.Invoke(DeviceCommand.Cancel(false));
         SkipPartsButton.Click += (_, _) => SkipPartsRequested?.Invoke();
+        ChangeHeadsButton.Click += (_, _) => ChangeHeadsRequested?.Invoke();
         ControlCard.CommandRequested += c => CommandRequested?.Invoke(c);
         ControlCard.HeadPicked += SelectHead;
         ControlCard.FilamentSlotClicked += head => FilamentSlotRequested?.Invoke(head);
@@ -158,8 +181,8 @@ internal sealed class DevicePage : UserControl
         views[DeviceSection.Assistant] = DeviceSections.Assistant(alerts, console, commandLog);
         var sections = new Panel();
         foreach (var view in views.Values) sections.Children.Add(view);
-        DockPanel.SetDock(banner, Dock.Top);
-        body = new DockPanel { Margin = new Thickness(14, 12), Children = { banner, sections } };
+        DockPanel.SetDock(banner, Dock.Top); DockPanel.SetDock(refilledBar, Dock.Top);
+        body = new DockPanel { Margin = new Thickness(14, 12), Children = { banner, refilledBar, sections } };
         Camera.FullscreenButton.Click += (_, _) => SetFullscreen(!fullscreen);
 
         empty = new StackPanel
@@ -211,13 +234,13 @@ internal sealed class DevicePage : UserControl
             {
                 file,
                 StateRow(),
-                progressBar, figures, remainingSource, remainingDetail, details,
+                progressBar, figures, remainingSource, remainingDetail, details, headPlan,
             },
         };
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 16, Margin = new Thickness(14, 12) };
         layout.Children.Add(thumb);
         Grid.SetColumn(text, 1); layout.Children.Add(text);
-        var actions = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Top, Children = { PauseButton, StopButton, SkipPartsButton } };
+        var actions = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Top, Children = { PauseButton, StopButton, SkipPartsButton, ChangeHeadsButton } };
         Grid.SetColumn(actions, 2); layout.Children.Add(actions);
         return Card(LocalText.Get("Printing progress"), layout, "DeviceProgressCard");
     }
@@ -237,6 +260,29 @@ internal sealed class DevicePage : UserControl
         Gate(PauseButton, check(paused ? DeviceCommand.Resume() : DeviceCommand.Pause()), LocalText.Get(paused ? "Resume" : "Pause"));
         Gate(StopButton, check(DeviceCommand.Cancel(true)), LocalText.Get("Stop"));
         Gate(SkipPartsButton, check(PartSkipDialog.Probe(lastStatus)), LocalText.Get("Skip parts"));
+        Gate(ChangeHeadsButton, HeadChangeAvailable(lastStatus), LocalText.Get("Change heads: print a color with another nozzle from here on"));
+    }
+
+    /// <summary>The window opens for any print of a printer that reports its heads; what needs a pause waits for it inside.</summary>
+    internal static GateDecision HeadChangeAvailable(PrinterStatusSnapshot? status) =>
+        status is null ? GateDecision.Refuse(GateRefusal.Disconnected, "no status")
+        : !status.IsJobActive || status.Filename is null ? GateDecision.Refuse(GateRefusal.NotPrinting, "no print is running")
+        : status.ExtruderMap.IsDefaultOrEmpty || status.PausedHeads is null ? GateDecision.Refuse(GateRefusal.NotSupported, "changing heads needs the U1")
+        : new(true, GateRefusal.None, "ok", null);
+
+    /// <summary>The next planned head change (or that it was not made) under the progress; null hides it.</summary>
+    internal void ShowHeadPlan(string? text, bool problem)
+    {
+        headPlan.IsVisible = text is not null;
+        headPlan.Text = text ?? "";
+        headPlan.Foreground = problem ? RedText : Muted;
+    }
+
+    /// <summary>"Head 3 ran out …" above the page until it is closed or no longer true; null hides it.</summary>
+    internal void ShowHeadRefilled(string? text)
+    {
+        refilledBar.IsVisible = text is not null;
+        if (text is not null && refilledText.Text != text) refilledText.Text = text;
     }
 
     private static void Gate(Control control, GateDecision decision, string? tip)
@@ -418,8 +464,8 @@ internal sealed class DevicePage : UserControl
         bool job = status is { State: PrintJobState.Printing or PrintJobState.Paused or PrintJobState.Complete };
         // the time since the print was started, start sequence included: the same printer clock as the live print view's preparation
         // timer; print_duration starts part-way into the start sequence
-        printTime.Text = (status?.TotalDuration ?? status?.PrintDuration) is { } d && status!.State != PrintJobState.Standby && d > 0
-            ? Format(LocalText.Get("Elapsed {0}"), Duration(d)) : "";
+        printTime.Text = (status?.TotalDuration ?? status?.PrintDuration) is { } d && status!.State != PrintJobState.Standby && d > 0 && !ClockStartedAgain(status, reading)
+            ? Format(LocalText.Get("Elapsed {0}"), Duration(d + reading.ElapsedBefore)) : "";
         // Progress by time, from the same source as the remaining time. The printer's own figure is the file position in bytes, which runs
         // ahead where a layer is dense in small segments (a ribbed tower base put the first layer of one file at 18 %). The byte figure is
         // the fallback when no remaining time is known.
@@ -474,10 +520,17 @@ internal sealed class DevicePage : UserControl
     internal static double? TimeFraction(PrinterStatusSnapshot? status, LiveRemainingTime reading)
     {
         if (status is null || reading.Source == RemainingTimeSource.None || reading.RemainingSeconds is not { } remaining) return null;
-        double? elapsed = status.TotalDuration ?? status.PrintDuration;
+        if (ClockStartedAgain(status, reading)) return 1 - reading.ModelRemainingSeconds!.Value / reading.ModelTotalSeconds!.Value;
+        double? elapsed = (status.TotalDuration ?? status.PrintDuration) + reading.ElapsedBefore;
         if (elapsed is not { } done || done < 0 || remaining < 0 || done + remaining <= 0) return null;
         return done / (done + remaining);
     }
+
+    /// <summary>The printer's clock covers only a part of what is printed: heads were changed (which starts it again) before this app
+    /// watched the print. The time spent is then not known, the share of the job is, by the time table.</summary>
+    private static bool ClockStartedAgain(PrinterStatusSnapshot? status, LiveRemainingTime reading) =>
+        reading is { Source: RemainingTimeSource.TimeTable, Phase: PrintProgressPhase.Printing, ModelTotalSeconds: > 0 and var total, ModelRemainingSeconds: { } left }
+        && ((status?.TotalDuration ?? status?.PrintDuration) ?? 0) + reading.ElapsedBefore < (total - left) * LiveRemainingTimeTracker.MinimumRatio;
 
     private void RenderRemaining(PrinterStatusSnapshot? status, LiveRemainingTime reading)
     {

@@ -580,6 +580,13 @@ internal sealed class DeviceControlPanel : UserControl
         GateRefusal.LastPart => LocalText.Get("Only one part is left. Use Stop to end the print."),
         GateRefusal.SkipUnconfirmed => LocalText.Get("Earlier skipped parts are not confirmed yet; with these, no part might be left. Wait, or use Stop to end the print."),
         GateRefusal.JobChanged => LocalText.Get("The printer is printing something else now."),
+        GateRefusal.OtherMaterial => LocalText.Get("The nozzle holds another material than the sliced one."),
+        GateRefusal.OtherNozzle => LocalText.Get("The nozzle has another diameter than the sliced one."),
+        GateRefusal.InSkippedPart => LocalText.Get("The print paused inside a skipped part. Let it go on for a few seconds and pause again."),
+        GateRefusal.NoHeldPause => LocalText.Get("The printer holds no pause it can go on from, so the heads cannot be changed."),
+        GateRefusal.FileGone => LocalText.Get("The printing file is no longer on the printer, so nothing was changed."),
+        GateRefusal.NothingChanged => LocalText.Get("Every color keeps its nozzle: there is nothing to sync."),
+        GateRefusal.ActiveFilamentUnknown => LocalText.Get("Which color is being printed could not be read from the file on the printer."),
         _ => "",
     };
 }

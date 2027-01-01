@@ -70,7 +70,7 @@ public sealed partial class MainWindow
             address, PrintPreferences.Default, PrintHeadMapper,   // all off on every open, nothing remembered
             StartMeshTime.FromCalibration(calibration), Vela.Application.Tco.Switches.TcoEstimateSource.Of(calibration))
         {
-            Warnings = PrintDialogWarnings(slice.Preview.Warnings),
+            Warnings = PrintDialogWarnings(slice.Preview.Warnings, slice.Preview.Conflict),
             Calibration = head => deviceMonitor is { } m && m.Address == address ? FlowCalibrationOf(flowRecords, m, head) : null,
         };
         var printer = address;
@@ -129,15 +129,23 @@ public sealed partial class MainWindow
         RefreshSharedDevicePresentation();
         NotifyWorkspaceState();
         window.SetSending(true);
+        Vela.Application.Device.Control.HeadRefillJob? refill = null;
+        var summary = window.Summary;
         var runner = new PrintSendRunner(EnsureUploadService(), PrintStartChannelFactory)
-        { StartRecords = editor.PrintTimeTables, FlowStarts = FlowStarts, FilamentSettings = filaments };
+        {
+            StartRecords = editor.PrintTimeTables, FlowStarts = FlowStarts, FilamentSettings = filaments,
+            // Under the printer's send lock and only once this send may go ahead: another window's print keeps its record. Until the start
+            // request goes out the record only says that the printer's own refill has to be put back.
+            BeforeConfiguring = () => KeepHeadRefill(refill = Dispatcher.UIThread.Invoke(() => PrepareHeadRefill(address, source.RemoteFileName, map, preferences, summary))),
+            KeepRefill = (file, _, _) => KeepHeadRefill(refill is null ? null : refill with { File = file, SentAt = DateTimeOffset.UtcNow }),
+        };
         PrintSendCheck Check() => Dispatcher.UIThread.CheckAccess() ? Evaluate() : Dispatcher.UIThread.Invoke(Evaluate);
         PrintSendCheck Evaluate() => PrintSendGate.Evaluate(PrintDialogSummary(window), window.Mapping,
             deviceMonitor is { } m && m.Address == address ? m.Current : null, address, PrintClock(),
             source.CheckCurrent().IsSuccess, editor.LastUploadVerdict is { Allowed: false, Binding: { } b } && b.JobId == source.SliceJobId);
         var progress = new Progress<PrintSendProgress>(p =>
         { if (!ReferenceEquals(PrintDialog, window)) return; pendingPrintProgress = p; if (IsPresentationActive && pendingPrintResult is null) window.ShowProgress(p); });
-        PrintSendResult result;
+        var result = new PrintSendResult(PrintSendStage.Failed, "");
         var connection = sharedDevice;
         var entered = false;
         try
@@ -151,7 +159,12 @@ public sealed partial class MainWindow
         catch (OperationCanceledException) { result = new(PrintSendStage.Cancelled, "cancelled"); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
         { result = new(PrintSendStage.Failed, ex.Message); }
-        finally { if (entered) connection!.PrintSending.Release(); NotifyWorkspaceState(); }
+        finally
+        {
+            if (result.Stage is PrintSendStage.Failed or PrintSendStage.Cancelled) KeepHeadRefill(refill is null ? null : refill with { SentAt = DateTimeOffset.UnixEpoch });
+            if (entered) connection!.PrintSending.Release();
+            NotifyWorkspaceState();
+        }
         if (result.Stage == PrintSendStage.Started && history is not null) RecordPrintHistory(history, address, map, PrintClock());
         if (closing) return result;
         pendingPrintResult = result;
@@ -165,6 +178,30 @@ public sealed partial class MainWindow
             ShowDevicePage();
         }
         return result;
+    }
+
+    internal static Vela.Application.Device.Control.HeadRefillStore HeadRefills { get; set; } = Vela.Application.Device.Control.HeadRefillStore.Default();
+
+    /// <summary>The refill the user chose for this print, with what the heads hold now; null when everything is automatic: then nothing
+    /// is kept and no printer setting changes. A choice kept from an earlier print no longer counts, also when the same file is sent
+    /// again; only what has to be put back stays in it.</summary>
+    private Vela.Application.Device.Control.HeadRefillJob? PrepareHeadRefill(PrinterAddress address, string file, IReadOnlyList<FilamentHead> map, PrintPreferences preferences, PrintJobSummary summary)
+    {
+        var earlier = HeadRefills.Of(address.PrinterKey);
+        if (!preferences.Refill.AnyFor(map.Select(m => m.Head)) || deviceMonitor is not { } monitor || monitor.Address != address || monitor.Current.Status is not { } status)
+        {
+            if (earlier is not null) KeepHeadRefill(earlier with { File = "", Seen = true });
+            return null;
+        }
+        return new(address.PrinterKey, file, preferences.Refill.Packed, status.AutoRefill == true || earlier is { Restore: true }, false, DateTimeOffset.UtcNow, [.. status.Filaments],
+            [.. map.Select(m => new Vela.Application.Device.Control.HeadAssignment(m.Filament, summary.Filaments.FirstOrDefault(f => f.Index == m.Filament)?.Type ?? "", m.Head))]);
+    }
+
+    private static void KeepHeadRefill(Vela.Application.Device.Control.HeadRefillJob? job)
+    {
+        if (job is null) return;   // nothing chosen: nothing to keep
+        var kept = HeadRefills.Set(job.PrinterKey, job);
+        if (!kept.IsSuccess) Vela.Application.Diagnostics.AppLog.Warning("refill", "chosen refill not kept: " + kept.ErrorCode + " " + kept.Message);
     }
 
     private void RenderPrintPresentation()
@@ -183,15 +220,17 @@ public sealed partial class MainWindow
 
     /// <summary>The slice's non-blocking warnings for the print dialog, in the summarised card form of the notification stack. Red
     /// (blocking) ones are left out: they already refuse Send. So are the notes on what the slice already put right (the tower moved
-    /// away from a model): nothing is left to decide before printing.</summary>
-    internal IReadOnlyList<string> PrintDialogWarnings(IReadOnlyList<SliceWarning>? warnings)
+    /// away from a model): nothing is left to decide before printing. A path conflict comes first: its banner in the preview goes by
+    /// itself, and nothing else tells it.</summary>
+    internal IReadOnlyList<string> PrintDialogWarnings(IReadOnlyList<SliceWarning>? warnings, SliceConflict? conflict = null)
     {
         var (slicing, validation) = Vela.Desktop.Notifications.NotificationSources.SliceWarnings(
             warnings?.Where(w => !Vela.Desktop.Notifications.NotificationSources.IsSettled(w)).ToArray(),
             Vela.Desktop.Notifications.NotificationSources.Objects(editor.Document.Snapshot().Geometry?.Json), _ => false,
             Vela.Desktop.Notifications.NotificationSources.LayerLookup(viewport.PreviewSummary));
         // Debug-only warnings (D-UI-029) are listed only while debug mode is on.
-        return [.. slicing.Concat(validation).Where(n => n.Level != Vela.Desktop.Notifications.NotificationLevel.Error && (!n.DebugOnly || DebugSettings.Enabled))
+        string[] conflicts = conflict is null ? [] : [FormatSliceConflict(conflict)];
+        return [.. conflicts, .. slicing.Concat(validation).Where(n => n.Level != Vela.Desktop.Notifications.NotificationLevel.Error && (!n.DebugOnly || DebugSettings.Enabled))
             .Select(n => n.Text)];
     }
 

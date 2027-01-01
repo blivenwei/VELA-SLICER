@@ -56,6 +56,21 @@ public sealed class ArrangePolygon
     /// <summary>件用到的挤出机号（多色判断与换料次数）。</summary>
     public int[] ExtrudeIds { get; set; } = [];
 
+    /// <summary>这些耗材的材料种类（filament_type，如 PLA）；空：未知，按耗材号判断。</summary>
+    public string[] Materials { get; set; } = [];
+
+    /// <summary>用来比较的材料种类，已排序去重；种类没有写出时各耗材各算一种。</summary>
+    internal string[] MaterialSet()
+    {
+        var set = new SortedSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < ExtrudeIds.Length; i++)
+        {
+            set.Add(i < Materials.Length && Materials[i].Length > 0 ? Materials[i] : "#" + ExtrudeIds[i].ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        return [.. set];
+    }
+
     /// <summary>耗材温度类型：0 高温、1 低温、2 高低温兼容、3 未定义、-1 未设。</summary>
     public int FilamentTempType { get; set; } = -1;
 

@@ -94,6 +94,8 @@ public interface ILivePrintFileLookup : IDisposable
 {
     PrinterAddress Address { get; }
     Task<GcodeFileEntry?> FindFileAsync(string remoteFileName, CancellationToken ct = default);
+    /// <summary>A piece of a G-code file on the printer; null: this printer family cannot read one.</summary>
+    Task<byte[]?> ReadPieceAsync(string remoteFileName, long offset, int count, CancellationToken ct = default) => Task.FromResult<byte[]?>(null);
 }
 
 /// <summary>Read side of the printer's file storage.</summary>

@@ -35,6 +35,10 @@ public sealed record LiveRemainingTime(RemainingTimeSource Source, PrintProgress
 {
     public static LiveRemainingTime None { get; } = new(RemainingTimeSource.None, null, null, null, null, null, null, PrintTimeTableMiss.None, null, null);
     public PrintStartFlags? StartFlags { get; init; }
+    /// <summary>Seconds of this print the printer's clock no longer counts: a head change starts the clock again.</summary>
+    public double ElapsedBefore { get; init; }
+    /// <summary>The whole job by the recorded time table; null without one.</summary>
+    public double? ModelTotalSeconds { get; init; }
 }
 
 /// <summary>Row transition seen live: the model time of the row and the printer's print_duration when the file position first
@@ -90,9 +94,16 @@ public sealed class LiveRemainingTimeTracker(PrintTimeTableStore? store, Func<Da
     public LiveRemainingTime Update(PrinterStatusSnapshot status, double? slicerEstimateSeconds = null)
     {
         ArgumentNullException.ThrowIfNull(status);
+        var reading = Read(status, slicerEstimateSeconds);
+        return reading.Source == RemainingTimeSource.None ? reading : reading with { ElapsedBefore = totalBefore, ModelTotalSeconds = model?.TotalSeconds };
+    }
+
+    private LiveRemainingTime Read(PrinterStatusSnapshot status, double? slicerEstimateSeconds)
+    {
         bool active = status.IsJobActive || status.State == PrintJobState.Complete;
         if (!active || status.Filename is null) { Reset(null); return LiveRemainingTime.None; }
         if (current is not { } c || c.File != status.Filename || c.Size != status.FileSize) Reset((status.Filename, status.FileSize));
+        status = Continued(status);
         if (status.State == PrintJobState.Complete)
             return new(model is null ? RemainingTimeSource.PrinterEstimate : RemainingTimeSource.TimeTable, PrintProgressPhase.Finished, 0, 0,
                 Ratio(), null, null, miss, missDetail, record?.JobKey);
@@ -200,9 +211,32 @@ public sealed class LiveRemainingTimeTracker(PrintTimeTableStore? store, Func<Da
         return Math.Max(0, timeStepDuration * (1 - step) / step - Math.Max(0, duration - timeStepDuration));
     }
 
+    private double durationBefore, lastDuration, totalBefore, lastTotal;
+    private long lastPosition;
+
+    /// <summary>A head change of the paused print (D-DEV-007) selects the same file again: the printer's clock starts at zero while the
+    /// file goes on from where it was. The time before counts on, so nothing measured so far is lost. The same file from its start is
+    /// another print.</summary>
+    private PrinterStatusSnapshot Continued(PrinterStatusSnapshot status)
+    {
+        double duration = status.PrintDuration ?? 0;
+        long position = status.FilePosition ?? 0;
+        double total = status.TotalDuration ?? 0;
+        if (duration < lastDuration - 1)
+        {
+            bool goesOn = position > 0 && position >= lastPosition;
+            durationBefore = goesOn ? durationBefore + lastDuration : 0;
+            totalBefore = goesOn ? totalBefore + lastTotal : 0;
+        }
+        lastDuration = duration; lastTotal = total;
+        lastPosition = position;
+        return durationBefore > 0 && status.PrintDuration is not null ? status with { PrintDuration = duration + durationBefore } : status;
+    }
+
     private void Reset((string? File, long? Size)? file)
     {
         if (current == file) return;
+        durationBefore = lastDuration = totalBefore = lastTotal = 0; lastPosition = 0;
         timeStep = null; timeStepDuration = 0; startStep = null; startStepEntry = 0;
         current = file; record = null; model = null; miss = PrintTimeTableMiss.None; missDetail = null; sentFlags = null;
         lastRow = -1; lastRowEntry = 0; reference = null; samples.Clear();

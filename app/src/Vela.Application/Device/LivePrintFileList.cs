@@ -36,6 +36,9 @@ public sealed class LivePrintFileList : Agents.ILivePrintFileLookup
         finally { gate.Release(); }
     }
 
+    public async Task<byte[]?> ReadPieceAsync(string remoteFileName, long offset, int count, CancellationToken ct = default) =>
+        await client.ReadGcodePieceAsync(remoteFileName, offset, count, ct).ConfigureAwait(false);
+
     // the gate is not disposed: a check still running when the window closes releases it afterwards
     public void Dispose() => client.Dispose();
 }

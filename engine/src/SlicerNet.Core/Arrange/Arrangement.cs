@@ -283,6 +283,7 @@ public static class Arrangement
             ItemIdValue = arrpoly.ItemId,
             ExtrudeIds = arrpoly.ExtrudeIds,
             ExtruderSet = SortedDistinct(arrpoly.ExtrudeIds),
+            MaterialSet = arrpoly.MaterialSet(),
             Height = arrpoly.Height,
             Name = arrpoly.Name,
             IsVirtObject = arrpoly.IsVirtObject,

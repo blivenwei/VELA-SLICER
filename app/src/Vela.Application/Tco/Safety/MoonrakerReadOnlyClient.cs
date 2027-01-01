@@ -25,7 +25,11 @@ public static partial class MoonrakerReadOnlyPolicy
             // cancelled objects (read only; the EXCLUDE_OBJECT commands stay refused)
             "exclude_object",
             // the head's actual position for the live view (read only)
-            "motion_report");
+            "motion_report",
+            // what the printer keeps for going on after a pause (read only)
+            "gcode_macro INNER_RESUME", "gcode_macro SET_PRINT_STATS_INFO", "gcode_macro AUTO_FEEDING_BATCH", "pause_resume",
+            // what the feeders hold (read only)
+            "filament_feed left", "filament_feed right");
 
     [GeneratedRegex("^extruder([1-9][0-9]?)?$", RegexOptions.CultureInvariant)] private static partial Regex ExtruderName();
     [GeneratedRegex("^(fan_generic|heater_fan|led|temperature_sensor) [a-z0-9_]{1,48}$", RegexOptions.CultureInvariant)] private static partial Regex NamedObject();
@@ -35,7 +39,9 @@ public static partial class MoonrakerReadOnlyPolicy
 
     public static string EncodeObjectName(string name) => name.Replace(" ", "%20", StringComparison.Ordinal);
 
-    public static void Check(HttpMethod method, Uri uri, Uri baseAddress)
+    /// <param name="gcodePiece">The request asks for one bounded byte range (<see cref="IsPiece"/>): only then a G-code file itself may be
+    /// read, never as a whole.</param>
+    public static void Check(HttpMethod method, Uri uri, Uri baseAddress, bool gcodePiece = false)
     {
         ArgumentNullException.ThrowIfNull(method); ArgumentNullException.ThrowIfNull(uri); ArgumentNullException.ThrowIfNull(baseAddress);
         if (method != HttpMethod.Get) throw new MoonrakerForbiddenRequestException("Moonraker method " + method + " is not allowed; the client is read-only.");
@@ -49,6 +55,7 @@ public static partial class MoonrakerReadOnlyPolicy
         if (path.StartsWith(GcodeFiles, StringComparison.Ordinal) || path.StartsWith("/server/files/timelapse/", StringComparison.Ordinal))
         {
             var prefix = path.StartsWith(GcodeFiles, StringComparison.Ordinal) ? GcodeFiles : "/server/files/timelapse/";
+            if (gcodePiece && query.Length == 0 && prefix == GcodeFiles && DecodeFileName(path[prefix.Length..]) is { } file && file.EndsWith(".gcode", StringComparison.OrdinalIgnoreCase)) return;
             if (query.Length != 0 || !IsThumbnailPath(path[prefix.Length..])) throw new MoonrakerForbiddenRequestException("Only thumbnail images may be read from storage roots.");
             return;
         }
@@ -89,6 +96,11 @@ public static partial class MoonrakerReadOnlyPolicy
                 throw new MoonrakerForbiddenRequestException("Moonraker endpoint " + path + " is not in the read-only whitelist.");
         }
     }
+
+    public const int MaximumPieceBytes = 2 * 1024 * 1024;
+
+    public static bool IsPiece(RangeHeaderValue? range) =>
+        range is { Unit: "bytes", Ranges.Count: 1 } && range.Ranges.First() is { From: >= 0 and var from, To: { } to } && to >= from && to - from < MaximumPieceBytes;
 
     /// <summary>A gcodes file name as Moonraker takes it: the decoded name, or null unless it is canonical (re-encodes to the same text),
     /// relative, without empty, "." or ".." segments, backslashes or control characters.</summary>
@@ -149,7 +161,8 @@ internal sealed class MoonrakerReadOnlyGuardHandler(Uri baseAddress, HttpMessage
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        MoonrakerReadOnlyPolicy.Check(request.Method, request.RequestUri ?? throw new MoonrakerForbiddenRequestException("Request has no URI."), baseAddress);
+        MoonrakerReadOnlyPolicy.Check(request.Method, request.RequestUri ?? throw new MoonrakerForbiddenRequestException("Request has no URI."), baseAddress,
+            MoonrakerReadOnlyPolicy.IsPiece(request.Headers.Range));
         if (request.Content is not null) throw new MoonrakerForbiddenRequestException("Read-only Moonraker requests carry no body.");
         return base.SendAsync(request, cancellationToken);
     }
@@ -236,6 +249,31 @@ public sealed class MoonrakerReadOnlyClient : IDisposable
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         { throw new TimeoutException("Moonraker thumbnail did not answer within " + Timeout.TotalSeconds + " s."); }
+    }
+
+    /// <summary>Bytes <paramref name="offset"/> .. <paramref name="offset"/> + <paramref name="count"/> - 1 of a G-code file. The printer
+    /// must answer with exactly that piece (206); anything else throws.</summary>
+    public async Task<byte[]> ReadGcodePieceAsync(string filename, long offset, int count, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(filename);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset); ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        var uri = new Uri(BaseAddress, MoonrakerReadOnlyPolicy.GcodeFiles + MoonrakerReadOnlyPolicy.EncodeFileName(filename));
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Range = new RangeHeaderValue(offset, offset + count - 1);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(Timeout);
+        try
+        {
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if (response.StatusCode != System.Net.HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != offset)
+                throw new HttpRequestException("Moonraker answered " + (int)response.StatusCode + " to a piece of a file.", null, response.StatusCode);
+            var piece = new byte[count];
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            int read = await stream.ReadAtLeastAsync(piece, count, throwOnEndOfStream: false, timeout.Token).ConfigureAwait(false);
+            return read == count ? piece : piece[..read];
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { throw new TimeoutException("Moonraker did not send the file piece within " + Timeout.TotalSeconds + " s."); }
     }
 
     public Task<JsonElement> QueryStatusAsync(CancellationToken ct = default) => QueryObjectsAsync(

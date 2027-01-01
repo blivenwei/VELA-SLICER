@@ -194,12 +194,12 @@ internal static partial class NormalSupport
             return new GroupResult(group, [], dropped);
         }
 
-        // 外部障碍、首层法兰与断言用的模型体积：只取轮廓、阻断与外部障碍（不求碰撞 / 避让）。他实例按 support_object_xy_distance 外扩，Z 区间按 Z 距层数。
+        // 外部障碍、首层法兰与断言用的模型体积：只取轮廓、阻断与外部障碍（不求碰撞 / 避让）。
         CommonSupportParameters c = os.Common;
         var vs = new ModelVolumeSettings(
             0, 0, Math.Max(c.XyDistanceNm, os.AssertXyNm), os.AssertXyNm, c.TopGapLayers, c.BottomGapLayers, 0, 0, Math.Max(0, os.Paths.ResolutionNm),
             RestsOnModel: !os.Layers.BuildPlateOnly, TipRadii: [0]);
-        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, grid, vs, env, otherInstances: true, ct);
+        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, grid, vs, env, ModelVolumeAssembly.SupportsAvoidOtherInstances, ct);
         var v = new ModelVolumes(slices, volumes.Blockers, field, vs, ct);
 
         List<SupportLayer> assembled;
@@ -568,7 +568,7 @@ internal static partial class NormalSupport
             _keepout = keepout;
         }
 
-        /// <summary>各层各用途减去外部障碍（他物体 / 他实例 ⊕ xy、其 brim 估计、床外、停靠区、塔上界；与有机树同一函数）。原版只按本物体裁剪，已在生成中做。</summary>
+        /// <summary>各层各用途减去外部障碍（床外、停靠区、塔上界；与有机树同一函数）。原版只按本物体裁剪，已在生成中做。</summary>
         internal void Clean()
         {
             Parallel.For(0, _n, _parallel, k =>

@@ -12,7 +12,7 @@ internal sealed class CliCall
 {
     private static readonly AsyncLocal<CliCall?> current = new();
     /// <summary>Buttons that make the printer move or receive a file: never pressed by the command line.</summary>
-    internal static readonly HashSet<string> DeviceButtons = new(StringComparer.Ordinal) { "PrintSendButton" };
+    internal static readonly HashSet<string> DeviceButtons = new(StringComparer.Ordinal) { "PrintSendButton", "HeadChangeApply", "HeadChangeResume", "HeadChangeRetry" };
 
     public static CliCall? Current => current.Value;
     public Dictionary<string, string> Answers { get; }

@@ -67,6 +67,7 @@ slicer-cli --data-dir D:\vela-script project close --discard   # 关掉最后一
 | `engine/` | 切片引擎：`SlicerNet.Core`（引擎库）、`SlicerNet.Cli`（引擎命令行 `slicecore`）、引擎用到的数据和第三方代码 |
 | `engine/native/` | 引擎用的原生库（几何裁剪、网格布尔、Draco 解码、SVG 解析）。Windows x64 的 DLL 已预先编译好并随仓库提供，构建时直接复制，不需要 C++ 编译器；源码与编译脚本也在仓库中（`engine/native/`、`engine/third_party/`、`engine/scripts/build-native-*.ps1`），来源提交见 `engine/native/build/win-x64/PROVENANCE.txt`。DLL 旁的 `.lib` 只在引擎用 NativeAOT 发布时用到，普通构建和发布包都不用、也不带 |
 | `bundle/` | 把编译结果组装成可直接运行的目录 |
+| `images/` | 发布说明用的图片 |
 | `packaging/` | 生成 Windows 发布包（绿色版压缩包和安装程序）和 macOS 测试版磁盘映像（`build-macos.sh`） |
 
 ### 环境要求

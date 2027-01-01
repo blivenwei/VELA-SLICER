@@ -31,6 +31,7 @@ public sealed class PrintStartChannel : IPrintStartChannel
     private static readonly Regex AllowedLine = new(
         "^(SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=([0-9]|[12][0-9]|3[01]) MAP_EXTRUDER=[0-3]"
         + "|SET_PRINT_USED_EXTRUDERS EXTRUDERS=[0-3](,[0-3]){0,3}"
+        + "|SET_PRINT_PREFERENCES AUTO_REPLENISH_FILAMENT=0"
         + "|SET_PRINT_PREFERENCE KEY=(bed_level|flow_calibrate|time_lapse_camera) VALUE=[01])$", RegexOptions.CultureInvariant);
     private readonly MoonrakerRpcClient rpc;
     private readonly TimeSpan scriptTimeout, startTimeout;
@@ -95,6 +96,11 @@ public sealed class PrintSendRunner(PrinterUploadService uploads, Func<PrinterAd
     /// <summary>Where the start filament record of a print with flow calibration goes; null: not recorded.</summary>
     public Device.FlowStartStore? FlowStarts { get; init; }
     public Device.GcodeFilamentSettings? FilamentSettings { get; init; }
+    /// <summary>Called once the send may go ahead, right before the first request to the printer.</summary>
+    public Action? BeforeConfiguring { get; init; }
+    /// <summary>Keeps the refill the user chose for the print (the file name on the printer, the mapping, the choices) right before the
+    /// start request; null: not kept.</summary>
+    public Action<string, IReadOnlyList<FilamentHead>, PrintPreferences>? KeepRefill { get; init; }
     public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
 
     public async Task<PrintSendResult> RunAsync(PrinterAddress address, NamedUploadSource source, IReadOnlyList<FilamentHead> map,
@@ -107,6 +113,7 @@ public sealed class PrintSendRunner(PrinterUploadService uploads, Func<PrinterAd
         if (map.Count == 0) return new(PrintSendStage.Failed, "no filament mapping", RefusedBy: PrintSendBlock.Unmapped);
         await using var channel = channels(address);
         Report(PrintSendStage.Configuring, 0);
+        BeforeConfiguring?.Invoke();
         var configured = await channel.SendPrePrintAsync(PrintStartCommands.PrePrintScript(map, preferences), ct).ConfigureAwait(false);
         if (ct.IsCancellationRequested) return new(PrintSendStage.Cancelled, "cancelled");
         if (!configured.IsSuccess) return new(PrintSendStage.Failed, "pre-print configuration: " + (configured.Message ?? configured.ErrorCode.ToString()));
@@ -155,6 +162,7 @@ public sealed class PrintSendRunner(PrinterUploadService uploads, Func<PrinterAd
                 Trace.WriteLine(saved.ErrorCode + ": start filament record " + view.RemoteFileName + " -> " + saved.Message);
             }
         }
+        KeepRefill?.Invoke(view.RemoteFileName, map, preferences);
         var started = await channel.StartLocalPrintAsync(PrintStartCommands.StartLocalPrintParams(view.RemoteFileName, preferences, map), CancellationToken.None).ConfigureAwait(false);
         var stage = started.Outcome switch { PrintStartOutcome.Started => PrintSendStage.Started, PrintStartOutcome.Refused => PrintSendStage.Failed, _ => PrintSendStage.Unknown };
         if (started.Outcome == PrintStartOutcome.Refused && flowStartKey is not null) FlowStarts?.Remove(flowStartKey, address.PrinterKey);

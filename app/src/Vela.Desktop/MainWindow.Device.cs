@@ -97,6 +97,8 @@ public sealed partial class MainWindow
         page.CommandRequested += command => DeviceCommandTask = RunDeviceCommandAsync(command);
         page.FilamentSlotRequested += head => { if (DeviceFilamentTask is not { IsCompleted: false }) DeviceFilamentTask = OpenDeviceFilamentAsync(head); };
         page.SkipPartsRequested += () => PartSkipTask = OpenPartSkipAsync(null);
+        page.ChangeHeadsRequested += ShowHeadChange;
+        page.HeadRefilledClosed += CloseHeadRefilled;
         page.SelectionChanged += () => page.ApplyGate(CheckDeviceCommand);
         devicePage = page;
         HookAgentViews(page);
@@ -213,6 +215,7 @@ public sealed partial class MainWindow
         if (deviceController is { } controller && deviceLogObserver is { } logged) controller.Logged -= logged;
         if (sharedDevice is { } connection) DesktopDeviceRuntime.Shared.SetPollDemand(connection, deviceObserverId, null);
         deviceMonitor = null; deviceController = null; sharedDevice = null;
+        FollowHeadChanges();
         deviceChangedObserver = null; deviceLogObserver = null;
     }
 
@@ -221,7 +224,7 @@ public sealed partial class MainWindow
         UpdateDeviceStorage();
         if (sharedDevice is { } connection)
             DesktopDeviceRuntime.Shared.SetPollDemand(connection, deviceObserverId, closing ? null
-                : PrintSendTask is { IsCompleted: false } || IsPresentationActive && (IsDevicePageShown || PrintDialog is not null || OpenPartSkipDialog is not null)
+                : PrintSendTask is { IsCompleted: false } || IsPresentationActive && (IsDevicePageShown || PrintDialog is not null || OpenPartSkipDialog is not null || OpenHeadChangeDialog is not null)
                     ? DeviceVisiblePollInterval : DeviceHiddenPollInterval);
         if (IsPresentationActive) { RenderDevice(); RenderUploadQueue(); RenderPrintPresentation(); }
     }
@@ -234,6 +237,7 @@ public sealed partial class MainWindow
         UpdateLiveViewEntry(monitor?.Address, monitor?.Current?.Status);
         devicePage.ApplyGate(CheckDeviceCommand);
         RenderPartSkip(monitor?.Current);
+        RenderHeadChange(monitor?.Current);
         if (deviceController is { } controller) devicePage.RenderCommandLog(controller.Log);
         if (devicePage.Selector.IsOpen) RefreshDeviceSelector();
         UpdateCamera();
@@ -276,11 +280,12 @@ public sealed partial class MainWindow
         {
             DeviceCommandOutcome.Sent when command.Kind == DeviceCommandKind.SkipParts => string.Format(System.Globalization.CultureInfo.CurrentCulture,
                 LocalText.Get("The printer was told to skip {0} parts."), command.Parts.Length),
+            DeviceCommandOutcome.Failed when record.NoAnswer && command.Kind is DeviceCommandKind.Pause or DeviceCommandKind.Resume or DeviceCommandKind.Cancel => LocalText.Get("Sent. The printer is working on it."),
             DeviceCommandOutcome.Sent => string.Format(System.Globalization.CultureInfo.CurrentCulture, LocalText.Get("Sent: {0}"), (record.Script ?? command.ToString()).Replace("\n", "; ", StringComparison.Ordinal)),
             DeviceCommandOutcome.Refused => DeviceControlPanel.RefusalText(record.Refusal),
             _ => string.Format(System.Globalization.CultureInfo.CurrentCulture, LocalText.Get("The printer did not accept the command: {0}"), record.Detail),
         };
-        devicePage.SetCommandStatus(text, record.Outcome != DeviceCommandOutcome.Sent);
+        devicePage.SetCommandStatus(text, record.Outcome != DeviceCommandOutcome.Sent && !record.NoAnswer);
         RenderDevice();
         return record;
     }

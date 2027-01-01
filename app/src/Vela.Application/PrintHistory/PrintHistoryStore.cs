@@ -49,6 +49,7 @@ public sealed class PrintHistoryStore
     public static readonly TimeSpan MatchBefore = TimeSpan.FromMinutes(5), MatchAfter = TimeSpan.FromMinutes(30);
     /// <summary>Until this long after the start the printer may not show the file yet; no history check is asked for before it.</summary>
     public static readonly TimeSpan StartGrace = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan ContinuesWithin = TimeSpan.FromSeconds(10);
     private static readonly Dictionary<string, PrintHistoryStore> Stores = new(StringComparer.OrdinalIgnoreCase);
     private readonly object gate = new();
     private readonly List<PrintHistoryEntry> items = [];
@@ -210,9 +211,21 @@ public sealed class PrintHistoryStore
                 var match = jobs.Where(j => j.File == e.RemoteFileName && j.Start >= e.Start - MatchBefore && j.Start <= e.Start + MatchAfter)
                     .OrderBy(j => (j.Start - e.Start).Duration()).FirstOrDefault();
                 PrintHistoryEntry next;
+                // A head change of the paused print (D-DEV-007) selects the file again: the printer closes this job as cancelled and opens the
+                // next one in the same moment. The last one tells how the print ended.
+                while (match?.End is { } ended && jobs.Where(j => j.File == match.File && j.Start > match.Start && (j.Start - ended).Duration() <= ContinuesWithin)
+                    .OrderBy(j => j.Start).FirstOrDefault() is { } continued) match = continued;
                 if (match is not null)
                 {
                     var outcome = Outcome(match.Status);
+                    // Seen finished on the printer itself: after a head change its job record can end as cancelled at the change, with no
+                    // next one (U1 firmware 2.0.0, 2026-12-31).
+                    if (outcome == PrintHistoryStatus.Cancelled && e.Status == PrintHistoryStatus.Success)
+                    {
+                        items[i] = e with { Settled = true };
+                        changed++;
+                        continue;
+                    }
                     next = outcome == PrintHistoryStatus.Printing
                         ? e with { Status = PrintHistoryStatus.Printing, End = null }
                         : e with { Status = outcome, End = match.End ?? e.End ?? (match.Duration is { } d ? match.Start + d : null), Settled = true };

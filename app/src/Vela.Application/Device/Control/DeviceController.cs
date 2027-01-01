@@ -6,7 +6,18 @@ namespace Vela.Application.Device.Control;
 
 public enum DeviceCommandOutcome { Refused, Sent, Failed }
 
-public sealed record DeviceCommandRecord(DateTimeOffset Time, DeviceCommand Command, DeviceCommandOutcome Outcome, GateRefusal Refusal, string Detail, string? Script);
+public sealed record DeviceCommandRecord(DateTimeOffset Time, DeviceCommand Command, DeviceCommandOutcome Outcome, GateRefusal Refusal, string Detail, string? Script)
+{
+    /// <summary>The printer got the command but did not answer in time. Pausing and resuming take it longer than a request waits: its
+    /// status then says what became of it.</summary>
+    public bool NoAnswer { get; init; }
+    /// <summary>What the printer says in the end, for a command whose answer is waited for beyond that time.</summary>
+    public Task<LateAnswer>? Later { get; init; }
+}
+
+/// <summary>The answer to a long script. <see cref="Known"/> false: the connection broke before it came. <see cref="Error"/>: why the
+/// script ended early.</summary>
+public sealed record LateAnswer(bool Known, string? Error);
 
 public sealed class DeviceControllerOptions
 {
@@ -110,21 +121,26 @@ public sealed class DeviceController : Agents.IDeviceCommandController
                     }
                 }
                 NoteSkips(command, refused: false);
-                await client.PostAsync(request, ct).ConfigureAwait(false);
+                if (command.WaitsForAnswer)
+                {
+                    if (await client.PostLongAsync(request, ct).ConfigureAwait(false) is { } later)
+                        return Record(command, DeviceCommandOutcome.Failed, GateRefusal.None, "The printer is still at it.", request.Script ?? request.Path, noAnswer: true) with { Later = later };
+                }
+                else await client.PostAsync(request, ct).ConfigureAwait(false);
                 return Record(command, DeviceCommandOutcome.Sent, GateRefusal.None, "sent", request.Script ?? request.Path);
             }
             catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or TaskCanceledException)
             {
                 if (ex is HttpRequestException { StatusCode: not null }) NoteSkips(command, refused: true);
-                return Record(command, DeviceCommandOutcome.Failed, GateRefusal.None, ex.Message, request.FallbackScript ?? request.Script ?? request.Path);
+                return Record(command, DeviceCommandOutcome.Failed, GateRefusal.None, ex.Message, request.FallbackScript ?? request.Script ?? request.Path, ex is TimeoutException);
             }
         }
         finally { sending.Release(); }
     }
 
-    private DeviceCommandRecord Record(DeviceCommand command, DeviceCommandOutcome outcome, GateRefusal refusal, string detail, string? script)
+    private DeviceCommandRecord Record(DeviceCommand command, DeviceCommandOutcome outcome, GateRefusal refusal, string detail, string? script, bool noAnswer = false)
     {
-        var record = new DeviceCommandRecord(options.Clock(), command, outcome, refusal, detail, script);
+        var record = new DeviceCommandRecord(options.Clock(), command, outcome, refusal, detail, script) { NoAnswer = noAnswer };
         lock (sync) { log.Add(record); if (log.Count > MaximumLog) log.RemoveAt(0); }
         Trace.WriteLine((outcome == DeviceCommandOutcome.Failed ? ErrorCode.IoError + ": " : "") + "device command " + command + " -> " + outcome
             + (refusal != GateRefusal.None ? " (" + refusal + ": " + detail + ")" : outcome == DeviceCommandOutcome.Failed ? " (" + detail + ")" : "") + (script is null ? "" : " [" + script.Replace('\n', ';') + "]"));
@@ -158,7 +174,33 @@ internal sealed class MoonrakerControlClient : IDisposable
         http = new HttpClient(new ControlGuardHandler(baseAddress, network), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 1024 * 1024 };
     }
 
-    public async Task PostAsync(DeviceRequest request, CancellationToken ct)
+    /// <summary>How long a script may take, and how long its first answer (a refusal) is waited for: other commands wait as long.</summary>
+    public static readonly TimeSpan LongestScript = TimeSpan.FromMinutes(15), FirstAnswer = TimeSpan.FromSeconds(3);
+
+    public Task PostAsync(DeviceRequest request, CancellationToken ct) => PostAsync(request, timeout, ct);
+
+    /// <summary>For a script that takes the printer longer than a request waits: null when it was done in time (a refusal is thrown as
+    /// always), else the answer to come. A broken connection is no refusal: the printer goes on with a script whether someone waits for
+    /// it or not.</summary>
+    public async Task<Task<LateAnswer>?> PostLongAsync(DeviceRequest request, CancellationToken ct)
+    {
+        var answer = PostAsync(request, LongestScript, CancellationToken.None);
+        var later = Later(answer);
+        await Task.WhenAny(answer, Task.Delay(timeout < FirstAnswer ? timeout : FirstAnswer, ct)).ConfigureAwait(false);
+        if (answer.IsCompletedSuccessfully) return null;
+        if (answer.IsFaulted && answer.Exception.InnerException is HttpRequestException { StatusCode: not null }) await answer.ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return later;
+
+        static async Task<LateAnswer> Later(Task answer)
+        {
+            try { await answer.ConfigureAwait(false); return new(true, null); }
+            catch (HttpRequestException ex) when (ex.StatusCode is not null) { return new(true, ex.Message); }
+            catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or OperationCanceledException or ObjectDisposedException) { return new(false, null); }
+        }
+    }
+
+    private async Task PostAsync(DeviceRequest request, TimeSpan timeout, CancellationToken ct)
     {
         var path = request.Path == DeviceRequest.ScriptPath
             ? DeviceRequest.ScriptPath + "?script=" + Uri.EscapeDataString(request.Script ?? throw new ArgumentException("A script request needs G-code."))
@@ -172,10 +214,22 @@ internal sealed class MoonrakerControlClient : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 var body = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-                throw new HttpRequestException("Moonraker answered " + (int)response.StatusCode + ": " + (body.Length > 300 ? body[..300] : body), null, response.StatusCode);
+                throw new HttpRequestException("Moonraker answered " + (int)response.StatusCode + ": " + Reason(body), null, response.StatusCode);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("The printer did not answer within " + timeout.TotalSeconds + " s."); }
+    }
+
+    /// <summary>What the printer said, without the envelope and the trace that come with it.</summary>
+    internal static string Reason(string body)
+    {
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(body);
+            if (json.RootElement.TryGetProperty("error", out var error) && error.TryGetProperty("message", out var message) && message.GetString() is { Length: > 0 } text) body = text;
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException) { }
+        return body.Length > 300 ? body[..300] : body;
     }
 
     public void Dispose() => http.Dispose();

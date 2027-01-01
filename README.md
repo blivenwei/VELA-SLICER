@@ -67,6 +67,7 @@ Full reference with every command, recipes and the reply format: [slicer-cli ref
 | `engine/` | The slicing engine: `SlicerNet.Core` (library), `SlicerNet.Cli` (the `slicecore` command line), the data and third-party code it uses |
 | `engine/native/` | Native libraries used by the engine (polygon clipping, mesh booleans, Draco decoding, SVG parsing). The Windows x64 DLLs are prebuilt and committed; the build copies them and needs no C++ compiler. Their sources and build scripts are included (`engine/native/`, `engine/third_party/`, `engine/scripts/build-native-*.ps1`); the commit each DLL comes from is listed in `engine/native/build/win-x64/PROVENANCE.txt`. The `.lib` files beside the DLLs are only for a NativeAOT publish of the engine; the build and the packages do not use or ship them |
 | `bundle/` | Assembles the build output into a folder that runs as is |
+| `images/` | Pictures of the release notes |
 | `packaging/` | Builds the Windows release packages (a portable zip and an installer) and the macOS test disk image (`build-macos.sh`) |
 
 ### Requirements

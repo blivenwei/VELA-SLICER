@@ -120,6 +120,8 @@ public sealed record HeaterLimit(string Heater, double? MinTemp, double? MaxTemp
 /// <summary>Limits from <c>configfile.settings</c>, read once per connection; the command gate refuses what it cannot bound.</summary>
 public sealed record PrinterLimits(ImmutableDictionary<string, HeaterLimit> Heaters, double? MaxVelocity, double? MaxZVelocity)
 {
+    /// <summary>Lets a print go on after a head change with the purge cooled first; null: this printer resumes by itself.</summary>
+    public Control.CoolingResume? Resume { get; init; }
     public HeaterLimit? For(string heater) => Heaters.TryGetValue(heater, out var limit) ? limit : null;
 
     public static PrinterLimits? FromConfigfile(JsonElement result)
@@ -137,6 +139,6 @@ public sealed record PrinterLimits(ImmutableDictionary<string, HeaterLimit> Heat
         foreach (var heater in PrinterStatusSnapshot.HeaterObjects)
             if (Read(heater, "max_temp") is { } max)
                 heaters[heater] = new(heater, Read(heater, "min_temp"), max, heater == "heater_bed" ? null : Read(heater, "min_extrude_temp") ?? 170);
-        return new(heaters.ToImmutable(), Read("printer", "max_velocity"), Read("printer", "max_z_velocity"));
+        return new(heaters.ToImmutable(), Read("printer", "max_velocity"), Read("printer", "max_z_velocity")) { Resume = Control.CoolingResume.FromSettings(settings) };
     }
 }

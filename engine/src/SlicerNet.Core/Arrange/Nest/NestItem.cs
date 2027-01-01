@@ -39,6 +39,7 @@ internal sealed class NItem
     internal int[] ExtrudeIds = [];
 
     internal int[] ExtruderSet = [];
+    internal string[] MaterialSet = [];
     internal int FilamentTempType = -1;
     internal double Height;
     internal double PrintTemp;

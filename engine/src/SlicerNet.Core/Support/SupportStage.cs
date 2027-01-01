@@ -1531,7 +1531,7 @@ internal sealed class SupportStage : StageBody
     /// <summary>
     /// 模型体积的内部 / 测试入口：本物体的一个复用组（<see cref="ModelVolumeAssembly.ReuseGroups"/>）在参照实例处生成一次、组内各实例平移复用
     /// （非平移部分不同的实例分属不同组）。外部障碍由 <see cref="ModelVolumeAssembly.Obstacles"/> 组装
-    /// （床外、停靠区、塔上界；<see cref="ModelVolumeAssembly.TreesAvoidOtherInstances"/> 为真时另含他实例与本物体其他组实例的平移占地与 brim 估计）。参照实例没有可打印层时 null。
+    /// （床外、停靠区、塔上界；<see cref="ModelVolumeAssembly.SupportsAvoidOtherInstances"/> 为真时另含他实例与本物体其他组实例的平移占地与 brim 估计）。参照实例没有可打印层时 null。
     /// </summary>
     internal static ModelVolumes? BuildModelVolumes(
         SliceStageOutput p3, ReadOnlySpan<UnitSlot<SliceUnitResult>> p4, SupportReuseGroup group, ModelVolumeSettings settings, ModelVolumeEnvironment environment,
@@ -1555,7 +1555,7 @@ internal sealed class SupportStage : StageBody
             own = OrganicRaft.Shift(outlines, lo, PolygonSet.Empty);
         }
 
-        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, layers, settings, environment, ModelVolumeAssembly.TreesAvoidOtherInstances, cancellation);
+        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, layers, settings, environment, ModelVolumeAssembly.SupportsAvoidOtherInstances, cancellation);
         if (raft is not null)
         {
             // 有筏的物体不计他实例的 brim 估计区：估计区落在筏层的 Z 里，会把筏接触区削掉而物体悬空；

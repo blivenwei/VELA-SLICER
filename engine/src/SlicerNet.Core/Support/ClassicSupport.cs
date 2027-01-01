@@ -231,7 +231,7 @@ internal static class ClassicSupport
         long assertXy = os.AssertXyNm(false);
         var vs = new ModelVolumeSettings(0, 0, Math.Max(c.XyDistanceNm, assertXy), assertXy, c.TopGapLayers, c.BottomGapLayers, 0, 0, Math.Max(0, os.Paths.Common.ResolutionNm),
             RestsOnModel: !os.Tree.OnBuildPlateOnly, TipRadii: [0]);
-        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, grid, vs, env, ModelVolumeAssembly.TreesAvoidOtherInstances, ct).InFrame(origin);
+        ObstacleField field = ModelVolumeAssembly.Obstacles(p3, p4, group, grid, vs, env, ModelVolumeAssembly.SupportsAvoidOtherInstances, ct).InFrame(origin);
         if (os.Raft is not null)
         {
             // 有筏的物体不计他实例的 brim 估计区：筏外形扣估计区会把筏削掉而物体悬空；实际 brim 由 BrimStage 让开支撑首层、PB 复查。
@@ -319,7 +319,7 @@ internal static class ClassicSupport
 
     /// <summary>
     /// 硬件安全偏离（只许多拦，同有机树 / 普通支撑）：与 <paramref name="body"/>（外部障碍——床外、停靠区、塔上界；
-    /// <see cref="ModelVolumeAssembly.TreesAvoidOtherInstances"/> 为真时另含他物体 / 他实例 ⊕ xy 与其 brim 估计）
+    /// <see cref="ModelVolumeAssembly.SupportsAvoidOtherInstances"/> 为真时另含他物体 / 他实例 ⊕ xy 与其 brim 估计）
     /// 相交的区域组减去它；原版经典树不避让这些。本物体照原版不扣（底盖、跨层片可压在本物体上）。
     /// 不相交的组原样保留。减后一组可分成数块（各块保留组的类型与标记），空块去掉。
     /// </summary>
